@@ -150,7 +150,10 @@ fn regular(source: &Path, rel: &Path) -> Result<PathBuf> {
     if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
         return Err(format!("Invalid override {}", rel.display()).into());
     }
-    let path = source.join(rel);
+    // Windows canonicalization adds a verbatim prefix even for ordinary
+    // files. Compare paths in the same namespace, including when Cargo
+    // supplies an unprefixed project directory for a source export.
+    let path = source.canonicalize()?.join(rel);
     if !path.is_file() || path.canonicalize()? != path {
         return Err(format!("Missing or linked input {}", path.display()).into());
     }
@@ -329,17 +332,16 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         .parent()
         .ok_or("A destination directory is required")?;
     fs::create_dir_all(parent)?;
+    if opt.sources {
+        let destination = parent.canonicalize()?;
+        if destination.starts_with(&opt.source)
+            || destination.starts_with(project.join("overgrowth").canonicalize()?)
+        {
+            return Err("Choose a location outside the client and content source trees".into());
+        }
+    }
     let out = parent.join(format!(".lich-stage-{}", std::process::id()));
     fs::create_dir(&out)?;
-    if opt.sources
-        && (parent.canonicalize()?.starts_with(&opt.source)
-            || parent
-                .canonicalize()?
-                .starts_with(project.join("overgrowth")))
-    {
-        fs::remove_dir(&out)?;
-        return Err("Choose a location outside the client and content source trees".into());
-    }
     let assemble = || -> Result<()> {
         if opt.sources {
             source::export(project, &opt.source, &out)?;
@@ -477,11 +479,18 @@ mod tests {
         let root = env::temp_dir().join(format!("lt-package-test-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         fs::write(root.join("plain"), b"ok").unwrap();
+        fs::create_dir(root.join("Data")).unwrap();
+        fs::write(root.join("Data").join("plain"), b"ok").unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink("plain", root.join("link")).unwrap();
         #[cfg(windows)]
         fs::create_dir(root.join("link")).unwrap();
         assert!(regular(&root, Path::new("plain")).is_ok());
+        let absolute = root.canonicalize().unwrap();
+        assert_eq!(
+            regular(&absolute, Path::new("Data/plain")).unwrap(),
+            absolute.join("Data").join("plain")
+        );
         assert!(regular(&root, Path::new("link")).is_err());
         assert!(regular(&root, Path::new("../plain")).is_err());
         fs::remove_dir_all(&root).unwrap();
