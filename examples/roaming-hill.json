@@ -1,0 +1,19 @@
+{
+  "options": {
+    "limit": 50,
+    "hill_interval": 600,
+    "versus": {
+      "teams": 2,
+      "aggregate": "Sum",
+      "scoring": { "Hill": 1, "Control": 1, "Outside": -1, "Assist": 1 },
+      "random_order": true,
+      "death_growth": 120
+    }
+  },
+  "rules": {
+    "traits": {
+      "base": { "appearance": { "camo": 1, "recognition_mult": 125 } },
+      "roles": { "hill": { "bone": 150, "appearance": { "camo": 0, "waypoint": 1 } } }
+    }
+  }
+}

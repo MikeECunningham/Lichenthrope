@@ -1,0 +1,18 @@
+{
+  "name": "Courtyard Crossing",
+  "parent": "Data/Levels/arenas/stucco_courtyard_arena.xml",
+  "preset": "sparse",
+  "seed": 287,
+  "objects": {
+    "1": {
+      "asset": "Data/Objects/Buildings/Ruins/mysterious/ruin_pillar.xml",
+      "pos": {"x": -223232, "y": -30208, "z": -73728},
+      "basis": [[4096,0,0],[0,4096,0],[0,0,4096]]
+    },
+    "2": {
+      "asset": "Data/Objects/Buildings/Ruins/mysterious/ruin_pillar.xml",
+      "pos": {"x": -223232, "y": -30208, "z": -102400},
+      "basis": [[4096,0,0],[0,4096,0],[0,0,4096]]
+    }
+  }
+}

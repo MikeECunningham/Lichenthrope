@@ -1,0 +1,8 @@
+{
+  "packages": ["og-online-progression", "og-online-scaling", "og-online-survival"],
+  "settings": {
+    "progression_shop_heal": 1,
+    "progression_free_buffs": 1,
+    "challenge_time": 1
+  }
+}

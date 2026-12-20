@@ -1,0 +1,34 @@
+# Layout of live storage. Each member ends in :byte_offset:width (element stride for vectors).
+# The standalone layout probe checks this contract against Overdone headers.
+# * raw pointer   ? smart pointer   & member address   ~ string
+# + known vector   - fixed container   % flat vector   ! typed record
+Scene SceneGraph -actors=movement_objects_:13336:8 -items=item_objects_:13408:8 -hotspots=hotspots_:13432:8 *level:40:8 *abstract_world=abstract_bullet_world_:33408:8 *world=bullet_world_:33400:8
+LevelState Level &parameters=sp_:200:56 -scripts=as_contexts_:24:4280 showing_results:48:1 &contacts=old_col_map_:1448:48
+LevelScript Level::HookedASContext *ctx:4224:8 &adapters=float_param_adapters:4232:48
+Trigger Hotspot *context=as_context:784:8
+Avatar MovementObject controlled:792:1 &history=attack_history:2288:72 *sphere=char_sphere:2280:8 ?rig=rigged_object_:2208:8 ?context=as_context:1056:8 mp_time:648:4 tick_rate=tickRate:652:4 angle_script_ready:656:1 was_controlled:794:1 visible:1216:1 static_char:795:1 update_script_counter:1200:4 update_script_period:1204:4 controller_id:1208:4 camera_id:1212:4 no_grab:1220:4 focused_character:1224:1 position:1492:12 velocity:1504:12 facing:2172:12 reset_time:1532:4 net_local_since_ms:2104:8 net_revive_grace_ms:2112:8 net_drop_order_ms:2152:8 net_restore_phase:2056:1 net_restore_pending:2058:1 net_restore_succeeded:2057:1 net_restore_fraction:2060:4 net_has_wound:2064:1 net_unaware:2065:1 ~profile_outfit:2072:32
+ObjectState Object enabled=enabled_:45:1 permission_flags:40:4 exclude_from_undo:227:1 exclude_from_save:228:1 online_local:229:1 transform=transform_:416:64 rotation_mat=rotation_mat_:480:64 scale=scale_:544:12 translation=translation_:556:12 rotation=rotation_:620:16 rotation_updated:616:1
+Item ItemObject *body=bullet_object_:3440:8 *proxy=abstract_bullet_object_:3448:8 last_held_char_id_:656:4 state_:912:4 thrown_:916:4 active_time_:920:4 impact_sound_delay_:3416:4 whoosh_sound_delay_:3420:4 using_physics_:3432:1 phys_offset_:3456:12 display_phys_offset_:3468:12 interp_count_:3480:4 interp_period_:3484:4 old_transform_:3488:64 old_lin_vel_:3552:12 old_ang_vel_:3564:12 stuck_in_environment_:3576:1 sticking_collision_occured_:3577:1 char_impact_delay_:3728:4 stuck_pos_:3580:12 stuck_vert_:3592:4 stuck_transform_:3596:64
+Clock Timer target_time_scale:0:4 time_scale:4:4 timestep:8:4 game_time:16:4 simulations_per_second:32:4 +layers=timed_slow_motion_layers:312:12
+SlowMo TimedSlowMotionLayer start_time:4:4 end_time:0:4 target_time_scale:8:4
+CameraState Camera facing:4:12 flat_facing:16:12 target_horz_fov:28:4 chase_distance:40:4 old_chase_distance:44:4 interp_chase_distance:48:4 velocity:52:12 up:64:12 pos:76:12 old_pos:88:12 interp_pos:100:12 y_rotation:112:4 x_rotation:116:4 z_rotation:120:4 old_y_rotation:124:4 old_x_rotation:128:4 old_z_rotation:132:4 interp_steps:556:4 interp_progress:560:4 auto_camera:564:1 tint:572:12 vignette_tint:584:12
+
+# Equipment, pose and motion. $ text-keyed table, @ integer-keyed table.
+Rig RiggedObject old_root_bone:668:64 velocity:732:4 old_time:736:4 current_pos:2248:12 next_pos:2260:12 last_pos:2272:12 primary_weapon_id:2704:4 first_ragdoll_frame:2736:1 ragdoll_strength:2740:4 animated:5896:1 total_ik_offset:6048:4 ik_enabled:6052:1 total_center_offset:6056:12 total_rotation:6068:4 anim_update_period:6192:4 max_time_until_next_anim_update:6196:4 time_until_next_anim_update:6200:4 curr_anim_update_time:6204:4 prev_anim_update_time:6208:4 char_anim_flags:6296:1 floor_height:6752:4 camera_translation:6756:12 pose_step_:6768:1 pose_compute_:6769:1 twist_done_:7152:1 ~char_anim_override:6232:32 ~char_anim:6264:32 %animation_frame_bone_matrices:5904:28 %cached_animation_frame_bone_matrices:5928:28 %unmodified_transforms:5952:28 %ik_offset:6024:4 +blended_bone_paths:6072:120 !soft_ik_bones:2712:24 $status_keys:6144:48 @weap_anim_info_map:2560:48 @weapon_offset:2608:48 @weapon_offset_retarget:2656:48 &anim_client:3104:2792 &skeleton=skeleton_:2744:360 *character_script_getter:6216:8 needs_matrix_update:2504:1 taa_bones_frame_:2464:8
+BonePath BlendedBonePath ~label=ik_bone.label:24:32 %path=ik_bone.bone_path:0:4 weight:56:4 transform:60:28 unmodified_transform:88:28
+SkeletonState Skeleton -bones=physics_bones:112:112 -joints=physics_joints:136:112 -extra=null_constraints:208:8 ?collision=col_bullet_world:80:8
+JointState PhysicsJoint fixed_joint_enabled:24:1 *joint=bt_joint:8:8 *fixed=fixed_joint:16:8
+BoneState PhysicsBone *body=bullet_object:8:8 *proxy=col_bullet_object:16:8
+Playback AnimationClient &fades=fade_out:2256:24 +layers:2280:280 &reader:2304:232 $blendmap:2536:48 ~current_anim:2584:32 previous_offset=ang_anim_output.delta_offset:360:12 temp_offset=temp_ang_anim_output.delta_offset:736:12 alternate_offset=temp_ang_anim_output2.delta_offset:1112:12 rotation_matrix:2616:64 delta_offset_overflow:2704:12 delta_rotation_overflow:2716:4 special_rotation:2720:4 flags:2744:1
+Fades FadeCollection +fade_out:0:296
+Fade AnimationFadeOut &reader:0:232 $blendmap:240:48 opac:232:4 fade_speed:288:4 overshoot:292:1
+Layer AnimationLayer &fade_out:0:24 &reader:24:232 fade_opac:256:4 opac:260:4 opac_mult:264:4 fade_speed:268:4 fading:272:1 id:276:4
+Clip AnimationReader &anim:0:16 &blend_anim:16:16 mobile:152:1 super_mobile:153:1 mirrored:154:1 speed_mult:176:4 normalized_time:32:4 next_event:64:4 last_offset:156:12 last_rotation:168:4 skip_offset:172:1 ~callback_string:184:32 id0=animated_item_ids[0]:216:4 id1=animated_item_ids[1]:220:4 id2=animated_item_ids[2]:224:4 id3=animated_item_ids[3]:228:4 &events=active_events:72:80
+
+
+# Deferred co-op tasks remain live in local sessions too.
+# ^ signed object ID set   @ signed-key table   $ string-keyed table
+Coop Online spectate_target:6120:4 ~spectate_name:6128:32 spectate_next:6160:1 spectate_previous:6161:1 spectate_center:6164:12 spectate_distance:6176:4 !pending_revives:6376:24 coop_all_down_ms:6368:8 coop_restart_avatar:5960:4 coop_restart_peer:5964:1 coop_lost_since_ms:6032:8 coop_regroup_pending:5965:1 coop_regroup_ready:5966:1 coop_regroup_anchor:5968:4 coop_regroup_next_ms:6024:8 coop_cutscene:6041:1 coop_campaign:6432:1 last_safe_ground_ms:6240:8 ~coop_campaign_for:6400:32 %coop_hidden:6048:4 ^coop_regroup_waiting:5976:48 @last_safe_ground:6184:56 @coop_cutscene_players:6072:48
+Route NavPath %waypoints:0:12 %flags:24:1 success:48:1
+AttackBinding AttackScriptGetter ~path=path_:24:32 mirror=mirror_:16:1 &asset=attack_ref_:0:16
+QueryWorld BulletWorld $hulls=hull_shape_cache_:392:48

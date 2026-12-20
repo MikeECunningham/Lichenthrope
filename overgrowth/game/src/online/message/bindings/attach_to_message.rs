@@ -1,0 +1,87 @@
+pub(super) use crate::scripting::scriptparams::owned::init as init_script_param;
+pub(super) use crate::scripting::scriptparams::owned::destroy as drop_script_param;
+pub(super) use crate::scripting::scriptparams::owned::copy as init_script_param_2;
+pub(super) use crate::scripting::scriptparams::owned::insert_parameter as script_params_insert_script_param;
+// Imports for Online/Message/attach_to_message. Keep the C ABI signatures in sync with the storage bindings.
+use crate::Ptr;
+
+pub(super) use crate::online::online::online_get_original_id as online_get_original_id;
+pub(super) use crate::online::online::online_get_object_id as online_get_object_id;
+pub(super) use crate::online::online::online_peer_may_change as online_peer_may_change;
+pub(super) use crate::main::engine::engine_instance as engine_instance;
+pub(super) use crate::main::engine::engine_get_scene_graph as engine_get_scene_graph;
+pub(super) use crate::main::scenegraph::scene_graph_get_object_from_id as scene_graph_get_object_from_id;
+pub(super) use crate::online::online::online_is_hosting as online_is_hosting;
+pub(super) use crate::scripting::scriptparams::script_params_has_param as script_params_has_param;
+pub(super) use crate::objects::itemobject::item_object_held_by_whom as item_object_held_by_whom;
+pub(super) use crate::online::online::online_get_peer_from_id as online_get_peer_from_id;
+pub(super) use crate::objects::movementobject::movement_object_rigged_object as movement_object_rigged_object;
+pub(super) use crate::objects::itemobjectscriptreader::item_object_script_reader_get_attached as item_object_script_reader_get_attached;
+pub(super) use crate::online::online::online_relay_from_peer as online_relay_from_peer;
+pub(super) use crate::scripting::scriptparams::script_param_set_int as script_param_set_int;
+pub(super) use crate::online::campaign_difficulty::armor_protection_apply_material as armor_protection_apply_material;
+pub(super) use crate::objects::movementobject::movement_object_attach_item_to_slot as movement_object_attach_item_to_slot;
+pub(super) use crate::objects::itemobject::item_object_item_ref as item_object_item_ref;
+pub(super) use crate::objects::riggedobject::rigged_object_available_item_slots as rigged_object_available_item_slots;
+pub(super) use crate::objects::movementobject::movement_object_attach_item_to_slot_editor as movement_object_attach_item_to_slot_editor;
+pub(super) use crate::objects::itemobject::item_object_set_physics_transform as item_object_set_physics_transform;
+
+pub(super) use crate::text::assign as basic_string_assign;
+pub(super) use crate::text::destroy as drop_basic_string;
+pub(super) use crate::sdk::std_to_string_v2 as std_to_string;
+pub(super) use crate::sdk::std_add_v4 as std_add;
+pub(super) use crate::text::from_c as init_basic_string;
+pub(super) use crate::text::copy as init_basic_string_2;
+pub(super) use crate::runtime::finite as std_isfinite;
+pub(super) use crate::runtime::magnitude as std_fabs;
+pub(super) use crate::sdk::std_to_string as std_to_string_2;
+pub(super) use crate::sdk::std_add as std_add_3;
+pub(super) use crate::sdk::std_add_v6 as std_add_4;
+pub(super) use crate::text::different as std_different_3;
+pub(super) use crate::objects::itemobject::item_object_get_physics_transform as item_object_get_physics_transform;
+pub(super) use crate::math::values::matrix_element as mat4_at;
+pub(super) use crate::objects::object::id as object_get_id;
+pub(super) use crate::services::online_instance;
+pub(super) use crate::objects::movementobject::movement_object_as_detach_item as movement_object_network_detach_item;
+unsafe extern "C" {
+    #[link_name = "lich_material"] pub(super) fn armor_protection_lich_material(a0: Ptr, a1: u64, a2: i32) -> i32;
+}
+pub(super) use crate::asset::assetref::valid as asset_ref_valid;
+pub(super) use crate::asset::assetref::get as asset_ref_get;
+pub(super) use crate::view::iter::list_begin as list_begin;
+pub(super) use crate::view::iter::list_end as list_end;
+pub(super) use crate::view::iter::next as list_iterator_next;
+pub(super) use crate::view::iter::list_value as list_iterator_star;
+pub(super) use crate::view::iter::different as std_different;
+pub(super) use crate::view::iter::assign as normal_iterator_assign;
+pub(super) use crate::view::iter::list_begin as list_begin_2;
+pub(super) use crate::view::iter::list_end as list_end_2;
+pub(super) use crate::view::iter::next as list_iterator_next_2;
+pub(super) use crate::view::iter::list_value as list_iterator_star_2;
+pub(super) use crate::view::iter::different as std_different_2;
+pub(super) use crate::view::owners::list as init_list;
+
+crate::view::vector::bind!(crate::blend::channels::ENVIRONMENT, vector_emplace_back, emplace(object: Ptr));
+crate::view::vector::bind!(crate::blend::channels::ENVIRONMENT, vector_resize, resize(object: Ptr, a0: u64));
+
+pub(super) use crate::online::message::outgoing::send_to_attach_to_message as online_send_to;
+pub(super) use crate::online::message::outgoing::send_to_attach_to_message_socket as online_send_to_2;
+pub(super) use crate::online::message::outgoing::send_to_attach_to_message_2 as online_send_to_3;
+pub(super) use crate::view::list_ops::editors_map_editor_drop_list as drop_list;
+pub(super) use crate::view::scan_ops::online_message_attach_to_message_std_copy as std_copy;
+pub(super) use crate::view::scan_ops::online_message_attach_to_message_std_copy_2 as std_copy_2;
+pub(super) use crate::view::select_ops::online_message_attach_to_message_std_find_if as std_find_if;
+pub(super) use crate::view::borrow::start as std_begin;
+pub(super) const std_end: unsafe extern "C" fn(crate::Ptr) -> crate::Ptr = crate::view::borrow::end::<288>;
+pub(super) use crate::view::borrow::start as std_begin_2;
+pub(super) use crate::view::fields::object_get_script_params as object_get_script_params;
+pub(super) use crate::calls::movement_object_execute as movement_object_execute;
+pub(super) use crate::dispatch::object::get_type as object_get_type;
+pub(super) use crate::dispatch::object::set_scale as object_set_scale;
+pub(super) use crate::dispatch::object::set_parent as object_set_parent;
+pub(super) use crate::dispatch::object::set_collision_enabled as object_set_collision_enabled;
+pub(super) use crate::dispatch::object::disconnect as object_disconnect;
+pub(super) use crate::dispatch::object::child_lost as object_child_lost;
+pub(super) use crate::calls::defaults::attach_to_message_armor_protection_material_tier_default1 as armor_protection_material_tier;
+pub(super) const array_end: unsafe extern "C" fn(Ptr) -> Ptr = crate::view::borrow::end::<288>;
+pub(super) use crate::view::release::attach_message as attach_to_message_attach_to_message;

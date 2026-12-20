@@ -1,0 +1,117 @@
+# Linux port checks
+
+The Overdone version in `--version` identifies the port’s original compatibility baseline. The current checks use Linux x86-64 and the Overdone working tree based on `819cdff5dc77`. A matching replay tests agreement between Lichenthrope clients. The native comparisons separately test how closely a particular subsystem follows Overdone.
+
+## What was built
+
+The inventory classifies 477 original source entries. Rust implements 421 active entries. Another 25 are inactive and 31 belong to reference tests. The normal executable excludes 258 game and 20 script SDK layout checks. No C++ game wrapper definitions remain. The stage tool measured 98.55% Rust by source bytes in the exported workspace and 90.05% with the runtime overrides, including AngelScript and shaders. These percentages exclude dependencies.
+
+The release client directly imports ALSA, udev, libgcc, libm, libc and the Linux loader. This list excludes code compiled into dependencies and libraries loaded at runtime. Some dependencies use C or assembly. Graphics drivers, glslang and optional vendor runtimes are separate. Many translated scene and scripting routines still rely on unsafe Rust and fixed layouts. See the [build boundary](PORT.md#build-boundary) and [physics inventory](BULLET-STATUS.md).
+
+## Test results
+
+| Area | Current checks |
+| --- | --- |
+| Rust | 1,650 workspace tests passed, including optional fixtures. This counts each test once, excluding nested subprocess reports. The detached source export passed 1,455 tests with the native reference tools excluded. The client’s linked suite passed 268 checks. The separate physics configuration without default features passed 233 tests. These suites overlap. |
+| Survival | The endurance scenario recorded 133,377 ticks with two workers and verified all observations with workers disabled and with four workers. The release client sought from tick 129,600 to 129,790 with one worker and recovered from 48 corrections of 12 speculative ticks each with three workers. The software arithmetic verifier matched the same recording both from the start and after reopening its checkpoint cache. |
+| Replay controls | The viewer test paused, stepped in both directions, skipped five seconds, rewound and measured the sky at the original playhead. Relative mouse input crossed the dead zone and entered orbit. Returning to the same target restored the original cropped scene with zero mean pixel error. The test also exercised free flight, clickable buttons and scrub preview. |
+| Progression | The two-team Survival scenario checked three out-of-order waves, a shared reward hand, the exact cost of three heals and refusal of duplicate purchases. The shop checks also exercised partial healing, a downed host, right-click drops, resale and race changes while carrying a spear. |
+| Profiles | A mod with two valid item skins and four incompatible alternatives exercised catalog publication, spawning an item without an XML declaration, completing a sale, restoring ownership after a cold load and scrolling both shop columns independently. The profile and playback tests ran together 100 times with 16 test threads. |
+| Multiplayer | Private loopback sessions exercised authority, migration, rollback, saves, local profiles, shared editing, level handoff, mod state, CTF, Deathmatch and Survival. Two replay lobbies exercised host-only and delegated control with four local seats in total. |
+| Networking | The packet comparison matched 10,395 bytes of constructor, serialization and dispatch output. The policy test matched all 64 message types and delivery options. A reliable-stream burst test delivered 8,192 small messages in order. |
+| Mixed arithmetic | A hardware host and software verifier guest ran Infection with two bots, mod inputs and jitter. The peers wrote identical 2,160-tick command histories and agreed on 19 heartbeats. The host save and offline replay matched. |
+| Data | Native comparisons included 372 navigation archives with 133,218 tiles, 126 texture chains with 3,976,656 decoded bytes and 128 terrain meshes. |
+| Physics | The standalone matrix covered 10,678,504 integer-arithmetic comparisons, 46,660,306 scheduling and code generation comparisons and a second C++ compiler. |
+
+The Survival check uses a new recording of about 18 minutes 31 seconds on Red Hills with one invincible player, three bots and seed 157. It exercises the current recording format. The original reported recording is unavailable, so these checks cannot identify its first divergent tick or certify that file.
+
+On the second seek, both builds restored tick 129,600 and advanced 190 ticks to the requested view. Verification then continued to the end of the recording. The software verifier took 2,447 seconds for the cold run and 120 seconds for the cached run including the remaining gameplay. These are end-to-end verification times. Interactive playback only needs to reach the requested view.
+
+The Overdone regression suite passed 161 unit tests. In a two-client test with 249 ms measured round-trip time, the host and guest positions for a running player differed by a median of 1.52 m. The separate stationary camera check measured a maximum jump of 0 m. The moving pose tests checked that intervening display samples advance without consuming simulation history and that a camera tracking a runner at the same speed sees zero relative motion.
+
+Loading Red Hills in the Overdone navigation test took 15.81 seconds on a cold load and 3.23 seconds on a repeat load. The game regenerated a deliberately truncated cache and reproduced the original tile data. The timings include loading other assets. Lichenthrope's serial and parallel navigation jobs produced byte-identical data, and the replay check detected a deliberately changed polygon.
+
+## Menu audio and window opacity
+
+The release client played the menu for one minute at 3840 × 2024 with a private 48 kHz PipeWire sink and a 1,024-frame server quantum. The capture matched the playback rate of the installed menu track within 0.01% with no underruns. A separate 44.1 kHz Vulkan run also had no underruns. Changing the server quantum to 4,096 during playback triggered buffer growth. After the interruption the recording tracked the song at normal speed.
+
+Four fresh loads of Lugaru’s Raider Camp generated navigation from scratch. One reported an underrun during generation. The three repeat loads reported none. In live play, simulation time at normal speed tracked elapsed time to within a tick.
+
+To check opacity, freeze the client on a stable menu frame in an isolated desktop. Switch the wallpaper between magenta and green and compare the game rectangle in two compositor screenshots. An in-game screenshot misses desktop blending. On a 960 × 540 OpenGL window under XWayland, changing the wallpaper affected 1,334 pixels in the old menu and zero in the opaque window.
+
+## Graphics and performance
+
+On an RTX 4070 with driver 620.73.04, the GPU tests exercised the built-in filter, GPU NRD, FSR 3.1.4, DLSS Super Resolution, DLSS Ray Reconstruction, probe updates, timers and resizing. The two renderer comparison scenes each ran for 760 ticks. The NRD case issued 24 compute dispatches. The probe test used 26 samples, 90 tetrahedra and a 75 × 38 × 51 grid.
+
+The local opt-in test used [DLSS SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16). Ray Reconstruction produced two synchronization diagnostics in each enabled test, at native resolution and at Quality. Validation identified a write-after-write hazard on an internal `nv.ngx.dlssd.resource` clear inside a single evaluation. [The Vulkan callback](game/src/graphics/vulkan/vk_backend/validation.rs) reports these separately. No application-side validation errors were observed in this run. The normal release omits the DLSS SDK and its libraries.
+
+On the same machine, a paused 960 × 540 Slaver Landing scene with the Vulkan shader cache warm measured about 0.184 ms of CPU time preparing lights and decals before the new view tables and 0.049 ms afterwards. Reported frame time fell from about 1.17 ms to 1.01 ms. This compares two Lichenthrope revisions in one scene. It does not predict the gain in an active match.
+
+### Comparing the release clients
+
+These are mean wall-clock milliseconds per rendered frame on the same RTX 4070. Lower is faster. Each client ran first once and second once. Both used a fixed camera, Vulkan at 1920 × 1080, three workers, frame timers and their normal replay behavior. VSync, the frame cap, Vulkan validation and ray tracing were off. Each pass sampled six 1.1-second windows for each campaign scene and ten for Deathmatch after warm-up. The test rejected any paused view in which game time advanced and checked that the live simulation kept up with wall time.
+
+| Scene | Simulation | Overdone | Lichenthrope | Change in frame time |
+| --- | --- | ---: | ---: | ---: |
+| Slaver Landing | Paused | 1.102 ms | 1.017 ms | −7.7% |
+| Slaver Landing | Running | 1.688 ms | 1.617 ms | −4.2% |
+| Lugaru Raider Camp | Paused | 0.642 ms | 0.546 ms | −15.1% |
+| Lugaru Raider Camp | Running | 0.668 ms | 0.569 ms | −14.9% |
+| Magma Arena, 11 bots | Paused | 1.511 ms | 1.433 ms | −5.2% |
+| Magma Arena, 11 bots | Running | 1.702 ms | 1.607 ms | −5.5% |
+
+The arena test started local free-for-all Deathmatch from Play. It waited for all twelve seats to enter the round before taking a fixed overhead view. The idle human had invincibility enabled to avoid triggering the slow-motion death camera. Overdone averaged 1.698 and 1.705 ms per frame with two and four kills. Lichenthrope averaged 1.660 and 1.555 ms with four and two kills. These were independent fights with different visibility and animation loads. Online play and split screen may give different results.
+
+For the running Slaver Landing scene, CPU time in `PrepareLightsAndDecals` averaged 0.208 ms on Overdone and 0.049 ms on Lichenthrope. For Raider Camp the measurements were 0.096 ms and 0.006 ms. These timings cover a section of the draw path. Some work now runs earlier in the Bevy render schedule. Use whole-frame measurements for comparing the clients.
+
+## Earlier reference runs
+
+These results were recorded on an earlier port based on Overdone `40ed9c665dff`. They document coverage that has not all been repeated with the new platform and rendering code.
+
+| Area | Earlier results |
+| --- | --- |
+| Combat | All 736 sampled health and damage attribution fields matched. Movement matched over 480 airborne samples including flips, steering, release and chained rolls. |
+| Ragdoll | One 576-tick recording passed with the Rust solver and the original Bullet solver. Full traces matched byte for byte through flight, contact and recovery. Restores at ticks 144, 192, 288 and 480 also passed. |
+| Campaign | Recorded, replayed, sought and checked prediction recovery on 29 Overgrowth, 47 Therium, 21 Lugaru and 10 Drika maps. These are automated map scenarios. They do not play every story path to completion. |
+| Modes | All nine PvP modes passed 1,650-tick replays and seeks from tick 1,440. Arena passed 2,320 ticks. A separate Survival replay matched 24,000 ticks. |
+| Multiplayer | Four isolated processes ran a Capture the Flag game with 12 local player seats and two bots. The three guests made 671 corrections in total. All four wrote identical 1,800-tick histories. A separate saved game accepted a guest without a local recording. |
+| Desync handling | Both peers detected an injected mismatch at tick 119 under each policy. The log and warning modes continued. The crash policy stopped the run. Previous recordings survived all three cases. |
+
+## Where comparisons differ
+
+The live drop test starts the original game and port independently through the editor. One run measured 9.1 mm maximum separation in flight and 51.3 cm during landing. The two native controls differed by 9.7 mm and 13.7 cm respectively. The skeletons already differed slightly at handoff. The controlled solver test removes that source of variation by giving both solvers the same recorded start. It isolates the solver and leaves the rest of Lichenthrope running.
+
+Across 687 animation clips and 709,676 transforms, the pinned math path differed from native math on 200 fields. The largest absolute difference was 1.19209 × 10⁻⁷. The native math control matched exactly.
+
+A Survival shop automation once timed out waiting for equipment. Repeated runs passed, including a fresh restore. Its cause is unconfirmed. The old Arena save fixture needs explicit shared XP to represent a version-one shared wallet. The guest-operated Arena shop fixture needs individual XP. The old scaling fixture assumes a previous curve. Use the current test arguments in [the test table](PORT.md#verification-on-linux).
+
+## Repeating the checks
+
+Run `cargo test --release --locked --workspace` in a detached source export. The Python scenarios and reference code below are part of the development checkout.
+
+Start with the [release build](../README.md#build-and-play-on-linux). The full comparison suite needs a matching Overdone source checkout with its test tools, the original game assets and a display. The detached source export omits Python, C++ and the native SDK fixtures. Run comparisons from the development checkout. Set `OVERDONE_SOURCE` if its sibling checkout has a different name. Use a private loopback namespace so tests cannot contact a real lobby.
+
+```sh
+cargo run --locked -p lichenthrope-stage -- --languages
+python3 -B overgrowth/port_inventory.py --languages
+unshare -Urn -- bash -ec '
+  ip link set lo up
+  cargo test --locked --release --workspace
+  cargo test --locked --release -p lichenthrope-physics --no-default-features
+  python3 -B overgrowth/tests/messages_check.py
+  python3 -B overgrowth/frame_comparison.py
+  python3 -B overgrowth/frame_comparison.py --scene raider_camp
+  python3 -B overgrowth/frame_comparison.py --deathmatch 11 --windows 10
+  python3 -B overgrowth/network.py
+  python3 -B overgrowth/match_replay.py --endurance
+  python3 -B overgrowth/impact_replay.py
+  python3 -B overgrowth/tests/solver_check.py
+  python3 -B overgrowth/command_link.py --match infection --ticks 2160 --seats 1 1 --bots 2 --delay 5 --prediction 0 8 --mod-input --save --jitter --rollback-check 403:8:219
+'
+```
+
+The solver test builds a temporary executable and verifies that the original solver handled both an airborne skeleton and active contact points. It does not replace the game binary. The [arithmetic comparison](verification/README.md) explains how to compare a recording against an integer implementation of simulation arithmetic.
+
+To compare arithmetic implementations, add `--guest-client target/Lichenthrope/lichenthrope-software --watchdog 4` to the Command Link test after staging the verifier. The guest runs much more slowly and needs a longer wall-clock allowance. To include the optional sound and installed-data tests, set `LICH_TEST_GAME` to the Steam game directory, set `OVERGROWTH_DATA` to its Data subdirectory, supply a working ALSA device, set `LICH_TEST_AUDIO=1` and append `-- --include-ignored` to the workspace test command.
+
+For wider coverage, run `python3 -B overgrowth/campaign_matrix.py --story overgrowth` inside the namespace and repeat with `therium`, `lugaru` and `drika`. Run `python3 -B overgrowth/match_replay.py` for the PvP and AI scenarios. Keep an eye on free space when retaining maps, diagnostic traces and test profiles.

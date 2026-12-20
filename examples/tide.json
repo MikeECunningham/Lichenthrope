@@ -1,0 +1,19 @@
+{
+  "rules": {
+    "jump": 115,
+    "gravity": 90,
+    "progression": true,
+    "scaling": true,
+    "mods": {
+      "second-wind": {
+        "version": 1,
+        "hooks": [
+          { "event": { "Every": 600 }, "effect": { "Mend": 75 } },
+          { "event": "Kill", "effect": { "Haste": 3 } },
+          { "event": "Battery", "team": 1, "effect": { "Armor": 5 } }
+        ]
+      }
+    }
+  },
+  "options": { "rounds": 3 }
+}

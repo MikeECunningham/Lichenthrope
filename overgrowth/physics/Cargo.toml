@@ -1,0 +1,20 @@
+[package]
+name = "lichenthrope-physics"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0 AND Zlib"
+
+[lib]
+path = "lib.rs"
+
+[features]
+default = ["game"]
+game = []
+
+[dependencies]
+lichenthrope-storage = { path = "../storage" }
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_bullet_reference)', 'cfg(lich_solver_control)'] }

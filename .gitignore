@@ -1,0 +1,17 @@
+/target/
+/.vscode/
+/.idea/
+.env
+.env.*
+*.ltln
+*.lct
+*.lct.*
+*.pyc
+*.log
+*.ltln.setup.json
+lichenthrope.profiles.json
+*.ltln.preview.png
+
+__pycache__/
+/sdk/overdone/
+/dist/

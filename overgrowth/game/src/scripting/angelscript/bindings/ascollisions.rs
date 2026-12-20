@@ -1,0 +1,54 @@
+pub(super) use crate::physics::bulletcollision::query::slide::destroy as drop_contact_slide_callback;
+pub(super) use crate::physics::bulletcollision::query::slide::init as init_contact_slide_callback;
+pub(super) use crate::physics::bulletcollision::query::contacts::destroy as drop_contact_info_callback;
+pub(super) use crate::physics::bulletcollision::query::contacts::init as init_contact_info_callback;
+pub(super) use crate::physics::bulletcollision::query::sweep::destroy as drop_swept_slide_callback;
+pub(super) use crate::physics::bulletcollision::query::sweep::init as init_swept_slide_callback;
+pub(super) use crate::physics::bulletcollision::query::rays::destroy as drop_simple_ray_result_callback_info;
+pub(super) use crate::physics::bulletcollision::query::rays::init as init_simple_ray_result_callback_info;
+pub(super) const init_sphere_collision: unsafe extern "C" fn(Ptr) = crate::view::construct::cleared::<56>;
+pub(super) use crate::scripting::angelscript::registration::object_type as as_context_register_object_type;
+pub(super) use crate::scripting::angelscript::registration::object_property as as_context_register_object_property;
+// Imports for Scripting/angelscript/ascollisions. Keep the C ABI signatures in sync with the storage bindings.
+use crate::Ptr;
+
+pub(super) use crate::physics::bulletworld::bullet_world_get_sphere_collisions as bullet_world_get_sphere_collisions;
+pub(super) use crate::scripting::angelscript::ascollisions::sphere_collision_set_from_callback_2 as sphere_collision_set_from_callback;
+pub(super) use crate::physics::bulletworld::bullet_world_get_scaled_sphere_collisions as bullet_world_get_scaled_sphere_collisions;
+pub(super) use crate::scripting::angelscript::ascollisions::sphere_collision_set_from_callback_3 as sphere_collision_set_from_callback_2;
+pub(super) use crate::physics::bulletworld::bullet_world_get_cylinder_collisions as bullet_world_get_cylinder_collisions;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_swept_sphere_collision as as_collisions_get_swept_sphere_collision;
+pub(super) use crate::physics::bulletworld::bullet_world_get_swept_sphere_collisions as bullet_world_get_swept_sphere_collisions;
+pub(super) use crate::scripting::angelscript::ascollisions::sphere_collision_set_from_callback_5 as sphere_collision_set_from_callback_3;
+pub(super) use crate::physics::bulletworld::bullet_world_get_swept_box_collisions as bullet_world_get_swept_box_collisions;
+pub(super) use crate::physics::bulletworld::bullet_world_get_swept_cylinder_collisions as bullet_world_get_swept_cylinder_collisions;
+pub(super) use crate::physics::bulletworld::bullet_world_check_ray_collision_info as bullet_world_check_ray_collision_info;
+pub(super) use crate::scripting::angelscript::ascollisions::sphere_collision_set_from_callback_4 as sphere_collision_set_from_callback_5;
+pub(super) use crate::scripting::angelscript::ascontext::as_context_register_enum as as_context_register_enum;
+pub(super) use crate::scripting::angelscript::ascontext::as_context_register_enum_value as as_context_register_enum_value;
+pub(super) use crate::scripting::angelscript::ascontext::as_context_docs_close_brace as as_context_docs_close_brace;
+pub(super) use crate::scripting::angelscript::ascontext::as_context_register_object_property as as_context_register_object_property_2;
+pub(super) use crate::scripting::angelscript::ascontext::as_context_register_global_property as as_context_register_global_property;
+pub(super) use crate::main::scenegraph::scene_graph_get_swept_sphere_collision_characters as scene_graph_get_swept_sphere_collision_characters;
+pub(super) use crate::main::scenegraph::scene_graph_check_ray_collision_characters as scene_graph_check_ray_collision_characters;
+
+pub(super) use crate::runtime::magnitude as std_fabs;
+pub(super) use crate::scripting::angelscript::ascollisions::line_line_intersect as line_line_intersect;
+pub(super) use crate::physics::bulletworld::bullet_world_apply_sphere_slide as bullet_world_apply_sphere_slide;
+pub(super) use crate::physics::bulletworld::bullet_world_apply_scaled_sphere_slide as bullet_world_apply_scaled_sphere_slide;
+pub(super) use crate::physics::bulletworld::bullet_world_check_capsule_collision_slide as bullet_world_check_capsule_collision_slide;
+pub(super) use crate::objects::object::id as object_get_id;
+pub(super) use crate::view::owners::clear as vector_clear;
+
+pub(super) use crate::calls::bullet_world_check_ray_collision_with_point as bullet_world_check_ray_collision;
+pub(super) const mix: unsafe fn(Ptr, Ptr, Ptr, f32) = crate::math::values::mix_vector::<3>;
+pub(super) use crate::physics::body::array_len as bt_aligned_object_array_size;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_sliding_sphere_collision as as_collisions_get_sliding_sphere_collision;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_scaled_sphere_collision as as_collisions_get_scaled_sphere_collision_2;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_sliding_scaled_sphere_collision as as_collisions_get_sliding_scaled_sphere_collision;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_cylinder_collision as as_collisions_get_cylinder_collision;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_swept_box_collision as as_collisions_get_swept_box_collision;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_swept_cylinder_collision as as_collisions_get_swept_cylinder_collision;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_obj_ray_collision as as_collisions_get_obj_ray_collision;
+pub(super) use crate::scripting::angelscript::ascollisions::as_collisions_get_objects_in_sphere as as_collisions_get_objects_in_sphere;
+pub(super) use crate::calls::copied::as_collisions_get_scaled_sphere_collision_default as as_collisions_get_scaled_sphere_collision;

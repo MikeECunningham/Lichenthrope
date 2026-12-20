@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Exact script fragments include whitespace from the matching Overdone sources.
+overgrowth/src/scripts/groups.rs whitespace=-trailing-space

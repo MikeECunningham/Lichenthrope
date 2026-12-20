@@ -1,0 +1,412 @@
+//! Fixed-step group placement. The draw pass must not decide when a parent
+//! moves a collider or a level-script trigger. Visit roots in scene-ID order,
+//! and then each group's children in the order authored by the level.
+use super::*;
+use crate::objects::{envobject, group};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+const PREFAB: u32 = 43;
+const PARENT: usize = 240;
+static MOVED: AtomicBool = AtomicBool::new(false);
+
+mod mounts;
+pub(crate) use controlled as fixed_fitting;
+pub(crate) use controlled as fixed_mounts;
+pub(crate) use controlled as fixed_updates;
+pub(crate) use controlled as fixed_hotspots;
+pub(super) use controlled as separate_lights;
+pub(crate) use mounts::{Drawing, preview};
+
+pub(crate) use crate::timeline::active as controlled;
+pub fn changed() {
+    MOVED.store(true, Ordering::Release);
+}
+unsafe fn is_group(obj: Ptr) -> bool {
+    !obj.is_null() && matches!(unsafe { ffi::object_get_type(obj) }, GROUP | PREFAB)
+}
+pub(crate) unsafe fn settle(scene: Ptr) {
+    if scene.is_null() || !controlled() {
+        return;
+    }
+    if fixed_mounts() {
+        unsafe { mounts::update(scene) };
+    }
+    if !MOVED.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    unsafe {
+        let all = view::elements::<8>(scene.add(SCENE_GRAPH_OBJECTS));
+        let mut roots = Vec::new();
+        for i in 0..all.len() {
+            let object = all.get(i).cast::<Ptr>().read();
+            if is_group(object) && !is_group(object.add(PARENT).cast::<Ptr>().read()) {
+                roots.push((ffi::object_get_id(object), object));
+            }
+        }
+        roots.sort_by_key(|&(id, _)| id);
+        let mut stack = Vec::new();
+        for (_, root) in roots {
+            stack.push(root);
+            while let Some(node) = stack.pop() {
+                group::resolve_placement(node);
+                let children = view::elements::<48>(node.add(648));
+                for j in (0..children.len()).rev() {
+                    let child = children.get(j).cast::<Ptr>().read();
+                    if is_group(child) {
+                        stack.push(child);
+                    }
+                }
+            }
+        }
+    }
+}
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+// Earlier recordings only observed groups, triggers and dynamically
+// spawned scenery. Index every authored prop as well, even when a movie
+// is opened in a scene that has already been loaded.
+type Index = BTreeMap<(usize, i32), bool>;
+static TRACKED: Mutex<Index> = Mutex::new(BTreeMap::new());
+fn index() -> std::sync::MutexGuard<'static, Index> {
+    TRACKED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// The ID registry expires on unlink. Keeping only IDs also makes a cached
+// checkpoint independent of allocation addresses and scene traversal order.
+pub(super) unsafe fn link(graph: Ptr, object: Ptr, spawned: bool) {
+    unsafe {
+        let id = ffi::object_get_id(object);
+        let kind = ffi::object_get_type(object);
+        let group = matches!(kind, GROUP | PREFAB);
+        if group {
+            changed();
+        }
+        if (0..effects::FIRST).contains(&id)
+            && (group || kind == HOTSPOT_OBJECT || kind == ENV_OBJECT)
+        {
+            index().insert((graph.addr(), id), spawned || kind != ENV_OBJECT);
+        }
+    }
+}
+pub(super) fn forget(graph: Ptr, id: i32) {
+    index().remove(&(graph.addr(), id));
+}
+pub(super) fn clear(graph: Ptr) {
+    index().retain(|&(scene, _), _| scene != graph.addr());
+}
+
+#[derive(Serialize, Deserialize, Clone, Eq, PartialEq, Debug)]
+struct Local {
+    id: i32,
+    // relative translation, quaternion and scale, with no object pointer
+    value: [u32; 10],
+}
+
+#[derive(Serialize, Deserialize, Clone, Eq, PartialEq, Debug)]
+struct Placement {
+    kind: u32,
+    enabled: bool,
+    colliding: bool,
+    motion: Option<envobject::plants::Motion>,
+    world: [u32; 10],
+    children: Vec<Local>,
+    update_children: bool,
+    update_parent: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Eq, PartialEq, Default, Debug)]
+pub(super) struct Layout(BTreeMap<i32, Placement>);
+
+pub(crate) unsafe fn object(scene: Ptr, id: i32) -> Ptr {
+    unsafe { get_id_to_object_map_value(scene.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), id) }
+}
+
+// The same ordered walk feeds the persistent visitor and the per-tick
+// checksum. The latter writes directly into the Bevy observation buffer,
+// without allocating a map and a Vec for every group on every frame.
+#[derive(Clone, Copy)]
+struct Node {
+    id: i32,
+    object: Ptr,
+    kind: u32,
+}
+
+thread_local! {
+    static NODES: std::cell::Cell<Vec<Node>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+impl Node {
+    unsafe fn children(self) -> impl Iterator<Item = (Ptr, Local)> {
+        let rows = if matches!(self.kind, GROUP | PREFAB) {
+            Some(unsafe { view::elements::<48>(self.object.add(648)) })
+        } else {
+            None
+        };
+        rows.into_iter().flat_map(|v| {
+            (0..v.len()).filter_map(move |i| unsafe {
+                let row = v.get(i);
+                let child = row.cast::<Ptr>().read();
+                if child.is_null() {
+                    return None;
+                }
+                Some((
+                    child,
+                    Local {
+                        id: ffi::object_get_id(child),
+                        value: row.add(8).cast::<[u32; 10]>().read(),
+                    },
+                ))
+            })
+        })
+    }
+
+    unsafe fn collider(self) -> Ptr {
+        if self.kind == ENV_OBJECT {
+            unsafe {
+                self.object
+                    .add(envobject::ENV_OBJECT_BULLET_OBJECT)
+                    .cast::<Ptr>()
+                    .read()
+            }
+        } else {
+            std::ptr::null_mut()
+        }
+    }
+
+    unsafe fn placement(self) -> Placement {
+        unsafe {
+            let group = matches!(self.kind, GROUP | PREFAB);
+            Placement {
+                kind: self.kind,
+                colliding: !self.collider().is_null(),
+                motion: if self.kind == ENV_OBJECT {
+                    envobject::plants::Motion::capture(self.object)
+                } else {
+                    None
+                },
+                enabled: self.object.add(OBJECT_ENABLED).cast::<bool>().read(),
+                world: crate::objects::object::placement(self.object),
+                children: Vec::new(),
+                update_children: group && self.object.add(672).cast::<bool>().read(),
+                update_parent: group && self.object.add(673).cast::<bool>().read(),
+            }
+        }
+    }
+}
+
+unsafe fn visit(scene: Ptr, include_scenery: bool, mut read: impl FnMut(Node)) {
+    if !controlled() {
+        return;
+    }
+    let mut nodes = NODES.take();
+    unsafe {
+        for (&(_, id), &legacy) in index().range((scene.addr(), 0)..=(scene.addr(), effects::FIRST))
+        {
+            if !include_scenery && !legacy {
+                continue;
+            }
+            let root = object(scene, id);
+            if root.is_null() {
+                continue;
+            }
+            let node = Node {
+                id,
+                object: root,
+                kind: ffi::object_get_type(root),
+            };
+            nodes.push(node);
+            // Nested groups have their own entries. Dedicated visitors
+            // already account for characters, their rigs, and loose items.
+            for (child, local) in node.children() {
+                let kind = ffi::object_get_type(child);
+                if !matches!(kind, GROUP | PREFAB | ITEM_OBJECT | MOVEMENT_OBJECT) {
+                    nodes.push(Node {
+                        id: local.id,
+                        object: child,
+                        kind,
+                    });
+                }
+            }
+        }
+    }
+    nodes.sort_unstable_by_key(|n| n.id);
+    nodes.dedup_by_key(|n| n.id);
+    for &n in &nodes {
+        read(n);
+    }
+    nodes.clear();
+    NODES.set(nodes);
+}
+
+pub(crate) unsafe fn observe(scene: Ptr, out: &mut Vec<u32>) {
+    out.clear();
+    if !controlled() {
+        return;
+    }
+    out.push(0);
+    unsafe {
+        let scenery = controlled();
+        let updates = fixed_updates();
+        visit(scene, scenery, |node| {
+            let p = node.placement();
+            out[0] += 1;
+            out.extend([
+                node.id as u32,
+                p.kind,
+                (p.enabled as u32) | (u32::from(scenery && p.colliding) << 1),
+                p.update_children as u32,
+                p.update_parent as u32,
+            ]);
+            let count = out.len();
+            out.push(0);
+            out.extend(p.world);
+            if updates && p.kind == ENV_OBJECT {
+                out.push(u32::from(p.motion.is_some()));
+                if let Some(motion) = p.motion {
+                    out.extend(motion.words());
+                }
+            }
+            for (_, child) in node.children() {
+                out[count] += 1;
+                out.push(child.id as u32);
+                out.extend(child.value);
+            }
+        });
+    }
+}
+
+/// Sorted identities of the environment bodies, which can leave and
+/// re-enter the world as a script toggles an authored object.
+///
+/// # Safety
+/// Scene and Bullet ownership must be stable for the whole checkpoint.
+pub unsafe fn scenery_colliders(graph: *mut std::ffi::c_void) -> Vec<(u32, *mut std::ffi::c_void)> {
+    let mut result = Vec::new();
+    unsafe {
+        visit(graph.cast(), true, |node| {
+            let shape = node.collider();
+            if !shape.is_null() {
+                result.push((node.id as u32, shape.cast()));
+            }
+        });
+    }
+    result
+}
+
+impl Layout {
+    pub(super) unsafe fn capture(scene: Ptr) -> Self {
+        let mut result = Self::default();
+        unsafe {
+            visit(scene, true, |node| {
+                let mut p = node.placement();
+                p.children.extend(node.children().map(|(_, c)| c));
+                result.0.insert(node.id, p);
+            });
+        }
+        result
+    }
+
+    pub(super) unsafe fn restore(&self, scene: Ptr) -> Result<(), &'static str> {
+        if !controlled() {
+            return Ok(());
+        }
+        let current = unsafe { Self::capture(scene) };
+        if *self == current {
+            return Ok(());
+        }
+        if self.0.len() != current.0.len() {
+            return Err("scene placement count changed");
+        }
+        for (&id, want) in &self.0 {
+            let actual = current.0.get(&id).ok_or("missing scene placement")?;
+            if actual.kind != want.kind
+                || actual.motion.is_some() != want.motion.is_some()
+                || actual
+                    .children
+                    .iter()
+                    .map(|p| p.id)
+                    .ne(want.children.iter().map(|p| p.id))
+            {
+                return Err("scene placement hierarchy changed");
+            }
+            if !want
+                .world
+                .iter()
+                .chain(want.children.iter().flat_map(|child| &child.value))
+                .all(|&v| f32::from_bits(v).is_finite())
+            {
+                return Err("invalid scene transform");
+            }
+        }
+        unsafe {
+            // Virtual move notifications update trigger and environment
+            // collision shapes. Apply all of them before resetting group
+            // flags, since moving a child can invalidate its parent.
+            for (&id, want) in &self.0 {
+                let obj = object(scene, id);
+                if obj.is_null() {
+                    return Err("retired scene placement");
+                }
+                if want.enabled != current.0[&id].enabled {
+                    // Group::SetEnabled fans out to all descendants. Each
+                    // has a separately saved state and may override its parent.
+                    if matches!(want.kind, GROUP | PREFAB) {
+                        obj.add(OBJECT_ENABLED).cast::<bool>().write(want.enabled);
+                    } else {
+                        group::enable_placement(obj, want.enabled);
+                    }
+                }
+                if want.world != current.0[&id].world {
+                    crate::objects::object::restore_placement(obj, want.world);
+                }
+                // Collision may also be toggled without hiding the object.
+                if want.kind == ENV_OBJECT {
+                    let node = Node {
+                        id,
+                        object: obj,
+                        kind: want.kind,
+                    };
+                    if want.motion != current.0[&id].motion
+                        && let Some(motion) = &want.motion
+                    {
+                        motion.restore(obj)?;
+                    }
+                    if node.collider().is_null() == want.colliding {
+                        envobject::env_object_set_collision_enabled(obj, want.colliding);
+                        if node.collider().is_null() == want.colliding {
+                            return Err("could not restore scenery collision");
+                        }
+                    }
+                }
+            }
+            for (&id, want) in &self.0 {
+                if !matches!(want.kind, GROUP | PREFAB) {
+                    continue;
+                }
+                let obj = object(scene, id);
+                if obj.is_null() {
+                    return Err("retired scene group");
+                }
+                let list = view::elements::<48>(obj.add(648));
+                if list.len() != want.children.len() as u64 {
+                    return Err("group child count changed");
+                }
+                for (i, local) in want.children.iter().enumerate() {
+                    list.get(i as u64)
+                        .add(8)
+                        .cast::<[u32; 10]>()
+                        .write(local.value);
+                }
+                obj.add(672).cast::<bool>().write(want.update_children);
+                obj.add(673).cast::<bool>().write(want.update_parent);
+                if want.update_children || want.update_parent {
+                    changed();
+                }
+            }
+        }
+        Ok(())
+    }
+}

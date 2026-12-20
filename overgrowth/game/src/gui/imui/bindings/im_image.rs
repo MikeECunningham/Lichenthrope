@@ -1,0 +1,43 @@
+pub(super) use crate::dispatch::values::element_type as im_image_get_element_type_name;
+pub(super) use crate::dispatch::values::tint as im_element_set_color;
+pub(super) use crate::dispatch::values::resize as im_element_set_size;
+// Imports for GUI/IMUI/im_image. Keep the C ABI signatures in sync with the storage bindings.
+
+pub(super) use crate::gui::imui::im_support::im_reference_count_tracker_add_ref_count_object as im_reference_count_tracker_add_ref_count_object;
+pub(super) use crate::gui::imui::im_image::im_image_set_image_file as im_image_set_image_file;
+pub(super) use crate::gui::imui::im_image::im_image_set_image_file_abs as im_image_set_image_file_abs;
+pub(super) use crate::gui::imui::im_support::im_display_error as im_display_error;
+pub(super) use crate::gui::imui::imui::imui_image_get_texture_width as imui_image_get_texture_width;
+pub(super) use crate::gui::imui::imui::imui_image_get_texture_height as imui_image_get_texture_height;
+pub(super) use crate::gui::imui::im_support::screen_metrics_get_screen_width as screen_metrics_get_screen_width;
+pub(super) use crate::gui::imui::im_support::screen_metrics_get_screen_height as screen_metrics_get_screen_height;
+pub(super) use crate::gui::imui::imui::imui_renderable_set_rotation as imui_renderable_set_rotation;
+pub(super) use crate::gui::imui::imui::imui_context_queue_image as imui_context_queue_image;
+pub(super) use crate::gui::imui::im_support::im_reference_count_tracker_remove_ref_count_object as im_reference_count_tracker_remove_ref_count_object;
+
+pub(super) use crate::text::destroy as drop_basic_string;
+pub(super) use crate::text::assign as basic_string_assign;
+pub(super) use crate::text::from_c as init_basic_string;
+pub(super) use crate::text::equal_c as std_equal;
+pub(super) use crate::sdk::std_add_v2 as std_add;
+pub(super) use crate::text::replace as basic_string_assign_2;
+pub(super) use crate::text::copy as init_basic_string_2;
+pub(super) use crate::text::different_c as std_different;
+pub(super) use crate::math::values::add2 as vec2_add;
+pub(super) use crate::globals::global_i_mref_count_tracker;
+pub(super) use crate::globals::global_screen_metrics;
+pub(super) use crate::globals::global_undefinedsize;
+pub(super) use crate::services::graphics_instance;
+pub(super) use crate::gui::imui::im_element::im_element_clense;
+pub(super) use crate::gui::imui::imui::imui_image_set_render_size as imui_image_set_render_size;
+pub(super) use crate::gui::imui::imui::imui_renderable_set_position as imui_renderable_set_position;
+pub(super) use crate::gui::imui::imui::imui_renderable_set_color as imui_renderable_set_color;
+pub(super) use crate::gui::imui::imui::imui_image_set_render_offset as imui_image_set_render_offset;
+pub(super) use crate::gui::imui::imui::imui_renderable_set_clipping as imui_renderable_set_clipping;
+pub(super) use crate::gui::imui::im_element::im_element_render as im_element_render;
+pub(super) use crate::gui::imui::im_element::im_element_update as im_element_update;
+pub(super) use crate::gui::imui::im_support::screen_metrics_gui_to_screen as screen_metrics_gui_to_screen;
+pub(super) use crate::dispatch::widget::im_element_get_size_x as im_element_get_size_x;
+pub(super) use crate::dispatch::widget::im_element_get_size_y as im_element_get_size_y;
+pub(super) use crate::dispatch::widget::im_element_get_z_ordering as im_element_get_z_ordering;
+pub(super) use crate::calls::owned::imui_image_load_image as imui_image_load_image;

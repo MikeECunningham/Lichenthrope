@@ -1,0 +1,156 @@
+// Imports for Internal/filesystem. Keep the C ABI signatures in sync with the storage bindings.
+use crate::Ptr;
+
+pub(super) use crate::internal::filesystem::find_file_paths as find_file_paths;
+pub(super) use crate::internal::checksum::checksum as checksum;
+pub(super) use crate::compat::fileio::my_fopen as my_fopen;
+pub(super) use crate::memory::allocation::og_malloc as og_malloc;
+pub(super) use crate::memory::allocation::og_free as og_free;
+pub(super) use crate::compat::unix::unix_compat::case_correct_2 as case_correct;
+pub(super) use crate::internal::filesystem::check_file_access as check_file_access;
+pub(super) use crate::internal::modloading::mod_loading_instance as mod_loading_instance;
+pub(super) use crate::internal::filesystem::file_exists_3 as file_exists;
+pub(super) use crate::compat::unix::unix_compat::is_file as is_file;
+pub(super) use crate::internal::filesystem::get_config_path_2 as get_config_path;
+pub(super) use crate::internal::filesystem::get_logfile_path_2 as get_logfile_path;
+pub(super) use crate::internal::filesystem::create_parent_dirs_2 as create_parent_dirs_2;
+pub(super) use crate::compat::unix::unix_compat::check_file_access as check_file_access_2;
+pub(super) use crate::compat::unix::unix_compat::create_parent_dirs as create_parent_dirs_3;
+pub(super) use crate::compat::unix::unix_compat::get_deep_manifest as get_deep_manifest;
+pub(super) use crate::internal::filesystem::deletefile as deletefile;
+pub(super) use crate::compat::linux::linux_compat::os_copyfile as os_copyfile;
+pub(super) use crate::compat::unix::unix_compat::os_movefile as os_movefile;
+pub(super) use crate::compat::unix::unix_compat::os_deletefile as os_deletefile;
+pub(super) use crate::compat::unix::unix_compat::os_createfile as os_createfile;
+pub(super) use crate::compat::unix::unix_compat::os_fileexists as os_fileexists;
+pub(super) use crate::compat::unix::unix_compat::are_same as are_same;
+pub(super) use crate::internal::filesystem::are_same as are_same_2;
+pub(super) use crate::internal::filesystem::generate_manifest as generate_manifest;
+pub(super) use crate::internal::filesystem::is_file as is_file_2;
+pub(super) use crate::internal::filesystem::is_path_sane as is_path_sane;
+pub(super) use crate::internal::filesystem::application_path_separators_2 as application_path_separators_2;
+pub(super) use crate::internal::filesystem::fileexists as fileexists;
+pub(super) use crate::internal::filesystem::movefile as movefile;
+pub(super) use crate::internal::filesystem::copyfile_2 as copyfile;
+
+pub(super) use crate::text::destroy as drop_basic_string;
+pub(super) use crate::text::from_c as init_basic_string;
+pub(super) use crate::sdk::std_add as std_add;
+pub(super) use crate::runtime::length as strlen;
+pub(super) use crate::sdk::drop_vector as drop_vector;
+pub(super) use crate::text::copy as init_basic_string_3;
+pub(super) use crate::text::substring as basic_string_substr;
+pub(super) use crate::text::replace as basic_string_assign;
+pub(super) use crate::sdk::vector_push_back_v4 as vector_push_back_2;
+pub(super) use crate::sdk::std_add_v7 as std_add_2;
+pub(super) use crate::sdk::std_add_v5 as std_add_5;
+pub(super) use crate::text::suffix as basic_string_substr_2;
+pub(super) use crate::text::move_to as init_basic_string_4;
+pub(super) use crate::sdk::drop_basic_stringstream as drop_basic_stringstream;
+pub(super) use crate::sdk::init_basic_stringstream as init_basic_stringstream;
+pub(super) use crate::sdk::std_append as std_append;
+pub(super) use crate::sdk::basic_stringstream_str as basic_stringstream_str;
+pub(super) use crate::sdk::std_add_v3 as std_add_6;
+pub(super) use crate::text::last_of as basic_string_find_last_of;
+pub(super) use crate::text::first_byte as basic_string_find_first_of_2;
+pub(super) use crate::sdk::std_append_v2 as std_append_2;
+pub(super) use crate::sdk::drop_vector_v12 as drop_vector_4;
+pub(super) use crate::text::assign_c as basic_string_assign_2;
+pub(super) use crate::text::find_c as basic_string_find;
+pub(super) use crate::internal::filesystem::assemble_path_3 as assemble_path;
+pub(super) use crate::internal::filesystem::sanitize_path as sanitize_path;
+pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
+pub(super) use crate::internal::filesystem::split_path_file_name_2 as split_path_file_name;
+pub(super) use crate::internal::modloading::mod_loading_get_mods_sid as mod_loading_get_mods_sid;
+pub(super) use crate::internal::filesystem::sanitize_path_2 as sanitize_path_2;
+pub(super) use crate::internal::filesystem::application_path_separators as application_path_separators;
+pub(super) use crate::globals::global_core_game_mod_id;
+pub(super) use crate::globals::global_overgrowth_dds_cache_intro;
+pub(super) use crate::globals::global_write_path;
+pub(super) use crate::internal::path::{
+    full as path_get_full_path,
+    new as init_path,
+    original as path_get_original_path,
+    valid as path_is_valid,
+};
+unsafe extern "C" {
+    #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
+    #[link_name = "fseek"] pub(super) fn fseek(a0: Ptr, a1: i64, a2: i32) -> i32;
+    #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
+    #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
+    #[link_name = "_Z12hasBeginningRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"] pub(super) fn has_beginning(a0: Ptr, a1: Ptr) -> bool;
+    #[link_name = "_Z9hasEndingRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"] pub(super) fn has_ending(a0: Ptr, a1: Ptr) -> bool;
+    #[link_name = "__errno_location"] pub(super) fn errno_location() -> Ptr;
+    #[link_name = "strerror"] pub(super) fn strerror(a0: i32) -> Ptr;
+    #[link_name = "_Z8endswithPKcS0_"] pub(super) fn endswith(a0: Ptr, a1: Ptr) -> bool;
+    #[link_name = "_Z16RemoveFileEndingNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn remove_file_ending(dst: Ptr, name: Ptr) -> Ptr;
+    #[link_name = "_Z8pstrmtchPKcS0_m"] pub(super) fn pstrmtch(a0: Ptr, a1: Ptr, a2: u64) -> bool;
+}
+pub(super) use crate::view::tree::begin as set_begin;
+pub(super) use crate::view::tree::post as rb_tree_const_iterator_next;
+pub(super) use crate::view::tree::end as set_end;
+pub(super) use crate::view::tree::different as std_different;
+pub(super) use crate::view::tree::value as rb_tree_const_iterator_star;
+pub(super) use crate::view::owners::vector as init_vector;
+pub(super) use crate::view::owners::vector as init_vector_5;
+pub(super) use crate::view::owners::tree as init_set;
+pub(super) use crate::view::owners::free as drop_vector_3;
+pub(super) use crate::view::owners::vector as init_vector_4;
+
+crate::view::vector::bind!(crate::view::records::BYTE, init_file_bytes, init_range(object: Ptr, first: Ptr, last: Ptr));
+crate::view::vector::bind!(crate::view::records::WORD, vector_assign, assign(object: Ptr, a0: Ptr) -> Ptr);
+crate::view::vector::bind!(crate::view::records::WORD, vector_push_back_3, push(object: Ptr, a0: Ptr));
+crate::view::vector::bind!(crate::view::records::TEXT_PAIRS, vector_push_back_4, push_move(object: Ptr, a0: Ptr));
+pub(super) use crate::view::tree_ops::sdk_drop_set as drop_set;
+pub(super) use crate::view::tree_ops::sdk_set_insert_v3 as set_insert;
+pub(super) use crate::internal::printing::format_s as format_string;
+pub(super) use crate::internal::printing::format_s as format_string_2;
+pub(super) use crate::internal::printing::format_ss as format_string_3;
+pub(super) use crate::internal::printing::format_ssss as format_string_4;
+pub(super) use crate::internal::printing::format_sss as format_string_5;
+pub(super) use crate::internal::printing::format_ssi as format_string_6;
+pub(super) use crate::view::order_ops::internal_filesystem_std_sort as std_sort;
+pub(super) use crate::calls::filename_lookup as find_file_path;
+pub(super) use crate::calls::find_file_path_3_with_required as find_file_path_3;
+pub(super) use crate::internal::path::assign as path_assign;
+pub(super) use crate::internal::path::requested_string as path_get_original_path_str;
+pub(super) use crate::internal::path::absolute_string as path_get_abs_path_str;
+pub(super) use crate::internal::modloading::mod_loading_get_mod_2 as mod_loading_get_mod;
+pub(super) const drop_pair: unsafe extern "C" fn(Ptr) = crate::view::pair::dispose::<crate::view::pair::Text, crate::view::pair::Text>;
+pub(super) const std_make_pair: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Address, crate::view::pair::Text>;
+pub(super) const drop_pair_2: unsafe extern "C" fn(Ptr) = crate::view::pair::dispose::<Ptr, crate::view::pair::Text>;
+pub(super) use crate::view::pair::promote as init_pair;
+pub(super) const std_make_pair_2: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::TakeText, crate::view::pair::TakeText>;
+pub(super) const init_pair_2: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_3: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_4: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_5: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_6: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_7: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_8: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_9: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_10: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_11: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_12: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_13: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_14: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_15: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_16: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_17: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_18: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_19: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_20: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_21: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_22: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_23: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_24: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_25: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_26: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) const init_pair_27: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Literal, crate::view::pair::Literal>;
+pub(super) use crate::runtime::c_string::copy_terminated as strscpy;
+pub(super) const mod_id_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<4>;
+
+
+
+pub(super) const init_array_mod_id_2: unsafe fn(Ptr) = crate::internal::filesystem::clear_mod_ids::<5>;
+pub(super) use crate::internal::asset_io::modified as get_date_modified_int64;

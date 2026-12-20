@@ -1,0 +1,806 @@
+//! Local timeline library. Playback runs in the ordinary engine, with its
+//! own seed, config overlay and transient campaign save. Closing the level
+//! hands control back to the very same menu stack.
+use super::{Reader, SESSION, Session, resume::Point};
+use crate::host_abi::Text;
+use std::{
+    cell::RefCell,
+    fs,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+struct Film {
+    path: PathBuf,
+    name: String,
+    map: String,
+    modified: SystemTime,
+    ticks: u64,
+    id: [u8; 32],
+    party: Option<Point>,
+}
+impl Film {
+    fn open(path: PathBuf, card: Option<(i32, [u8; 32], u64)>) -> Option<Self> {
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let reader = Reader::open(&path).ok()?;
+        let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+        let name = if let Some((slot, id, ticks)) = card {
+            if reader.id != id || reader.count != ticks {
+                return None;
+            }
+            if slot == 0 {
+                "Autosave".into()
+            } else {
+                format!("Slot {slot}")
+            }
+        } else {
+            let name = path.file_stem()?.to_string_lossy();
+            if let Some(stamp) = name
+                .strip_prefix("Branch ")
+                .and_then(|s| s.parse::<u64>().ok())
+            {
+                let time = (stamp / 1_000_000) as libc::time_t;
+                let mut tz = std::mem::MaybeUninit::<libc::tm>::uninit();
+                if unsafe { libc::localtime_r(&time, tz.as_mut_ptr()) }.is_null() {
+                    label(&name, 28)
+                } else {
+                    let v = unsafe { tz.assume_init() };
+                    format!(
+                        "Branch  {:04}-{:02}-{:02} {:02}:{:02}",
+                        v.tm_year + 1900,
+                        v.tm_mon + 1,
+                        v.tm_mday,
+                        v.tm_hour,
+                        v.tm_min
+                    )
+                }
+            } else {
+                label(&name, 28)
+            }
+        };
+        Some(Self {
+            name,
+            path,
+            modified,
+            map: label(Path::new(&reader.header.level).file_stem()?.to_str()?, 38),
+            ticks: reader.count,
+            id: reader.id,
+            party: Point::for_reader(&reader),
+        })
+    }
+}
+fn label(text: &str, n: usize) -> String {
+    let mut chars = text
+        .chars()
+        .filter(|x| !x.is_control())
+        .map(|c| if c == '_' { ' ' } else { c });
+    let mut result: String = chars.by_ref().take(n).collect();
+    if chars.next().is_some() {
+        result.push_str("...")
+    }
+    result
+}
+fn catalog(root: &Path) -> Vec<Film> {
+    let mut films = vec![];
+    for (slot, path, id, ticks) in crate::session_saves::recordings(root) {
+        if let Some(film) = Film::open(path, Some((slot, id, ticks))) {
+            films.push(film)
+        }
+    }
+    if let Ok(files) = fs::read_dir(root.join("Replays")) {
+        for entry in files.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|ext| ext == "lct")
+                && let Some(film) = Film::open(path, None)
+            {
+                films.push(film);
+            }
+        }
+    }
+    films.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
+    films
+}
+#[derive(Default)]
+struct Library {
+    root: PathBuf,
+    films: Vec<Film>,
+    last_error: String,
+    previous: Option<Session>,
+    recording: bool,
+    continuing: bool,
+    audience: Option<(
+        lichenthrope_game::screening::Setup,
+        crate::profiles::SavedSeats,
+    )>,
+    browse: bool,
+}
+thread_local! {
+    static LOCAL:RefCell<Library>=RefCell::new(Library::default());
+}
+pub(super) fn init(root: PathBuf) {
+    super::tape::recover(&root.join("Replays"));
+    LOCAL.with_borrow_mut(|s| s.root = root)
+}
+pub(super) fn automatic() -> bool {
+    LOCAL.with_borrow(|s| s.recording)
+}
+unsafe extern "C" {
+    fn lich_library_config(save: bool);
+    fn lich_library_ready() -> bool;
+}
+
+pub(super) fn branch_path(root: &Path) -> Result<PathBuf, String> {
+    if root.as_os_str().is_empty() {
+        return Err("No replay directory selected.".into());
+    }
+    let dir = root.join("Replays");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros();
+    let path = dir.join(format!("Branch {stamp}.lct"));
+    if path.exists() {
+        return Err("Choose a new recording name.".into());
+    }
+    Ok(path)
+}
+
+pub(super) fn root() -> PathBuf {
+    LOCAL.with_borrow(|s| s.root.clone())
+}
+pub(super) fn party(index: usize) -> Result<Point, String> {
+    LOCAL
+        .with_borrow(|s| s.films.get(index).and_then(|f| f.party))
+        .ok_or_else(|| "This recording does not contain a multiplayer party.".into())
+}
+pub(super) fn candidates(root: &Path, point: Point) -> Vec<PathBuf> {
+    let mut found: Vec<_> = catalog(root)
+        .into_iter()
+        .filter(|f| f.party.is_some_and(|p| p.possible(point)))
+        .collect();
+    found.sort_by_key(|f| f.ticks);
+    found.into_iter().map(|f| f.path).collect()
+}
+
+pub(super) fn film(at: usize) -> Option<super::watch::Film> {
+    LOCAL.with_borrow(|s| {
+        s.films
+            .get(at)
+            .filter(|f| f.ticks > 1)
+            .map(|f| super::watch::Film {
+                id: f.id,
+                name: f.name.clone(),
+                map: f.map.clone(),
+                ticks: f.ticks,
+            })
+    })
+}
+
+pub(super) fn find_film(id: &[u8; 32], refresh: bool) -> Option<usize> {
+    if refresh {
+        lich_film_count(true);
+    }
+    LOCAL.with_borrow(|s| s.films.iter().position(|f| &f.id == id && f.ticks > 1))
+}
+
+pub(super) fn screen(id: [u8; 32], party: super::watch::Playback) -> Result<String, String> {
+    if !super::active() || super::streaming() {
+        return Err("Finish the current game before watching.".into());
+    }
+    let at = find_film(&id, false).ok_or("Refresh the replay list before starting.")?;
+    LOCAL.with_borrow_mut(|library| {
+        if library.previous.is_some() || library.audience.is_some() {
+            return Err("A replay is already open.".into());
+        }
+        let saved = crate::profiles::suspend_seats();
+        // Only the menu thread can enter or leave the projection session.
+        let setup = match unsafe { lichenthrope_game::screening::Setup::enter() } {
+            Ok(setup) => setup,
+            Err(e) => {
+                saved.restore();
+                return Err(e);
+            }
+        };
+        match library.launch(at, false) {
+            Ok(level) => {
+                super::with(|s| {
+                    if let Some(v) = &mut s.viewer {
+                        v.party = Some(party);
+                    }
+                });
+                lichenthrope_game::spectator::configure(setup.count, setup.devices.clone());
+                library.audience = Some((setup, saved));
+                Ok(level)
+            }
+            Err(e) => {
+                unsafe { setup.restore() };
+                saved.restore();
+                Err(e)
+            }
+        }
+    })
+}
+
+pub(super) fn ready_to_join() -> bool {
+    unsafe { lich_library_ready() }
+}
+
+pub(super) fn connect(ready: super::menu::Ready) -> Result<String, String> {
+    if super::streaming() || !super::active() {
+        return Err("Return to the menu before joining.".into());
+    }
+    LOCAL.with_borrow_mut(|library| {
+        if library.previous.is_some() || library.root.as_os_str().is_empty() {
+            return Err("A game is already running.".into());
+        }
+        let super::menu::Ready {
+            link,
+            header,
+            environment,
+            count,
+            prediction,
+        } = ready;
+        let room = header
+            .entry
+            .as_ref()
+            .and_then(|e| e.room.as_ref())
+            .ok_or("No match roster.")?;
+        let level = header.level.clone();
+        let mut launch = crate::Options {
+            write: Some(library.root.clone().into()),
+            seed: Some(header.seed),
+            level: level.clone().into(),
+            ..Default::default()
+        };
+        if !room.honour {
+            let dir = library.root.join("Replays");
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let last = dir.join("Last linked game.lct");
+            if let Some(restoring) = &link.resume {
+                launch.timeline.replay = Some(restoring.path.clone());
+                launch.timeline.seek = Some(restoring.ticks);
+                launch.timeline.resume = true;
+                launch.timeline.strict = true;
+                launch.seed = None;
+                launch.level.clear();
+            }
+            // The source could be Last linked game itself. Pin completed
+            // sessions before publishing another file over the same name.
+            let mut parent = None;
+            if let Some(old) = Film::open(last.clone(), None) {
+                let path = dir.join(format!(
+                    "Linked - {}.lct",
+                    &blake3::Hash::from_bytes(old.id).to_hex()[..16]
+                ));
+                archive(&last, &path, old.id)
+                    .map_err(|e| format!("Cannot retain the previous party: {e}"))?;
+                if launch.timeline.replay.as_ref() == Some(&last) {
+                    parent = Some(path);
+                }
+            }
+            if let Some(path) = parent {
+                launch.timeline.replay = Some(path);
+            }
+            launch.timeline.record = Some(last);
+            if std::env::var_os("LICH_TRACE_MENUS").is_some() {
+                launch.timeline.trace =
+                    Some(library.root.join(format!("match-{}.trace", header.seed)));
+            }
+        }
+        let mut session = super::build(&mut launch)?.ok_or("Cannot start a match.")?;
+        if let Some(source) = &link.resume
+            && session
+                .reader
+                .as_ref()
+                .is_none_or(|r| r.id != source.source)
+        {
+            return Err("The recording changed during admission. Reopen the library.".into());
+        }
+        session.header = header;
+        session.rollback = super::rollback::Window::new(Some(prediction));
+        session.link = Some(link);
+        unsafe { lich_library_config(true) };
+        if let Err(e) = session.activate(environment, count, true) {
+            super::environment::clear();
+            unsafe { lich_library_config(false) };
+            return Err(e);
+        }
+        let cfg = std::ffi::CString::new(format!(
+            "no_dialogues: {}\nskip_loading_pause: true\n",
+            session.header.no_dialogues
+        ))
+        .unwrap();
+        unsafe { lichenthrope_game::load_config(&cfg) };
+        library.last_error.clear();
+        library.push(session, false);
+        eprintln!("Starting command match on {level}");
+        Ok(level)
+    })
+}
+
+impl Library {
+    fn push(&mut self, session: Session, recording: bool) {
+        crate::random::restore_seed(session.seed);
+        session.publish_access();
+        self.previous = SESSION.replace(Some(session));
+        self.recording = recording;
+    }
+    fn launch(&mut self, at: usize, takeover: bool) -> Result<String, String> {
+        if self.previous.is_some()
+            || self.root.as_os_str().is_empty()
+            || !unsafe { lich_library_ready() }
+            || super::streaming()
+        {
+            return Err("Return to the main menu before opening a replay.".into());
+        }
+        let film = self.films.get(at).ok_or("Select a recording.")?;
+        let mut opts = crate::Options {
+            write: Some(self.root.clone().into()),
+            ..Default::default()
+        };
+        opts.timeline.replay = Some(film.path.clone());
+        opts.timeline.resume = takeover;
+        opts.timeline.strict = takeover;
+        if takeover {
+            opts.timeline.record = Some(branch_path(&self.root)?);
+        }
+        let mut session = super::build(&mut opts)?.ok_or("Replay unavailable")?;
+        if session.reader.as_ref().is_none_or(|r| r.id != film.id) {
+            return Err("This recording has changed. Reopen the library.".into());
+        }
+        let level = session.header.level.clone();
+        unsafe { lich_library_config(true) };
+        if let Err(e) = session.mounted(true) {
+            super::environment::clear();
+            unsafe { lich_library_config(false) };
+            return Err(e);
+        }
+        let cfg = std::ffi::CString::new(format!(
+            "no_dialogues: {}\nskip_loading_pause: true\n",
+            session.header.no_dialogues
+        ))
+        .unwrap();
+        unsafe { lichenthrope_game::load_config(&cfg) };
+        eprintln!("Opening {} from the replay library", film.name);
+        self.push(session, false);
+        Ok(level)
+    }
+    fn record(&mut self, level: &str, no_dialogues: bool) -> Result<(), String> {
+        if self.previous.is_some() || self.root.as_os_str().is_empty() || super::streaming() {
+            return Ok(());
+        }
+        let path = self.root.join("Replays");
+        fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        let mut launch = crate::Options {
+            write: Some(self.root.clone().into()),
+            seed: Some(super::with(|s| s.seed)),
+            level: level.into(),
+            ..Default::default()
+        };
+        if no_dialogues {
+            launch.flags.push("no_dialogues")
+        }
+        launch.timeline.record = Some(path.join("Last game.lct"));
+        let mut session = super::build(&mut launch)?.ok_or("Recording unavailable")?;
+        session.header.entry = super::entry::Entry::capture()?;
+        session.mounted(false)?;
+        self.push(session, true);
+        Ok(())
+    }
+}
+// Last game is published by rename. Retain its inode (and checkpoint key)
+// when a new map takes over. Replaying the same chapter can produce the
+// same ID. Only an intact recording with that ID is safe to reuse.
+fn archive(last: &Path, record: &Path, id: [u8; 32]) -> std::io::Result<()> {
+    use std::io::{self, ErrorKind};
+    match fs::hard_link(last, record) {
+        Ok(()) => (),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            if !fs::symlink_metadata(record)?.is_file() || Reader::open(record)?.id != id {
+                return Err(e);
+            }
+        }
+        Err(_) => {
+            // Some filesystems don't support hard links. Never follow an
+            // existing link or overwrite an unrelated file on this path.
+            let mut source = fs::File::open(last)?;
+            let mut dest = fs::File::create_new(record)?;
+            if let Err(e) = io::copy(&mut source, &mut dest).and_then(|_| dest.sync_all()) {
+                let _ = fs::remove_file(record);
+                return Err(e);
+            }
+        }
+    }
+    if let Some(parent) = record.parent() {
+        fs::File::open(parent)?.sync_all()?;
+    }
+    Ok(())
+}
+
+fn preserve_chapter(root: &Path, prior: &mut Session, linked: bool) -> Result<(), String> {
+    let Some(writer) = prior.writer.take() else {
+        return Ok(());
+    };
+    if writer.confirmed().is_none() {
+        return Ok(());
+    }
+    let id = writer.commit().map_err(|e| e.to_string())?;
+    prior.checkpoints.commit(&id);
+    let dir = root.join("Replays");
+    let last = dir.join(if linked {
+        "Last linked game.lct"
+    } else {
+        "Last game.lct"
+    });
+    let name = Path::new(&prior.header.level)
+        .file_stem()
+        .and_then(|v| v.to_str())
+        .unwrap_or("Map");
+    let map: String = name
+        .chars()
+        .filter(|v| v.is_alphanumeric() || matches!(v, '-' | '_' | ' '))
+        .take(38)
+        .collect();
+    let record = dir.join(format!(
+        "{} - {}.lct",
+        map,
+        &blake3::Hash::from_bytes(id).to_hex()[..16]
+    ));
+    archive(&last, &record, id).map_err(|e| format!("Could not preserve {map}: {e}"))?;
+    eprintln!("Archived {} ticks of {}", prior.frame, prior.header.level);
+    Ok(())
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn lich_chain_film() -> bool {
+    if !super::active() {
+        return false;
+    }
+    LOCAL.with_borrow_mut(|state| {
+        super::with(|session| {
+            if session.error.is_some()
+                || session.first_mismatch.is_some()
+                || session.frame == 0
+                || session.rollback.active()
+                || session.link.as_ref().is_some_and(|l| l.return_at.is_some())
+            {
+                return false;
+            }
+            let linked = session.link.is_some();
+            // A continuing film retains its command cursor, seed and
+            // persistence permissions. A real return to a menu still
+            // unloads it. Live network peers negotiate a new chapter below.
+            if !linked
+                && (session.follow_levels || session.reader.is_some() || session.branch.is_some())
+            {
+                return session.frame < session.until;
+            }
+            if state.previous.is_none() || session.reader.is_some() || !linked && !state.recording {
+                return false;
+            }
+            if let Err(e) = preserve_chapter(&state.root, session, linked) {
+                session.error = Some(format!("Could not close campaign chapter: {e}"));
+                return false;
+            }
+            state.continuing = linked;
+            linked
+        })
+    })
+}
+
+impl Library {
+    fn next_level(&self, prior: &mut Session, map: &str) -> Result<(), String> {
+        let mut hash = blake3::Hasher::new();
+        hash.update(b"Lichenthrope next map v1")
+            .update(&prior.seed.to_le_bytes())
+            .update(&prior.frame.to_le_bytes())
+            .update(map.as_bytes());
+        let seed = u32::from_le_bytes(hash.finalize().as_bytes()[..4].try_into().unwrap());
+        let mut options = crate::Options {
+            write: Some(self.root.clone().into()),
+            level: map.into(),
+            seed: Some(seed),
+            ..Default::default()
+        };
+        let honour = prior
+            .header
+            .entry
+            .as_ref()
+            .and_then(|e| e.room.as_ref())
+            .is_some_and(|r| r.honour);
+        if !honour {
+            options.timeline.record = Some(self.root.join("Replays/Last linked game.lct"));
+            if std::env::var_os("LICH_TRACE_MENUS").is_some() {
+                options.timeline.trace = Some(self.root.join(format!("match-{seed}.trace")));
+            }
+        }
+        let mut next = super::build(&mut options)?.ok_or("Cannot record the next level")?;
+        next.header.no_dialogues = prior.header.no_dialogues;
+        next.header.environment = Some(
+            prior
+                .header
+                .environment
+                .as_ref()
+                .ok_or("Missing asset manifest")?
+                .next_map(map)?,
+        );
+        next.header.entry = if honour {
+            prior.header.entry.clone()
+        } else {
+            super::entry::Entry::capture()?
+        };
+        let room = next
+            .header
+            .entry
+            .as_ref()
+            .and_then(|e| e.room.as_ref())
+            .ok_or("Missing party after the map change")?;
+        next.header.validate()?;
+        let link = prior.link.as_mut().ok_or("Campaign link closed")?;
+        if room.humans != link.required() {
+            return Err("The number of command seats changed between levels.".into());
+        }
+        let bytes = rmp_serde::to_vec(&next.header).map_err(|e| e.to_string())?;
+        // Use the same opt-in as the local observation trace. Never write
+        // an Honour session or disclose the roster to a remote peer.
+        if !honour && std::env::var_os("LICH_TRACE_MENUS").is_some() {
+            let path = self.root.join(format!("match-{seed}.transition.json"));
+            if let Ok(data) = serde_json::to_vec(&next.header)
+                && let Err(err) = fs::write(path, data)
+            {
+                eprintln!("Cannot write local transition trace: {err}");
+            }
+            eprintln!(
+                "Command transition at {} to {map} manifest {}",
+                prior.frame,
+                blake3::hash(&bytes)
+            );
+        }
+        link.next_level(prior.frame, *blake3::hash(&bytes).as_bytes())?;
+        next.rollback = prior.rollback.restart();
+        next.open_writer()?;
+        next.link = prior.link.take();
+        next.publish_access();
+        crate::random::restore_seed(seed);
+        eprintln!("Continuing command session on {map} with seed {seed}");
+        *prior = next;
+        Ok(())
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn lich_chain_start(map: &Text) -> bool {
+    LOCAL.with_borrow_mut(|state| {
+        if !std::mem::take(&mut state.continuing) {
+            return true;
+        }
+        super::with(|s| {
+            let result = std::str::from_utf8(map.bytes())
+                .map_err(|e| e.to_string())
+                .and_then(|name| state.next_level(s, name));
+            match result {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("Map change rejected: {error}");
+                    s.error = Some(error);
+                    false
+                }
+            }
+        })
+    })
+}
+
+pub(super) fn leave() {
+    LOCAL.with_borrow_mut(|state| {
+        let Some(mut previous) = state.previous.take() else {
+            return;
+        };
+        let local = super::with(|s| s.link.as_ref().map(|l| l.local_count));
+        if let Some(n) = local {
+            // The game has already disposed the outgoing scene. Restore its
+            // original local roster before the menu can accept another invite.
+            unsafe { lichenthrope_game::timeline::retire(n) };
+            lichenthrope_game::timeline::persistence::predict(false);
+        } else if !state.recording {
+            // The film can contain a lobby even for a solo viewer. Its local
+            // simulation outlives level disposal unless we explicitly retire
+            // it. A real recording is still owned by the live game.
+            unsafe { lichenthrope_game::timeline::retire(0) };
+        }
+        if state.audience.is_some() {
+            super::with(|s| {
+                if let Some(party) = s.viewer.as_ref().and_then(|v| v.party.as_ref()) {
+                    party.close();
+                }
+            });
+        }
+        crate::random::restore_seed(previous.seed);
+        previous.frame = 0;
+        super::mod_sync::reset();
+        previous.publish_access();
+        let session = SESSION.replace(Some(previous));
+        if !state.recording {
+            super::environment::clear();
+            unsafe { lich_library_config(false) };
+        }
+        if let Some((setup, saved)) = state.audience.take() {
+            unsafe { setup.restore() };
+            saved.restore();
+            super::watch::returned();
+        }
+        state.continuing = false;
+        let recording = std::mem::take(&mut state.recording);
+        if let Some(s) = session
+            && let Err(error) = super::close(s, recording)
+        {
+            eprintln!("Timeline: {error}");
+            if local.is_some() {
+                super::menu::disconnected();
+            }
+            state.last_error = error;
+        }
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn lich_auto_film(level: &Text, no_dialogues: bool) {
+    if !super::active() {
+        return;
+    }
+    let Ok(path) = std::str::from_utf8(level.bytes()) else {
+        return;
+    };
+    if super::streaming() {
+        super::with(|s| {
+            if s.destination.is_none() || s.error.is_some() {
+                return;
+            }
+            let start = || {
+                if path != s.header.level {
+                    return Err("Campaign opened a different map".into());
+                }
+                let data = super::entry::Entry::capture()?
+                    .ok_or("Campaign launch did not enter its story")?;
+                s.header.entry = Some(data);
+                s.open_writer()
+            };
+            let mut try_start = start;
+            if let Err(error) = try_start() {
+                s.error = Some(error)
+            }
+        });
+        return;
+    }
+    LOCAL.with_borrow_mut(|s| {
+        if let Err(e) = s.record(path, no_dialogues) {
+            eprintln!("Cannot record level: {e}")
+        }
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn lich_finish_film() -> bool {
+    if super::checkpoint::changing_level() {
+        return false;
+    }
+    if LOCAL.with_borrow(|state| state.previous.is_some()) {
+        // A library film or a lobby chapter has an interactive parent.
+        leave();
+        return false;
+    }
+    // A command-line recording normally owns one scene. Even when
+    // following levels a return to the menu ends it. There are no ticks
+    // to wait for in the menu. Normal shutdown commits the confirmed prefix
+    // and still reports premature termination during strict verification.
+    super::active() && super::with(|s| s.streaming() && s.frame != 0)
+}
+#[unsafe(no_mangle)]
+extern "C" fn lich_menu_film() -> bool {
+    LOCAL.with_borrow(|s| s.previous.is_some() && !s.recording)
+}
+#[unsafe(no_mangle)]
+extern "C" fn lich_film_browse(set: bool, value: bool) -> bool {
+    LOCAL.with_borrow_mut(|s| {
+        if set {
+            s.browse = value
+        }
+        s.browse
+    })
+}
+#[unsafe(no_mangle)]
+extern "C" fn lich_film_count(refresh: bool) -> i32 {
+    if !super::active() {
+        return 0;
+    }
+    LOCAL.with_borrow_mut(|s| {
+        if refresh {
+            s.films = catalog(&s.root)
+        }
+        s.films.len().min(i32::MAX as usize) as i32
+    })
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn lich_film_label(out: *mut Text, index: i32, field: i32) -> *mut Text {
+    let value = LOCAL.with_borrow(|s| {
+        if field == 3 {
+            return label(&s.last_error, 80);
+        }
+        let Some(film) = s.films.get(index as usize) else {
+            return String::new();
+        };
+        match field {
+            0 => film.name.clone(),
+            1 => film.map.clone(),
+            2 if film.ticks < 120 => format!("{:.1} s", film.ticks as f32 / 120.0),
+            2 => super::viewer::time(film.ticks),
+            4 => film
+                .party
+                .map_or_else(String::new, |p| p.players.to_string()),
+            _ => String::new(),
+        }
+    });
+    unsafe { Text::create(out, value.as_bytes()) }
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn lich_film_open(out: *mut Text, index: i32, play: bool) -> *mut Text {
+    let value = LOCAL.with_borrow_mut(|s| {
+        s.last_error.clear();
+        match s.launch(index as usize, play) {
+            Ok(level) => level,
+            Err(e) => {
+                eprintln!("Replay: {e}");
+                s.last_error = e;
+                String::new()
+            }
+        }
+    });
+    unsafe { Text::create(out, value.as_bytes()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Header, Writer};
+    use super::*;
+    #[test]
+    fn library_only_accepts_complete_local_recordings() {
+        let root = std::env::temp_dir().join(format!("library-test-{}", std::process::id()));
+        let dir = root.join("Replays");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("test.lct");
+        let mut writer = Writer::create(
+            path.clone(),
+            &Header {
+                level: "Data/Levels/Practice_Room.xml".into(),
+                seed: 12,
+                no_dialogues: false,
+                environment: Some(crate::chronicle::environment::tests::sample()),
+                entry: None,
+                witness: crate::chronicle::tape::WITNESS,
+            },
+        )
+        .unwrap();
+        writer.push(&[], [15; 16]).unwrap();
+        fs::write(dir.join("bad.lct"), b"bad").unwrap();
+        assert!(catalog(&root).is_empty());
+        let id = writer.commit().unwrap();
+        std::os::unix::fs::symlink(&path, dir.join("alias.lct")).unwrap();
+        assert!(archive(&path, &dir.join("alias.lct"), id).is_err());
+        assert!(archive(&path, &dir.join("bad.lct"), id).is_err());
+        assert_eq!(fs::read(dir.join("bad.lct")).unwrap(), b"bad");
+        let saved = dir.join("saved.lct");
+        archive(&path, &saved, id).unwrap();
+        archive(&path, &saved, id).unwrap();
+        assert!(archive(&path, &saved, [99; 32]).is_err());
+        fs::remove_file(path.clone()).unwrap();
+        assert_eq!(Reader::open(&saved).unwrap().id, id);
+        let path = saved;
+        let films = catalog(&root);
+        assert_eq!(films.len(), 1);
+        assert_eq!(films[0].id, id);
+        assert_eq!(films[0].map, "Practice Room");
+        assert!(Film::open(path, Some((1, [0; 32], 1))).is_none());
+        fs::remove_dir_all(root).unwrap()
+    }
+}

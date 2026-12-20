@@ -1,0 +1,20 @@
+pub(crate) mod attackscript;
+pub(crate) mod avatar_control_manager;
+pub(crate) mod characterscript;
+pub(crate) mod color_tint_component;
+#[path = "../../../src/connection_records.rs"]
+pub(crate) mod connection_records;
+pub(crate) mod detailobjectlayer;
+pub(crate) mod entity_description;
+mod entity_fields;
+pub(crate) mod level;
+pub(crate) mod levelinfo;
+pub(crate) mod levelset_script;
+pub(crate) mod outofdateinfo;
+pub(crate) mod paths;
+pub(crate) mod reactionscript;
+pub(crate) mod savefile;
+pub(crate) mod savefile_script;
+pub(crate) mod scriptablecampaign;
+pub(crate) mod skyinfo;
+pub(crate) mod terraininfo;

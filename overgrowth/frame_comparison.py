@@ -1,0 +1,158 @@
+"""Compare release clients on the same Vulkan scene, paused and running.
+
+The two clients run in reverse order on the second pass. Each uses its usual
+replay behavior. Vulkan validation, VSync and ray tracing are off. Each result
+includes the renderer's own timings and an independent elapsed time per frame.
+Keep the GPU idle during the measurement.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+from statistics import mean
+import tempfile
+import time
+
+from render import instance, renderer_at_startup, render_suite, scenarios
+from replay import CLIENT, FORK, PROJECT
+from ogmp.mode_settings_suite import ARENA_MAP, _code, _main_play, _ready, _rows
+
+
+def deathmatch(context, name, settings, width, height, bots):
+    game = context.instance(name, width=width, height=height,
+                            keys=dict(settings, limit_fps_in_game="false", vsync="0"))
+    _main_play(game)
+    _code(game, f'LobbySetSelection("deathmatch","","{ARENA_MAP}",false);'
+                'LobbySetModeSetting("og-online-deathmatch.ffa",1);'
+                'LobbySetModeSetting("og-online-deathmatch.limit",0);'
+                'LobbySetModeSetting("og-online-deathmatch.lives",0);'
+                + 'LobbyAddBot();' * bots)
+    if len(_rows(game)) != bots + 1:
+        raise RuntimeError("The requested roster did not fit in the lobby")
+    _code(game, "LobbyStart();")
+    _ready(game, ARENA_MAP)
+    # A loaded world can still have all seats on a single staging point.
+    # Wait for both clients to assign starts before freezing the view.
+    game.bridge.call("view", clear=True)
+
+    def started():
+        status = game.bridge.status()
+        score = status["match_score"]
+        return (status["game_time"] >= 1 and score.get("live")
+                and len(score.get("rows", ())) == bots + 1)
+
+    game.bridge.wait(started, 30, step=.02, what="fighters deployed")
+    return game
+
+
+def sample(bridge, game, camera, paused, windows):
+    bridge.call("view", **camera, pause=paused)
+    start_frame = bridge.status()["vk_frames"]
+    bridge.wait(lambda: bridge.status()["vk_frames"] >= start_frame + 250, 120,
+                what="scene and shader warmup")
+    # Leave at least two complete timer windows after a change of pause state.
+    time.sleep(2.25)
+    start = bridge.status()
+    t0 = time.perf_counter()
+    metrics = render_suite._sample(game, windows)
+    end = bridge.status()
+    elapsed = time.perf_counter() - t0
+    frames = end["vk_frames"] - start["vk_frames"]
+    simulated = end["game_time"] - start["game_time"]
+    if start["paused"] != paused or end["paused"] != paused:
+        raise RuntimeError("The pause state changed during the sample")
+    if paused and simulated != 0:
+        raise RuntimeError(f"World advanced by {simulated}s in a paused view")
+    if not paused and not .90 < simulated / elapsed < 1.10:
+        raise RuntimeError(f"Expected real time, simulated {simulated}s in {elapsed}s")
+    if frames <= 0 or not metrics["frame_ms"]:
+        raise RuntimeError("Frame counters or renderer timestamps unavailable")
+    return dict(metrics, frames=frames, elapsed=elapsed, simulated=simulated,
+                elapsed_ms_per_frame=1000 * elapsed / frames)
+
+
+def compare(out, level, windows, width, height, bots):
+    instance.RUN_DIR = str(out)
+    reference = Path(os.getenv("OVERDONE_BUILD", FORK / "Build")) / "OvergrowthOnline.bin.x86_64"
+    if not reference.is_file() or not CLIENT.is_file():
+        raise FileNotFoundError(f"Build both {reference} and {CLIENT} first")
+    settings = dict(renderer="vulkan", vk_validation="0", test_start_paused="1",
+                    jobs="3", frame_timers="1", multisample="1", rt_gi="0",
+                    rt_ao="0", rt_shadows="0", rt_reflections="0", rt_rr="0")
+    if bots:
+        # A kill on the idle camera owner triggers a 0.7 second slow motion
+        # cut. Keep the observer alive while the actual fighters take damage.
+        settings["player_invincible"] = "true"
+    camera = None
+    results = []
+    # Each engine owns an isolated window. Only Overdone needs the SDL shim.
+    os.environ["LICH_TEST_HIDE_WINDOW"] = "1"
+    os.environ.pop("LICH_CHECK_CULLING", None)
+    for run, binary in enumerate((reference, CLIENT, CLIENT, reference)):
+        original = binary == reference
+        name = "Overdone" if original else "Lichenthrope"
+        os.environ.update(OGMP_EXE=str(binary), OGMP_WINDOW_ISOLATION="1" if original else "0")
+        context = scenarios.Context(str(out))
+        try:
+            label = f"{run}-{name}"
+            if bots:
+                game = deathmatch(context, label, settings, width, height, bots)
+            else:
+                game = render_suite._scene_instance(context, label, level, settings,
+                                                     width=width, height=height)
+            if renderer_at_startup(game) != "vulkan":
+                raise RuntimeError(f"{name} fell back to a different renderer")
+            if camera is None:
+                if bots:
+                    positions = [c["pos"] for c in game.bridge.state()]
+                    x, y, z = map(mean, zip(*positions))
+                    radius = max(5, max(((i-x)**2 + (k-z)**2)**.5 for i, _, k in positions))
+                    camera = dict(pos=[x, y + 1.5 * radius, z + radius],
+                                  target=[x, y + 1, z], fov=70)
+                else:
+                    x, y, z = game.bridge.me()["pos"]
+                    camera = dict(pos=[x + 5, y + 2.5, z + 5], target=[x, y + 1, z], fov=70)
+            for phase in ("paused", "active"):
+                values = sample(game.bridge, game, camera, phase == "paused", windows)
+                if bots:
+                    values["score"] = game.bridge.status()["match_score"]
+                    if not values["score"]["live"] or len(values["score"]["rows"]) != bots + 1:
+                        raise RuntimeError("Deathmatch stopped during timing")
+                results.append(dict(client=name, phase=phase, **values))
+                print(name, phase, values["frames"], "frames,", values["frame_ms"], "ms",
+                      f"({values['elapsed_ms_per_frame']:.3f} ms from wall clock)", flush=True)
+        finally:
+            context.close()
+    report = dict(level=level, bots=bots, camera=camera, size=[width, height],
+                  settings=settings, runs=results)
+    (out / "timing.json").write_text(json.dumps(report, indent=2))
+    for phase in ("paused", "active"):
+        for name in ("Overdone", "Lichenthrope"):
+            runs = [r for r in results if r["client"] == name and r["phase"] == phase]
+            print(phase, name, f"{mean(r['elapsed_ms_per_frame'] for r in runs):.3f} ms/frame")
+
+
+if __name__ == "__main__":
+    scenes = dict(render_suite.RENDER_SCENES)
+    parser = argparse.ArgumentParser(description=__doc__)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--scene", choices=scenes, default="slaver_landing")
+    selection.add_argument("--deathmatch", type=int, metavar="BOTS",
+                           help="Run a local free-for-all on Magma Arena with this many bots")
+    parser.add_argument("--windows", type=int, default=6, help="one-second samples per view")
+    parser.add_argument("--width", type=int, default=1920)
+    parser.add_argument("--height", type=int, default=1080)
+    args = parser.parse_args()
+    if {name for _, name in socket.if_nameindex()} != {"lo"}:
+        parser.error("Run with only the loopback interface visible")
+    if min(args.windows, args.width, args.height) < 1:
+        parser.error("Expected a positive sample count and dimensions")
+    if args.deathmatch is not None and args.deathmatch < 1:
+        parser.error("Deathmatch needs at least one opponent")
+    root = Path(os.environ.get("LICH_TEST_RUN_DIR", PROJECT / "target"))
+    root.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(dir=root, prefix="comparison-"))
+    print("Comparing clients in", directory, flush=True)
+    level = ARENA_MAP if args.deathmatch else scenes[args.scene]
+    compare(directory, level, args.windows, args.width, args.height, args.deathmatch or 0)

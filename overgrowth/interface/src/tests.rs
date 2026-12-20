@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+use super::*;
+fn linked(ui: &mut Interface) -> Vec<Item> {
+    ui.new_frame(String::new);
+    let mut buttons = Vec::new();
+    for i in 0..2 {
+        ui.next.position = Some((pos2(10. + i as f32 * 230., 20.), 1, Vec2::ZERO));
+        ui.next.size = Some((vec2(222., 65.), 1));
+        assert!(ui.begin(
+            &format!("##panel{i}"),
+            None,
+            1 | 2 | 4 | 4096 | window::LINK
+        ));
+        let size = vec2(95., 32.);
+        for j in 0..2 {
+            if j > 0 {
+                ui.same_line(0., 6.)
+            }
+            ui.button(if j == 0 { "A" } else { "B" }, size, false, false, 0);
+            if i == 0 && j == 0 && ui.frame == 1 {
+                ui.focus_here(-1);
+            }
+            buttons.push(ui.last);
+        }
+        ui.end();
+    }
+    ui.end_frame();
+    buttons
+}
+#[test]
+fn navigation_crosses_windows_without_stealing_clicks() {
+    let mut ui = Interface::default();
+    let all = linked(&mut ui);
+    assert_eq!(all[0].rect.min, pos2(18., 28.));
+    assert_eq!(all[1].rect.min, pos2(119., 28.));
+    assert_ne!(all[0].id, all[2].id);
+    for step in 1..=2 {
+        ui.state.io.nav_inputs[5] = 1.;
+        linked(&mut ui);
+        assert_eq!(ui.state.nav_id, all[step].id);
+        linked(&mut ui);
+    }
+    ui.state.io.nav_inputs[0] = 1.;
+    let activated = linked(&mut ui);
+    assert!(activated[2].clicked);
+    assert_eq!(ui.state.nav_input_source, 3);
+    ui.state.io.mouse_pos = all[0].rect.center().into();
+    ui.state.io.mouse_down[0] = true;
+    assert!(linked(&mut ui)[0].active);
+    ui.state.io.mouse_down[0] = false;
+    let clicked = linked(&mut ui);
+    assert!(clicked[0].clicked && !clicked[2].clicked);
+    assert!(ui.state.nav_disable_highlight);
+}
+#[test]
+fn popup_blocks_controls_underneath() {
+    let mut ui = Interface::default();
+    for i in 0..4 {
+        ui.state.io.mouse_pos = [25., 30.];
+        ui.state.io.mouse_down[0] = i == 2;
+        ui.new_frame(String::new);
+        ui.next.position = Some((pos2(0., 0.), 1, Vec2::ZERO));
+        ui.begin("##form", None, 1);
+        assert!(!ui.button("under", vec2(100., 60.), false, false, 0));
+        let id = ui.id("popup");
+        if i == 0 {
+            ui.open_popup(id, pos2(8., 8.))
+        }
+        if ui.begin_popup_id(id, "popup", 0, None, false) {
+            let clicked = ui.button("top", vec2(90., 42.), false, false, 0);
+            assert_eq!(clicked, i == 3);
+            if clicked {
+                ui.close_popup();
+            }
+            ui.end_popup();
+        }
+        ui.end();
+        ui.end_frame();
+    }
+    assert!(ui.popups.is_empty());
+}
+#[test]
+fn input_writes_utf8_without_cutting_a_character() {
+    let mut ui = Interface::default();
+    let mut name = String::new();
+    for i in 0..3 {
+        if i == 1 {
+            ui.state.io.text = "éβ🙂".into();
+        }
+        ui.new_frame(String::new);
+        ui.begin("Name", None, 1);
+        if i == 0 {
+            ui.focus_here(0);
+        }
+        ui.edit("##name", &mut name, 6, None, 0);
+        ui.end();
+        ui.end_frame();
+    }
+    assert_eq!(name, "éβ");
+}
+#[test]
+fn script_style_is_scoped_and_disabled_widgets_are_skipped() {
+    let mut ui = Interface::default();
+    ui.new_frame(String::new);
+    ui.begin("Test", None, 1);
+    ui.style.push(0, [0.9, 0.]);
+    ui.begin_disabled(true);
+    ui.begin_disabled(false);
+    assert!(ui.style.alpha < 0.8);
+    assert!(!ui.button("disabled", vec2(80., 26.), false, false, 0));
+    assert!(ui.widgets.is_empty());
+    ui.end_disabled();
+    ui.end_disabled();
+    assert_eq!(ui.style.alpha, 0.9);
+    ui.style.pop(1);
+    assert_eq!(ui.style.alpha, 1.);
+    ui.end();
+    ui.end_frame();
+}
+#[test]
+fn child_scroll_is_clamped_and_independent() {
+    let mut ui = Interface::default();
+    for i in 0..4 {
+        ui.state.io.mouse_pos = [80., 90.];
+        ui.state.io.mouse_wheel = if i == 2 { -1. } else { 0. };
+        ui.new_frame(String::new);
+        ui.begin("Top", None, 1);
+        let child = ui.id("list");
+        ui.begin_child(child, vec2(120., 80.), true, 0);
+        for _ in 0..20 {
+            ui.label("item", None, false);
+        }
+        if i >= 2 {
+            assert!(ui.scroll().y > 0. && ui.scroll().y <= ui.scroll_max().y);
+        }
+        ui.end();
+        assert_eq!(ui.scroll(), Vec2::ZERO);
+        ui.end();
+        ui.end_frame();
+    }
+}
+
+#[test]
+fn closing_chat_or_hiding_a_field_releases_text_capture() {
+    let mut ui = Interface::default();
+    let mut draft = String::new();
+    for i in 0..5 {
+        ui.new_frame(String::new);
+        if i < 3 {
+            ui.begin("Write", None, 1 | (1 << 18));
+            if i == 0 {
+                ui.focus_here(0);
+            }
+            assert!(!ui.chat_line(&mut draft, i == 0));
+            ui.end();
+        } else {
+            ui.begin("Shop", None, 1);
+            let mut other = String::new();
+            ui.edit("##name", &mut other, 20, None, 0);
+            ui.end();
+        }
+        ui.end_frame();
+        assert_eq!(ui.state.io.want_text_input, i < 3, "frame {i}");
+        assert_eq!(ui.state.active_id != 0, i < 3);
+    }
+}
+
+#[test]
+fn child_path_exposes_the_script_label_on_every_frame() {
+    let mut ui = Interface::default();
+    for _ in 0..3 {
+        ui.new_frame(String::new);
+        ui.begin("##lobby_browser", None, 1);
+        let id = ui.id("##rules/options/");
+        ui.begin_named_child("##rules/options/", vec2(200., 100.), false, 0);
+        assert_eq!(
+            ui.w().name.as_ref(),
+            format!("##lobby_browser/##rules/options/_{id:08X}")
+        );
+        ui.end();
+        ui.end();
+        ui.end_frame();
+    }
+}
+
+#[test]
+fn disappearing_editor_releases_keys_without_a_click() {
+    let mut ui = Interface::default();
+    linked(&mut ui);
+    ui.state.io.nav_inputs[5] = 1.;
+    linked(&mut ui);
+    assert_ne!(ui.state.nav_id, 0);
+    assert!(ui.state.io.want_capture_keyboard);
+    ui.state.io.nav_inputs[5] = 0.;
+    ui.new_frame(String::new);
+    ui.end_frame();
+    assert_eq!(ui.state.nav_id, 0);
+    assert_eq!(ui.focus_window, 0);
+    assert!(!ui.state.io.want_capture_keyboard);
+}
+
+#[test]
+fn delayed_popup_gets_its_first_frame_and_then_releases_capture() {
+    let mut ui = Interface::default();
+    ui.new_frame(String::new);
+    let id = ui.id("editor tool");
+    ui.open_popup(id, pos2(4., 4.));
+    ui.end_frame();
+    assert!(ui.state.io.want_capture_keyboard);
+    ui.new_frame(String::new);
+    assert!(ui.begin_popup_id(id, "editor tool", 0, None, true));
+    ui.end_popup();
+    ui.end_frame();
+    assert!(ui.state.io.want_capture_keyboard);
+    ui.new_frame(String::new);
+    ui.end_frame();
+    assert!(!ui.state.io.want_capture_keyboard);
+    assert!(!ui.state.io.want_capture_mouse);
+}

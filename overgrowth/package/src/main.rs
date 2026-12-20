@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Assemble a relocatable Linux client from the Rust workspace and an
+//! explicit list of Overdone overrides, never a copy of the Steam tree.
+#![forbid(unsafe_code)]
+mod source;
+#[path = "../../source_paths.rs"]
+mod source_paths;
+use std::{
+    collections::HashSet,
+    env,
+    error::Error,
+    ffi::OsString,
+    fs,
+    io::Read,
+    path::{Component, Path, PathBuf},
+    process::{Command, ExitCode},
+};
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+const CLIENT: &str = "lichenthrope-client";
+const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [options]
+  --languages           Count source bytes in the export, with and without game overrides
+  --sources             Export a detached Rust workspace (requires OUTPUT)
+  --source DIR          Overdone checkout or exported content root
+  --target-dir DIR      Cargo build tree for the movable client
+  -j, --jobs N          Rust compilation jobs
+  --nrd                 Include an installed local NRD SDK runtime and license
+  --shader-runtime DIR  Include local glslang libraries and copyright
+  --system-shaders      Use glslang from the system on the target machine
+  --verifier FILE       Include an independently built software verifier
+  --check               Validate the input file list without building";
+
+struct Options {
+    output: PathBuf,
+    source: PathBuf,
+    target: PathBuf,
+    jobs: usize,
+    nrd: bool,
+    shaders: Option<PathBuf>,
+    verifier: Option<PathBuf>,
+    check: bool,
+    sources: bool,
+    languages: bool,
+}
+impl Options {
+    fn parse(project: &Path, mut args: impl Iterator<Item = OsString>) -> Result<Self> {
+        let mut output = None;
+        let mut source = source_paths::overrides(project);
+        let mut target = project.join("target/linux-runtime");
+        let mut jobs = std::thread::available_parallelism()
+            .map_or(2, usize::from)
+            .min(6);
+        let mut nrd = false;
+        let mut system = false;
+        let mut shaders = None;
+        let mut verifier = None;
+        let mut check = false;
+        let mut sources = false;
+        let mut languages = false;
+        while let Some(option) = args.next() {
+            let mut next = || {
+                args.next()
+                    .ok_or_else(|| format!("Missing value after {}", option.to_string_lossy()))
+            };
+            match option.to_str() {
+                Some("-h" | "--help") => {
+                    println!("{HELP}");
+                    std::process::exit(0)
+                }
+                Some("--source") => source = next()?.into(),
+                Some("--target-dir") => target = next()?.into(),
+                Some("-j" | "--jobs") => {
+                    jobs = next()?
+                        .to_string_lossy()
+                        .parse::<std::num::NonZeroUsize>()?
+                        .get()
+                }
+                Some("--nrd") => nrd = true,
+                Some("--shader-runtime") => shaders = Some(PathBuf::from(next()?).canonicalize()?),
+                Some("--system-shaders") => system = true,
+                Some("--verifier") => verifier = Some(PathBuf::from(next()?).canonicalize()?),
+                Some("--languages") => languages = true,
+                Some("--sources") => sources = true,
+                Some("--check") => check = true,
+                Some(key) if key.starts_with('-') => {
+                    return Err(format!("Unknown option {key}\n{HELP}").into());
+                }
+                _ if output.is_none() => output = Some(PathBuf::from(option)),
+                _ => return Err(HELP.into()),
+            }
+        }
+        if languages
+            && (sources
+                || check
+                || nrd
+                || shaders.is_some()
+                || system
+                || verifier.is_some()
+                || output.is_some())
+        {
+            return Err("Use --languages by itself or with --source DIR".into());
+        }
+        if sources && (nrd || shaders.is_some() || system || verifier.is_some() || output.is_none())
+        {
+            return Err("Use --sources OUTPUT without binary options".into());
+        }
+        if system && shaders.is_some() {
+            return Err("Choose one shader runtime".into());
+        }
+        let source = source.canonicalize()?;
+        let default = source_paths::dependencies(&source).join("gpu/runtime");
+        if !sources && !system && shaders.is_none() && default.is_dir() {
+            shaders = Some(default);
+        }
+        let output =
+            std::path::absolute(output.unwrap_or_else(|| project.join("target/Lichenthrope")))?;
+        Ok(Self {
+            output,
+            source,
+            target: std::path::absolute(target)?,
+            jobs,
+            nrd,
+            shaders,
+            verifier,
+            check,
+            sources,
+            languages,
+        })
+    }
+}
+
+fn regular(source: &Path, rel: &Path) -> Result<PathBuf> {
+    if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return Err(format!("Invalid override {}", rel.display()).into());
+    }
+    let path = source.join(rel);
+    if !path.is_file() || path.canonicalize()? != path {
+        return Err(format!("Missing or linked input {}", path.display()).into());
+    }
+    Ok(path)
+}
+fn overrides() -> Result<Vec<&'static Path>> {
+    let mut unique = HashSet::new();
+    let mut paths = Vec::new();
+    for line in include_str!("../overrides.txt").lines() {
+        let path = Path::new(line);
+        if !path.starts_with("Data")
+            || !unique.insert(path)
+            || path
+                .components()
+                .any(|c| !matches!(c, Component::Normal(_)))
+        {
+            return Err(format!("Invalid or duplicate override {line}").into());
+        }
+        paths.push(path);
+    }
+    if !unique.contains(Path::new("Data/Scripts/multiplayer_lobby.as")) {
+        return Err("Missing Play lobby".into());
+    }
+    Ok(paths)
+}
+fn copy(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst.parent().unwrap())?;
+    fs::copy(src, dst).map_err(|e| format!("{} → {} ({e})", src.display(), dst.display()))?;
+    Ok(())
+}
+// Refuse an accidental developer build, including a user-supplied verifier.
+// Inspect the staged file without executing a separately provided binary.
+// This is a build-mode guard, not authentication of untrusted input.
+fn package_build(mut source: impl Read) -> Result<bool> {
+    let needle = source_paths::package_tag(Some("1")).unwrap().as_bytes();
+    let mut block = [0_u8; 65536];
+    let mut keep = 0;
+    loop {
+        let n = source.read(&mut block[keep..])?;
+        if n == 0 {
+            return Ok(false);
+        }
+        let end = keep + n;
+        if block[..end].windows(needle.len()).any(|s| s == needle) {
+            return Ok(true);
+        }
+        keep = end.min(needle.len() - 1);
+        block.copy_within(end - keep..end, 0);
+    }
+}
+
+fn require_package_build(file: &Path) -> Result<()> {
+    if !package_build(fs::File::open(file)?)? {
+        return Err(format!(
+            "{} is not a package build. Rebuild with LICH_RELOCATABLE=1 before staging.",
+            file.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn run(command: &mut Command) -> Result<()> {
+    let status = command.status()?;
+    if !status.success() {
+        return Err(format!("{command:?} exited with {status}").into());
+    }
+    Ok(())
+}
+
+fn stage(opt: Options, project: &Path) -> Result<()> {
+    if opt.languages {
+        return source::languages(project, &opt.source);
+    }
+    let paths = overrides()?;
+    if let Some(path) = &opt.verifier {
+        require_package_build(path)?;
+    }
+    if !opt.check && opt.output.symlink_metadata().is_ok() {
+        return Err(format!(
+            "Choose an unused output folder. {} already exists.",
+            opt.output.display()
+        )
+        .into());
+    }
+    for p in &paths {
+        regular(&opt.source, p)?;
+    }
+    regular(&opt.source, Path::new("LICENSE"))?;
+    let nrd = if opt.nrd {
+        let root = env::var_os("NRD_SDK")
+            .filter(|v| !v.is_empty())
+            .map_or_else(
+                || source_paths::dependencies(&opt.source).join("NRD"),
+                PathBuf::from,
+            )
+            .canonicalize()?;
+        for path in ["Include/NRD.h", "_Bin/libNRD.so", "LICENSE.txt"] {
+            regular(&root, Path::new(path))?;
+        }
+        Some(root)
+    } else {
+        None
+    };
+    const RUNTIME: [&str; 2] = ["libglslang.so", "libglslang-default-resource-limits.so"];
+    if let Some(dir) = &opt.shaders {
+        for path in RUNTIME.into_iter().chain(["glslang-copyright.txt"]) {
+            regular(dir, Path::new(path))?;
+        }
+    } else if !opt.sources {
+        println!("Vulkan will look for glslang on the target machine.");
+    }
+    println!(
+        "Checked {} overrides under {}",
+        paths.len(),
+        opt.source.display()
+    );
+    if opt.check {
+        return Ok(());
+    }
+    if !opt.sources {
+        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        run(Command::new(cargo)
+            .current_dir(project)
+            .args([
+                "build",
+                "--release",
+                "--locked",
+                "-p",
+                "overgrowth-port",
+                "--bin",
+                CLIENT,
+            ])
+            .arg("--target-dir")
+            .arg(&opt.target)
+            .arg("-j")
+            .arg(opt.jobs.to_string())
+            .env_remove("DLSS_SDK")
+            .env("LICH_RELOCATABLE", "1")
+            .env("OVERDONE_SOURCE", &opt.source)
+            .env("NRD_SDK", nrd.as_deref().unwrap_or(Path::new(""))))?;
+    }
+    let parent = opt
+        .output
+        .parent()
+        .ok_or("A destination directory is required")?;
+    fs::create_dir_all(parent)?;
+    let out = parent.join(format!(".lich-stage-{}", std::process::id()));
+    fs::create_dir(&out)?;
+    if opt.sources
+        && (parent.canonicalize()?.starts_with(&opt.source)
+            || parent
+                .canonicalize()?
+                .starts_with(project.join("overgrowth")))
+    {
+        fs::remove_dir(&out)?;
+        return Err("Choose a location outside the client and content source trees".into());
+    }
+    let assemble = || -> Result<()> {
+        if opt.sources {
+            source::export(project, &opt.source, &out)?;
+        } else {
+            copy(&opt.target.join("release").join(CLIENT), &out.join(CLIENT))?;
+            require_package_build(&out.join(CLIENT))?;
+            if let Some(path) = &opt.verifier {
+                let verifier = out.join("lichenthrope-software");
+                copy(path, &verifier)?;
+                require_package_build(&verifier)?;
+            }
+            for p in paths {
+                copy(&regular(&opt.source, p)?, &out.join(p))?;
+            }
+            let notices = out.join("notices");
+            let game = project.join("overgrowth");
+            copy(&game.join("PLAY.md"), &out.join("PLAY.md"))?;
+            copy(&opt.source.join("LICENSE"), &notices.join("Overdone.txt"))?;
+            copy(&project.join("LICENSE"), &notices.join("Lichenthrope.txt"))?;
+            copy(
+                &game.join("language/LICENSE"),
+                &notices.join("AngelScript.txt"),
+            )?;
+            for folder in [game.clone(), game.join("game")] {
+                for entry in fs::read_dir(folder)? {
+                    let entry = entry?;
+                    if entry
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with("-LICENSE.txt")
+                    {
+                        copy(&entry.path(), &notices.join(entry.file_name()))?;
+                    }
+                }
+            }
+            if let Some(dir) = &opt.shaders {
+                for name in RUNTIME {
+                    copy(&dir.join(name), &out.join(name))?;
+                }
+                copy(
+                    &dir.join("glslang-copyright.txt"),
+                    &notices.join("glslang.txt"),
+                )?;
+            }
+            if let Some(dir) = &nrd {
+                copy(&dir.join("_Bin/libNRD.so"), &out.join("libNRD.so"))?;
+                copy(&dir.join("LICENSE.txt"), &notices.join("NRD.txt"))?;
+            }
+            run(Command::new(out.join(CLIENT))
+                .arg("--version")
+                .current_dir(&out)
+                .env_remove("LD_PRELOAD")
+                .env_remove("LD_LIBRARY_PATH"))?;
+        }
+        if opt.output.symlink_metadata().is_ok() {
+            return Err("Output created by another process during build".into());
+        }
+        fs::rename(&out, &opt.output)?;
+        Ok(())
+    };
+    let result = assemble();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(out);
+    }
+    result?;
+    if opt.sources {
+        println!("Source workspace at {}", opt.output.display());
+    } else {
+        println!("Ready to play at {}", opt.output.join(CLIENT).display());
+    }
+    Ok(())
+}
+fn main() -> ExitCode {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    match Options::parse(project, env::args_os().skip(1)).and_then(|opt| stage(opt, project)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn private_builds_fail_closed_even_when_markers_straddle_blocks() {
+        let mut bytes = vec![0; 65530];
+        assert!(!package_build(&bytes[..]).unwrap());
+        bytes.extend_from_slice(source_paths::package_tag(Some("1")).unwrap().as_bytes());
+        assert!(package_build(&bytes[..]).unwrap());
+        bytes.pop();
+        assert!(!package_build(&bytes[..]).unwrap());
+    }
+    #[test]
+    fn no_maps_saves_or_precomputed_navigation() {
+        for path in overrides().unwrap() {
+            assert!(!path.starts_with("Data/Levels"));
+            assert!(!path.starts_with("Data/Cache"));
+            assert!(!path.to_string_lossy().contains(".nav"));
+            assert!(matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some(
+                    "xml"
+                        | "as"
+                        | "txt"
+                        | "jpg"
+                        | "png"
+                        | "glsl"
+                        | "frag"
+                        | "vert"
+                        | "geom"
+                        | "comp"
+                        | "tess_ctrl"
+                        | "tess_eval"
+                )
+            ));
+        }
+    }
+    #[test]
+    fn refuses_links_and_parent_traversals() {
+        let root = env::temp_dir().join(format!("lt-package-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("plain"), b"ok").unwrap();
+        std::os::unix::fs::symlink("plain", root.join("link")).unwrap();
+        assert!(regular(&root, Path::new("plain")).is_ok());
+        assert!(regular(&root, Path::new("link")).is_err());
+        assert!(regular(&root, Path::new("../plain")).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+}

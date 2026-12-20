@@ -1,0 +1,43 @@
+pub(super) use crate::dispatch::values::element_type as im_text_get_element_type_name;
+pub(super) use crate::dispatch::values::tint as im_element_set_color;
+pub(super) use crate::dispatch::values::resize as im_element_set_size;
+pub(super) use crate::view::fields::imui_text_set_render_flags as imui_text_set_render_flags;
+// Imports for GUI/IMUI/im_text. Keep the C ABI signatures in sync with the storage bindings.
+
+pub(super) use crate::gui::imui::im_support::im_reference_count_tracker_add_ref_count_object as im_reference_count_tracker_add_ref_count_object;
+pub(super) use crate::gui::imui::im_text::im_text_set_text as im_text_set_text;
+pub(super) use crate::gui::imui::im_text::im_text_set_font_by_name as im_text_set_font_by_name;
+pub(super) use crate::gui::imui::imui::imui_text_set_text as imui_text_set_text;
+pub(super) use crate::gui::imui::imui::imui_text_set_rotation as imui_text_set_rotation;
+pub(super) use crate::gui::imui::im_text::im_text_update_engine_text_object as im_text_update_engine_text_object;
+pub(super) use crate::gui::imui::imui::imui_context_queue_text as imui_context_queue_text;
+pub(super) use crate::gui::imui::im_support::im_reference_count_tracker_remove_ref_count_object as im_reference_count_tracker_remove_ref_count_object;
+
+pub(super) use crate::text::destroy as drop_basic_string;
+pub(super) use crate::text::from_c as init_basic_string;
+pub(super) use crate::text::assign as basic_string_assign;
+pub(super) use crate::text::different_c as std_different;
+pub(super) use crate::text::equal_c as std_equal;
+pub(super) use crate::sdk::std_add_v2 as std_add;
+pub(super) use crate::sdk::std_add as std_add_2;
+pub(super) use crate::text::copy as init_basic_string_2;
+pub(super) use crate::math::values::add2 as vec2_add;
+pub(super) use crate::globals::global_i_mref_count_tracker;
+pub(super) use crate::globals::global_screen_metrics;
+pub(super) use crate::globals::global_undefinedsize;
+pub(super) use crate::gui::imui::im_element::im_element_update as im_element_update;
+pub(super) use crate::gui::imui::imui::imui_renderable_set_position as imui_renderable_set_position;
+pub(super) use crate::gui::imui::imui::imui_renderable_set_color as imui_renderable_set_color;
+pub(super) use crate::gui::imui::imui::imui_renderable_set_clipping as imui_renderable_set_clipping;
+pub(super) use crate::gui::imui::im_element::im_element_render as im_element_render;
+pub(super) use crate::calls::defaults::imui_context_make_text_default1 as imui_context_make_text;
+pub(super) use crate::gui::imui::im_support::screen_metrics_gui_to_screen as screen_metrics_gui_to_screen;
+pub(super) use crate::dispatch::widget::im_element_on_relayout as im_element_on_relayout;
+pub(super) use crate::dispatch::widget::im_element_get_z_ordering as im_element_get_z_ordering;
+pub(super) use crate::gui::imui::style::copy_font as init_font_setup;
+pub(super) use crate::text::destroy as drop_font_setup;
+pub(super) use crate::gui::imui::style::assign_font as font_setup_assign;
+pub(super) use crate::view::release::virtual_first as drop_imui_text;
+pub(super) use crate::gui::imui::imui::renderable::bounds as imui_text_get_bounding_box_dimensions;
+pub(super) use crate::gui::imui::imui::renderable::assign_text as imui_text_assign;
+pub(super) use crate::gui::imui::im_text::im_text_set_font as im_text_set_font;

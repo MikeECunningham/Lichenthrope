@@ -1,0 +1,41 @@
+Client (51,526,696 source bytes)
+  Rust              45,640,380   88.58%
+  C++                4,848,478    9.41%
+  Python               957,561    1.86%
+  C/C++ headers         56,595    0.11%
+  AngelScript           18,641    0.04%
+  Other                  4,892   <0.01%
+  C                        149   <0.01%
+Client and game data (55,343,815 source bytes)
+  Rust              45,640,380   82.47%
+  C++                4,848,478    8.76%
+  AngelScript        3,152,215    5.70%
+  Python               957,561    1.73%
+  GLSL                 683,545    1.24%
+  C/C++ headers         56,595    0.10%
+  Other                  4,892   <0.01%
+  C                        149   <0.01%
+Full source export (91,062,594 source bytes)
+  Rust              45,640,380   50.12%
+  C/C++ headers     17,486,613   19.20%
+  C++               11,946,911   13.12%
+  C                  7,722,864    8.48%
+  AngelScript        3,152,215    3.46%
+  Python             2,622,929    2.88%
+  JavaScript           979,845    1.08%
+  GLSL                 684,248    0.75%
+  Other                468,979    0.52%
+  Shell                357,610    0.39%
+477 source entries
+    24  inactive
+    31  reference
+   420  rust
+     2  rust+abi
+263 game and 20 script SDK layout checks excluded from the game link
+7655 game crate Rust export attributes
+0 game binding C++ wrapper definitions
+Verified the source of each object linked by overgrowth-port and checked for native Bullet, Recast, Detour, TRex, Triangle, MurmurHash3, Binn, TinyXML, Minizip, game and AngelScript archives.
+Linked 0 native test objects.
+Checked 1335 Rust script exports and 20 compiler layout probes. Linked 1 native plugin exception handler.
+Inspected 2 binding objects for duplicate native implementations.
+Verified 606 Rust virtual method slots against the SDK.

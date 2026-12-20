@@ -1,0 +1,184 @@
+//! Source adaptations for the Bevy host, replay library and command protocol.
+//! A mod can contain non-UTF8 bytes even in a quoted asset path.
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+mod command_link;
+mod fixed;
+
+struct Group {
+    name: &'static [u8],
+    label: &'static str,
+    rules: &'static [(&'static [u8], &'static [u8])],
+}
+
+const GROUPS: &[Group] = include!("scripts/groups.rs");
+const SURVIVAL: Group = include!("scripts/survival.rs");
+
+// Compare the source *before* applying any edits. Custom versions and
+// differently formatted overrides must retain their original behavior.
+fn stock(text: &[u8], digest: &str) -> bool {
+    blake3::hash(text).to_hex().as_str() == digest
+}
+
+fn find(text: &[u8], needle: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    while at + needle.len() <= text.len() {
+        at += text[at..].iter().position(|&b| b == needle[0])?;
+        if text[at..].starts_with(needle) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+impl Group {
+    // Validate every site first. A partially edited script keeps the
+    // complete AngelScript implementation of that group.
+    fn bind(&self, text: &mut Vec<u8>) -> bool {
+        let mut edits = Vec::with_capacity(self.rules.len());
+        for &(old, new) in self.rules {
+            let Some(at) = find(text, old) else {
+                return false;
+            };
+            if find(&text[at + old.len()..], old).is_some() {
+                return false;
+            }
+            edits.push((at, at + old.len(), new));
+        }
+        edits.sort_unstable_by_key(|e| e.0);
+        if edits.windows(2).any(|w| w[0].1 > w[1].0) {
+            return false;
+        }
+        for (start, end, bytes) in edits.into_iter().rev() {
+            text.splice(start..end, bytes.iter().copied());
+        }
+        true
+    }
+}
+
+pub fn adapt(path: &Path, core: bool, mut text: Vec<u8>, log: &mut dyn FnMut(&[u8])) -> Vec<u8> {
+    if core && crate::chronicle::active() && command_link::bind(path, &mut text) {
+        log(b"Command Link menu bound")
+    }
+    if core && path.ends_with("Data/Scripts/mainmenu.as") {
+        let films=Group{name:b"mainmenu.as",label:"replay library",rules:&[
+            (b"left_panel.append(IMSpacer(DOVertical, 100));",b"left_panel.append(IMSpacer(DOVertical, 14));"),
+            (b"logo_holder.append(IMSpacer(DOVertical, 50));",b"logo_holder.append(IMSpacer(DOVertical, 22));"),
+            (b"void BuildUI(){",b"void BuildUI(){\n    default_button_width = 590.0f;"),
+            (br#"if(LobbyBeginHost(true))"#, br#"LichLink("role","ordinary");
+            if(LobbyBeginHost(true))"#),
+            (br#"else if( message.name == "Load game" ) this_ui.SendCallback("session_load_menu.as");"#,br#"else if(message.name=="Load game" || message.name=="Replays"){
+            LichFilmBrowse(true,message.name=="Replays");
+            this_ui.SendCallback("session_load_menu.as");
+        }"#),
+        ]};
+        if films.bind(&mut text) {
+            log(b"Replay library bound")
+        }
+    }
+    if core && path.ends_with("Data/Scripts/session_save_cards.as") {
+        // Retain the library's solo takeover and linked resume actions.
+        // Only the standalone Load game page handles this button.
+        let browse = Group {
+            name: b"session_save_cards.as",
+            label: "replay browser",
+            rules: &[(
+                br#"if(save_page > 0) AddButton("Previous",actions,"#,
+                br#"if(!saving_cards && !IsPlayerMenuContext() && !Online_IsActive())
+            AddButton("Replays",actions,"null",button_background_diamond,false,395,15,mouseover_scale_button,IMMessage("browse_films"));
+        if(save_page > 0) AddButton("Previous",actions,"#,
+            )],
+        };
+        browse.bind(&mut text);
+    }
+    if core
+        && path.ends_with("Data/Scripts/session_load_menu.as")
+        && stock(
+            &text,
+            "7eacf36f3d23c4b39f9b548721c469d4cc0068702cb2cc276900a2172a72db6b",
+        )
+    {
+        text = include_bytes!("chronicle/load_menu.as").to_vec();
+        text.extend_from_slice(include_bytes!("chronicle/command_panel.as"));
+    }
+    // Allow the standard bundled Survival director to run through the Rust
+    // implementation even though its path is correctly marked as mod data.
+    // Match the full path suffix and source, so custom versions remain intact.
+    if path.ends_with("og-online-survival/Data/Scripts/survival.as")
+        && stock(
+            &text,
+            "d0f3552868ef59fcacc640591938dfb4368db332dee59d89659eebf1e301c2ba",
+        )
+        && SURVIVAL.bind(&mut text)
+    {
+        log(b"Rust Survival wave planner bound");
+    }
+    if crate::chronicle::active() {
+        fixed::bind(path, &mut text, core, |message| log(message));
+    }
+    if core && let Some(file) = path.file_name() {
+        for g in GROUPS.iter().filter(|g| g.name == file.as_bytes()) {
+            if g.bind(&mut text) {
+                let msg = format!(
+                    "Rust {} {} bound {}",
+                    g.label,
+                    file.to_string_lossy(),
+                    g.rules.len()
+                );
+                log(msg.as_bytes());
+            }
+        }
+    }
+    if core
+        && matches!(
+            path.file_name().and_then(OsStr::to_str),
+            Some("ledgegrab.as" | "playercontrol.as")
+        )
+    {
+        let key = br#"GetConfigValueBool("auto_ledge_grab")"#;
+        if let Some(index) = find(&text, key) {
+            text.splice(
+                index..index + key.len(),
+                br#"LichLedgeAssist(this_mo.controller_id, GetConfigValueBool("auto_ledge_grab"))"#
+                    .iter()
+                    .copied(),
+            );
+        }
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn lines(s: &[u8]) -> u32 {
+        1 + s.iter().filter(|&&b| b == b'\n').count() as u32
+    }
+    #[test]
+    fn exact_groups_are_transactional_and_preserve_lines() {
+        for group in GROUPS.iter().chain([&SURVIVAL]) {
+            let mut input = Vec::new();
+            for (i, &(old, new)) in group.rules.iter().enumerate() {
+                assert_eq!(lines(old), lines(new), "{} {i}", group.label);
+                input.extend_from_slice(old);
+                input.extend_from_slice(b"// next\n");
+            }
+            let mut modified = input.clone();
+            modified[0] = 0;
+            let snapshot = modified.clone();
+            assert!(!group.bind(&mut modified));
+            assert_eq!(modified, snapshot);
+            let mut duplicate = input.clone();
+            duplicate.extend_from_slice(group.rules[0].0);
+            let snapshot = duplicate.clone();
+            assert!(!group.bind(&mut duplicate));
+            assert_eq!(duplicate, snapshot);
+            let count = lines(&input);
+            assert!(group.bind(&mut input), "{}", group.label);
+            assert_eq!(lines(&input), count);
+        }
+    }
+}

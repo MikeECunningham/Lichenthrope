@@ -1,0 +1,75 @@
+pub(super) use crate::compat::processpool::anonymous_namespace_error_exit as anonymous_namespace_error_exit;
+pub(super) use crate::compat::processpool::anonymous_namespace_read_message_from_pipe as anonymous_namespace_read_message_from_pipe;
+pub(super) use crate::compat::linux::linux_compat::exit_process as exit;
+pub(super) use crate::compat::linux::linux_compat::pthread_mutex_unlock as pthread_mutex_unlock;
+pub(super) use crate::view::fields::process_handle_idle as process_handle_idle;
+// Imports for Compat/processpool. Keep the C ABI signatures in sync with the storage bindings.
+use crate::Ptr;
+
+pub(super) use crate::compat::processpool::process_pool_get_idle_process_index as process_pool_get_idle_process_index;
+pub(super) use crate::compat::processpool::process_handle_process as process_handle_process;
+pub(super) use crate::compat::processpool::process_pool_resize as process_pool_resize;
+pub(super) use crate::compat::processpool::process_pool_process_first_task_in_queue as process_pool_process_first_task_in_queue;
+pub(super) use crate::compat::processpool::process_handle_process_message_from_child as process_handle_process_message_from_child;
+pub(super) use crate::compat::processpool::process_pool_notify_task_complete as process_pool_notify_task_complete;
+pub(super) use crate::compat::processpool::process_handle_process_in_background as process_handle_process_in_background;
+pub(super) use crate::compat::processpool::os_process_send_message_to_child as os_process_send_message_to_child;
+pub(super) use crate::compat::processpool::write_message_to_pipe as write_message_to_pipe;
+
+pub(super) use crate::sdk::pointer_std_endl as pointer_std_endl;
+pub(super) use crate::text::from_c as init_basic_string;
+pub(super) use crate::text::destroy as drop_basic_string;
+pub(super) use crate::text::copy as init_basic_string_2;
+pub(super) use crate::text::find_c as basic_string_find;
+pub(super) use crate::sdk::std_add_v2 as std_add;
+pub(super) use crate::text::substring as basic_string_substr;
+pub(super) use crate::text::equal_c as std_equal;
+pub(super) use crate::sdk::global_cout as global_cout;
+pub(super) use crate::sdk::std_append_v2 as std_append;
+pub(super) use crate::sdk::basic_ostream_append as basic_ostream_append;
+pub(super) use crate::sdk::std_append as std_append_2;
+pub(super) use crate::text::clear as basic_string_clear;
+pub(super) use crate::runtime::read_fd as read;
+pub(super) use crate::text::append_byte as basic_string_add_assign;
+pub(super) use crate::runtime::write_fd as write;
+pub(super) use crate::text::empty as init_basic_string_3;
+pub(super) use crate::text::move_to as init_basic_string_4;
+pub(super) use crate::text::assign_c as basic_string_assign;
+pub(super) use crate::text::last_byte as basic_string_rfind;
+pub(super) use crate::text::replace as basic_string_assign_2;
+pub(super) use crate::text::append as basic_string_add_assign_2;
+pub(super) use crate::text::different_c as std_different;
+pub(super) use crate::compat::processpool::os_process_wait_for_child_message as os_process_wait_for_child_message;
+pub(super) use crate::compat::processpool::initialize_os_process_os_process as init_os_process;
+unsafe extern "C" {
+    #[link_name = "pthread_mutex_lock"] pub(super) fn pthread_mutex_lock(a0: Ptr) -> i32;
+    #[link_name = "pthread_cond_signal"] pub(super) fn pthread_cond_signal(a0: Ptr) -> i32;
+    #[link_name = "pthread_mutex_init"] pub(super) fn pthread_mutex_init(a0: Ptr, a1: Ptr) -> i32;
+    #[link_name = "pthread_cond_init"] pub(super) fn pthread_cond_init(a0: Ptr, a1: Ptr) -> i32;
+    #[link_name = "pthread_mutex_destroy"] pub(super) fn pthread_mutex_destroy(a0: Ptr) -> i32;
+    #[link_name = "pthread_cond_destroy"] pub(super) fn pthread_cond_destroy(a0: Ptr) -> i32;
+    #[link_name = "pthread_create"] pub(super) fn pthread_create(a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr) -> i32;
+    #[link_name = "pipe"] pub(super) fn pipe(a0: Ptr) -> i32;
+    #[link_name = "readlink"] pub(super) fn readlink(a0: Ptr, a1: Ptr, a2: u64) -> i64;
+    #[link_name = "fork"] pub(super) fn fork() -> i32;
+    #[link_name = "dup2"] pub(super) fn dup2(a0: i32, a1: i32) -> i32;
+    #[link_name = "close"] pub(super) fn close(a0: i32) -> i32;
+    #[link_name = "execv"] pub(super) fn execv(a0: Ptr, a1: Ptr) -> i32;
+    #[link_name = "kill"] pub(super) fn kill(a0: i32, a1: i32) -> i32;
+    #[link_name = "pthread_cond_wait"] pub(super) fn pthread_cond_wait(a0: Ptr, a1: Ptr) -> i32;
+}
+pub(super) use crate::view::owners::vector as init_vector;
+pub(super) use crate::view::owners::free as drop_vector;
+pub(super) use crate::view::owners::vector as init_vector_2;
+
+crate::view::vector::bind!(crate::view::records::WIDE, vector_resize, resize_repeat(object: Ptr, a0: u64, a1: Ptr));
+crate::view::vector::bind!(crate::view::records::WIDE, vector_push_back, push_move(object: Ptr, a0: Ptr));
+pub(super) use crate::view::deque::empty as queue_empty;
+pub(super) use crate::view::deque::front as queue_front;
+pub(super) use crate::view::deque_ops::testing_test_bridge_deque_pop_front as queue_pop;
+pub(super) use crate::view::deque_ops::testing_test_bridge_deque_push_back_2 as queue_push;
+pub(super) use crate::view::deque_ops::compat_processpool_init_queue as init_queue;
+pub(super) use crate::view::deque_ops::compat_processpool_drop_queue as drop_queue;
+pub(super) use crate::view::deque::swap as std_swap;
+pub(super) use crate::view::factory::process_handle as new_process_handle;
+pub(super) use crate::view::delete::process_handle as delete_process_handle;

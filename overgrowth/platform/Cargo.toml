@@ -1,0 +1,16 @@
+[package]
+name = "lichenthrope-platform"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+arboard = {version="3.7",default-features=false,features=["wayland-data-control"]}
+winit = "0.30.13"
+glutin = "0.32.3"
+glutin-winit = "0.5.0"
+raw-window-handle = "0.6.2"
+ash = { version = "0.38.0", default-features = false, features = ["std","loaded"] }
+ash-window = "0.13.0"
+gilrs = "0.11.2"

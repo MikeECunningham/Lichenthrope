@@ -1,0 +1,34 @@
+[package]
+name = "overgrowth-port"
+edition = "2024"
+version = "0.1.0"
+license = "Apache-2.0 AND Zlib"
+default-run = "lichenthrope-client"
+
+[[bin]]
+name = "lichenthrope-client"
+path = "src/main.rs"
+
+[features]
+client = []
+
+[dependencies]
+lichenthrope-platform = { path = "platform" }
+lichenthrope-storage = { path = "storage" }
+lichenthrope-language = { path = "language" }
+lichenthrope-physics = {path = "physics"}
+lichenthrope-game = {path = "game"}
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
+bevy_app = { version = "0.20.1", default-features = false, features = ["std"] }
+bevy_ecs = {version = "0.20.1", features = ["multi_threaded"]}
+bevy_tasks = {version = "0.20.1", features = ["multi_threaded"]}
+# Session mod state includes exact f64 encounter clocks in the replay witness.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+blake3 = "1.8.7"
+quick-xml = "0.41"
+serde = {version="1", features=["derive","rc"]}
+rmp-serde="1"
+miniz_oxide = "0.8.9"
+libc = "0.2"
+bevy_render = { version = "0.20.1", default-features = false, features = ["multi_threaded"] }
+bevy_extract = { version = "0.20.1", default-features = false }

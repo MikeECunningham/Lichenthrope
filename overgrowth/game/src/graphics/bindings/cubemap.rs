@@ -1,0 +1,48 @@
+pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as drop_texture_ref;
+pub(super) use crate::graphics::graphics::targets::init as init_render_target;
+pub(super) use crate::graphics::graphics::targets::destroy as drop_render_target;
+pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
+// Imports for Graphics/cubemap. Keep the C ABI signatures in sync with the storage bindings.
+
+pub(super) use crate::math::mat4::mat4_set_rotation_y as mat4_set_rotation_y;
+pub(super) use crate::math::mat4::mat4_set_rotation_z as mat4_set_rotation_z;
+pub(super) use crate::math::mat4::mat4_set_rotation_x as mat4_set_rotation_x;
+pub(super) use crate::graphics::graphics::graphics_push_render_target as graphics_push_render_target;
+pub(super) use crate::graphics::graphics::graphics_bind_render_target as graphics_bind_render_target;
+pub(super) use crate::graphics::graphics::graphics_set_viewport as graphics_set_viewport;
+pub(super) use crate::graphics::graphics::graphics_set_clear_color as graphics_set_clear_color;
+pub(super) use crate::graphics::graphics::graphics_clear as graphics_clear;
+pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_program;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_vec3 as shaders_set_uniform_vec3;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4 as shaders_set_uniform_mat4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_float as shaders_set_uniform_float;
+pub(super) use crate::graphics::vbocontainer::initialize_vbo_container_vbo_container as init_vbo_container;
+pub(super) use crate::graphics::vbocontainer::vbo_container_valid as vbo_container_valid;
+pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
+pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout_2 as graphics_begin_vertex_layout;
+pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
+pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
+pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
+pub(super) use crate::graphics::graphics::graphics_pop_render_target as graphics_pop_render_target;
+
+pub(super) use crate::text::from_c as init_basic_string;
+pub(super) use crate::text::destroy as drop_basic_string;
+pub(super) use crate::math::mat4::mat4_star as mat4_star;
+pub(super) use crate::graphics::cubemap::get_cube_map_rotation as get_cube_map_rotation;
+pub(super) use crate::math::values::two_identity as init_array_mat4;
+pub(super) use crate::math::mat4::mat4_load_identity as init_mat4_2;
+pub(super) use crate::view::first_component as mat4_as_const_float;
+pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
+pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
+pub(super) use crate::services::graphics_instance;
+pub(super) use crate::services::shaders_instance;
+pub(super) use crate::services::textures_instance;
+pub(super) use crate::graphics::vbocontainer::destroy_vbo_container_vbo_container as drop_vbo_container;
+pub(super) use crate::math::mat4::initialize_mat4_mat4_2 as init_mat4;
+pub(super) use crate::internal::printing::fatal_text as fatal_error;
+pub(super) use crate::calls::shaders_return_program as shaders_return_program;
+pub(super) use crate::calls::textures_bind_texture_2 as textures_bind_texture;
+pub(super) use crate::calls::vertex_layout_add as vertex_layout_add;
+pub(super) use crate::graphics::vbocontainer::vbo_id as vbo_container_id;
+pub(super) use crate::calls::defaults::textures_get_mip_view_default1 as textures_get_mip_view;
+pub(super) use crate::graphics::graphics::targets::color_layer as render_target_color;

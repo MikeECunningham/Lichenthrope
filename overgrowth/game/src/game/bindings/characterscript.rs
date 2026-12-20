@@ -1,0 +1,53 @@
+pub(super) use crate::scripting::angelscript::registration::global_property as as_context_register_global_property;
+// Imports for Game/characterscript. Keep the C ABI signatures in sync with the storage bindings.
+use crate::Ptr;
+
+pub(super) use crate::main::engine::engine_instance as engine_instance;
+pub(super) use crate::main::engine::engine_get_asset_manager as engine_get_asset_manager;
+pub(super) use crate::asset::asset::character::character_get_obj_path as character_get_obj_path;
+pub(super) use crate::asset::asset::character::character_get_skeleton_path as character_get_skeleton_path;
+pub(super) use crate::asset::asset::item::item_has_anim_override as item_has_anim_override;
+pub(super) use crate::asset::asset::item::item_get_anim_override as item_get_anim_override;
+pub(super) use crate::asset::asset::character::character_get_anim_path as character_get_anim_path;
+pub(super) use crate::asset::asset::character::character_get_tag as character_get_tag;
+pub(super) use crate::asset::asset::item::item_get_anim_override_flags as item_get_anim_override_flags;
+pub(super) use crate::asset::asset::item::item_has_attack_override as item_has_attack_override;
+pub(super) use crate::asset::asset::item::item_get_attack_override as item_get_attack_override;
+pub(super) use crate::asset::asset::character::character_get_attack_path as character_get_attack_path;
+pub(super) use crate::asset::asset::character::character_get_team_set as character_get_team_set;
+pub(super) use crate::scripting::angelscript::ascontext::as_context_register_object_type as as_context_register_object_type;
+pub(super) use crate::scripting::angelscript::ascontext::as_context_docs_close_brace as as_context_docs_close_brace;
+pub(super) use crate::asset::asset::character::character_get_channel as character_get_channel;
+pub(super) use crate::asset::asset::character::character_get_clothing_path as character_get_clothing_path;
+pub(super) use crate::asset::asset::character::character_get_sound_mod as character_get_sound_mod;
+pub(super) use crate::asset::asset::character::character_get_hearing as character_get_hearing;
+pub(super) use crate::asset::asset::character::character_get_default_scale as character_get_default_scale;
+pub(super) use crate::asset::asset::character::character_get_model_scale as character_get_model_scale;
+pub(super) use crate::asset::asset::character::character_get_morph_meta as character_get_morph_meta;
+
+pub(super) use crate::text::copy as init_basic_string;
+pub(super) use crate::text::empty as init_basic_string_2;
+pub(super) use crate::text::destroy as drop_basic_string;
+pub(super) use crate::text::clear as basic_string_clear;
+pub(super) use crate::text::append_c as basic_string_add_assign;
+pub(super) use crate::text::append as basic_string_add_assign_2;
+pub(super) use crate::sdk::std_add_v2 as std_add;
+pub(super) use crate::text::assign as basic_string_assign;
+pub(super) use crate::view::tree::end as map_end;
+pub(super) use crate::view::tree::equal as std_equal;
+pub(super) use crate::view::tree::value as rb_tree_iterator_get;
+pub(super) use crate::view::tree::begin as set_begin;
+pub(super) use crate::view::tree::end as set_end;
+pub(super) use crate::view::tree::next as rb_tree_const_iterator_next;
+pub(super) use crate::view::tree::value as rb_tree_const_iterator_star;
+pub(super) use crate::view::tree::different as std_different;
+pub(super) use crate::asset::assetref::release as drop_asset_ref;
+pub(super) use crate::asset::assetref::assign as asset_ref_assign;
+pub(super) use crate::asset::assetref::valid as asset_ref_valid;
+pub(super) use crate::asset::assetref::get as asset_ref_get;
+pub(super) use crate::asset::assetref::get as asset_ref_get_2;
+pub(super) use crate::asset::assetmanager::sync::character::open as asset_manager_load_sync;
+
+crate::view::vector::bind!(crate::asset::assetref::ITEMS, vector_assign, assign(object: Ptr, a0: Ptr) -> Ptr);
+pub(super) use crate::view::tree::lookup::find_text as map_find;
+pub(super) use crate::view::tree_ops::sdk_map_at_v2 as map_at;

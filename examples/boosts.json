@@ -1,0 +1,4 @@
+{
+  "rules": { "progression": true, "scaling": true },
+  "scripts": { "supply": "windfall.as", "rally": "rally.as" }
+}

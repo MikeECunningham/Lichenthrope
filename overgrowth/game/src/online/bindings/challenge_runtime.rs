@@ -1,0 +1,53 @@
+pub(super) use crate::view::fields::hotspot_get_script_file as hotspot_get_script_file;
+// Imports for Online/challenge_runtime. Keep the C ABI signatures in sync with the storage bindings.
+
+pub(super) use crate::main::scenegraph::scene_graph_get_object_from_id as scene_graph_get_object_from_id;
+pub(super) use crate::objects::movementobject::movement_object_as_has_var as movement_object_as_has_var;
+pub(super) use crate::objects::movementobject::movement_object_as_get_int_var as movement_object_as_get_int_var;
+pub(super) use crate::main::engine::engine_instance as engine_instance;
+pub(super) use crate::main::engine::engine_get_scene_graph as engine_get_scene_graph;
+pub(super) use crate::online::online::online_is_hosting as online_is_hosting;
+pub(super) use crate::online::pvp_settings::online_is_competitive as online_is_competitive;
+pub(super) use crate::objects::movementobject::movement_object_as_on_same_team as movement_object_as_on_same_team;
+pub(super) use crate::online::clock_sync::online_clock_ms as online_clock_ms;
+pub(super) use crate::online::challenge_scaling::wipe_tracker_observe as wipe_tracker_observe;
+pub(super) use crate::online::challenge_scaling::state_wipe as state_wipe;
+pub(super) use crate::online::lobby::online_broadcast_lobby as online_broadcast_lobby;
+pub(super) use crate::objects::movementobject::movement_object_as_get_bool_var as movement_object_as_get_bool_var;
+pub(super) use crate::online::campaign_factions::online_campaign_player_on_main_team as online_campaign_player_on_main_team;
+pub(super) use crate::online::online::online_coop_campaign as online_coop_campaign;
+pub(super) use crate::online::lobby::online_campaign_main_avatar_id as online_campaign_main_avatar_id;
+pub(super) use crate::online::online::online_host_avatar_id as online_host_avatar_id;
+pub(super) use crate::online::online::online_is_active as online_is_active;
+pub(super) use crate::online::lobby_settings::online_is_campaign_play_mode as online_is_campaign_play_mode;
+pub(super) use crate::game::level::level_dialogue_camera_control as level_dialogue_camera_control;
+pub(super) use crate::online::challenge_scaling::state_win as state_win;
+pub(super) use crate::online::challenge_scaling::state_completion as state_completion;
+pub(super) use crate::online::friendly_progression::friendly_progression_shop_open as friendly_progression_shop_open;
+pub(super) use crate::online::online::online_get_object_id as online_get_object_id;
+pub(super) use crate::online::challenge_scaling::state_advance as state_advance;
+pub(super) use crate::online::online::online_get_original_id as online_get_original_id;
+
+pub(super) use crate::text::clear as basic_string_clear;
+pub(super) use crate::objects::object::id as object_get_id;
+
+pub(super) use crate::view::tree_ops::sdk_set_clear as set_clear;
+pub(super) use crate::view::tree_ops::sdk_set_insert_v2 as set_insert;
+pub(super) use crate::view::tree_ops::sdk_set_erase_v2 as set_erase;
+pub(super) use crate::view::borrow::present as shared_ptr_as_bool;
+pub(super) use crate::view::borrow::first as shared_ptr_access_get;
+pub(super) use crate::view::borrow::first as shared_ptr_access_star;
+pub(super) use crate::view::fields::online_lobby_waiting as online_lobby_waiting;
+pub(super) use crate::view::fields::online_lobby_build as online_lobby_build;
+pub(super) use crate::view::fields::online_build_session as online_build_session;
+pub(super) use crate::view::fields::engine_is_level_loaded as engine_is_level_loaded;
+pub(super) use crate::view::fields::online_single_player_run as online_single_player_run;
+pub(super) use crate::view::fields::online_lobby_mode as online_lobby_mode;
+pub(super) use crate::view::fields::online_time_frozen as online_time_frozen;
+pub(super) use crate::view::fields::online_coop_cutscene as online_coop_cutscene;
+pub(super) use crate::online::online::online_is_survival_mode as online_is_survival_mode;
+pub(super) use crate::dispatch::object::get_type as object_get_type;
+pub(super) use crate::view::shared::destroy as drop_shared_ptr;
+pub(super) use crate::view::shared::transfer as shared_ptr_assign;
+pub(super) use crate::view::shared::reset as shared_ptr_reset;
+pub(super) use crate::online::challenge_runtime::init_run as std_make_shared;

@@ -1,0 +1,15 @@
+[package]
+name = "lichenthrope-language"
+edition = "2024"
+version = "0.1.0"
+license = "Zlib AND Apache-2.0"
+publish = false
+
+[lib]
+doctest = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_dispatch_fixture)', 'cfg(lich_reference_abi)'] }
+
+[dependencies]
+lichenthrope-storage = { path = "../storage" }

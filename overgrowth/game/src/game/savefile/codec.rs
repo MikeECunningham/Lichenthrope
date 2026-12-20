@@ -1,0 +1,337 @@
+// Copyright 2022 Wolfire Games LLC. SPDX-License-Identifier: Apache-2.0
+// Rust port of Source/Game/savefile.cpp for Lichenthrope.
+
+//! The existing game stores counted byte strings, including embedded NULs,
+//! in its v3 save files. Integers are little endian on the original target.
+//! Share a single length-checked decoder between the original local save,
+//! campaign timeline checkpoints and Command Link admission. Byte strings
+//! borrow the input until the visitor returns. No native object is retained.
+const MARKER: &[u8] = b"Overgrowth Save";
+const VERSION: u16 = 3;
+
+pub(super) type Bytes<'a> = &'a [u8];
+
+pub(super) struct Entry<'a, T> {
+    pub(super) key: Bytes<'a>,
+    pub(super) value: T,
+}
+
+pub(super) struct Level<'a> {
+    pub(super) key: [Bytes<'a>; 3],
+    pub(super) digest: [u8; 16],
+    pub(super) strings: Vec<Entry<'a, Bytes<'a>>>,
+    pub(super) arrays: Vec<Entry<'a, Vec<Bytes<'a>>>>,
+    pub(super) integers: Vec<Entry<'a, i32>>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Error {
+    Marker,
+    Version,
+    Truncated,
+    TooLarge,
+    Output,
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+pub(super) struct Reader<'a>(pub(super) &'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let (value, rest) = self.0.split_at_checked(n).ok_or(Error::Truncated)?;
+        self.0 = rest;
+        Ok(value)
+    }
+
+    fn fixed<const N: usize>(&mut self) -> Result<[u8; N]> {
+        self.take(N)?.try_into().map_err(|_| Error::Truncated)
+    }
+
+    fn count(&mut self) -> Result<u16> {
+        Ok(u16::from_le_bytes(self.fixed()?))
+    }
+
+    fn string(&mut self) -> Result<Bytes<'a>> {
+        let n = self.count()?;
+        self.take(n as usize)
+    }
+
+    fn list<T>(&mut self, mut parse: impl FnMut(&mut Self) -> Result<T>) -> Result<Vec<T>> {
+        // Grow only after a successfully decoded element. A corrupt count
+        // near the end of a file must not reserve a large nested collection.
+        let mut values = Vec::new();
+        for _ in 0..self.count()? {
+            values.push(parse(self)?);
+        }
+        Ok(values)
+    }
+
+    pub(super) fn visit(&mut self, mut emit: impl FnMut(&Level<'_>) -> Result<()>) -> Result<u16> {
+        if self.take(MARKER.len())? != MARKER {
+            return Err(Error::Marker);
+        }
+        let version = self.count()?;
+        // The original reader accepts 0 as well as 3 and ignores trailing bytes.
+        if version != 0 && version != VERSION {
+            return Err(Error::Version);
+        }
+        for _ in 0..self.count()? {
+            let key = [self.string()?, self.string()?, self.string()?];
+            let digest = self.fixed()?;
+            let strings = self.list(|r| {
+                Ok(Entry {
+                    key: r.string()?,
+                    value: r.string()?,
+                })
+            })?;
+            let arrays = self.list(|r| {
+                Ok(Entry {
+                    key: r.string()?,
+                    value: r.list(Self::string)?,
+                })
+            })?;
+            let integers = self.list(|r| {
+                Ok(Entry {
+                    key: r.string()?,
+                    value: i32::from_le_bytes(r.fixed()?),
+                })
+            })?;
+            emit(&Level {
+                key,
+                digest,
+                strings,
+                arrays,
+                integers,
+            })?;
+        }
+        Ok(version)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Writer(pub(super) Vec<u8>);
+
+impl Writer {
+    fn count(&mut self, len: usize) -> Result<()> {
+        // Do not wrap a collection length and then write more data than
+        // announced: that would shift the following record on the next load.
+        let size = u16::try_from(len).map_err(|_| Error::TooLarge)?;
+        self.0.extend_from_slice(&size.to_le_bytes());
+        Ok(())
+    }
+
+    fn string(&mut self, bytes: Bytes<'_>) -> Result<()> {
+        self.count(bytes.len())?;
+        self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    pub(super) fn header(&mut self, count: usize) -> Result<()> {
+        self.0.extend_from_slice(MARKER);
+        self.0.extend_from_slice(&VERSION.to_le_bytes());
+        self.count(count)
+    }
+
+    pub(super) fn level(&mut self, level: &Level<'_>, include_key: bool) -> Result<()> {
+        // SavedLevel::SerializeToRAM alone writes only the payload. Full
+        // SaveFile serialization prefixes campaign, category and level name.
+        if include_key {
+            for field in level.key {
+                self.string(field)?;
+            }
+        }
+        self.0.extend_from_slice(&level.digest);
+        self.count(level.strings.len())?;
+        for pair in &level.strings {
+            self.string(pair.key)?;
+            self.string(pair.value)?;
+        }
+        self.count(level.arrays.len())?;
+        for array in &level.arrays {
+            self.string(array.key)?;
+            self.count(array.value.len())?;
+            for &item in &array.value {
+                self.string(item)?;
+            }
+        }
+        self.count(level.integers.len())?;
+        for integer in &level.integers {
+            self.string(integer.key)?;
+            self.0.extend_from_slice(&integer.value.to_le_bytes());
+        }
+        Ok(())
+    }
+}
+
+/// Only a newly unlocked initial level is public setup. In particular,
+/// never transfer the user's completion flags, stats, profile IDs or
+/// other games' campaign records to another computer.
+pub fn new_campaign(bytes: &[u8], id: &str) -> bool {
+    let mut file = Reader(bytes);
+    let mut seen = false;
+    let ok = file.visit(|level| {
+        let [levels] = level.arrays.as_slice() else {
+            return Err(Error::Output);
+        };
+        let [first] = levels.value.as_slice() else {
+            return Err(Error::Output);
+        };
+        if seen
+            || level.key[0] != id.as_bytes()
+            || level.key[1] != b"linear_campaign"
+            || !level.key[2].is_empty()
+            || level.digest != [0; 16]
+            || !level.strings.is_empty()
+            || !level.integers.is_empty()
+            || levels.key != b"unlocked_levels"
+            || first.is_empty()
+            || first.len() > 128
+            || !first
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(b))
+        {
+            return Err(Error::Output);
+        }
+        seen = true;
+        Ok(())
+    });
+    seen && ok == Ok(VERSION) && file.0.is_empty()
+}
+
+pub fn campaign_archive(bytes: &[u8], id: &str) -> bool {
+    if id.is_empty() || bytes.len() > 128 * 1024 {
+        return false;
+    }
+    let mut file = Reader(bytes);
+    let version = file.visit(|level| {
+        if level.key[0] == id.as_bytes() {
+            Ok(())
+        } else {
+            Err(Error::Output)
+        }
+    });
+    version == Ok(VERSION) && file.0.is_empty()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // savefile.sav3 from the campaign landing smoke test. The new level's
+    // unused field was zero-initialized. Empty key fields and values are real.
+    const CAMPAIGN: &[u8] = b"Overgrowth Save\x03\0\x01\0\
+        \0\0\x06\0global\0\0\
+        \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\
+        \x01\0\x14\0last_campaign_played\0\0\0\0\0\0";
+
+    // A second level, in the native writer's order, with a binary string,
+    // two arrays (one empty), and both signed extremes of an int32.
+    const BINARY_LEVEL: &[u8] = b"\x01\0x\x01\0y\x01\0z\
+        0123456789abcdef\
+        \x01\0\x01\0s\x03\0\xff\0a\
+        \x02\0\x01\0a\0\0\x01\0b\x02\0\0\0\x02\0ok\
+        \x02\0\x01\0i\0\0\0\x80\x01\0j\xff\xff\xff\x7f";
+
+    fn round_trip(bytes: &[u8]) -> Result<Vec<u8>> {
+        let mut count = 0;
+        let mut payload = Writer::default();
+        Reader(bytes).visit(|level| {
+            count += 1;
+            payload.level(level, true)
+        })?;
+        let mut writer = Writer::default();
+        writer.header(count)?;
+        writer.0.extend(payload.0);
+        Ok(writer.0)
+    }
+
+    #[test]
+    fn timeline_save_is_bounded_and_contains_only_its_own_campaign() {
+        let mut file = b"Overgrowth Save\x03\0\x01\0".to_vec();
+        file.extend_from_slice(BINARY_LEVEL);
+        assert!(campaign_archive(&file, "x"));
+        assert!(!campaign_archive(&file, "y"));
+        assert!(!campaign_archive(&file[..file.len() - 1], "x"));
+        assert!(!campaign_archive(CAMPAIGN, ""));
+        file.push(0);
+        assert!(!campaign_archive(&file, "x"));
+    }
+
+    #[test]
+    fn original_empty_and_campaign_saves_round_trip() {
+        let empty = b"Overgrowth Save\x03\0\0\0";
+        assert_eq!(round_trip(empty).unwrap(), empty);
+        assert_eq!(CAMPAIGN.len(), 77);
+        assert_eq!(round_trip(CAMPAIGN).unwrap(), CAMPAIGN);
+    }
+
+    #[test]
+    fn multiple_levels_keep_opaque_digest_arrays_and_signed_values() {
+        let mut bytes = CAMPAIGN.to_vec();
+        bytes[MARKER.len() + 2] = 2;
+        bytes.extend_from_slice(BINARY_LEVEL);
+        let mut seen = 0;
+        Reader(&bytes)
+            .visit(|level| {
+                seen += 1;
+                if seen == 2 {
+                    assert_eq!(&level.digest, b"0123456789abcdef");
+                    assert_eq!(level.strings[0].value, b"\xff\0a");
+                    let arrays = level.arrays.as_slice();
+                    assert!(arrays[0].value.is_empty());
+                    assert_eq!(arrays[1].value[1], b"ok");
+                    assert_eq!(level.integers[0].value, i32::MIN);
+                    assert_eq!(level.integers[1].value, i32::MAX);
+                    let mut payload = Writer::default();
+                    payload.level(level, false)?;
+                    assert_eq!(payload.0, &BINARY_LEVEL[9..]);
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(seen, 2);
+        assert_eq!(round_trip(&bytes).unwrap(), bytes);
+    }
+
+    #[test]
+    fn every_truncated_prefix_and_corrupt_count_fails() {
+        let mut bytes = CAMPAIGN.to_vec();
+        bytes[MARKER.len() + 2] = 2;
+        bytes.extend_from_slice(BINARY_LEVEL);
+        for end in 0..bytes.len() {
+            assert_eq!(
+                round_trip(&bytes[..end]),
+                Err(Error::Truncated),
+                "length {end}"
+            );
+        }
+        bytes[MARKER.len() + 4..MARKER.len() + 6].fill(0xff);
+        assert_eq!(round_trip(&bytes), Err(Error::Truncated));
+        bytes[0] = 0;
+        assert_eq!(round_trip(&bytes), Err(Error::Marker));
+    }
+
+    #[test]
+    fn version_rules_match_the_fork() {
+        let mut bytes = CAMPAIGN.to_vec();
+        for version in [1_u16, 2, 4, u16::MAX] {
+            bytes[MARKER.len()..MARKER.len() + 2].copy_from_slice(&version.to_le_bytes());
+            assert_eq!(round_trip(&bytes), Err(Error::Version));
+        }
+        bytes[MARKER.len()..MARKER.len() + 2].fill(0);
+        bytes.push(4);
+        assert_eq!(Reader(&bytes).visit(|_| Ok(())).unwrap(), 0);
+        assert_eq!(round_trip(&bytes).unwrap(), CAMPAIGN);
+    }
+
+    #[test]
+    fn lengths_do_not_wrap_at_the_wire_limit() {
+        let mut writer = Writer::default();
+        let bytes = vec![0x80; 65536];
+        assert_eq!(writer.string(&bytes), Err(Error::TooLarge));
+        assert!(writer.0.is_empty());
+        writer.string(&bytes[..65535]).unwrap();
+        assert_eq!(Reader(&writer.0).string().unwrap(), &bytes[..65535]);
+        assert_eq!(writer.header(65536), Err(Error::TooLarge));
+    }
+}

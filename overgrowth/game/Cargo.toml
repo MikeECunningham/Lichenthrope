@@ -1,0 +1,51 @@
+[package]
+name = "lichenthrope-game"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0 AND Zlib AND MIT"
+autobins = false
+
+[lib]
+doctest = false
+
+[dependencies]
+lichenthrope-platform = { path = "../platform" }
+lichenthrope-interface = {path="../interface"}
+lichenthrope-storage = { path = "../storage" }
+crc32fast = "=1.5.5"
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+blake3 = "1.8.7"
+serde_json = "1"
+quick-xml = { version = "0.41", features = ["serialize"] }
+libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }
+lichenthrope-physics = { path = "../physics" }
+glam = {version="0.33.12", default-features=false, features=["std"]}
+bytemuck = { version = "1.25.2", features = ["derive"] }
+serde = { version="1", features=["derive","rc"] }
+ash = { version = "0.38.0", default-features = false, features = ["std","loaded"] }
+smallvec = "1.16"
+half = {version = "2.7.1", default-features = false}
+gpu-allocator = {version = "0.28.0", default-features = false, features = ["std", "vulkan"]}
+rspirv = "0.13"
+libloading = "0.8.9"
+libc = "0.2"
+image = { version = "0.25.10", default-features = false, features = ["dds","png","jpeg","tga","bmp","hdr","gif","pnm","tiff"] }
+
+psd = "0.3.5"
+dds = { version="0.2", default-features=false }
+texture2ddecoder = "0.1.2"
+zstd-native = "0.2.2"
+lewton = "0.10.2"
+ogg = "0.8.0"
+cpal = "0.17.3"
+swash = "0.2.10"
+ttf-parser = "0.25.1"
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+lichenthrope-transport = { path = "../transport" }
+
+[build-dependencies]
+gl_generator = "0.14.0"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_dispatch_fixture)', 'cfg(lich_addon_fixture)', 'cfg(lich_value_fixture)', 'cfg(lich_snapshot_fixture)'] }

@@ -1,0 +1,46 @@
+{
+  "units": {
+    "inactive": 24,
+    "reference": 31,
+    "rust": 420,
+    "rust+abi": 2
+  },
+  "rust_entry_files": 351,
+  "game_rust_exports": 7655,
+  "game_cpp_c_wrappers": 0,
+  "layout_checks": 263,
+  "language_checks": 20,
+  "language_bytes": {
+    "Client": {
+      "Python": 957561,
+      "Rust": 45640380,
+      "C++": 4848478,
+      "C/C++ headers": 56595,
+      "C": 149,
+      "Other": 4892,
+      "AngelScript": 18641
+    },
+    "Client and game data": {
+      "Python": 957561,
+      "Rust": 45640380,
+      "C++": 4848478,
+      "C/C++ headers": 56595,
+      "C": 149,
+      "Other": 4892,
+      "AngelScript": 3152215,
+      "GLSL": 683545
+    },
+    "Full source export": {
+      "Python": 2622929,
+      "Rust": 45640380,
+      "C++": 11946911,
+      "C/C++ headers": 17486613,
+      "C": 7722864,
+      "Other": 468979,
+      "AngelScript": 3152215,
+      "GLSL": 684248,
+      "Shell": 357610,
+      "JavaScript": 979845
+    }
+  }
+}

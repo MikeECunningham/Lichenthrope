@@ -1,0 +1,185 @@
+//! Display-only frame timing and bandwidth. The game transport supplies per-connection rates.
+//! The command link counts complete frames on its reader and writer threads.
+//! These clocks and counters never enter a simulation step or a checkpoint.
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+static UP: AtomicU64 = AtomicU64::new(0);
+static DOWN: AtomicU64 = AtomicU64::new(0);
+
+pub fn sent(bytes: usize) {
+    UP.fetch_add(bytes as u64, Ordering::Relaxed);
+}
+
+pub fn received(bytes: usize) {
+    DOWN.fetch_add(bytes as u64, Ordering::Relaxed);
+}
+
+#[derive(Clone, Copy)]
+struct Sample {
+    at: Instant,
+    up: u64,
+    down: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct Rates {
+    incoming: f64,
+    outgoing: f64,
+}
+
+impl Rates {
+    pub(crate) fn add_peer(&mut self, incoming: f32, outgoing: f32) {
+        if incoming.is_finite() && incoming > 0.0 {
+            self.incoming += f64::from(incoming);
+        }
+        if outgoing.is_finite() && outgoing > 0.0 {
+            self.outgoing += f64::from(outgoing);
+        }
+    }
+
+    pub(crate) fn label(&self) -> String {
+        let rx = self.incoming * 0.008;
+        let tx = self.outgoing * 0.008;
+        format!("Net avg: {:.1} kbit/s (in {rx:.1}, out {tx:.1})", rx + tx)
+    }
+}
+
+impl Sample {
+    fn rates(self, previous: Option<Self>) -> Rates {
+        let Some(old) = previous else {
+            return Rates::default();
+        };
+        let seconds = self.at.duration_since(old.at).as_secs_f64();
+        Rates {
+            incoming: self.down.wrapping_sub(old.down) as f64 / seconds,
+            outgoing: self.up.wrapping_sub(old.up) as f64 / seconds,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Window {
+    start: Sample,
+    last: Instant,
+    fastest: Duration,
+    slowest: Duration,
+    frames: u32,
+}
+
+impl Window {
+    fn new(start: Sample) -> Self {
+        Self {
+            start,
+            last: start.at,
+            fastest: Duration::MAX,
+            slowest: Duration::ZERO,
+            frames: 0,
+        }
+    }
+
+    fn frame(&mut self, at: Instant) -> Option<[f64; 3]> {
+        let delta = at.duration_since(self.last);
+        self.last = at;
+        self.fastest = self.fastest.min(delta);
+        self.slowest = self.slowest.max(delta);
+        self.frames += 1;
+        let elapsed = at.duration_since(self.start.at);
+        (elapsed >= Duration::from_secs(1)).then(|| {
+            [
+                1000.0 * elapsed.as_secs_f64() / f64::from(self.frames),
+                1000.0 * self.fastest.as_secs_f64(),
+                1000.0 * self.slowest.as_secs_f64(),
+            ]
+        })
+    }
+}
+
+// Only the render thread samples the counters. Use the same real intervals
+// for frame statistics and command traffic without changing the game timer.
+pub(crate) fn sample(visible: bool) -> Option<(Rates, [f64; 3])> {
+    thread_local! {
+        static WINDOW: Cell<Option<Window>> = const { Cell::new(None) };
+    }
+    if !visible {
+        WINDOW.set(None);
+        return None;
+    }
+    let at = Instant::now();
+    let mut previous = WINDOW.get();
+    let frame_times = if let Some(ref mut window) = previous {
+        let Some(times) = window.frame(at) else {
+            WINDOW.set(previous);
+            return None;
+        };
+        times
+    } else {
+        [0.0; 3]
+    };
+    let now = Sample {
+        at,
+        up: UP.load(Ordering::Relaxed),
+        down: DOWN.load(Ordering::Relaxed),
+    };
+    WINDOW.set(Some(Window::new(now)));
+    Some((now.rates(previous.map(|w| w.start)), frame_times))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combine_peer_rates_and_real_time_command_deltas_once() {
+        let first = Sample {
+            at: Instant::now(),
+            up: 100,
+            down: 300,
+        };
+        let second = Sample {
+            at: first.at + Duration::from_millis(1250),
+            up: 1350,
+            down: 2800,
+        };
+        let mut rates = second.rates(Some(first));
+        rates.add_peer(500., 125.);
+        rates.add_peer(250., 875.);
+        rates.add_peer(f32::NAN, -1.);
+        assert_eq!(rates.label(), "Net avg: 38.0 kbit/s (in 22.0, out 16.0)");
+        assert_eq!(
+            second.rates(None).label(),
+            "Net avg: 0.0 kbit/s (in 0.0, out 0.0)"
+        );
+    }
+
+    #[test]
+    fn frame_statistics_count_elapsed_intervals_and_ignore_uptime() {
+        let start = Instant::now() + Duration::from_secs(72000);
+        let mut window = Window::new(Sample {
+            at: start,
+            up: 0,
+            down: 0,
+        });
+        for i in 1..=49 {
+            assert!(
+                window
+                    .frame(start + Duration::from_millis(20 * i))
+                    .is_none()
+            );
+        }
+        assert_eq!(
+            window.frame(start + Duration::from_millis(1050)),
+            Some([21., 20., 70.])
+        );
+    }
+
+    #[test]
+    fn toggling_resets_the_measurement_window() {
+        assert!(sample(false).is_none());
+        assert!(sample(true).is_some());
+        assert!(sample(true).is_none());
+        assert!(sample(false).is_none());
+        assert!(sample(true).is_some());
+    }
+}

@@ -1,0 +1,60 @@
+"""Direct replacements of native source objects in the playable client."""
+
+UNITS = {
+    "sound_messages": {
+        "Online/Message/audio_play_group_priority_message": "5baf312f8201b9c9339588d114d5a6c6704c3b69cf61cf43aa6dffbdc1a3aa37",
+        "Online/Message/audio_play_sound_group_gain_message": "90d5761c467c7ec6282a39539f9625be74412b8a608d5cf997f8373a844d85df",
+        "Online/Message/audio_play_sound_group_message": "fcb4200ea8891218fd715892dd6ac06b2b2b27b1033c37064f09d2b14b92a58c",
+        "Online/Message/audio_play_sound_group_relative_gain_message": "d55aa43056e87b5c693dd89c2cfd8dfdd00251cc49e838230d1034e98bb011ca",
+        "Online/Message/audio_play_sound_group_relative_message": "f065d6cb270536c4555a70bc304f1416cd152336417c1f181dec82a650342cd2",
+        "Online/Message/audio_play_sound_group_voice_message": "56db1968f27aa2b84298990722cb949b94b921e678fdde6aa202d83560a16588",
+        "Online/Message/audio_play_sound_impact_item_message": "fd8d4dcfe085fbe42b53a3c9c321f422c778185a8fbaa8757553eae57ecf5157",
+        "Online/Message/audio_play_sound_location_message": "d81088b834cdab7bffe79af11a67df3d220e5789d4b4ff69a644a60276360e9b",
+        "Online/Message/audio_play_sound_loop_at_location_message": "6deb5425c96957f87a465e6c230e23b385e678900b557b8370986450d98abb15",
+        "Online/Message/audio_play_sound_loop_message": "0a20c7fb5ab929cc83fd756d8918458c4f654d552fa4c884b6d1f2ed75fd6055",
+        "Online/Message/audio_play_sound_message": "c1791b85dfa6e8609974849f4bfae23b31645fbd69a37c606aff9a566c2b9e66",
+        "Online/Message/whoosh_sound_message": "9dced46a0456755eb2f23f4b6a658465659635539921d43e87ea448b39c16b74",
+        "Online/Message/material_sound_event": "8d7fd6c572361ead54d78cc3d8fd8073aa9cf8e2f0e3091fa3d242fd7cabcb93",
+    },
+    "session_messages": {
+        "Online/Message/test_message": "298fcba4c01898c6364e89940a362972e7f1fcd6dcb76b5f00d74dac430d2da3",
+        "Online/Message/chat_entry_message": "cc5977056db9ef1c8e142488a8947740683428081058c3fdefd2158921197fb2",
+        "Online/Message/send_level_message": "e759b74ba4a0c7ede7f392702a3bb11832ccae0fdfdd38b484435d4652c62e89",
+        "Online/Message/remove_player_state": "7442c6512a5596a973ed37791538e56d33c2d4ec372b055cbe3e3e09a19cc9b4",
+        "Online/Message/remove_object": "6a3b8b880f946621d34ba8b8d8a586b7e2e3d54f891cbd2cd6c48d6e9057472d",
+        "Online/Message/set_object_enabled_message": "49198df3cd032deb2bcaaaf4c4f2109d7c81dead4edaef23e983e74c8fb898dc",
+        "Online/Message/script_message": "44d08c099153531871eea463d257d5c918805e6c1ac9d598377730017ca75750",
+        "Online/Message/campaign_scale": "994e2143438e8a678c9693494d08b3821fd673ed535816bb244a2d417d782754",
+        "Online/Message/pcs_build_version_request_message": "ccf2f261247be00674913bf5e54fd9f17a84c58a71de8ada989bd843e654aee6",
+        "Online/Message/pcs_build_version_message": "895fb3e9f867b27a367924d0a4e7788ea706fab26ed8be6bf5a18ae0181d1a03",
+        "Online/Message/pcs_loading_completed_message": "bcb015aca5f4ac61fa516e51fd0cbda5e7f0d90d691b683aaf35dde1616b227a",
+    },
+    "object_messages": {
+        "Online/Message/env_object_update": "84e75a9c9dd5782d5b033bb90096e27d2e76ae790fafca3753ad830548e065ff",
+        "Online/Message/item_update": "1675b6f9e7d9910f9beb387903e6a4580e88810ce6d81c4260f171509f7e3f6b",
+        "Online/Message/morph_target_update": "b1ca6f4fa6afb8854ff9e34eac6035de079e45c18502167ce63dd512d02f60f8",
+        "Online/Message/editor_transform_change": "85a186b765a217917328a07fb30cb69d7cb70e1652df07987de05946ba0129a2",
+        "Online/Message/set_avatar_palette": "1f719b5b318935041b511db7c54e6d0e2c8869d3d4abcd34a54347f29a625579",
+        "Online/Message/create_entity": "17308c0d137bf6ea901cb6b15f0d423d3770f31dc81bd545cb85b1236631b576",
+    },
+    "param_messages": {
+        "Online/Message/sp_remove_message": "3169ebc9ce57e94fd667eb701fe0db97ed2fc84f655b58aef9ef9f04e92274fb",
+        "Online/Message/sp_rename_message": "45f749e63ea496d76f89e5c940d77c57cfe012a2d743a9454ae75aeca51179fc",
+        "Online/Message/sp_string_message": "04348231ce5494e38c641dc767ed902d4f26ee40a61062f0fd4dd6d85f7baf1d",
+        "Online/Message/sp_union_message": "e84626383000eed0f35ba6673fbedbffd7325d084ee8e1ff1bca2a22be38e689",
+    },
+    "data_messages": {
+        "Online/Message/angelscript_data": "743c0f4fd1006f58c2dbc968c12fe3def06bd0af77b6e71e181be9113940674e",
+        "Online/Message/angelscript_object_data": "505cbf3bd49ebb128a1a721b9d8f98459af538b11c238ee57a3da6d4f24676b2",
+        "Online/Message/cut_line": "8efc7d8df0905023f70bc2f97507affa35087cec7db283835c6883be3b65084f",
+    },
+    "membership_messages": {
+        "Online/Message/set_player_state": "3085e14645cdd1e4310b5696653a9ccf8e1905851b2ade19fcf82bbae42833f9",
+        "Online/Message/pcs_client_parameters_message": "fa0379fe6e19e89557636fab1a8451bf630d7a1a4ec83a593d5812e55ea68ae5",
+        "Online/Message/pcs_session_parameters_message": "3900b4f5cd668d28a9e6382e1adc004329af499d2c386d65ac4f4d9af5da3bc8",
+        "Online/Message/pcs_file_transfer_metadata_message": "04ee3735a3bdf4072e7c917a7b56687e17696e1973d155035c3b6353a7b9147f",
+    },
+    "edit_messages": {
+        "Online/Message/edit_messages": "73a1027b040a899febac89487fe34b656eea6f9c942a29b1cd47854bfc116667",
+    },
+}

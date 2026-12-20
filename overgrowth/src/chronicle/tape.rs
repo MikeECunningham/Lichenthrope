@@ -1,0 +1,574 @@
+//! Streaming command tape. The packet length, content digest and number of
+//! simulation ticks are independent checks. A replay stores no host paths,
+//! raw process memory, configuration commands, scripts or simulated poses.
+use super::{Change, Digest};
+mod recovery;
+pub(super) use recovery::recover;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::fs::{File, OpenOptions};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+// One simulation contract for recording, rewind, takeover and live
+// lockstep. Revisions are identities, never runtime feature masks.
+pub(super) const WITNESS: u8 = 41;
+const MAGIC: &[u8; 8] = b"LICH\0\x01\r\n";
+const MAX_PACKET: usize = 1 << 20;
+const FOOTER: u64 = 40;
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+pub(super) struct Header {
+    pub level: String,
+    pub seed: u32,
+    pub no_dialogues: bool,
+    pub environment: Option<super::environment::Environment>,
+    pub entry: Option<super::entry::Entry>,
+    pub witness: u8,
+}
+impl Header {
+    // A live invitation precedes negotiation. A recording is always sealed
+    // with the result of that negotiation, including solo and saved games.
+    pub(super) fn recorded_environment(&self) -> Result<&super::environment::Environment, String> {
+        self.environment
+            .as_ref()
+            .ok_or_else(|| "Missing gameplay fingerprint in timeline".into())
+    }
+
+    fn validate_recording(&self) -> Result<(), String> {
+        self.validate()?;
+        self.recorded_environment().map(|_| ())
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.witness != WITNESS {
+            return Err(format!(
+                "Incompatible timeline revision {}. This build uses {WITNESS}.",
+                self.witness
+            ));
+        }
+        if let Some(env) = &self.environment {
+            env.validate()?;
+        }
+        if let Some(entry) = &self.entry {
+            entry.validate()?;
+        }
+        let level = &self.level;
+        if !level.starts_with("Data/Levels/")
+            || !level.ends_with(".xml")
+            || level.len() > 1024
+            || level.split('/').any(|s| matches!(s, "" | "." | ".."))
+            || level.contains(['\\', ':', '#'])
+            || level.chars().any(char::is_control)
+        {
+            return Err("A recording requires a local Data/Levels/...xml level".into());
+        }
+        Ok(())
+    }
+}
+
+fn invalid(reason: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason.to_string())
+}
+
+fn encode<W: Write, T: Serialize + ?Sized>(out: &mut W, value: &T) -> io::Result<()> {
+    let data = rmp_serde::to_vec(value).map_err(invalid)?;
+    if data.len() > MAX_PACKET {
+        return Err(invalid("timeline packet too big"));
+    }
+    out.write_all(&(data.len() as u32).to_le_bytes())?;
+    out.write_all(&data)
+}
+fn decode<T: DeserializeOwned>(src: &mut impl Read) -> io::Result<T> {
+    let mut size = [0; 4];
+    src.read_exact(&mut size)?;
+    let size = u32::from_le_bytes(size) as usize;
+    if size == 0 || size > MAX_PACKET {
+        return Err(invalid("bad timeline packet length"));
+    }
+    let mut data = vec![0; size];
+    src.read_exact(&mut data)?;
+    rmp_serde::from_slice(&data).map_err(invalid)
+}
+
+pub(super) struct Writer {
+    path: PathBuf,
+    temporary: PathBuf,
+    file: BufWriter<File>,
+    count: u64,
+    complete: bool,
+    digest: blake3::Hasher,
+    journal: Option<recovery::Journal>,
+}
+impl Write for Writer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let n = self.file.write(bytes)?;
+        self.digest.update(&bytes[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+fn directory(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+impl Writer {
+    pub fn create(path: PathBuf, header: &Header) -> io::Result<Self> {
+        header.validate_recording().map_err(invalid)?;
+        recovery::target(&path);
+        let mut result = Self::empty(path)?;
+        result.write_all(MAGIC)?;
+        encode(&mut result, header)?;
+        // Save snapshots copy an already recorded prefix via empty(), so
+        // they never create their own live-recovery journal.
+        if result.path.extension().is_some_and(|x| x == "lct") {
+            match recovery::Journal::create(&result.temporary) {
+                Ok(journal) => result.journal = Some(journal),
+                Err(error) => eprintln!("Replay recovery unavailable for this run: {error}"),
+            }
+        }
+        Ok(result)
+    }
+    fn empty(path: PathBuf) -> io::Result<Self> {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A stale file from a recycled PID must not block a new recording.
+        let mut sequence = 0u32;
+        let (temporary, file) = loop {
+            let temporary =
+                path.with_added_extension(format!("{}.{sequence}.part", std::process::id()));
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temporary)
+            {
+                Ok(file) => break (temporary, file),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && sequence < 1024 => {
+                    sequence += 1
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        Ok(Self {
+            path,
+            temporary,
+            file: BufWriter::new(file),
+            count: 0,
+            complete: true,
+            digest: blake3::Hasher::new(),
+            journal: None,
+        })
+    }
+    /// A save card has an immutable, independently verifiable past. Copy
+    /// only complete, confirmed commands, without moving the live cursor.
+    pub fn snapshot(&mut self, path: &Path) -> io::Result<Option<(u64, [u8; 32])>> {
+        if self.count == 0 {
+            return Ok(None);
+        }
+        self.flush()?;
+        let mut snapshot = Self::empty(path.to_owned())?;
+        let mut source = File::open(&self.temporary)?.take(self.offset());
+        if io::copy(&mut source, &mut snapshot)? != self.offset()
+            || self.digest.finalize() != snapshot.digest.finalize()
+        {
+            return Err(invalid("live recording changed during save"));
+        }
+        snapshot.count = self.count;
+        Ok(Some((self.count, snapshot.commit()?)))
+    }
+    pub fn push(&mut self, changes: &[Change], hash: Digest) -> io::Result<()> {
+        self.complete = false;
+        encode(self, changes)?;
+        self.write_all(&hash)?;
+        self.count += 1;
+        if self.journal.is_some() && (self.count == 1 || self.count.is_multiple_of(120)) {
+            self.mark()?;
+        }
+        self.complete = true;
+        Ok(())
+    }
+    fn mark(&mut self) -> io::Result<()> {
+        self.flush()?;
+        if let Some(journal) = &mut self.journal
+            && !journal.stalled
+            && let Err(error) = journal.record(&self.digest, self.count)
+        {
+            eprintln!("Could not checkpoint the recording for recovery: {error}");
+            // Keep the other slot and its lock until commit.
+            journal.stalled = true;
+        }
+        Ok(())
+    }
+    /// Copy just the selected past. Always validate the command payload
+    /// even if a cached snapshot will skip executing most of these ticks.
+    pub fn prefix(&mut self, source: &mut Reader, tick: u64) -> io::Result<()> {
+        if self.count != 0 || tick > source.count {
+            return Err(invalid("invalid timeline branch"));
+        }
+        let first = source.offset()?;
+        // The source remains available until takeover has completed.
+        // Don't publish thousands of intermediate recovery records while
+        // importing an already verified history.
+        let journal = self.journal.take();
+        let mut keys = super::Keys::new();
+        for i in 0..tick {
+            let (changes, hash) = source.next(i)?;
+            super::inputs::patch(&mut keys, changes.clone()).map_err(invalid)?;
+            self.push(&changes, hash)?;
+        }
+        self.journal = journal;
+        if self.count != 0 && self.journal.is_some() {
+            self.mark()?;
+        }
+        source.jump(first)
+    }
+    pub fn offset(&self) -> u64 {
+        self.digest.count()
+    }
+    pub fn confirmed(&self) -> Option<u64> {
+        (self.complete && self.count > 0).then_some(self.count)
+    }
+    fn finish(&mut self) -> io::Result<()> {
+        let length = self.count.to_le_bytes();
+        self.write_all(&length)?;
+        self.file.write_all(self.digest.finalize().as_bytes())?;
+        self.flush()?;
+        self.file.get_ref().sync_all()
+    }
+    pub fn commit(mut self) -> io::Result<[u8; 32]> {
+        if !self.complete {
+            return Err(invalid("incomplete recording"));
+        }
+        // Leave a verified prefix on disk when the final flush or rename
+        // fails. A successful rename transfers ownership to the destination.
+        self.complete = false;
+        if self.count != 0 && self.journal.is_some() {
+            self.mark()?;
+        }
+        self.finish()?;
+        std::fs::rename(&self.temporary, &self.path)?;
+        self.complete = true;
+        File::open(directory(&self.path))?.sync_all()?;
+        Ok(*self.digest.finalize().as_bytes())
+    }
+}
+impl Drop for Writer {
+    fn drop(&mut self) {
+        if !self.complete
+            && self
+                .journal
+                .as_mut()
+                .is_some_and(recovery::Journal::preserve)
+        {
+            return;
+        }
+        recovery::remove_open(self.file.get_ref(), &self.temporary);
+    }
+}
+pub(super) struct Reader {
+    file: BufReader<File>,
+    // Local metadata. Never serialized or supplied by another machine.
+    path: PathBuf,
+    pub header: Header,
+    pub count: u64,
+    pub id: [u8; 32],
+    end: u64,
+}
+impl Reader {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let mut file = BufReader::new(File::open(path)?);
+        let size = file.get_ref().metadata()?.len();
+        if size < FOOTER + MAGIC.len() as u64 {
+            return Err(invalid("truncated timeline"));
+        }
+        let mut expected = [0; 32];
+        let mut hasher = blake3::Hasher::new();
+        io::copy(&mut file.by_ref().take(size - 32), &mut hasher)?;
+        file.read_exact(&mut expected)?;
+        if hasher.finalize().as_bytes() != &expected {
+            return Err(invalid("timeline checksum mismatch"));
+        }
+        file.seek(SeekFrom::Start(size - FOOTER))?;
+        let mut total = [0; 8];
+        file.read_exact(&mut total)?;
+        let count = u64::from_le_bytes(total);
+        file.rewind()?;
+        let mut magic = [0; 8];
+        file.read_exact(&mut magic)?;
+        if &magic != MAGIC {
+            return Err(invalid("unknown timeline format"));
+        }
+        let header: Header = decode(&mut file)?;
+        header.validate_recording().map_err(invalid)?;
+        let end = size - FOOTER;
+        if count == 0 || count > end.saturating_sub(file.stream_position()?) / 21 {
+            return Err(invalid("invalid tick count"));
+        }
+        Ok(Self {
+            file,
+            path: path.to_owned(),
+            header,
+            id: expected,
+            count,
+            end,
+        })
+    }
+    /// A paused viewer is already partway through this stream. Open a
+    /// separate cursor so even an I/O failure cannot move the viewer, and
+    /// reject a replacement file before writing any of its commands.
+    pub fn branch(&self, path: PathBuf, header: &Header, tick: u64) -> io::Result<Writer> {
+        if tick == 0 || tick > self.count || path == self.path {
+            return Err(invalid("invalid replay takeover"));
+        }
+        let mut source = Self::open(&self.path)?;
+        if source.id != self.id {
+            return Err(invalid("recording changed during playback"));
+        }
+        let mut writer = Writer::create(path, header)?;
+        writer.prefix(&mut source, tick)?;
+        Ok(writer)
+    }
+
+    // A host save taken mid-match is shorter than the guests' final
+    // recording. Compute the ID the writer would have emitted at the save.
+    // All bounds and tick lengths are checked by the normal tape decoder.
+    pub fn prefix_id(&mut self, ticks: u64) -> io::Result<[u8; 32]> {
+        if ticks == 0 || ticks > self.count {
+            return Err(invalid("invalid resume tick"));
+        }
+        if ticks == self.count {
+            return Ok(self.id);
+        }
+        let start = self.offset()?;
+        let result = (|| {
+            for i in 0..ticks {
+                self.next(i)?;
+            }
+            let size = self.offset()?;
+            self.file.rewind()?;
+            let mut hash = blake3::Hasher::new();
+            if io::copy(&mut self.file.by_ref().take(size), &mut hash)? != size {
+                return Err(invalid("truncated recording prefix"));
+            }
+            hash.update(&ticks.to_le_bytes());
+            Ok(*hash.finalize().as_bytes())
+        })();
+        self.jump(start)?;
+        result
+    }
+    pub fn offset(&mut self) -> io::Result<u64> {
+        self.file.stream_position()
+    }
+    pub fn jump(&mut self, position: u64) -> io::Result<()> {
+        if position < 8 || position > self.end {
+            return Err(invalid("bad checkpoint position"));
+        }
+        self.file.seek(SeekFrom::Start(position))?;
+        Ok(())
+    }
+    pub fn next(&mut self, tick: u64) -> io::Result<(Vec<Change>, Digest)> {
+        if tick >= self.count {
+            return Err(invalid("read past last tick"));
+        }
+        let changes: Vec<Change> = decode(&mut self.file)?;
+        let mut hash = [0; 16];
+        self.file.read_exact(&mut hash)?;
+        if tick + 1 == self.count && self.file.stream_position()? != self.end {
+            return Err(invalid("unexpected trailing timeline data"));
+        }
+        Ok((changes, hash))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn takeover_copies_only_the_selected_past_and_leaves_the_viewer_cursor_untouched() {
+        let dir = std::env::temp_dir().join(format!("lich-branch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("original.lct");
+        let dst = dir.join("branch.lct");
+        let header = Header {
+            level: "Data/Levels/test.xml".into(),
+            no_dialogues: true,
+            environment: Some(crate::chronicle::environment::tests::sample()),
+            entry: None,
+            witness: crate::chronicle::tape::WITNESS,
+            seed: 101,
+        };
+        let record = |start: u8| {
+            let mut writer = Writer::create(path.clone(), &header).unwrap();
+            for n in start..start + 4 {
+                writer.push(&[], [n; 16]).unwrap();
+            }
+            writer.commit().unwrap();
+        };
+        record(1);
+        let mut viewer = Reader::open(&path).unwrap();
+        assert_eq!(viewer.next(0).unwrap().1, [1; 16]);
+        let cursor = viewer.offset().unwrap();
+        assert!(viewer.branch(path.clone(), &header, 1).is_err());
+        assert!(viewer.branch(dst.clone(), &header, 0).is_err());
+        assert!(viewer.branch(dst.clone(), &header, 5).is_err());
+        let mut branch = viewer.branch(dst.clone(), &header, 2).unwrap();
+        branch.push(&[], [99; 16]).unwrap();
+        let id = branch.commit().unwrap();
+        assert_eq!(viewer.offset().unwrap(), cursor);
+        let mut replay = Reader::open(&dst).unwrap();
+        assert_eq!(replay.count, 3);
+        for (i, n) in [1, 2, 99].into_iter().enumerate() {
+            assert_eq!(replay.next(i as u64).unwrap().1, [n; 16]);
+        }
+        // A different, correctly sealed timeline now occupies the old
+        // filename. Neither the viewer nor the branch should change.
+        record(10);
+        assert!(viewer.branch(dst.clone(), &header, 2).is_err());
+        assert_eq!(viewer.offset().unwrap(), cursor);
+        assert_eq!(viewer.next(1).unwrap().1, [2; 16]);
+        assert_eq!(Reader::open(&dst).unwrap().id, id);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn command_file_is_committed_once_and_rejects_corruption() {
+        let path = std::env::temp_dir().join(format!("lich-{}-test.lct", std::process::id()));
+        let header = Header {
+            level: "Data/Levels/Test Level.xml".into(),
+            no_dialogues: true,
+            environment: Some(crate::chronicle::environment::tests::sample()),
+            entry: None,
+            witness: crate::chronicle::tape::WITNESS,
+            seed: 84,
+        };
+        let _ = std::fs::remove_file(&path);
+        let mut tape = Writer::create(path.clone(), &header).unwrap();
+        assert!(!path.exists());
+        tape.push(&[], [7; 16]).unwrap();
+        tape.commit().unwrap();
+        let mut reader = Reader::open(&path).unwrap();
+        assert_eq!(reader.header, header);
+        assert_eq!(reader.next(0).unwrap(), (vec![], [7; 16]));
+        assert!(reader.next(1).is_err());
+        let mut bytes = std::fs::read(&path).unwrap();
+        for n in [0, bytes.len() / 2, bytes.len() - 1] {
+            bytes[n] ^= 1;
+            std::fs::write(&path, &bytes).unwrap();
+            assert!(Reader::open(&path).is_err());
+            bytes[n] ^= 1;
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn save_snapshot_can_be_played_while_recording_continues() {
+        let path =
+            std::env::temp_dir().join(format!("lich-{}-snapshot-test.lct", std::process::id()));
+        let snap = path.with_extension("copy");
+        let header = Header {
+            level: "Data/Levels/First.xml".into(),
+            seed: 123,
+            no_dialogues: false,
+            environment: Some(crate::chronicle::environment::tests::sample()),
+            entry: None,
+            witness: crate::chronicle::tape::WITNESS,
+        };
+        let mut w = Writer::create(path.clone(), &header).unwrap();
+        assert!(w.snapshot(&snap).unwrap().is_none());
+        w.push(&[], [1; 16]).unwrap();
+        let (count, id) = w.snapshot(&snap).unwrap().unwrap();
+        w.push(&[], [2; 16]).unwrap();
+        let mut r = Reader::open(&snap).unwrap();
+        assert_eq!((count, id), (r.count, r.id));
+        assert_eq!(r.next(0).unwrap().1, [1; 16]);
+        assert!(r.next(1).is_err());
+        assert_ne!(id, w.commit().unwrap());
+        let mut full = Reader::open(&path).unwrap();
+        assert_eq!(full.count, 2);
+        assert_eq!(full.prefix_id(1).unwrap(), id);
+        assert_eq!(full.prefix_id(2).unwrap(), full.id);
+        assert!(full.prefix_id(0).is_err());
+        assert!(full.prefix_id(3).is_err());
+        assert_eq!(full.next(0).unwrap().1, [1; 16]);
+        assert_eq!(Reader::open(&snap).unwrap().id, id);
+        std::fs::remove_file(snap).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn branching_long_shop_histories_expires_orders_at_tick_boundaries() {
+        use crate::chronicle::{inputs::Action, orders::PULSE};
+        use lichenthrope_game::timeline::orders::Order;
+        let path = std::env::temp_dir().join(format!("lich-{}-orders.lct", std::process::id()));
+        let branch = path.with_extension("branch.lct");
+        let header = Header {
+            level: "Data/Levels/Test Level.xml".into(),
+            no_dialogues: true,
+            environment: Some(crate::chronicle::environment::tests::sample()),
+            entry: None,
+            witness: WITNESS,
+            seed: 84,
+        };
+        let mut tape = Writer::create(path.clone(), &header).unwrap();
+        for generation in 1..=4100 {
+            let order = Order::new(255, 255, generation, "buy", "bone").unwrap();
+            let action = Action(0, order.encode(0).unwrap());
+            tape.push(&[Change(action, PULSE)], [7; 16]).unwrap();
+        }
+        let expected = tape.commit().unwrap();
+        let mut reader = Reader::open(&path).unwrap();
+        let mut fork = Writer::create(branch.clone(), &header).unwrap();
+        fork.prefix(&mut reader, 4100).unwrap();
+        assert_eq!(fork.commit().unwrap(), expected);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(branch).unwrap();
+    }
+
+    #[test]
+    fn levels_cannot_inject_config() {
+        for bad in [
+            "Data/Levels/../foo.xml",
+            "Data/Levels/abc\nother: xx.xml",
+            "/usr/local/file.xml",
+            "Data/Levels/a\\..\\b.xml",
+        ] {
+            assert!(
+                Header {
+                    level: bad.into(),
+                    environment: Some(crate::chronicle::environment::tests::sample()),
+                    entry: None,
+                    witness: crate::chronicle::tape::WITNESS,
+                    seed: 0,
+                    no_dialogues: false
+                }
+                .validate()
+                .is_err()
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn timeline_contract_is_exact_in_both_directions() {
+    let mut header = Header {
+        level: "Data/Levels/test.xml".into(),
+        seed: 11,
+        no_dialogues: false,
+        environment: Some(crate::chronicle::environment::tests::sample()),
+        entry: None,
+        witness: WITNESS,
+    };
+    assert!(header.validate_recording().is_ok());
+    header.environment = None;
+    assert!(header.validate().is_ok());
+    assert!(header.validate_recording().is_err());
+    for revision in [0, WITNESS - 1, WITNESS + 1] {
+        header.witness = revision;
+        assert!(
+            header
+                .validate()
+                .unwrap_err()
+                .contains("Incompatible timeline")
+        );
+    }
+}
