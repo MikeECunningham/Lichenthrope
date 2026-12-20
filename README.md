@@ -153,7 +153,17 @@ Run `cargo run --locked -p lichenthrope-stage -- --languages` to count the code 
 
 See [Linux port checks](overgrowth/VALIDATION.md) for the tested maps, multiplayer scenarios, comparisons with the original game and known differences.
 
-Run the Rust tests in either the development checkout or a source export.
+On Windows, run the client, physics, networking, storage, platform and packaging
+tests from the development checkout or the standalone source archive.
+
+~~~powershell
+cargo +stable-x86_64-pc-windows-gnu test --release --locked -p overgrowth-port -p lichenthrope-physics -p lichenthrope-transport -p lichenthrope-storage -p lichenthrope-platform -p lichenthrope-stage
+~~~
+
+The Windows client links the game and AngelScript libraries together with their
+host functions. Standalone tests for those two libraries currently require
+Linux because MinGW retains references to the missing host functions. On
+Linux, run the full workspace suite with
 
 ```sh
 cargo test --release --locked --workspace

@@ -115,7 +115,20 @@ mod tests {
         }
         assert_eq!(parse(-5), libm::pow(10.0, -5.0).to_bits());
         use crate::precision::{atan2f, cosf, powf, sin_cos, sinf};
+        // Windows can lower two identical native expressions to different
+        // CRT routines depending on inlining (e.g. sincosf vs cosf). Keep
+        // this tolerance strictly inside the render-only part of the test.
+        fn check_presentation(actual: f32, native: f32) {
+            assert!(!super::enabled());
+            assert!(actual.is_finite() && native.is_finite());
+            let allowed_ulps = if cfg!(windows) { 2 } else { 0 };
+            assert!(
+                actual.to_bits().abs_diff(native.to_bits()) <= allowed_ulps,
+                "presentation result {actual:?} differs from native {native:?}"
+            );
+        }
         for i in 1..8192 {
+            assert!(super::enabled());
             let f = black_box((i as f32 - 4096.) / 31.);
             let (s, c) = sin_cos(f);
             assert_eq!(s.to_bits(), (libm::sin(f.into()) as f32).to_bits());
@@ -132,12 +145,10 @@ mod tests {
             );
             let _frame = super::presentation(true);
             let (s, c) = sin_cos(f);
-            // Presentation uses the native paired operation. On Windows
-            // its rounding can differ from separate sinf and cosf calls.
             let expected = f.sin_cos();
-            assert_eq!(s.to_bits(), expected.0.to_bits());
-            assert_eq!(c.to_bits(), expected.1.to_bits());
-            assert_eq!(powf(f.abs(), 1.75).to_bits(), f.abs().powf(1.75).to_bits());
+            check_presentation(s, expected.0);
+            check_presentation(c, expected.1);
+            check_presentation(powf(f.abs(), 1.75), f.abs().powf(1.75));
         }
     }
 }
