@@ -10,6 +10,7 @@ autobins = false
 doctest = false
 
 [dependencies]
+getrandom = "0.3.4"
 lichenthrope-platform = { path = "../platform" }
 lichenthrope-interface = {path="../interface"}
 lichenthrope-storage = { path = "../storage" }
@@ -49,3 +50,6 @@ gl_generator = "0.14.0"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_dispatch_fixture)', 'cfg(lich_addon_fixture)', 'cfg(lich_value_fixture)', 'cfg(lich_snapshot_fixture)'] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Threading", "Win32_System_Kernel", "Win32_Storage_FileSystem"] }

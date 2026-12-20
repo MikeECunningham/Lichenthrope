@@ -37,6 +37,16 @@ fn configure() {
         env::var("LICH_CONFIGURED_CONTENT").unwrap_or_default()
     };
     println!("cargo:rustc-env=LICH_CONFIGURED_CONTENT={assets}");
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        // The script compiler and registration frames exceed the default
+        // one megabyte PE stack. Reserve address space, commit on demand.
+        if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            println!("cargo:rustc-link-arg=/STACK:33554432");
+        } else {
+            println!("cargo:rustc-link-arg=-Wl,--stack,33554432");
+        }
+        return;
+    }
     println!("cargo:rustc-link-arg=-Wl,-z,defs");
     if relocatable {
         println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/lib");

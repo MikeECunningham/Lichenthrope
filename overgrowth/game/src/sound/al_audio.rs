@@ -762,7 +762,8 @@ pub(crate) unsafe extern "C" fn al_audio_load_ogg(
         let abs_path = abs_path_storage.create(|dst| {
             ffi::find_file_path(dst, view::characters(rel_path).first, K_ANY_PATH as i32);
         });
-        use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+        use lichenthrope_storage::OsStrExt;
+        use std::{ffi::OsStr, path::Path};
         let path = Path::new(OsStr::from_bytes(
             (*abs_path.cast::<crate::internal::path::AssetPath>()).resolved(),
         ));

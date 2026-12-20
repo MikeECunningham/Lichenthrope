@@ -79,13 +79,9 @@ fn history(path: &Path, retain: u64) -> io::Result<Vec<u8>> {
 /// Only an output device uses local wall time. No value read here goes
 /// into a command, a snapshot, or the simulation clock.
 fn timestamp(out: &mut impl Write) -> io::Result<()> {
-    let mut tm = std::mem::MaybeUninit::uninit();
-    let tm = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        if libc::localtime_r(&now, tm.as_mut_ptr()).is_null() {
-            return out.write_all(b"0000/00/00 00:00:00 ");
-        }
-        tm.assume_init()
+    let Some(tm) = lichenthrope_storage::local_time(unsafe { libc::time(std::ptr::null_mut()) })
+    else {
+        return out.write_all(b"0000/00/00 00:00:00 ");
     };
     write!(
         out,

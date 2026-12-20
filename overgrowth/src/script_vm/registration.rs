@@ -121,6 +121,17 @@ unsafe fn cleanup(native: Ptr, ty: Ptr, operation: i16, offset: u32) {
 const KNOWN: u32 = APP_CLASS | APP_ARRAY | APP_FLOAT | APP_PRIMITIVE;
 const LANES: u32 = CLASS_INTS | CLASS_FLOATS;
 
+// Classification and cleanup must agree about who owns an argument's
+// backing storage. Win64 passes aggregates by reference except exact
+// 1/2/4/8-byte values, which occupy one integer slot.
+pub(super) fn indirect_value(bytes: u32) -> bool {
+    if cfg!(windows) {
+        !matches!(bytes, 1 | 2 | 4 | 8)
+    } else {
+        bytes > 16
+    }
+}
+
 unsafe fn result(f: Ptr, native: Ptr, engine: Ptr) {
     unsafe {
         let desc = f.add(RESULT);
@@ -137,14 +148,14 @@ unsafe fn result(f: Ptr, native: Ptr, engine: Ptr) {
                 return;
             }
             if flags & APP_ARRAY != 0
-                || (flags & APP_CLASS != 0 && (words > 4 || flags & COMPLEX != 0))
+                || (flags & APP_CLASS != 0 && (indirect_value(ty.size) || flags & COMPLEX != 0))
             {
                 (true, 2, false)
             } else if flags & APP_CLASS != 0 {
                 if flags & LANES == 0 {
                     lich_as_registration_error(f, desc, engine, 1);
                 }
-                (false, words, flags & CLASS_FLOATS != 0)
+                (false, words, !cfg!(windows) && flags & CLASS_FLOATS != 0)
             } else {
                 (
                     false,
@@ -200,7 +211,7 @@ unsafe fn arguments(f: Ptr, native: Ptr, engine: Ptr, generic: bool) {
                 if flags & FUNCDEF != 0 || field::<i32>(ty.info, RELEASE) != 0 {
                     cleanup(native, behavior, RELEASE_REF, offset);
                 }
-            } else if value && (generic || flags & COMPLEX != 0 || ty.size > 16) {
+            } else if value && (generic || flags & COMPLEX != 0 || indirect_value(ty.size)) {
                 let op = if field::<i32>(ty.info, DESTRUCT) != 0 {
                     DESTROY_VALUE
                 } else {

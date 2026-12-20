@@ -5,7 +5,9 @@ use super::{Change, Digest};
 mod recovery;
 pub(super) use recovery::recover;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
+#[cfg(test)]
+use std::fs::OpenOptions;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -92,7 +94,9 @@ fn decode<T: DeserializeOwned>(src: &mut impl Read) -> io::Result<T> {
 pub(super) struct Writer {
     path: PathBuf,
     temporary: PathBuf,
-    file: BufWriter<File>,
+    // A Windows replacement can require an exclusive handle to the new
+    // file. The only operation allowed to close this buffer consumes self.
+    file: Option<BufWriter<File>>,
     count: u64,
     complete: bool,
     digest: blake3::Hasher,
@@ -100,12 +104,12 @@ pub(super) struct Writer {
 }
 impl Write for Writer {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let n = self.file.write(bytes)?;
+        let n = self.buffer().write(bytes)?;
         self.digest.update(&bytes[..n]);
         Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.file.flush()
+        self.buffer().flush()
     }
 }
 fn directory(path: &Path) -> &Path {
@@ -114,6 +118,10 @@ fn directory(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 impl Writer {
+    fn buffer(&mut self) -> &mut BufWriter<File> {
+        self.file.as_mut().expect("live recording")
+    }
+
     pub fn create(path: PathBuf, header: &Header) -> io::Result<Self> {
         header.validate_recording().map_err(invalid)?;
         recovery::target(&path);
@@ -131,18 +139,12 @@ impl Writer {
         Ok(result)
     }
     fn empty(path: PathBuf) -> io::Result<Self> {
-        use std::os::unix::fs::OpenOptionsExt;
         // A stale file from a recycled PID must not block a new recording.
         let mut sequence = 0u32;
         let (temporary, file) = loop {
             let temporary =
                 path.with_added_extension(format!("{}.{sequence}.part", std::process::id()));
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temporary)
-            {
+            match super::files::create_private(&temporary) {
                 Ok(file) => break (temporary, file),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists && sequence < 1024 => {
                     sequence += 1
@@ -153,7 +155,7 @@ impl Writer {
         Ok(Self {
             path,
             temporary,
-            file: BufWriter::new(file),
+            file: Some(BufWriter::new(file)),
             count: 0,
             complete: true,
             digest: blake3::Hasher::new(),
@@ -232,9 +234,10 @@ impl Writer {
     fn finish(&mut self) -> io::Result<()> {
         let length = self.count.to_le_bytes();
         self.write_all(&length)?;
-        self.file.write_all(self.digest.finalize().as_bytes())?;
+        let checksum = self.digest.finalize();
+        self.buffer().write_all(checksum.as_bytes())?;
         self.flush()?;
-        self.file.get_ref().sync_all()
+        self.buffer().get_ref().sync_all()
     }
     pub fn commit(mut self) -> io::Result<[u8; 32]> {
         if !self.complete {
@@ -247,9 +250,25 @@ impl Writer {
             self.mark()?;
         }
         self.finish()?;
-        std::fs::rename(&self.temporary, &self.path)?;
+        if let Err(err) = std::fs::rename(&self.temporary, &self.path) {
+            #[cfg(unix)]
+            return Err(err);
+            #[cfg(windows)]
+            {
+                if err.kind() != io::ErrorKind::PermissionDenied
+                    || !super::files::same_file(
+                        self.file.as_ref().expect("live recording").get_ref(),
+                        &self.temporary,
+                    )?
+                {
+                    return Err(err);
+                }
+                drop(self.file.take());
+                super::files::replace_viewed(&self.temporary, &self.path)?;
+            }
+        }
         self.complete = true;
-        File::open(directory(&self.path))?.sync_all()?;
+        super::files::sync_dir(directory(&self.path))?;
         Ok(*self.digest.finalize().as_bytes())
     }
 }
@@ -263,7 +282,9 @@ impl Drop for Writer {
         {
             return;
         }
-        recovery::remove_open(self.file.get_ref(), &self.temporary);
+        if let Some(file) = &self.file {
+            recovery::remove_open(file.get_ref(), &self.temporary);
+        }
     }
 }
 pub(super) struct Reader {

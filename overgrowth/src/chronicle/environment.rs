@@ -5,12 +5,12 @@
 mod geometry;
 use super::{Session, Writer};
 use crate::host_abi::Text;
+use lichenthrope_storage::OsStrExt;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     ffi::{CStr, CString, OsStr, c_char},
     fs, io,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU8, Ordering},
 };

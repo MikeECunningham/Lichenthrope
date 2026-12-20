@@ -292,10 +292,8 @@ mod tests {
 /// The caller owns the NUL-terminated path and must keep it alive for
 /// the duration of this read. Non-UTF-8 names never pass through String.
 pub(crate) unsafe fn filename<'a>(file: crate::Ptr) -> &'a Path {
-    use std::{
-        ffi::{CStr, OsStr},
-        os::unix::ffi::OsStrExt,
-    };
+    use lichenthrope_storage::OsStrExt;
+    use std::ffi::{CStr, OsStr};
     Path::new(OsStr::from_bytes(
         unsafe { CStr::from_ptr(file.cast()) }.to_bytes(),
     ))

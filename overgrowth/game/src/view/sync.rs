@@ -1,4 +1,4 @@
-//! Synchronization shared with SDK callers on Linux. Maintain seq_cst on
+//! Synchronization shared with SDK callers on each platform. Maintain seq_cst on
 //! both sides, including failed compare-exchanges. SDK constructors own
 //! the recursive mutex attributes. Never copy a live mutex or guard.
 use crate::Ptr;
@@ -70,6 +70,33 @@ pub(crate) unsafe fn set_float(p: Ptr, value: f32) -> f32 {
     value
 }
 
+// Several host records use a zero-filled lock without a separate constructor.
+// Windows SRWLOCK_INIT and the Linux static initializer both support this.
+#[cfg(windows)]
+mod windows {
+    use super::Ptr;
+    use windows_sys::Win32::System::Threading::*;
+    pub(crate) unsafe fn init_mutex(p: Ptr) {
+        unsafe { InitializeSRWLock(p.cast()) }
+    }
+    pub(crate) unsafe fn destroy_mutex(_: Ptr) {} // No destructor for SRW locks.
+    pub(crate) unsafe fn mutex_lock(p: Ptr) {
+        unsafe { AcquireSRWLockExclusive(p.cast()) }
+    }
+    pub(crate) unsafe fn mutex_unlock(p: Ptr) {
+        unsafe { ReleaseSRWLockExclusive(p.cast()) }
+    }
+    pub(crate) unsafe fn try_mutex(p: Ptr) -> bool {
+        unsafe { TryAcquireSRWLockExclusive(p.cast()) }
+    }
+}
+#[cfg(windows)]
+pub(crate) use windows::*;
+#[cfg(unix)]
+pub(crate) unsafe fn try_mutex(p: Ptr) -> bool {
+    unsafe { libc::pthread_mutex_trylock(p.cast()) == 0 }
+}
+#[cfg(unix)]
 unsafe extern "C" {
     fn pthread_mutex_destroy(mutex: Ptr) -> i32;
     fn pthread_mutex_init(mutex: Ptr, attr: Ptr) -> i32;
@@ -77,21 +104,25 @@ unsafe extern "C" {
     fn pthread_mutex_unlock(mutex: Ptr) -> i32;
 }
 
+#[cfg(unix)]
 pub(crate) unsafe fn init_mutex(p: Ptr) {
     assert_eq!(unsafe { pthread_mutex_init(p, std::ptr::null_mut()) }, 0);
 }
+#[cfg(unix)]
 pub(crate) unsafe fn destroy_mutex(p: Ptr) {
     let status = unsafe { pthread_mutex_destroy(p) };
     debug_assert_eq!(status, 0);
 }
+#[cfg(unix)]
 pub(crate) unsafe fn mutex_lock(p: Ptr) {
     assert_eq!(unsafe { pthread_mutex_lock(p) }, 0);
 }
+#[cfg(unix)]
 pub(crate) unsafe fn mutex_unlock(p: Ptr) {
     assert_eq!(unsafe { pthread_mutex_unlock(p) }, 0);
 }
 /// The owning session must keep the mutex alive for the scope of the guard.
-/// Its raw pointer also prevents moving a held POSIX lock to another thread.
+/// Its raw pointer also prevents moving a held lock to another thread.
 #[must_use]
 pub(crate) struct Guard(Ptr);
 
@@ -149,6 +180,7 @@ pub(crate) unsafe extern "C" fn drop_unique_lock(guard: Ptr) {
 
 /// The socket callback can resolve a game handle while holding the ID
 /// map lock on this same thread. A normal mutex would self-deadlock.
+#[cfg(unix)]
 pub(crate) unsafe fn init_recursive_mutex(p: Ptr) {
     const _: () = assert!(size_of::<libc::pthread_mutex_t>() == 40);
     let mut attr = std::mem::MaybeUninit::<libc::pthread_mutexattr_t>::uninit();
@@ -163,16 +195,17 @@ pub(crate) unsafe fn init_recursive_mutex(p: Ptr) {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn map_lock_allows_nested_lookup_and_releases_both_guards() {
-    let mut raw = std::mem::MaybeUninit::<libc::pthread_mutex_t>::uninit();
+    let mut raw = std::mem::MaybeUninit::<[u64; 5]>::uninit();
     let p = raw.as_mut_ptr().cast();
     unsafe {
         init_recursive_mutex(p);
         mutex_lock(p);
-        assert_eq!(libc::pthread_mutex_trylock(p.cast()), 0);
+        assert!(try_mutex(p));
         mutex_unlock(p);
         mutex_unlock(p);
-        assert_eq!(libc::pthread_mutex_destroy(p.cast()), 0);
+        destroy_mutex(p);
     }
 }

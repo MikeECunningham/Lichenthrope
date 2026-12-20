@@ -3,10 +3,12 @@
 //! alternating offsets. No fsync on the frame thread. A torn write can
 //! lose the latest second but cannot bless bytes we never verified.
 use super::*;
-use std::{
-    fs::{self, TryLockError},
-    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
-};
+use crate::chronicle::files;
+#[cfg(windows)]
+use files::JournalIo;
+use std::fs::{self, TryLockError};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
 
 const FORMAT: &[u8; 8] = b"LICHR01\n";
 const SLOT: usize = 56;
@@ -22,11 +24,7 @@ pub(super) struct Journal {
 impl Journal {
     pub(super) fn create(part: &Path) -> io::Result<Self> {
         let path = part.with_added_extension("lcr");
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)?;
+        let file = files::create_private(&path)?;
         if let Err(e) = file.try_lock() {
             let _ = fs::remove_file(&path);
             return Err(e.into());
@@ -66,10 +64,7 @@ impl Drop for Journal {
 }
 
 pub(super) fn remove_open(file: &File, path: &Path) {
-    if let (Ok(open), Ok(current)) = (file.metadata(), path.symlink_metadata())
-        && open.dev() == current.dev()
-        && open.ino() == current.ino()
-    {
+    if files::same_file(file, path).unwrap_or(false) {
         let _ = fs::remove_file(path);
     }
 }
@@ -135,21 +130,13 @@ impl Mark {
                     && Reader::open(&path).is_ok_and(|r| r.id == self.id) => {}
             Err(e) => return Err(e),
         }
-        File::open(dir)?.sync_all()?;
+        files::sync_dir(dir)?;
         Ok(path)
     }
 }
 
 fn open(path: &Path) -> io::Result<File> {
-    let f = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    let meta = f.metadata()?;
-    if !meta.is_file() || meta.nlink() != 1 {
-        return Err(invalid("unexpected recovery file type"));
-    }
-    Ok(f)
+    files::local_file(path, false)
 }
 
 fn check(dir: &Path, path: &Path) -> io::Result<()> {
@@ -276,13 +263,17 @@ mod tests {
             writer
         }
         fn interrupted(&self) -> (PathBuf, PathBuf) {
-            // Copy the exact files visible at a process interruption into
-            // another slot. No test ever unlocks a real running client.
-            let writer = self.record();
+            // Exercise the interrupted-writer path. Windows correctly
+            // prevents a second handle from reading a locked live journal.
+            let mut writer = self.record();
+            let source = writer.temporary.clone();
+            let journal = writer.journal.as_ref().unwrap().path.clone();
+            writer.complete = false;
+            drop(writer);
             let part = self.path().with_added_extension("1337.4.part");
             let marker = part.with_added_extension("lcr");
-            fs::copy(&writer.temporary, &part).unwrap();
-            fs::copy(&writer.journal.as_ref().unwrap().path, &marker).unwrap();
+            fs::rename(source, &part).unwrap();
+            fs::rename(journal, &marker).unwrap();
             (part, marker)
         }
         fn films(&self) -> Vec<PathBuf> {
@@ -398,13 +389,16 @@ mod tests {
     fn unsigned_files_and_symlinks_are_left_alone() {
         let dir = Directory::new("bad");
         let (part, marker) = dir.interrupted();
-        let original = dir.0.join("saved");
-        fs::rename(&part, &original).unwrap();
-        std::os::unix::fs::symlink(&original, &part).unwrap();
-        assert!(dir.films().is_empty());
-        assert!(part.is_symlink() && marker.exists());
-        fs::remove_file(&part).unwrap();
-        fs::rename(original, &part).unwrap();
+        #[cfg(unix)]
+        {
+            let original = dir.0.join("saved");
+            fs::rename(&part, &original).unwrap();
+            std::os::unix::fs::symlink(&original, &part).unwrap();
+            assert!(dir.films().is_empty());
+            assert!(part.is_symlink() && marker.exists());
+            fs::remove_file(&part).unwrap();
+            fs::rename(original, &part).unwrap();
+        }
         OpenOptions::new()
             .write(true)
             .open(&part)

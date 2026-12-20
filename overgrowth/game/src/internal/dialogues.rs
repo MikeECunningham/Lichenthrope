@@ -23,9 +23,9 @@
 //-----------------------------------------------------------------------------
 
 use crate::{Ptr, c_text};
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CStr, OsStr},
-    os::unix::ffi::OsStrExt,
     path::Path,
 };
 

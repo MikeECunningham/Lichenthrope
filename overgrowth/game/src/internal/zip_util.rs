@@ -229,7 +229,7 @@ fn install(path: &std::path::Path, bytes: &[u8], overwrite: u32) -> std::io::Res
 }
 
 unsafe fn path<'a>(s: Ptr) -> &'a std::path::Path {
-    use std::os::unix::ffi::OsStrExt;
+    use lichenthrope_storage::OsStrExt;
     std::path::Path::new(std::ffi::OsStr::from_bytes(unsafe {
         crate::text::bytes(s)
     }))

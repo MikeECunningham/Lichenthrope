@@ -24,7 +24,8 @@
 
 use super::vorbis::Stream;
 use crate::{Ptr, internal::path::AssetPath};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+use lichenthrope_storage::OsStrExt;
+use std::{ffi::OsStr, path::Path};
 
 #[repr(C)]
 struct Player {

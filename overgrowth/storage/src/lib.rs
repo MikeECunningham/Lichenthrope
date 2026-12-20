@@ -6,6 +6,98 @@
 
 use std::alloc::{Layout, handle_alloc_error};
 
+// The runtime uses byte strings for script paths. Keep arbitrary native
+// bytes on Unix. On Windows use UTF-8, never a lossy conversion that could
+// silently open or overwrite a different file.
+#[cfg(unix)]
+pub use std::os::unix::ffi::OsStrExt;
+
+#[cfg(windows)]
+pub trait OsStrExt {
+    fn from_bytes(bytes: &[u8]) -> &Self;
+    fn as_bytes(&self) -> &[u8];
+}
+#[cfg(windows)]
+impl OsStrExt for std::ffi::OsStr {
+    fn from_bytes(bytes: &[u8]) -> &Self {
+        // A NUL is rejected by all filesystem operations.
+        Self::new(std::str::from_utf8(bytes).unwrap_or("\0"))
+    }
+    fn as_bytes(&self) -> &[u8] {
+        self.as_encoded_bytes()
+    }
+}
+
+/// Convert a native Windows path to the spelling used by the game. A
+/// verbatim prefix from canonicalize() cannot be combined with forward slashes.
+#[cfg(windows)]
+pub fn game_path(path: &std::path::Path) -> String {
+    let name = path.to_string_lossy();
+    if let Some(unc) = name.strip_prefix(r"\\?\UNC\") {
+        format!("//{}", unc.replace('\\', "/"))
+    } else {
+        name.strip_prefix(r"\\?\")
+            .unwrap_or(&name)
+            .replace('\\', "/")
+    }
+}
+
+pub fn local_time(time: libc::time_t) -> Option<libc::tm> {
+    let mut tm = std::mem::MaybeUninit::uninit();
+    // Both functions fill a caller-owned tm only on success.
+    #[cfg(unix)]
+    let ok = unsafe { !libc::localtime_r(&time, tm.as_mut_ptr()).is_null() };
+    #[cfg(windows)]
+    let ok = unsafe { libc::localtime_s(tm.as_mut_ptr(), &time) == 0 };
+    ok.then(|| unsafe { tm.assume_init() })
+}
+
+pub fn current_thread() -> usize {
+    #[cfg(unix)]
+    unsafe {
+        libc::pthread_self() as usize
+    }
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Threading::GetCurrentThreadId() as usize
+    }
+}
+
+/// Fixed-address 40-byte fields shared by the game and language SDK.
+/// Each lock is initialized once by its owner and outlives all users.
+#[cfg(windows)]
+pub mod critical {
+    use windows_sys::Win32::System::Threading::*;
+    const _: () =
+        assert!(size_of::<CRITICAL_SECTION>() == 40 && align_of::<CRITICAL_SECTION>() <= 8);
+
+    /// # Safety
+    /// `p` must point at an uninitialized, aligned 40-byte lock field.
+    pub unsafe fn init(p: *mut u8) {
+        unsafe { InitializeCriticalSection(p.cast()) }
+    }
+    /// # Safety
+    /// `p` must be initialized, unlocked and exclusively owned.
+    pub unsafe fn destroy(p: *mut u8) {
+        unsafe { DeleteCriticalSection(p.cast()) }
+    }
+    /// # Safety
+    /// `p` must be initialized and stable until the corresponding unlock.
+    pub unsafe fn lock(p: *mut u8) {
+        unsafe { EnterCriticalSection(p.cast()) }
+    }
+    /// # Safety
+    /// As for [lock]. A successful acquisition needs a matching unlock.
+    pub unsafe fn try_lock(p: *mut u8) -> bool {
+        unsafe { TryEnterCriticalSection(p.cast()) != 0 }
+    }
+    /// # Safety
+    /// The calling thread must hold this lock.
+    pub unsafe fn unlock(p: *mut u8) {
+        unsafe { LeaveCriticalSection(p.cast()) }
+    }
+}
+
 /// Ordinary machine alignment only. The aligned Bullet allocator has its
 /// own sized layout. A zero-length request still owns a unique allocation.
 #[must_use]

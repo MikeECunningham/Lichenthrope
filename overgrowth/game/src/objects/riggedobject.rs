@@ -5699,8 +5699,15 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
         let bytes_needed: i32 =
             (view::elements::<64>(this.add(RIGGED_OBJECT_DISPLAY_BONE_MATRICES)).len())
                 .wrapping_mul(64u64) as i32;
-        *this.add(RIGGED_OBJECT_SIMD_BONE_MATS).cast::<Ptr>() =
-            ffi::memalign(16i32 as u64, bytes_needed as u64);
+        *this.add(RIGGED_OBJECT_SIMD_BONE_MATS).cast::<Ptr>() = {
+            // The Windows x64 CRT malloc already provides 16-byte
+            // alignment and pairs with the ordinary free in teardown.
+            #[cfg(windows)]
+            let ptr = lichenthrope_storage::allocate(bytes_needed as usize);
+            #[cfg(unix)]
+            let ptr = ffi::memalign(16i32 as u64, bytes_needed as u64);
+            ptr
+        };
         ffi::vector_resize_12(
             this.add(RIGGED_OBJECT_CACHED_SKELETON_INFO)
                 .add(CACHED_SKELETON_INFO_BIND_MATRICES),

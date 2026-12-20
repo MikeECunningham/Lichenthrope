@@ -2,44 +2,68 @@
 //! precision and printf flags. Never change LC_NUMERIC for other threads.
 use super::*;
 unsafe extern "C" {
-    fn newlocale(mask: i32, name: Ptr, base: Ptr) -> Ptr;
-    fn freelocale(locale: Ptr);
-    fn uselocale(locale: Ptr) -> Ptr;
-    fn strtod_l(input: Ptr, end: *mut Ptr, locale: Ptr) -> f64;
     fn snprintf(buf: Ptr, n: u64, format: Ptr, ...) -> i32;
 }
-struct Numeric(Ptr);
-impl Numeric {
-    fn new() -> Self {
-        // glibc LC_NUMERIC_MASK
-        let locale = unsafe { newlocale(2, c_text(c"C"), NULL) };
-        assert!(!locale.is_null());
-        Self(locale)
+#[cfg(unix)]
+mod numeric {
+    use super::*;
+    unsafe extern "C" {
+        fn newlocale(mask: i32, name: Ptr, base: Ptr) -> Ptr;
+        fn freelocale(locale: Ptr);
+        fn uselocale(locale: Ptr) -> Ptr;
+        fn strtod_l(input: Ptr, end: *mut Ptr, locale: Ptr) -> f64;
+
     }
-}
-impl Drop for Numeric {
-    fn drop(&mut self) {
-        unsafe {
-            freelocale(self.0);
+    struct Numeric(Ptr);
+    impl Numeric {
+        fn new() -> Self {
+            // glibc LC_NUMERIC_MASK
+            let locale = unsafe { newlocale(2, c_text(c"C"), NULL) };
+            assert!(!locale.is_null());
+            Self(locale)
         }
     }
-}
-thread_local! {static C:Numeric=Numeric::new();}
-struct Restore(Ptr);
-impl Drop for Restore {
-    fn drop(&mut self) {
-        unsafe {
-            uselocale(self.0);
+    impl Drop for Numeric {
+        fn drop(&mut self) {
+            unsafe {
+                freelocale(self.0);
+            }
         }
     }
+    thread_local! {static C:Numeric=Numeric::new();}
+    struct Restore(Ptr);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            unsafe {
+                uselocale(self.0);
+            }
+        }
+    }
+    pub(super) fn with_locale<T>(run: impl FnOnce() -> T) -> T {
+        C.with(|locale| {
+            let old = unsafe { uselocale(locale.0) };
+            assert!(!old.is_null());
+            let _restore = Restore(old);
+            run()
+        })
+    }
+
+    pub(super) unsafe fn decimal(p: Ptr, end: *mut Ptr) -> f64 {
+        C.with(|locale| unsafe { strtod_l(p, end, locale.0) })
+    }
 }
+#[cfg(unix)]
+use numeric::{decimal, with_locale};
+
+// The Windows CRT starts in the C locale. This client never changes
+// LC_NUMERIC. Use the locale-independent MinGW parser for the script VM.
+#[cfg(windows)]
 fn with_locale<T>(run: impl FnOnce() -> T) -> T {
-    C.with(|locale| {
-        let old = unsafe { uselocale(locale.0) };
-        assert!(!old.is_null());
-        let _restore = Restore(old);
-        run()
-    })
+    run()
+}
+#[cfg(windows)]
+unsafe fn decimal(p: Ptr, end: *mut Ptr) -> f64 {
+    unsafe { libc::strtod(p.cast(), end.cast()) }
 }
 
 fn integer(input: &[u8], base: u32, signed: bool) -> (u64, usize) {
@@ -74,7 +98,7 @@ pub(super) unsafe extern "C" fn parse_float(s: Ptr, count: Ptr) -> f64 {
     unsafe {
         let p = s.cast::<Ptr>().read();
         let mut end = NULL;
-        let value = C.with(|locale| strtod_l(p, &raw mut end, locale.0));
+        let value = decimal(p, &raw mut end);
         if !count.is_null() {
             count
                 .cast::<u32>()

@@ -2,23 +2,43 @@
 
 Lichenthrope is a Rust and Bevy port of [Overdone](https://github.com/MikeECunningham/Overdone), built on [Overgrowth Online](https://github.com/crxhvrd/overgrowth-online) and [Wolfire’s Overgrowth](https://github.com/WolfireGames/overgrowth). Play the campaign, host a match with local and remote players, or go back to a recorded fight and try a different move. The client uses the original levels, characters, animations, sounds, menus, combat scripts and mods from your installations.
 
-## Play on Linux
+## Play
 
-Install Overgrowth through Steam. Download the Linux x86-64 archive from
-[Releases](https://github.com/MikeECunningham/Lichenthrope/releases), extract
-it and run `lichenthrope-client`. Keep its libraries and `Data` folder together.
-The package targets Ubuntu 24.04 and newer. See the [play guide](overgrowth/PLAY.md)
-for other Steam libraries, multiplayer and replay controls.
+Install Overgrowth through Steam. Download the archive for your computer from
+[Releases](https://github.com/MikeECunningham/Lichenthrope/releases) and extract the entire folder.
+On **Windows 10 or 11 x64**, run **lichenthrope-client.exe**. On **Linux x86-64**
+(Ubuntu 24.04 or newer), run **./lichenthrope-client**. See the [play guide](overgrowth/PLAY.md)
+for alternate Steam libraries, multiplayer and replay controls.
 
 ## Build from source
 
-You need an x86-64 Linux desktop, a recent stable Rust toolchain, a system C compiler and linker, pkg-config, ALSA and udev development files. Some Cargo dependencies build C or assembly. The ordinary client builds with Cargo alone. No C++ SDK, Python, CMake or prebuilt game libraries are required.
+The Windows build uses the GNU Rust toolchain and MinGW-w64. On Windows,
+install x64 MinGW-w64, put its bin directory on PATH and run these commands
+in PowerShell with Rustup and Git installed.
+
+~~~powershell
+git clone --depth 1 --branch v0.42.0-alpha.18 https://github.com/MikeECunningham/Overdone.git
+git clone https://github.com/MikeECunningham/Lichenthrope.git
+cd Lichenthrope
+rustup toolchain install stable-x86_64-pc-windows-gnu
+cargo +stable-x86_64-pc-windows-gnu run --release --locked
+~~~
+
+To cross-compile from Linux, install the x64 MinGW-w64 compiler with POSIX
+threads. From the same checkout, run
+
+~~~sh
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --locked --target x86_64-pc-windows-gnu
+~~~
+
+For Linux, you need an x86-64 desktop, a recent stable Rust toolchain, a system C compiler and linker, pkg-config, ALSA and udev development files. Some Cargo dependencies build C or assembly. The ordinary client builds with Cargo alone. No C++ SDK, Python, CMake or prebuilt game libraries are required.
 
 On Debian or Ubuntu, install the system packages and use your Rust toolchain of choice.
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev libudev-dev git
-git clone --depth 1 --branch v0.42.0-alpha.17 https://github.com/MikeECunningham/Overdone.git
+git clone --depth 1 --branch v0.42.0-alpha.18 https://github.com/MikeECunningham/Overdone.git
 git clone https://github.com/MikeECunningham/Lichenthrope.git
 cd Lichenthrope
 cargo run --release --locked
@@ -31,7 +51,7 @@ to its full path. The **-source.tar.gz** release asset includes the required
 overrides in `sdk/overdone`. In that export, skip both clones and run Cargo
 from the extracted folder.
 
-OpenGL and Vulkan use the installed graphics drivers. Vulkan also uses the glslang shared libraries to compile shaders. A configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
+OpenGL and Vulkan use the installed graphics drivers. Vulkan also uses the glslang shared libraries to compile shaders. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
 
 The Vulkan renderer includes AMD FidelityFX Super Resolution 3.1.4. Legacy VR is disabled. For local DLSS Super Resolution or Ray Reconstruction testing on a compatible NVIDIA GPU, review the [DLSS SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt) and install [SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16) separately, including the Linux x86-64 libraries. Point Cargo at its root for that invocation.
 
@@ -50,6 +70,15 @@ cargo run --locked -p lichenthrope-stage -- --check
 cargo run --locked -p lichenthrope-stage -- target/Lichenthrope
 cargo run --locked -p lichenthrope-stage -- --sources target/Lichenthrope-source
 ```
+
+For a standalone Windows package, build the shared shader runtime on a Linux
+build host and pass it to the staging tool. This uses the same reviewed game
+files as the Linux package. The Windows client runs with OpenGL by default.
+
+~~~sh
+bash ../Overdone/Tools/package/windows_runtime.sh /tmp/overdone-x64-runtime
+cargo run --locked -p lichenthrope-stage -- --windows --shader-runtime /tmp/overdone-x64-runtime target/Lichenthrope-Windows
+~~~
 
 Launch `target/Lichenthrope/lichenthrope-client` or run Cargo in the exported workspace. See the [play guide](overgrowth/PLAY.md). Add `--nrd` to the binary export to include a configured NRD runtime and its license. Use `--help` for optional shader runtime packaging.
 

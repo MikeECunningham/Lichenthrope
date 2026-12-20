@@ -13,15 +13,18 @@ struct Stamp {
 }
 
 unsafe extern "C" {
-    fn gettimeofday(stamp: *mut Stamp, zone: *mut ()) -> i32;
     #[link_name = "_Z23btGetCurrentThreadIndexv"]
     fn thread_number() -> u32;
 }
 
 fn now() -> Stamp {
-    let mut t = Stamp::default();
-    unsafe { gettimeofday(&mut t, std::ptr::null_mut()) };
-    t
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    Stamp {
+        seconds: t.as_secs() as i64,
+        micros: t.subsec_micros().into(),
+    }
 }
 
 #[repr(transparent)]

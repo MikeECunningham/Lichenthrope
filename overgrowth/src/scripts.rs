@@ -1,7 +1,7 @@
 //! Source adaptations for the Bevy host, replay library and command protocol.
 //! A mod can contain non-UTF8 bytes even in a quoted asset path.
+use lichenthrope_storage::OsStrExt;
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 mod command_link;

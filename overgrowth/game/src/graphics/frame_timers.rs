@@ -742,14 +742,14 @@ static RENDER_THREAD: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomic
 // FrameTimers::OnRenderThread
 pub(crate) fn frame_timers_on_render_thread() -> bool {
     RENDER_THREAD.load(std::sync::atomic::Ordering::Acquire)
-        == unsafe { libc::pthread_self() as usize }
+        == lichenthrope_storage::current_thread()
 }
 
 // FrameTimers::Init
 pub(crate) unsafe extern "C" fn frame_timers_init() {
     unsafe {
         RENDER_THREAD.store(
-            libc::pthread_self() as usize,
+            lichenthrope_storage::current_thread(),
             std::sync::atomic::Ordering::Release,
         );
         {

@@ -81,12 +81,14 @@ owned!(map_editor, 23392, "_ZN9MapEditorD1Ev");
 owned!(mat4, 64, 0, release::trivial);
 owned!(nav_path, 56, 0, release::nav_path);
 owned!(particle_system, 16320, "_ZN14ParticleSystemD1Ev");
+#[cfg(unix)]
 owned!(
     process_handle,
     24,
     4,
     crate::compat::processpool::destroy_os_process_os_process
 );
+#[cfg(unix)]
 owned!(process_pool, 272, "_ZN11ProcessPoolD1Ev");
 owned!(rc_mesh_loader_obj, 72, "_ZN15rcMeshLoaderObjD1Ev");
 owned!(scene_graph, 33896, "_ZN10SceneGraphD1Ev");

@@ -11,10 +11,10 @@ use crate::{
     internal::{filesystem, modloading},
     text, view,
 };
+use lichenthrope_storage::OsStrExt;
 use std::{
     collections::BTreeMap,
     ffi::{CStr, CString, OsStr},
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 

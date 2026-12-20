@@ -1,7 +1,8 @@
 //! Loading and writing the XML files shared with the editor and scripts.
 //! Diagnostic strings from TinyXML. See overgrowth/TINYXML-LICENSE.txt.
 use super::*;
-use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt};
+use lichenthrope_storage::OsStrExt;
+use std::{ffi::OsStr, fs};
 
 const ERRORS: [&[u8]; 16] = [
     b"No error",

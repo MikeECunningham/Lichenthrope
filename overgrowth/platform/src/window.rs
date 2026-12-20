@@ -60,6 +60,39 @@ impl From<&VideoModeHandle> for Mode {
         Self::new(mode.size(), mode.refresh_rate_millihertz())
     }
 }
+// Some virtual displays (including Wine with no physical refresh clock)
+// advertise modes without a frequency. Winit 0.30 asserts on any such
+// record. Keep borderless and windowed play available on those displays.
+fn video_modes(monitor: &MonitorHandle) -> impl Iterator<Item = VideoModeHandle> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Gdi::*;
+        const REQUIRED: u32 = DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+        let supported = monitor.name().is_some_and(|name| {
+            let device: Vec<_> = name.encode_utf16().chain([0]).collect();
+            for index in 0.. {
+                let mut mode = DEVMODEW {
+                    dmSize: size_of::<DEVMODEW>() as u16,
+                    ..Default::default()
+                };
+                // SAFETY: device is terminated, and mode advertises its actual size.
+                if unsafe { EnumDisplaySettingsExW(device.as_ptr(), index, &mut mode, 0) } == 0 {
+                    break;
+                }
+                if mode.dmFields & REQUIRED != REQUIRED {
+                    return false;
+                }
+            }
+            true
+        });
+        supported
+            .then(|| monitor.video_modes())
+            .into_iter()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    monitor.video_modes()
+}
 fn physical([w, h]: Size) -> PhysicalSize<u32> {
     PhysicalSize::new(w.max(1) as u32, h.max(1) as u32)
 }
@@ -167,7 +200,14 @@ impl Desktop {
                 size: self.size,
                 hz: 60,
             },
-            |m| Mode::new(m.size(), m.refresh_rate_millihertz().unwrap_or(60000)),
+            |m| {
+                Mode::new(
+                    m.size(),
+                    m.refresh_rate_millihertz()
+                        .filter(|hz| *hz > 1000)
+                        .unwrap_or(60000),
+                )
+            },
         )
     }
     pub fn modes(&self, index: i32) -> Vec<Mode> {
@@ -175,7 +215,7 @@ impl Desktop {
             .monitors
             .get(index as usize)
             .into_iter()
-            .flat_map(|m| m.video_modes())
+            .flat_map(video_modes)
             .map(|m| Mode::from(&m))
             .collect();
         modes.push(self.desktop(index));
@@ -192,10 +232,9 @@ impl Desktop {
     fn fullscreen_on(&self, index: usize, exclusive: bool) -> Fullscreen {
         let monitor = self.monitors.get(index);
         if exclusive {
-            if let Some(mode) = monitor.and_then(|m| {
-                m.video_modes()
-                    .min_by_key(|m| Mode::from(m).rank(self.fullscreen))
-            }) {
+            if let Some(mode) = monitor
+                .and_then(|m| video_modes(m).min_by_key(|m| Mode::from(m).rank(self.fullscreen)))
+            {
                 return Fullscreen::Exclusive(mode);
             }
         }

@@ -3,11 +3,11 @@
 //! Unix paths preserve their byte representation. Script strings may have
 //! embedded zeroes, while the paths passed to the filesystem are terminated.
 #![forbid(unsafe_code)]
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::OsStr,
     fs,
     io::{self, Write},
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
 };
 
@@ -26,7 +26,13 @@ fn suffix<'a>(abs: &'a [u8], requested: &[u8]) -> &'a [u8] {
 }
 
 pub(crate) fn correct(bytes: &[u8]) -> Vec<u8> {
+    #[cfg(unix)]
     let requested = terminated(bytes);
+    // Windows opens mixed-case paths directly. Canonicalization would
+    // introduce a verbatim drive prefix into game-relative asset names.
+    #[cfg(windows)]
+    return bytes.to_vec();
+    #[cfg(unix)]
     fs::canonicalize(OsStr::from_bytes(requested)).map_or_else(
         |_| bytes.to_vec(),
         |abs| suffix(abs.as_os_str().as_bytes(), requested).to_vec(),
@@ -35,7 +41,11 @@ pub(crate) fn correct(bytes: &[u8]) -> Vec<u8> {
 
 pub(crate) fn modified(path: &[u8]) -> io::Result<i64> {
     // The asset watchers use Unix seconds, including for symlink targets.
-    fs::metadata(OsStr::from_bytes(path)).map(|m| m.mtime())
+    let stamp = fs::metadata(OsStr::from_bytes(path))?.modified()?;
+    Ok(match stamp.duration_since(std::time::UNIX_EPOCH) {
+        Ok(dt) => dt.as_secs() as i64,
+        Err(dt) => -(dt.duration().as_secs() as i64) - i64::from(dt.duration().subsec_nanos() != 0),
+    })
 }
 
 pub(crate) fn read(name: &[u8]) -> io::Result<Vec<u8>> {
@@ -88,6 +98,7 @@ mod tests {
         assert_eq!(suffix(b"/root/path", b"/root/path"), b"/root/path");
         assert_eq!(terminated(b"a\0b"), b"a");
     }
+    #[cfg(unix)]
     #[test]
     fn file_roundtrip_preserves_invalid_utf8_and_embedded_zeroes() {
         let nonce = std::time::SystemTime::now()

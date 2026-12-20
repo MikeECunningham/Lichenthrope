@@ -7,10 +7,10 @@ mod compiler;
 mod spirv;
 
 use crate::{Ptr, Storage, globals, internal::filesystem, text};
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CStr, OsStr},
     fs,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::OnceLock,
 };

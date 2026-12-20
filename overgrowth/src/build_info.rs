@@ -5,7 +5,8 @@ use std::ffi::c_char;
 #[unsafe(no_mangle)]
 pub static phoenix_build_id: i32 = -1;
 #[unsafe(no_mangle)]
-pub static mut phoenix_platform: *const c_char = c"Linux".as_ptr();
+pub static mut phoenix_platform: *const c_char =
+    if cfg!(windows) { c"Windows" } else { c"Linux" }.as_ptr();
 #[unsafe(no_mangle)]
 pub static mut phoenix_arch: *const c_char = c"amd64".as_ptr();
 #[unsafe(no_mangle)]

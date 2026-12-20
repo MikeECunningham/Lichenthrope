@@ -6,10 +6,10 @@
 mod io;
 use crate::{Ptr, text};
 use io::{Stream, Target};
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CStr, OsStr},
     io::Cursor,
-    os::unix::ffi::OsStrExt,
     path::Path,
     sync::{LazyLock, Mutex},
 };

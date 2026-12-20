@@ -4,9 +4,9 @@
 use super::api::*;
 use crate::internal::{config::lookup, filesystem};
 use ash::vk;
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CStr, CString, OsStr, c_char},
-    os::unix::ffi::OsStrExt,
     path::Path,
     ptr,
 };

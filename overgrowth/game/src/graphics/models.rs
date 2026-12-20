@@ -124,7 +124,7 @@ pub(crate) unsafe extern "C" fn simplify_model(name: Ptr, model: Ptr, edge_targe
                 .number((mesh.faces.len() as i32) as i32)
                 .newline();
         }
-        use std::os::unix::ffi::OsStrExt;
+        use lichenthrope_storage::OsStrExt;
         let destination = std::ffi::OsStr::from_bytes(crate::text::bytes(output_filename));
         if let Err(error) = std::fs::File::create(destination)
             .and_then(|file| mesh.write_obj(&mut std::io::BufWriter::new(file)))

@@ -599,8 +599,8 @@ pub(crate) unsafe extern "C" fn get_hw_report_path_2(buf: Ptr, size: u64) {
 
 // readFile
 pub(crate) unsafe extern "C" fn read_file(output: Ptr, filename: Ptr) -> Ptr {
+    use lichenthrope_storage::OsStrExt;
     use std::ffi::{CStr, OsStr};
-    use std::os::unix::ffi::OsStrExt;
 
     unsafe {
         // A path from the game or a mod is a native byte path. This call

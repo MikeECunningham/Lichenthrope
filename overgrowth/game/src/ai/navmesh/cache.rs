@@ -7,11 +7,11 @@ use crate::{
     AssetPath,
     internal::{atomic_file::publish, path, zip_util},
 };
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::CString,
     fs,
     io::{self, Write},
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
 };
 

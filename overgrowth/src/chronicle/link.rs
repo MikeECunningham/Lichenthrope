@@ -98,7 +98,7 @@ fn hello(header: &Header, until: u64, seats: u8, delay: u8) -> std::io::Result<[
         hash.update(&serde_json::to_vec(entry)?);
     }
     out[22..54].copy_from_slice(hash.finalize().as_bytes());
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut out[54..54 + NONCE])?;
+    getrandom::fill(&mut out[54..54 + NONCE]).map_err(|e| std::io::Error::other(e.to_string()))?;
     out[86..].copy_from_slice(&crate::portable::build_tag()?);
     Ok(out)
 }
@@ -237,9 +237,7 @@ impl Link {
             return Err("Only the command host can announce a match.".into());
         }
         let mut random = [0u8; 4];
-        std::fs::File::open("/dev/urandom")
-            .and_then(|mut f| f.read_exact(&mut random))
-            .map_err(describe)?;
+        getrandom::fill(&mut random).map_err(|e| e.to_string())?;
         let identity = Header {
             level: String::new(),
             seed: u32::from_le_bytes(random),

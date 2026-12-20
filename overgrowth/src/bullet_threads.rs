@@ -175,7 +175,7 @@ extern "C" fn omp() -> This {
     ptr::null_mut()
 }
 
-// fenv_t has 32 bytes and four-byte alignment on Linux x86-64. Set the
+// Reserve 28 bytes for the x87 environment and four for MXCSR. Set the
 // environment on every worker as well as the submitting thread and restore
 // the caller's sticky exceptions, rounding mode and MXCSR on return.
 /// Captures and restores the current thread's floating-point environment.
@@ -184,6 +184,7 @@ extern "C" fn omp() -> This {
 #[must_use = "hold the environment guard through the physics step"]
 #[repr(C, align(16))]
 pub struct Floating([MaybeUninit<u8>; 32], std::marker::PhantomData<*mut ()>);
+#[cfg(unix)]
 unsafe extern "C" {
     fn fegetenv(out: *mut Floating) -> i32;
     fn fesetenv(src: *const Floating) -> i32;
@@ -193,6 +194,24 @@ impl Floating {
     /// and caller-specific rounding. Safe to nest inside a simulation tick.
     pub fn canonical() -> Self {
         let mut saved = Self([MaybeUninit::uninit(); 32], std::marker::PhantomData);
+        // MinGW's fenv_t is a pair of CRT control words. It does not
+        // reliably reset the SSE modes inherited from a Windows driver.
+        // Save both units explicitly, including denormal and sticky flags.
+        #[cfg(windows)]
+        unsafe {
+            // SAFETY: FNSTENV uses 28 bytes, STMXCSR the remaining four.
+            // 0x1f80 is the architectural default, with all exceptions masked.
+            core::arch::asm!(
+                "fnstenv [{env}]",
+                "stmxcsr [{env} + 28]",
+                "fninit",
+                "ldmxcsr [{control}]",
+                env = in(reg) saved.0.as_mut_ptr(),
+                control = in(reg) &0x1f80_u32,
+                options(nostack, preserves_flags)
+            );
+        }
+        #[cfg(unix)]
         unsafe {
             if fegetenv(&mut saved) != 0 || fesetenv(std::ptr::without_provenance(usize::MAX)) != 0
             {
@@ -204,6 +223,17 @@ impl Floating {
 }
 impl Drop for Floating {
     fn drop(&mut self) {
+        #[cfg(windows)]
+        unsafe {
+            // SAFETY: the environment was saved on this same thread.
+            core::arch::asm!(
+                "fldenv [{env}]",
+                "ldmxcsr [{env} + 28]",
+                env = in(reg) self.0.as_ptr(),
+                options(nostack, preserves_flags, readonly)
+            );
+        }
+        #[cfg(unix)]
         if unsafe { fesetenv(self) } != 0 {
             std::process::abort()
         }
@@ -309,18 +339,57 @@ pub(super) unsafe fn ranges(start: i32, end: i32, grain: i32, body: Body, callba
 #[path = "bullet_default.rs"]
 mod default_pool;
 
-#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(test, target_arch = "x86_64"))]
 mod fp_checks {
     use super::Floating;
+    #[cfg(unix)]
     unsafe extern "C" {
         fn fegetround() -> i32;
         fn fesetround(mode: i32) -> i32;
         fn nearbyintf(value: f32) -> f32;
     }
 
+    // MSVCRT and UCRT MinGW distributions disagree on FE_* encodings.
+    // Exercise the x87 and SSE units directly, using their two-bit modes.
+    #[cfg(windows)]
+    unsafe fn fegetround() -> i32 {
+        let mut sse = 0u32;
+        let mut x87 = 0u16;
+        unsafe {
+            core::arch::asm!("stmxcsr [{}]", "fnstcw [{}]", in(reg) &mut sse, in(reg) &mut x87,
+                options(nostack, preserves_flags));
+        }
+        let mode = (sse >> 13) & 3;
+        assert_eq!(mode, u32::from(x87 >> 10) & 3);
+        mode as i32
+    }
+
+    #[cfg(windows)]
+    unsafe fn fesetround(mode: i32) -> i32 {
+        assert!((0..=3).contains(&mode));
+        let sse = 0x1f80 | ((mode as u32) << 13);
+        let x87 = 0x037f | ((mode as u16) << 10);
+        unsafe {
+            core::arch::asm!("ldmxcsr [{}]", "fldcw [{}]", in(reg) &sse, in(reg) &x87,
+                options(nostack, preserves_flags, readonly));
+        }
+        0
+    }
+
+    #[cfg(windows)]
+    unsafe fn nearbyintf(value: f32) -> f32 {
+        let result: i32;
+        unsafe {
+            core::arch::asm!("cvtss2si {result:e}, {value}", value = in(xmm_reg) value,
+                result = out(reg) result, options(nostack, preserves_flags));
+        }
+        result as f32
+    }
+
     #[test]
     fn restores_nested_and_worker_rounding_after_simulation() {
-        let values = [0x400, 0x800, 0xc00].map(|mode| {
+        let downward = if cfg!(windows) { 1 } else { 0x400 };
+        let values = [downward, 2 * downward, 3 * downward].map(|mode| {
             std::thread::spawn(move || {
                 let initial = unsafe { fegetround() };
                 {

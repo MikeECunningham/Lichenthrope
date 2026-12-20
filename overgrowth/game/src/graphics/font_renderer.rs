@@ -4,9 +4,9 @@
 //! across later lookups, even on another thread.
 use super::glyph::{Fonts, Glyph, Pen};
 use crate::{Ptr, view};
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CStr, OsStr},
-    os::unix::ffi::OsStrExt,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
 };

@@ -49,6 +49,23 @@ pub(crate) unsafe fn next_double(args: Ptr) -> f64 {
     unsafe { (*args.cast::<Arguments>()).next(true) }
 }
 
+/// Normalize an external variadic call to the same cursor used by the
+/// internal, typed senders. Windows has already homed all register slots.
+pub(crate) fn with_cursor(raw: Ptr, receive: impl FnOnce(Ptr)) {
+    #[cfg(windows)]
+    {
+        let mut args = Arguments {
+            gp: GP_END,
+            fp: FP_END,
+            overflow: raw,
+            registers: null_mut(),
+        };
+        receive(from_mut(&mut args).cast());
+    }
+    #[cfg(unix)]
+    receive(raw);
+}
+
 // The one borrowed slot lives for this synchronous dispatch. Both register
 // banks are exhausted, so a native va_arg takes the same stack path.
 #[inline]

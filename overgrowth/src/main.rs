@@ -66,7 +66,6 @@ use physics::collision;
 use std::{
     env,
     ffi::{CString, OsString},
-    os::unix::ffi::OsStringExt,
     path::PathBuf,
 };
 
@@ -95,7 +94,7 @@ struct Options {
     version: bool,
 }
 
-const HELP: &str = "Lichenthrope · Overgrowth on Linux
+const HELP: &str = "Lichenthrope · Overgrowth
 
   -l, --level PATH          Load a level directly
   -c, --config TEXT         Apply Overgrowth config entries
@@ -227,7 +226,18 @@ impl Options {
 }
 
 fn path_string(value: OsString) -> Result<CString, String> {
-    CString::new(value.into_vec()).map_err(|_| "NUL byte in argument".to_owned())
+    #[cfg(windows)]
+    let value = {
+        value.to_str().ok_or("Invalid Unicode in path")?;
+        OsString::from(lichenthrope_storage::game_path(std::path::Path::new(
+            &value,
+        )))
+    };
+    argument_string(value)
+}
+
+fn argument_string(value: OsString) -> Result<CString, String> {
+    CString::new(value.into_encoded_bytes()).map_err(|_| "NUL byte in argument".to_owned())
 }
 
 // The engine changes the current directory during setup. Resolve any
@@ -278,6 +288,12 @@ fn save_dir(explicit: Option<OsString>) -> Result<OsString, String> {
         }
         std::path::absolute(name).map_err(|e| e.to_string())?
     } else {
+        #[cfg(windows)]
+        let root = env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or("Pass --write-dir when LOCALAPPDATA is unset")?;
+        #[cfg(not(windows))]
         let root = env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -316,7 +332,7 @@ fn main() -> Result<(), String> {
         random::restore_seed(seed);
     }
     for config in options.configs() {
-        let text = path_string(config)?;
+        let text = argument_string(config)?;
         unsafe {
             lichenthrope_game::load_config(&text);
         }
@@ -337,7 +353,7 @@ fn main() -> Result<(), String> {
     } else {
         root
     })?;
-    let lobby = path_string(options.lobby)?;
+    let lobby = argument_string(options.lobby)?;
     let launch = Launch {
         write: &write,
         work: &work,
@@ -361,7 +377,7 @@ fn main() -> Result<(), String> {
     let mut backing: Vec<_> = args
         .into_iter()
         .map(|os| {
-            let mut bytes = os.into_vec();
+            let mut bytes = os.into_encoded_bytes();
             bytes.push(0);
             bytes
         })

@@ -43,11 +43,7 @@ impl Film {
                 .and_then(|s| s.parse::<u64>().ok())
             {
                 let time = (stamp / 1_000_000) as libc::time_t;
-                let mut tz = std::mem::MaybeUninit::<libc::tm>::uninit();
-                if unsafe { libc::localtime_r(&time, tz.as_mut_ptr()) }.is_null() {
-                    label(&name, 28)
-                } else {
-                    let v = unsafe { tz.assume_init() };
+                if let Some(v) = lichenthrope_storage::local_time(time) {
                     format!(
                         "Branch  {:04}-{:02}-{:02} {:02}:{:02}",
                         v.tm_year + 1900,
@@ -56,6 +52,8 @@ impl Film {
                         v.tm_hour,
                         v.tm_min
                     )
+                } else {
+                    label(&name, 28)
                 }
             } else {
                 label(&name, 28)
@@ -416,7 +414,7 @@ fn archive(last: &Path, record: &Path, id: [u8; 32]) -> std::io::Result<()> {
         }
     }
     if let Some(parent) = record.parent() {
-        fs::File::open(parent)?.sync_all()?;
+        super::files::sync_dir(parent)?;
     }
     Ok(())
 }
@@ -785,7 +783,12 @@ mod tests {
         fs::write(dir.join("bad.lct"), b"bad").unwrap();
         assert!(catalog(&root).is_empty());
         let id = writer.commit().unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&path, dir.join("alias.lct")).unwrap();
+        // Creating a symlink can require special privileges on Windows.
+        // A directory is another invalid destination for the same check.
+        #[cfg(windows)]
+        fs::create_dir(dir.join("alias.lct")).unwrap();
         assert!(archive(&path, &dir.join("alias.lct"), id).is_err());
         assert!(archive(&path, &dir.join("bad.lct"), id).is_err());
         assert_eq!(fs::read(dir.join("bad.lct")).unwrap(), b"bad");

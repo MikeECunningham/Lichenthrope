@@ -28,8 +28,8 @@ const INFO: u32 = 4u32;
 const FATAL: u32 = 32u32;
 const WARNING: u32 = 8u32;
 
+use lichenthrope_storage::OsStrExt;
 use std::io::{self, Read};
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 fn disk_path(bytes: &[u8]) -> &Path {

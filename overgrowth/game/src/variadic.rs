@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-//! SysV AMD64 variadic entry points for the original SDK. Each starts with
+//! AMD64 variadic entry points for the original SDK. Each starts with
 //! one to four fixed general-purpose arguments, including the receiver.
-//! Rust receives the fixed arguments plus a pointer to a va_list. Place the
+//! Rust receives the fixed arguments followed by a va_list. On SysV place the
 //! stack spill pointer immediately after our caller's return address. The
 //! 176 byte register save area and 24 byte descriptor align the Rust call.
+#[cfg(not(windows))]
 macro_rules! entry {
     ($label:literal,$deliver:path) => {$crate::variadic::entry!($label,$deliver,2);};
     ($label:literal,$deliver:path,1) => {$crate::variadic::entry!($label,$deliver,"rsi","8");};
@@ -50,6 +51,42 @@ macro_rules! entry {
     .cfi_endproc
     .size "#, $label, r#", .-"#, $label, r#"
     .popsection
+"#),
+            deliver = sym $deliver,
+        );
+    }
+}
+
+// The Windows x64 caller duplicates variadic floats into integer registers.
+// Home the registers next to the stack extras to make a contiguous va_list.
+// Reserve a *new* home area and fifth argument so the callee cannot overwrite
+// its own input. The unwind record describes that 40-byte frame.
+#[cfg(windows)]
+macro_rules! entry {
+    ($label:literal,$deliver:path) => {$crate::variadic::entry!($label,$deliver,2);};
+    ($label:literal,$deliver:path,1) => {$crate::variadic::entry!($label,$deliver,"rdx","56");};
+    ($label:literal,$deliver:path,2) => {$crate::variadic::entry!($label,$deliver,"r8","64");};
+    ($label:literal,$deliver:path,3) => {$crate::variadic::entry!($label,$deliver,"r9","72");};
+    ($label:literal,$deliver:path,4) => {$crate::variadic::entry!($label,$deliver,"[rsp+32]","80");};
+    ($label:literal,$deliver:path,$out:literal,$at:literal) => {
+        core::arch::global_asm!(
+            concat!(r#"
+    .text
+    .globl "#, $label, r#"
+    .seh_proc "#, $label, r#"
+"#, $label, r#":
+    sub rsp, 40
+    .seh_stackalloc 40
+    .seh_endprologue
+    mov [rsp+56], rdx
+    mov [rsp+64], r8
+    mov [rsp+72], r9
+    lea rax, [rsp+"#, $at, r#"]
+    mov "#, $out, r#", rax
+    call {deliver}
+    add rsp, 40
+    ret
+    .seh_endproc
 "#),
             deliver = sym $deliver,
         );

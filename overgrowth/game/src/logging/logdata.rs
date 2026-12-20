@@ -35,11 +35,11 @@ const ERROR: u32 = 16u32;
 const FATAL: u32 = 32u32;
 
 use super::filehandler::Writer;
+use lichenthrope_storage::OsStrExt;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
     io::Write,
-    os::unix::ffi::OsStrExt,
     path::Path,
     sync::{Mutex, MutexGuard, atomic::Ordering},
 };

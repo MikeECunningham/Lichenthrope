@@ -3,10 +3,10 @@
 //! vectors in the owning model before lending out any slices.
 use super::obj::{Buffers, Stats};
 use super::*;
+use lichenthrope_storage::OsStrExt;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, BufReader};
-use std::os::unix::ffi::OsStrExt;
 
 unsafe fn open(name: Ptr, sources: u32, required: bool) -> io::Result<BufReader<File>> {
     let mut absolute = [0u8; 2048];

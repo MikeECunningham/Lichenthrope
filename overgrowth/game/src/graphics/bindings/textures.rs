@@ -94,8 +94,11 @@ pub(super) use crate::graphics::textures::textures_set_wrap_2 as textures_set_wr
 pub(super) use crate::graphics::textures::textures_make_array_texture_internal as textures_make_array_texture_internal;
 pub(super) use crate::graphics::textures::textures_make_flat_cubemap_array_texture_internal as textures_make_flat_cubemap_array_texture_internal;
 pub(super) use crate::graphics::textures::is_compressed_file as is_compressed_file;
+#[cfg(unix)]
 pub(super) use crate::compat::processpool::process_pool_num_processes as process_pool_num_processes;
+#[cfg(unix)]
 pub(super) use crate::graphics::textures::get_complete_path as get_complete_path;
+#[cfg(unix)]
 pub(super) use crate::compat::processpool::process_pool_schedule as process_pool_schedule;
 pub(super) use crate::internal::filesystem::file_exists_3 as file_exists;
 pub(super) use crate::images::texture_data::is_pow2 as is_pow2;
@@ -116,7 +119,9 @@ pub(super) use crate::graphics::textures::textures_reload_as_compressed_2 as tex
 pub(super) use crate::images::texture_data::texture_data_convert_dxt as texture_data_convert_dxt;
 pub(super) use crate::images::texture_data::texture_data_save_dds as texture_data_save_dds;
 pub(super) use crate::internal::filesystem::create_parent_dirs as create_parent_dirs_2;
+#[cfg(unix)]
 pub(super) use crate::compat::processpool::process_pool_clear_queued_tasks as process_pool_clear_queued_tasks;
+#[cfg(unix)]
 pub(super) use crate::compat::processpool::process_pool_wait_for_tasks_to_complete as process_pool_wait_for_tasks_to_complete;
 pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::text::destroy as drop_basic_string;
@@ -178,6 +183,7 @@ unsafe extern "C" {
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
     #[link_name = "realpath"] pub(super) fn realpath(a0: Ptr, a1: Ptr) -> Ptr;
     #[link_name = "strncpy"] pub(super) fn strncpy(a0: Ptr, a1: Ptr, a2: u64) -> Ptr;
+    #[cfg(unix)]
     #[link_name = "fopen"] pub(super) fn fopen(a0: Ptr, a1: Ptr) -> Ptr;
 }
 pub(super) use crate::asset::assetref::clear as asset_ref_clear;
@@ -258,8 +264,10 @@ pub(super) const sampler_state_assign_2: unsafe fn(Ptr, Ptr) -> Ptr = crate::vie
 pub(super) const mod_id_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<4>;
 pub(super) use crate::gui::imgui::is_item_hovered as im_gui_is_item_hovered;
 pub(super) use crate::gui::imgui::image as im_gui_image;
+#[cfg(unix)]
 pub(super) use crate::view::factory::process_pool as new_process_pool;
 pub(super) use crate::text::destroy as drop_digest;
+#[cfg(unix)]
 pub(super) use crate::view::delete::process_pool as delete_process_pool;
 pub(super) use crate::view::initial::sampler_state as init_sampler_state;
 pub(super) use crate::view::initial::digest as init_digest;
@@ -274,3 +282,6 @@ pub(super) use crate::internal::asset_io::modified as get_date_modified_int64;
 pub(super) use crate::graphics::state::init as init_gl_state;
 
 pub(super) use crate::internal::modloading::init_empty_id as init_mod_id;
+
+#[cfg(windows)]
+pub(super) use crate::compat::windows::fopen;

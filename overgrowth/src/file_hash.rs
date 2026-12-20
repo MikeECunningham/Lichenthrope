@@ -1,11 +1,11 @@
 //! Asset checksums from Wolfire's cache and file code (Apache-2.0).
 //! MurmurHash3 x86-128 is the original public domain algorithm by
 //! Austin Appleby. The engine uses this variant even on x86-64.
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CStr, OsStr, c_char},
     fs::File,
     io::{self, Read},
-    os::unix::ffi::OsStrExt,
     slice,
 };
 

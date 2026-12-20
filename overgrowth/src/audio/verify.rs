@@ -1,7 +1,8 @@
 //! Exercise the loader through the ABI used by the music streamer.
 //! Compare against independent FFmpeg reads of local Steam content.
 //! No sound device, game session, or copied asset is required.
-use std::{ffi::CString, os::unix::ffi::OsStrExt, path::Path};
+use lichenthrope_storage::OsStrExt;
+use std::{ffi::CString, path::Path};
 
 type Raw = *mut u8;
 #[repr(C)]

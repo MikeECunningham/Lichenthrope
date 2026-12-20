@@ -5,7 +5,6 @@ use super::{
     mix_seed,
     mt::{Twister, WORDS, lich_mt_draw, shuffle},
 };
-use std::io::Read;
 use std::sync::Mutex;
 
 const LOBBY: usize = 0;
@@ -18,9 +17,7 @@ fn initial(root: Option<u32>, domain: usize, generation: u64) -> Twister {
         || {
             // Only an unseeded menu or the standalone game tests use this.
             let mut bits = [0; 4];
-            std::fs::File::open("/dev/urandom")
-                .and_then(|mut f| f.read_exact(&mut bits))
-                .expect("read initial game seed");
+            getrandom::fill(&mut bits).expect("read initial game seed");
             u32::from_ne_bytes(bits)
         },
         |seed| mix_seed(seed, domain, generation),

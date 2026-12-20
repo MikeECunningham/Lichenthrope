@@ -12,9 +12,11 @@ mod base {
         std::ptr::null::<()>(),std::ptr::null::<()>());
     unsafe extern "C" fn deliver(obj: crate::Ptr, kind: u32, args: crate::Ptr) {
         unsafe {
-            crate::dispatch::world::color_tint_component_receive_object_message_va_list(
-                obj, kind, args,
-            )
+            crate::objects::message::with_cursor(args, |args| {
+                crate::dispatch::world::color_tint_component_receive_object_message_va_list(
+                    obj, kind, args,
+                )
+            });
         }
     }
     crate::variadic::entry!(

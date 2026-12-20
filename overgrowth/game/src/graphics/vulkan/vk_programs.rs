@@ -244,7 +244,8 @@ const PROGRAM_TEX_UNIFORM: usize = 64;
 const PROGRAM_SAMPLER_UNITS: usize = 88;
 const PROGRAM_ATTRIB_ADDRESS_CACHE: usize = 312;
 unsafe fn link(info: &mut Info, program: Ptr, dir: Ptr) -> Result<(), String> {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+    use lichenthrope_storage::OsStrExt;
+    use std::{ffi::OsStr, path::Path};
     let root = Path::new(OsStr::from_bytes(unsafe { text::bytes(dir) }));
     let dev = unsafe { vk_mem_alloc::device(backend::vk_backend_allocator()) };
     let mut layout = reflect::Layout::default();

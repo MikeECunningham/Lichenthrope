@@ -74,7 +74,9 @@ factory!(
 );
 factory!(played_segmented_song, 840, crate::sound::soundtrack::player::load_segmented, a0: Ptr, a1: Ptr);
 factory!(played_single_song, 456, crate::sound::soundtrack::player::load_single, a0: Ptr, a1: Ptr);
+#[cfg(unix)]
 factory!(process_handle, 24, crate::compat::processpool::initialize_process_handle_process_handle, a0: Ptr, a1: Ptr);
+#[cfg(unix)]
 factory!(process_pool, 272, crate::compat::processpool::initialize_process_pool_process_pool, a0: Ptr; 0);
 factory!(
     quaternion,

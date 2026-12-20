@@ -39,7 +39,7 @@ const STAGES: [(&std::ffi::CStr, u32); K_MAX_SHADER_TYPES as usize] = [
 ];
 
 fn stage_bytes(root: &[u8], name: &std::ffi::CStr) -> Option<Vec<u8>> {
-    use std::os::unix::ffi::OsStrExt;
+    use lichenthrope_storage::OsStrExt;
     let folder = std::path::Path::new(std::ffi::OsStr::from_bytes(root));
     std::fs::read(folder.join(std::ffi::OsStr::from_bytes(name.to_bytes()))).ok()
 }

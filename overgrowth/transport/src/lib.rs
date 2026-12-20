@@ -5,6 +5,8 @@
 
 mod identity;
 mod session;
+#[cfg(windows)]
+mod windows;
 
 pub use bytes::Bytes;
 use quinn::{Connection, Endpoint};
@@ -146,7 +148,11 @@ impl Network {
         if self.identity.is_none() {
             self.identity = Some(identity::Host::new()?);
         }
-        let endpoint = Endpoint::server(self.identity.as_ref().unwrap().config(), address)?;
+        let config = self.identity.as_ref().unwrap().config();
+        #[cfg(windows)]
+        let endpoint = windows::endpoint(address, Some(config))?;
+        #[cfg(not(windows))]
+        let endpoint = Endpoint::server(config, address)?;
         let service = Arc::new(RwLock::new(service));
         let (tx, incoming) = mpsc::channel(MAX_PENDING);
         let task = tokio::spawn(listen(endpoint.clone(), service.clone(), tx));
@@ -199,7 +205,12 @@ impl Network {
             IpAddr::V6(_) => (&mut self.v6, IpAddr::V6(Ipv6Addr::UNSPECIFIED)),
         };
         if endpoint.is_none() {
-            *endpoint = Some(Endpoint::client(SocketAddr::new(any, 0))?);
+            let local = SocketAddr::new(any, 0);
+            #[cfg(windows)]
+            let socket = windows::endpoint(local, None)?;
+            #[cfg(not(windows))]
+            let socket = Endpoint::client(local)?;
+            *endpoint = Some(socket);
         }
         let quic = self.trust.client(address)?;
         let connecting = endpoint

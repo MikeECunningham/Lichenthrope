@@ -108,7 +108,7 @@ pub(crate) unsafe extern "C" fn get_temp_dds_path(
     concurrent_id: i32,
 ) -> Ptr {
     unsafe {
-        use std::os::unix::ffi::OsStrExt;
+        use lichenthrope_storage::OsStrExt;
         let mut path = if write_path {
             let buf = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let root = buf.create(|dst| {

@@ -1,11 +1,12 @@
 //! Revision two of the mounted data fingerprint. Gameplay meshes live
 //! outside object definitions and the terrain is often an ordinary PNG.
 //! Hash the selected source files, never paths in a player's write cache.
+#[cfg(unix)]
+use lichenthrope_storage::OsStrExt;
 use quick_xml::{Reader, events::Event};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
-    os::unix::ffi::OsStrExt,
     path::{Component, Path, PathBuf},
 };
 
@@ -22,6 +23,13 @@ fn digest(path: &Path) -> io::Result<[u8; 32]> {
 }
 
 fn entry(hash: &mut blake3::Hasher, name: &Path, id: &[u8; 32]) {
+    // Path::join inserts native separators. The mounted asset key must
+    // have the same bytes on a Windows host and a Linux replay viewer.
+    #[cfg(windows)]
+    let key = lichenthrope_storage::game_path(name);
+    #[cfg(windows)]
+    let name = key.as_bytes();
+    #[cfg(unix)]
     let name = name.as_os_str().as_bytes();
     hash.update(&(name.len() as u64).to_le_bytes())
         .update(name)
@@ -122,6 +130,25 @@ pub(super) fn level(roots: &[PathBuf], name: &str, xml: &[u8]) -> io::Result<[u8
 mod tests {
     use super::*;
     use crate::chronicle::environment::content;
+
+    #[test]
+    fn fingerprint_is_independent_of_native_join_separators() {
+        let mut native = blake3::Hasher::new();
+        let mut portable = native.clone();
+        entry(
+            &mut native,
+            &Path::new("Data/LevelNavmeshes")
+                .join("town")
+                .join("tower.nav"),
+            &[42; 32],
+        );
+        entry(
+            &mut portable,
+            Path::new("Data/LevelNavmeshes/town/tower.nav"),
+            &[42; 32],
+        );
+        assert_eq!(native.finalize(), portable.finalize());
+    }
 
     fn write(root: &Path, path: &str, bytes: &[u8]) {
         let path = root.join(path);

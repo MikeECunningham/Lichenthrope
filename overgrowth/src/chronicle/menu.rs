@@ -10,7 +10,6 @@ use super::{
 use crate::host_abi::Text;
 use std::{
     cell::RefCell,
-    io::Read,
     sync::Arc,
     thread::{Builder, JoinHandle},
 };
@@ -275,9 +274,7 @@ impl Menu {
 fn code() -> Result<String, String> {
     const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut entropy = [0u8; 20];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut entropy))
-        .map_err(|_| "Unable to make an invitation code.")?;
+    getrandom::fill(&mut entropy).map_err(|_| "Unable to make an invitation code.")?;
     Ok(entropy
         .into_iter()
         .map(|n| char::from(ALPHABET[usize::from(n & 31)]))

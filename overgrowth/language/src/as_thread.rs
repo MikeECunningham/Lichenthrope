@@ -28,6 +28,11 @@ const INVALID_ARG: i32 = -5;
 const ACTIVE: i32 = -2;
 const OUT_OF_MEMORY: i32 = -27;
 
+#[cfg(windows)]
+use lichenthrope_storage::critical;
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::*;
+#[cfg(unix)]
 unsafe extern "C" {
     fn pthread_key_create(key: *mut u32, release: Option<unsafe extern "C" fn(Ptr)>) -> i32;
     fn pthread_key_delete(key: u32) -> i32;
@@ -43,6 +48,28 @@ unsafe extern "C" {
     fn pthread_rwlock_wrlock(lock: Ptr) -> i32;
     fn pthread_rwlock_rdlock(lock: Ptr) -> i32;
     fn pthread_rwlock_unlock(lock: Ptr) -> i32;
+}
+
+unsafe fn thread_value(key: u32) -> Ptr {
+    #[cfg(windows)]
+    unsafe {
+        TlsGetValue(key).cast()
+    }
+    #[cfg(unix)]
+    unsafe {
+        pthread_getspecific(key)
+    }
+}
+
+unsafe fn set_thread_value(key: u32, data: Ptr) -> bool {
+    #[cfg(windows)]
+    unsafe {
+        TlsSetValue(key, data.cast()) != 0
+    }
+    #[cfg(unix)]
+    unsafe {
+        pthread_setspecific(key, data) == 0
+    }
 }
 
 #[unsafe(export_name = "asGetThreadManager")]
@@ -63,7 +90,11 @@ unsafe extern "C" fn init_manager(manager: Ptr) {
         manager.cast::<*const ()>().write(VIRTUALS);
         rw_init(manager.add(APP_LOCK));
         init(manager.add(GUARD));
+        #[cfg(windows)]
+        let key = TlsAlloc();
+        #[cfg(unix)]
         let mut key = NO_KEY;
+        #[cfg(unix)]
         if pthread_key_create(&mut key, None) != 0 {
             key = NO_KEY;
         }
@@ -90,6 +121,9 @@ unsafe extern "C" fn destroy_manager(manager: Ptr) {
         manager.cast::<*const ()>().write(VIRTUALS);
         let key = manager.add(KEY).cast::<u32>().read();
         if key != NO_KEY {
+            #[cfg(windows)]
+            TlsFree(key);
+            #[cfg(unix)]
             pthread_key_delete(key);
         }
         destroy(manager.add(GUARD));
@@ -196,7 +230,7 @@ pub(crate) unsafe extern "C" fn get_local() -> Ptr {
     }
     unsafe {
         let key = manager.add(KEY).cast::<u32>().read();
-        let old = pthread_getspecific(key);
+        let old = thread_value(key);
         if !old.is_null() {
             return old;
         }
@@ -205,7 +239,7 @@ pub(crate) unsafe extern "C" fn get_local() -> Ptr {
             return NULL;
         }
         init_local(local);
-        if pthread_setspecific(key, local) != 0 {
+        if !set_thread_value(key, local) {
             drop_local(local);
             as_memory::release(local);
             return NULL;
@@ -227,7 +261,7 @@ unsafe fn cleanup(manager: Ptr) -> i32 {
     }
     unsafe {
         let key = manager.add(KEY).cast::<u32>().read();
-        let local = pthread_getspecific(key);
+        let local = thread_value(key);
         if local.is_null() {
             return 0;
         }
@@ -235,7 +269,7 @@ unsafe fn cleanup(manager: Ptr) -> i32 {
         if array::get_length(local) != 0 {
             return ACTIVE;
         }
-        if pthread_setspecific(key, NULL) != 0 {
+        if !set_thread_value(key, NULL) {
             return OUT_OF_MEMORY;
         }
         drop_local(local);
@@ -246,8 +280,13 @@ unsafe fn cleanup(manager: Ptr) -> i32 {
 
 #[unsafe(export_name = "_ZN24asCThreadCriticalSectionC1Ev")]
 pub(super) unsafe extern "C" fn init(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_mutex_init(lock, NULL);
+    }
+    #[cfg(windows)]
+    unsafe {
+        critical::init(lock);
     }
 }
 #[unsafe(export_name = "_ZN24asCThreadCriticalSectionC2Ev")]
@@ -256,8 +295,13 @@ unsafe extern "C" fn init_base(lock: Ptr) {
 }
 #[unsafe(export_name = "_ZN24asCThreadCriticalSectionD1Ev")]
 pub(super) unsafe extern "C" fn destroy(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_mutex_destroy(lock);
+    }
+    #[cfg(windows)]
+    unsafe {
+        critical::destroy(lock);
     }
 }
 #[unsafe(export_name = "_ZN24asCThreadCriticalSectionD2Ev")]
@@ -266,25 +310,47 @@ unsafe extern "C" fn destroy_base(lock: Ptr) {
 }
 #[unsafe(export_name = "_ZN24asCThreadCriticalSection5EnterEv")]
 pub(super) unsafe extern "C" fn enter(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_mutex_lock(lock);
+    }
+    #[cfg(windows)]
+    unsafe {
+        critical::lock(lock);
     }
 }
 #[unsafe(export_name = "_ZN24asCThreadCriticalSection5LeaveEv")]
 pub(super) unsafe extern "C" fn leave(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_mutex_unlock(lock);
+    }
+    #[cfg(windows)]
+    unsafe {
+        critical::unlock(lock);
     }
 }
 #[unsafe(export_name = "_ZN24asCThreadCriticalSection8TryEnterEv")]
 unsafe extern "C" fn try_enter(lock: Ptr) -> bool {
-    unsafe { pthread_mutex_trylock(lock) == 0 }
+    #[cfg(unix)]
+    unsafe {
+        pthread_mutex_trylock(lock) == 0
+    }
+    #[cfg(windows)]
+    unsafe {
+        critical::try_lock(lock)
+    }
 }
 
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLockC1Ev")]
 pub(crate) unsafe extern "C" fn rw_init(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_rwlock_init(lock, NULL);
+    }
+    #[cfg(windows)]
+    unsafe {
+        InitializeSRWLock(lock.cast());
     }
 }
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLockC2Ev")]
@@ -293,9 +359,12 @@ unsafe extern "C" fn rw_init_base(lock: Ptr) {
 }
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLockD1Ev")]
 pub(crate) unsafe extern "C" fn rw_destroy(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_rwlock_destroy(lock);
     }
+    #[cfg(windows)]
+    let _ = lock; // SRW locks have no destructor.
 }
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLockD2Ev")]
 unsafe extern "C" fn rw_destroy_base(lock: Ptr) {
@@ -303,26 +372,46 @@ unsafe extern "C" fn rw_destroy_base(lock: Ptr) {
 }
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLock16AcquireExclusiveEv")]
 pub(crate) unsafe extern "C" fn exclusive(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_rwlock_wrlock(lock);
+    }
+    #[cfg(windows)]
+    unsafe {
+        AcquireSRWLockExclusive(lock.cast());
     }
 }
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLock13AcquireSharedEv")]
 pub(crate) unsafe extern "C" fn shared(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_rwlock_rdlock(lock);
+    }
+    #[cfg(windows)]
+    unsafe {
+        AcquireSRWLockShared(lock.cast());
     }
 }
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLock16ReleaseExclusiveEv")]
 pub(crate) unsafe extern "C" fn release_write(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_rwlock_unlock(lock);
+    }
+    #[cfg(windows)]
+    unsafe {
+        ReleaseSRWLockExclusive(lock.cast());
     }
 }
 #[unsafe(export_name = "_ZN22asCThreadReadWriteLock13ReleaseSharedEv")]
 pub(crate) unsafe extern "C" fn release_read(lock: Ptr) {
+    #[cfg(unix)]
     unsafe {
         pthread_rwlock_unlock(lock);
+    }
+    #[cfg(windows)]
+    unsafe {
+        ReleaseSRWLockShared(lock.cast());
     }
 }
 

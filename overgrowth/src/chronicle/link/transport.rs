@@ -126,7 +126,6 @@ fn accept_before(
     deadline: Instant,
     attempt: &Attempt,
 ) -> Result<TcpStream, String> {
-    use std::os::fd::AsRawFd;
     listener.set_nonblocking(true).map_err(describe)?;
     loop {
         attempt.check()?;
@@ -142,16 +141,37 @@ fn accept_before(
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(e) => return Err(describe(e)),
         }
-        let mut fd = libc::pollfd {
-            fd: listener.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
         let ms = time.as_millis().clamp(1, 125) as i32;
-        // SAFETY: listener and this single pollfd live across the call.
-        let ready = unsafe { libc::poll(&mut fd, 1, ms) };
+        #[cfg(unix)]
+        let ready = {
+            use std::os::fd::AsRawFd;
+            let mut fd = libc::pollfd {
+                fd: listener.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: listener and the single pollfd live across the call.
+            unsafe { libc::poll(&mut fd, 1, ms) }
+        };
+        #[cfg(windows)]
+        let ready = {
+            use std::os::windows::io::AsRawSocket;
+            use windows_sys::Win32::Networking::WinSock::{POLLIN, WSAPOLLFD, WSAPoll};
+            let mut fd = WSAPOLLFD {
+                fd: listener.as_raw_socket() as usize,
+                events: POLLIN,
+                revents: 0,
+            };
+            // SAFETY: the listener owns the socket for the duration of WSAPoll.
+            unsafe { WSAPoll(&mut fd, 1, ms) }
+        };
         if ready < 0 {
+            #[cfg(unix)]
             let e = std::io::Error::last_os_error();
+            #[cfg(windows)]
+            let e = std::io::Error::from_raw_os_error(unsafe {
+                windows_sys::Win32::Networking::WinSock::WSAGetLastError()
+            });
             if e.kind() != std::io::ErrorKind::Interrupted {
                 return Err(describe(e));
             }

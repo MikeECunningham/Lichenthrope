@@ -4,12 +4,12 @@
 //! index falls back to executing commands. No script memory in shared files.
 use super::super::{data_pool, inputs::Keys};
 use super::{Archive, LIMIT};
+use crate::chronicle::files;
 use bevy_tasks::{Task, block_on};
 use miniz_oxide::{deflate::compress_to_vec, inflate::decompress_to_vec_with_limit};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, Read, Seek, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -73,21 +73,14 @@ pub(super) struct Entry {
 fn device_key(root: &Path) -> io::Result<Id> {
     let path = root.join(".device");
     let mut key = [0; 32];
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .custom_flags(libc::O_NOFOLLOW)
-        .mode(0o600)
-        .open(path)?;
+    let mut file = files::local_file(&path, true)?;
     file.lock()?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.len() > key.len() as u64 {
         return Err(invalid());
     }
     if metadata.len() < key.len() as u64 {
-        File::open("/dev/urandom")?.read_exact(&mut key)?;
+        getrandom::fill(&mut key).map_err(|e| io::Error::other(e.to_string()))?;
         file.write_all(&key)?;
         file.sync_all()?;
     } else {
@@ -98,10 +91,7 @@ fn device_key(root: &Path) -> io::Result<Id> {
 
 impl Store {
     pub fn new(root: &Path) -> io::Result<Self> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(root)?;
+        files::ensure_dir(root)?;
         let key = device_key(root)?;
         let mut hash = blake3::Hasher::new_keyed(&key);
         io::copy(&mut File::open(std::env::current_exe()?)?, &mut hash)?;
@@ -126,11 +116,7 @@ impl Store {
                 .unwrap_or_default()
                 .as_nanos()
         ));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&temporary)?;
+        let mut file = files::create_private(&temporary)?;
         file.write_all(MAGIC)?;
         Ok(Output {
             file,
@@ -374,7 +360,10 @@ impl Output {
         }
         // Serialize only publication. Different clients can finish playing
         // the same film at the same time, including disjoint checkpoint sets.
+        #[cfg(unix)]
         let folder = File::open(&store.folder)?;
+        #[cfg(windows)]
+        let folder = files::local_file(&store.folder.join(".publish"), true)?;
         folder.lock()?;
         self.retain_anchors(store, id)?;
         let count = self.entries.len();
@@ -422,6 +411,16 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    fn assert_only_index(dir: &Path, index: &Path) {
+        let entries: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            // Windows uses a permanent lock file instead of a directory lock.
+            .filter(|path| !cfg!(windows) || path != &dir.join(".publish"))
+            .collect();
+        assert_eq!(entries, [index]);
+    }
+
     #[test]
     fn worker_snapshot_is_exact_and_discard_removes_inflight_output() {
         let dir = std::env::temp_dir().join(format!("chronicle-worker-{}", std::process::id()));
@@ -465,7 +464,7 @@ mod tests {
         };
         abandoned.append(&store, 0, 1, 60, &keys, state).unwrap();
         drop(abandoned);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_only_index(&dir, &store.path(&id));
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -513,7 +512,7 @@ mod tests {
             assert_eq!(get(tick).tick, tick);
         }
         assert_eq!(get(600).tick, 450);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_only_index(&dir, &store.path(&id));
         fs::remove_dir_all(dir).unwrap();
     }
 

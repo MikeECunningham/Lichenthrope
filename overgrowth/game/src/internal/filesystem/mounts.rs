@@ -120,11 +120,11 @@ impl Mounts {
 /// Test actual create access without truncating an existing user's file, or
 /// overflowing the fixed buffer used by the old permission check.
 pub(super) fn probe_write_dir(dir: &CStr) -> bool {
+    use lichenthrope_storage::OsStrExt;
     use std::{
         ffi::OsStr,
         fs,
         io::ErrorKind,
-        os::unix::ffi::OsStrExt,
         path::Path,
         sync::atomic::{AtomicU64, Ordering},
     };
@@ -167,7 +167,8 @@ mod tests {
 
     #[test]
     fn write_probe_leaves_other_files_alone() {
-        use std::{fs, os::unix::ffi::OsStrExt};
+        use lichenthrope_storage::OsStrExt;
+        use std::fs;
         let dir =
             std::env::temp_dir().join(format!("lichenthrope-permissions-{}", std::process::id()));
         let path = CString::new(dir.as_os_str().as_bytes()).unwrap();

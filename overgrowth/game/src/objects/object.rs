@@ -1497,9 +1497,9 @@ pub(crate) unsafe extern "C" fn object_receive_object_message(
     variadic_args: Ptr,
 ) {
     unsafe {
-        let args = variadic_args;
-
-        ffi::object_receive_object_message_va_list(this, type_value, args);
+        crate::objects::message::with_cursor(variadic_args, |args| {
+            ffi::object_receive_object_message_va_list(this, type_value, args);
+        });
     }
 }
 

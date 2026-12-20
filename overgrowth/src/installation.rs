@@ -39,10 +39,41 @@ fn steam_data(root: &Path) -> Option<PathBuf> {
     })
 }
 
+#[cfg(windows)]
+fn registered_steam() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+    let mut path = vec![0u16; 32768];
+    let mut bytes = (path.len() * size_of::<u16>()) as u32;
+    // The wide API includes the NUL in the returned byte count.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            windows_sys::w!("Software\\Valve\\Steam"),
+            windows_sys::w!("SteamPath"),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            path.as_mut_ptr().cast(),
+            &mut bytes,
+        )
+    };
+    if status != 0 || bytes < 4 || bytes % 2 != 0 {
+        return None;
+    }
+    let dir = PathBuf::from(std::ffi::OsString::from_wide(
+        &path[..bytes as usize / 2 - 1],
+    ));
+    dir.is_absolute().then_some(dir)
+}
+
 fn discover() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("OVERGROWTH_DATA")
         && let Some(root) = install(Path::new(&path))
     {
+        return Some(root);
+    }
+    #[cfg(windows)]
+    if let Some(root) = registered_steam().as_deref().and_then(steam_data) {
         return Some(root);
     }
     if let Some(home) = std::env::var_os("HOME") {

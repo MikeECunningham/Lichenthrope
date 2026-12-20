@@ -80,7 +80,7 @@ unsafe extern "C" {
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
     #[link_name = "_Z12hasBeginningRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"] pub(super) fn has_beginning(a0: Ptr, a1: Ptr) -> bool;
     #[link_name = "_Z9hasEndingRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"] pub(super) fn has_ending(a0: Ptr, a1: Ptr) -> bool;
-    #[link_name = "__errno_location"] pub(super) fn errno_location() -> Ptr;
+    #[cfg_attr(unix, link_name = "__errno_location")] #[cfg_attr(windows, link_name = "_errno")] pub(super) fn errno_location() -> Ptr;
     #[link_name = "strerror"] pub(super) fn strerror(a0: i32) -> Ptr;
     #[link_name = "_Z8endswithPKcS0_"] pub(super) fn endswith(a0: Ptr, a1: Ptr) -> bool;
     #[link_name = "_Z16RemoveFileEndingNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn remove_file_ending(dst: Ptr, name: Ptr) -> Ptr;

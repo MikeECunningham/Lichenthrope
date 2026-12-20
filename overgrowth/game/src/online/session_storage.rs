@@ -219,7 +219,7 @@ pub(crate) fn restarting_after_an_unconsumed_backlog_resets_all_owners() {
                 .cast::<u32>()
                 .write(17);
             for offset in LOCKS {
-                assert_eq!(libc::pthread_mutex_trylock(session.add(offset).cast()), 0);
+                assert!(sync::try_mutex(session.add(offset)));
                 sync::mutex_unlock(session.add(offset));
             }
             delete_online_session(session);

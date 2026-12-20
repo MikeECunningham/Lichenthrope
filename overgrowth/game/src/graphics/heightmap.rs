@@ -40,8 +40,9 @@ const K_DATA_PATHS: u32 = 1u32;
 const K_MOD_PATHS: u32 = 4u32;
 
 mod samples;
+use lichenthrope_storage::OsStrExt;
 use samples::{Grid, Header};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+use std::{ffi::OsStr, path::Path};
 
 /// Both views are valid only until a change to the corresponding SDK
 /// string or vector. No engine callbacks occur while these are borrowed.

@@ -25,7 +25,9 @@
 #[rustfmt::skip]
 #[path = "bindings/platformsetup.rs"]
 mod ffi;
-use crate::{Ptr, Storage, array_element, c_text, view};
+#[cfg(unix)]
+use crate::array_element;
+use crate::{Ptr, Storage, c_text, view};
 
 const K_DATA_PATHS: u32 = 1u32;
 const INFO: u32 = 4u32;
@@ -38,30 +40,53 @@ pub(crate) unsafe extern "C" fn set_up_environment(
     overloaded_working_dir: Ptr,
 ) {
     unsafe {
-        // Force numeric locale so numbers parse correctly
-        ffi::setenv(c_text(c"LC_NUMERIC"), c_text(c"en_US.utf8"), 1i32);
-        if ffi::strlen(overloaded_working_dir) > (0i32 as u64) {
-            ffi::chdir(overloaded_working_dir);
+        #[cfg(windows)]
+        {
+            use crate::compat::windows::{game_path, path};
+            if ffi::strlen(overloaded_working_dir) > 0 {
+                let _ = std::env::set_current_dir(path(overloaded_working_dir));
+            }
+            let root = std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(|dir| dir.to_owned()));
+            let cwd = std::env::current_dir().ok();
+            let mut paths: Vec<_> = root.into_iter().chain(cwd).collect();
+            paths.dedup();
+            for dir in paths {
+                if let Ok(name) =
+                    std::ffi::CString::new(format!("{}/", game_path(&dir).trim_end_matches('/')))
+                {
+                    ffi::add_path(name.as_ptr().cast_mut().cast(), K_DATA_PATHS);
+                }
+            }
         }
-        let dirn: Ptr = ffi::dirname(program_path);
-        ffi::add_path(dirn, K_DATA_PATHS);
-        let cwd_storage = std::pin::pin!(Storage::<2048>::new(None));
-        let cwd = cwd_storage.zeroed();
-        ffi::getcwd(cwd, 2048i32 as u64);
-        let len: i32 = ffi::strlen(cwd) as i32;
-        if len < 2048i32.wrapping_sub(1i32) {
-            *(array_element::<1>(cwd, len as isize)).cast::<i8>() = 47i8;
-            *(array_element::<1>(cwd, len.wrapping_add(1i32) as isize)).cast::<i8>() = 0i8;
-        }
-        if (false as i32) == (ffi::are_same(cwd, dirn) as i32) {
-            ffi::add_path(cwd, K_DATA_PATHS);
-        } else {
-            {
-                crate::logging::Line::new(INFO, b"__", b"platformsetup.cpp", 76)
-                    .bytes(b"Not adding ")
-                    .c_string(cwd)
-                    .bytes(b" to FindPath list as it's the same as ./")
-                    .newline();
+        #[cfg(unix)]
+        {
+            // Force numeric locale so numbers parse correctly
+            ffi::setenv(c_text(c"LC_NUMERIC"), c_text(c"en_US.utf8"), 1i32);
+            if ffi::strlen(overloaded_working_dir) > (0i32 as u64) {
+                ffi::chdir(overloaded_working_dir);
+            }
+            let dirn: Ptr = ffi::dirname(program_path);
+            ffi::add_path(dirn, K_DATA_PATHS);
+            let cwd_storage = std::pin::pin!(Storage::<2048>::new(None));
+            let cwd = cwd_storage.zeroed();
+            ffi::getcwd(cwd, 2048i32 as u64);
+            let len: i32 = ffi::strlen(cwd) as i32;
+            if len < 2048i32.wrapping_sub(1i32) {
+                *(array_element::<1>(cwd, len as isize)).cast::<i8>() = 47i8;
+                *(array_element::<1>(cwd, len.wrapping_add(1i32) as isize)).cast::<i8>() = 0i8;
+            }
+            if (false as i32) == (ffi::are_same(cwd, dirn) as i32) {
+                ffi::add_path(cwd, K_DATA_PATHS);
+            } else {
+                {
+                    crate::logging::Line::new(INFO, b"__", b"platformsetup.cpp", 76)
+                        .bytes(b"Not adding ")
+                        .c_string(cwd)
+                        .bytes(b" to FindPath list as it's the same as ./")
+                        .newline();
+                }
             }
         }
         let write_dir_storage = std::pin::pin!(Storage::<2048>::new(None));

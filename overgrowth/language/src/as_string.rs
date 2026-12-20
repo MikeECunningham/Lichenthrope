@@ -427,8 +427,13 @@ crate::variadic::entry!("_ZN9asCString6FormatEPKcz", format);
 unsafe extern "C" fn format(s: Ptr, pattern: Ptr, args: Ptr) -> u64 {
     unsafe {
         formatted(s, |dst, n| {
+            #[cfg(windows)]
+            let input = args;
+            #[cfg(unix)]
             let mut cursor = args.cast::<[u64; 3]>().read();
-            vsnprintf(dst, n as u64, pattern, cursor.as_mut_ptr().cast())
+            #[cfg(unix)]
+            let input = cursor.as_mut_ptr().cast();
+            vsnprintf(dst, n as u64, pattern, input)
         })
     }
 }

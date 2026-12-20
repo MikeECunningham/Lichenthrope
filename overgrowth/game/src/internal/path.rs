@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Lookups involving the active module registry and cache paths.
 mod record;
+use lichenthrope_storage::OsStrExt;
 pub use record::AssetPath;
 use record::CAP;
 pub(crate) use record::{
@@ -9,7 +10,6 @@ pub(crate) use record::{
 };
 use std::{
     ffi::OsStr,
-    os::unix::ffi::OsStrExt,
     path::{Component, Path, PathBuf},
 };
 

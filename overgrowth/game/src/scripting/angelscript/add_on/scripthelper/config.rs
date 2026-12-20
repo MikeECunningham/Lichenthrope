@@ -1,7 +1,7 @@
 //! Config files describe registrations for offline tooling. Contents are
 //! AngelScript tokens, not necessarily UTF-8 or one statement per line.
 use super::*;
-use std::os::unix::ffi::OsStrExt;
+use lichenthrope_storage::OsStrExt;
 
 #[path = "config_in.rs"]
 pub(crate) mod input;

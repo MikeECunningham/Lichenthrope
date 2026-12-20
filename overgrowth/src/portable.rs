@@ -132,8 +132,11 @@ mod tests {
             );
             let _frame = super::presentation(true);
             let (s, c) = sin_cos(f);
-            assert_eq!(s.to_bits(), f.sin().to_bits());
-            assert_eq!(c.to_bits(), f.cos().to_bits());
+            // Presentation uses the native paired operation. On Windows
+            // its rounding can differ from separate sinf and cosf calls.
+            let expected = f.sin_cos();
+            assert_eq!(s.to_bits(), expected.0.to_bits());
+            assert_eq!(c.to_bits(), expected.1.to_bits());
             assert_eq!(powf(f.abs(), 1.75).to_bits(), f.abs().powf(1.75).to_bits());
         }
     }

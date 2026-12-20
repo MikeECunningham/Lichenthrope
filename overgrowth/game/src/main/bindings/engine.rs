@@ -694,7 +694,7 @@ unsafe extern "C" {
     #[link_name = "lich_menu_film"] pub(super) fn lich_menu_film() -> bool;
     #[link_name = "fwrite"] pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
-    #[link_name = "__errno_location"] pub(super) fn errno_location() -> Ptr;
+    #[cfg_attr(unix, link_name = "__errno_location")] #[cfg_attr(windows, link_name = "_errno")] pub(super) fn errno_location() -> Ptr;
     #[link_name = "strerror"] pub(super) fn strerror(a0: i32) -> Ptr;
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
 

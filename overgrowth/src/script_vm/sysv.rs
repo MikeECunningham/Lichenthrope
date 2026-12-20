@@ -1,4 +1,4 @@
-//! Linux x86-64 native call dispatch. Adapted from AngelScript 2.32
+//! x86-64 native call dispatch. Adapted from AngelScript 2.32
 //! as_callfunc_x64_gcc.cpp, © 2003–2017 Andreas Jonsson, see LICENSE.
 //!
 //! Translate the VM's four-byte stack words without reading adjacent
@@ -8,6 +8,11 @@
 use super::{Ptr, Word, host::lich_as_free};
 
 use lichenthrope_language::binding::{Parameter, Plan};
+
+#[cfg(windows)]
+mod win64;
+#[cfg(windows)]
+use win64::Arguments;
 
 struct Signature<'a> {
     function: usize,
@@ -42,7 +47,7 @@ fn classify(ty: super::metadata::Type) -> Parameter {
             },
             _ => Invalid,
         }
-    } else if ty.flags & INDIRECT != 0 || ty.size > 16 {
+    } else if ty.flags & INDIRECT != 0 || super::registration::indirect_value(ty.size) {
         // Complex values remain owned by the VM until cleanup.
         Wide
     } else if ty.size == 0 || ty.flags & (INT_LANES | FLOAT_LANES) == 0 {
@@ -80,6 +85,7 @@ unsafe fn plan(descriptor: Ptr, generic: bool) -> Plan {
     }
 }
 
+#[cfg(not(windows))]
 #[derive(Default)]
 #[repr(C)]
 struct Registers {
@@ -91,11 +97,13 @@ struct ResultPair {
     low: u64,
     high: u64,
 }
+#[cfg(not(windows))]
 const _: () = {
     assert!(size_of::<Registers>() == 112 && std::mem::offset_of!(Registers, floating) == 48);
     assert!(size_of::<ResultPair>() == 16);
 };
 
+#[cfg(not(windows))]
 unsafe extern "C-unwind" {
     fn lich_call_sysv(
         frame: &Registers,
@@ -110,6 +118,7 @@ unsafe extern "C-unwind" {
 // dynamic. At the call instruction rsp is a multiple of 16. The first spill
 // slot is at [rsp] and any alignment padding is above the final slot. The
 // thunk reads no VM state after dispatch. It only selects the return bank.
+#[cfg(not(windows))]
 core::arch::global_asm!(
     r#"
     .text
@@ -167,6 +176,7 @@ lich_call_sysv:
 "#
 );
 
+#[cfg(not(windows))]
 #[derive(Default)]
 struct Arguments {
     regs: Registers,
@@ -177,6 +187,7 @@ struct Arguments {
     spill: Vec<u64>,
 }
 
+#[cfg(not(windows))]
 impl Arguments {
     fn push(&mut self, floating: bool, words: &[u64]) {
         let (bank, used): (&mut [u64], &mut usize) = if floating {
@@ -307,7 +318,7 @@ impl Signature<'_> {
     ) -> Option<ResultPair> {
         unsafe {
             let mut args = Arguments::default();
-            // A hidden return destination precedes 'this' on SysV.
+            // All our methods are extern "C" wrappers, so an indirect result precedes the receiver.
             if self.memory {
                 args.pointer(output);
             }
@@ -388,79 +399,90 @@ mod tests {
             });
             assert!(unsafe { stack.append(std::ptr::null_mut(), p, &mut args) });
         }
+        #[cfg(windows)]
+        {
+            assert_eq!(args.slots, [0, 1, 255, 0xffff_ff80]);
+            assert_eq!(args.spill, [0xabcd, 0xffff_8001, 1, 0x1234_5678]);
+        }
+        #[cfg(not(windows))]
         assert_eq!(
             args.regs.integer,
             [0, 1, 255, 0xffff_ff80, 0xabcd, 0xffff_8001]
         );
+        #[cfg(not(windows))]
         assert_eq!(args.spill, [1, 0x1234_5678]);
         assert_eq!(stack.0, words.as_mut_ptr().wrapping_add(words.len()));
     }
 
-    #[repr(C)]
-    struct Pair(u64, u64);
-    extern "C" fn aggregate(a: u64, b: u64, c: u64, d: u64, e: u64, p: Pair, f: u64) -> Pair {
-        Pair(a + b * 3 + c * 5 + d * 7 + e * 11 + p.0 * 13 + p.1 * 17, f)
-    }
-    #[test]
-    fn spill_the_whole_pair_then_fill_the_final_scalar_register() {
-        let mut frame = Arguments::default();
-        frame.push(false, &[1, 2, 3, 4, 5]);
-        frame.push(false, &[6, 7]);
-        frame.push(false, &[8]);
-        assert_eq!(frame.spill, [6, 7]);
-        let result = unsafe { frame.invoke(aggregate as *const () as usize, false) };
-        assert_eq!(
-            (result.low, result.high),
-            (1 + 6 + 15 + 28 + 55 + 78 + 119, 8)
-        );
-    }
+    #[cfg(not(windows))]
+    mod unix_tests {
+        use super::*;
+        #[repr(C)]
+        struct Pair(u64, u64);
+        extern "C" fn aggregate(a: u64, b: u64, c: u64, d: u64, e: u64, p: Pair, f: u64) -> Pair {
+            Pair(a + b * 3 + c * 5 + d * 7 + e * 11 + p.0 * 13 + p.1 * 17, f)
+        }
+        #[test]
+        fn spill_the_whole_pair_then_fill_the_final_scalar_register() {
+            let mut frame = Arguments::default();
+            frame.push(false, &[1, 2, 3, 4, 5]);
+            frame.push(false, &[6, 7]);
+            frame.push(false, &[8]);
+            assert_eq!(frame.spill, [6, 7]);
+            let result = unsafe { frame.invoke(aggregate as *const () as usize, false) };
+            assert_eq!(
+                (result.low, result.high),
+                (1 + 6 + 15 + 28 + 55 + 78 + 119, 8)
+            );
+        }
 
-    #[repr(C)]
-    struct Floats(f64, f64);
-    extern "C" fn floats(
-        a: f64,
-        b: f64,
-        c: f64,
-        d: f64,
-        e: f64,
-        f: f64,
-        g: f64,
-        h: f64,
-        i: f64,
-    ) -> Floats {
-        Floats(a + b + c + d + e + f + g + h, i)
-    }
-    #[test]
-    fn odd_spill_stack_and_two_floating_point_results() {
-        let mut frame = Arguments::default();
-        for n in 1..=9 {
-            frame.push(true, &[f64::from(n).to_bits()]);
+        #[repr(C)]
+        struct Floats(f64, f64);
+        extern "C" fn floats(
+            a: f64,
+            b: f64,
+            c: f64,
+            d: f64,
+            e: f64,
+            f: f64,
+            g: f64,
+            h: f64,
+            i: f64,
+        ) -> Floats {
+            Floats(a + b + c + d + e + f + g + h, i)
         }
-        assert_eq!(frame.spill.len(), 1);
-        let result = unsafe { frame.invoke(floats as *const () as usize, true) };
-        assert_eq!(
-            (f64::from_bits(result.low), f64::from_bits(result.high)),
-            (36., 9.)
-        );
-    }
+        #[test]
+        fn odd_spill_stack_and_two_floating_point_results() {
+            let mut frame = Arguments::default();
+            for n in 1..=9 {
+                frame.push(true, &[f64::from(n).to_bits()]);
+            }
+            assert_eq!(frame.spill.len(), 1);
+            let result = unsafe { frame.invoke(floats as *const () as usize, true) };
+            assert_eq!(
+                (f64::from_bits(result.low), f64::from_bits(result.high)),
+                (36., 9.)
+            );
+        }
 
-    #[test]
-    fn stack_words_may_be_unaligned_and_register_banks_are_independent() {
-        let mut words = [1u32, 3, 5, 7];
-        let mut stack = Stack(words.as_mut_ptr());
-        unsafe {
-            assert_eq!(stack.read::<u32>(), 1);
-            assert_eq!(stack.read::<u64>(), (5u64 << 32) + 3);
-            assert_eq!(stack.read::<u32>(), 7);
+        #[test]
+        fn stack_words_may_be_unaligned_and_register_banks_are_independent() {
+            let mut words = [1u32, 3, 5, 7];
+            let mut stack = Stack(words.as_mut_ptr());
+            unsafe {
+                assert_eq!(stack.read::<u32>(), 1);
+                assert_eq!(stack.read::<u64>(), (5u64 << 32) + 3);
+                assert_eq!(stack.read::<u32>(), 7);
+            }
+            let mut frame = Arguments::default();
+            for n in 0..128 {
+                frame.push(false, &[n]);
+            }
+            frame.push(true, &[93, 61]);
+            assert_eq!(frame.regs.integer, [0, 1, 2, 3, 4, 5]);
+            assert_eq!(frame.regs.floating[..3], [93, 61, 0]);
+            assert!(frame.spill.iter().copied().eq(6..128));
         }
-        let mut frame = Arguments::default();
-        for n in 0..128 {
-            frame.push(false, &[n]);
-        }
-        frame.push(true, &[93, 61]);
-        assert_eq!(frame.regs.integer, [0, 1, 2, 3, 4, 5]);
-        assert_eq!(frame.regs.floating[..3], [93, 61, 0]);
-        assert!(frame.spill.iter().copied().eq(6..128));
     }
     #[test]
     fn unwind_recovers_dynamic_frame() {

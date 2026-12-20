@@ -61,7 +61,7 @@ pub(super) use crate::sound::al_audio_source::al_audio_source_dequeue_buffers as
 unsafe extern "C" {
     #[link_name = "_Z15SDL_TS_GetTicksv"] pub(super) fn sdl_ts_get_ticks() -> u32;
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
-    #[link_name = "__errno_location"] pub(super) fn errno_location() -> Ptr;
+    #[cfg_attr(unix, link_name = "__errno_location")] #[cfg_attr(windows, link_name = "_errno")] pub(super) fn errno_location() -> Ptr;
     #[link_name = "strerror"] pub(super) fn strerror(a0: i32) -> Ptr;
     #[link_name = "fseek"] pub(super) fn fseek(a0: Ptr, a1: i64, a2: i32) -> i32;
     #[link_name = "ftell"] pub(super) fn ftell(a0: Ptr) -> i64;

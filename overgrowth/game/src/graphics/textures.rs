@@ -678,6 +678,7 @@ pub(crate) unsafe extern "C" fn textures_draw_im_gui_debug(this: Ptr) {
 // Textures::Textures
 pub(crate) unsafe extern "C" fn initialize_textures_textures(this: Ptr) {
     unsafe {
+        #[cfg(unix)]
         {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             *this.add(TEXTURES_PROCESS_POOL).cast::<Ptr>() =
@@ -1444,6 +1445,7 @@ pub(crate) unsafe extern "C" fn textures_set_filters(this: Ptr, min: u32, mag: u
     }
 }
 
+#[cfg(unix)]
 // GetCompletePath
 pub(crate) unsafe extern "C" fn get_complete_path(path_utf8_ptr: Ptr) {
     unsafe {
@@ -4517,9 +4519,16 @@ pub(crate) unsafe extern "C" fn textures_load_texture(
                     );
                 })
             };
-            if ffi::process_pool_num_processes(*this.add(TEXTURES_PROCESS_POOL).cast::<Ptr>())
-                > 0i32
-            {
+            // The auxiliary texture worker uses POSIX pipes. The shipped
+            // pool has zero workers and uses this in-process path as well.
+            #[cfg(windows)]
+            let in_process = true;
+            #[cfg(unix)]
+            let in_process =
+                ffi::process_pool_num_processes(*this.add(TEXTURES_PROCESS_POOL).cast::<Ptr>())
+                    == 0;
+            #[cfg(unix)]
+            if !in_process {
                 let oss_storage =
                     std::pin::pin!(Storage::<376>::new(Some(ffi::drop_basic_ostringstream)));
                 let oss = oss_storage.create(|dst| {
@@ -4585,7 +4594,8 @@ pub(crate) unsafe extern "C" fn textures_load_texture(
                         }),
                     );
                 }
-            } else {
+            }
+            if in_process {
                 {
                     let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -4872,9 +4882,16 @@ pub(crate) unsafe extern "C" fn textures_load_array_slice(
                     }),
                 );
             }
-            if ffi::process_pool_num_processes(*this.add(TEXTURES_PROCESS_POOL).cast::<Ptr>())
-                > 0i32
-            {
+            // The auxiliary texture worker uses POSIX pipes. The shipped
+            // pool has zero workers and uses this in-process path as well.
+            #[cfg(windows)]
+            let in_process = true;
+            #[cfg(unix)]
+            let in_process =
+                ffi::process_pool_num_processes(*this.add(TEXTURES_PROCESS_POOL).cast::<Ptr>())
+                    == 0;
+            #[cfg(unix)]
+            if !in_process {
                 let oss_storage =
                     std::pin::pin!(Storage::<376>::new(Some(ffi::drop_basic_ostringstream)));
                 let oss = oss_storage.create(|dst| {
@@ -4940,7 +4957,8 @@ pub(crate) unsafe extern "C" fn textures_load_array_slice(
                         }),
                     );
                 }
-            } else {
+            }
+            if in_process {
                 {
                     let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -7116,6 +7134,7 @@ pub(crate) unsafe extern "C" fn textures_convert_to_dxt5_if_needed(
 
 // Textures::~Textures
 pub(crate) unsafe extern "C" fn destroy_textures_textures(this: Ptr) {
+    #[cfg(unix)]
     unsafe {
         {
             crate::logging::Line::new(INFO, b"__", b"textures.cpp", 3137)

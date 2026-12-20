@@ -1,12 +1,23 @@
-# Lichenthrope for Linux
+# Lichenthrope
 
-Keep `lichenthrope-client`, `Data` and the libraries in this folder together. The game reads the original art, music and levels from a local Steam installation of Overgrowth. It keeps its own settings, saves and replays in `$XDG_DATA_HOME/Lichenthrope`, normally `~/.local/share/Lichenthrope`.
+Install Overgrowth through Steam and extract the complete archive into its own folder. The game reads the original art, music and levels from your Steam installation. Keep the executable, libraries and Data folder together.
 
-Launch `lichenthrope-client`. If the Steam library is on another drive and the game cannot find it, run the following from this folder with your installation path.
+| Platform | Launch | Settings, saves and recordings |
+| --- | --- | --- |
+| Windows 10 or 11 x64 | **lichenthrope-client.exe** | %LOCALAPPDATA%\Lichenthrope |
+| Linux x86-64 | ./lichenthrope-client | $XDG_DATA_HOME/Lichenthrope, usually ~/.local/share/Lichenthrope |
 
-```sh
+If the game cannot find Overgrowth, open a terminal in the extracted folder and supply the directory containing Data. On Windows, use PowerShell.
+
+~~~powershell
+.\lichenthrope-client.exe --game-data "D:\SteamLibrary\steamapps\common\Overgrowth"
+~~~
+
+On Linux, use the same option with the path to your Steam library.
+
+~~~sh
 ./lichenthrope-client --game-data "/path/to/steamapps/common/Overgrowth"
-```
+~~~
 
 ## Playing
 

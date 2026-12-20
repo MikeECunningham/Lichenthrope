@@ -99,9 +99,7 @@ unsafe fn discover(game: Ptr, net: Ptr, a: &J) -> J {
         if !flag(&result["ok"]) {
             return result;
         }
-        let Ok(keys) =
-            std::fs::File::open("/dev/urandom").and_then(|source| tickets(source, players.len()))
-        else {
+        let Ok(keys) = tickets(getrandom::fill, players.len()) else {
             result["ok"] = J::Bool(false);
             return result;
         };
@@ -305,10 +303,12 @@ unsafe fn update(game: Ptr) {
 // A handoff is outside the recorded game. Generate a listener key and a
 // separate ticket for each peer, including the old host. Acquire the full
 // set before publishing any of it. An entropy failure aborts the handoff.
-fn tickets(source: impl std::io::Read, players: usize) -> std::io::Result<Vec<[u8; 32]>> {
-    let mut source = source;
+fn tickets<E>(
+    fill: impl FnOnce(&mut [u8]) -> Result<(), E>,
+    players: usize,
+) -> Result<Vec<[u8; 32]>, E> {
     let mut keys = vec![[0u8; 32]; players + 1];
-    source.read_exact(keys.as_flattened_mut())?;
+    fill(keys.as_flattened_mut())?;
     Ok(keys)
 }
 
@@ -418,8 +418,9 @@ mod ticket_tests {
     #[test]
     fn listener_and_seats_require_separate_complete_keys() {
         let source = (0..96u8).collect::<Vec<_>>();
-        assert!(tickets(&source[..95], 2).is_err());
-        let got = tickets(&source[..], 2).unwrap();
+        use std::io::Read;
+        assert!(tickets(|buf| (&source[..95]).read_exact(buf), 2).is_err());
+        let got = tickets(|buf| (&source[..]).read_exact(buf), 2).unwrap();
         assert_eq!(got.len(), 3);
         for (i, key) in got.iter().enumerate() {
             let text: String = source[32 * i..32 * i + 32]

@@ -7,16 +7,33 @@ use crate::Ptr;
 unsafe extern "C" {
     pub(crate) fn snprintf(buf: Ptr, n: u64, format: Ptr, ...) -> i32;
     fn sprintf(buf: Ptr, format: Ptr, ...) -> i32;
-    // Keep the fortified GNU/Linux entry points used by the original build.
-    fn __printf_chk(level: i32, format: Ptr, ...) -> i32;
-    fn __fprintf_chk(stream: Ptr, level: i32, format: Ptr, ...) -> i32;
-    fn __vprintf_chk(level: i32, format: Ptr, args: Ptr) -> i32;
     pub(crate) fn putchar(value: i32) -> i32;
     pub(crate) fn vsnprintf(buf: Ptr, n: u64, format: Ptr, args: Ptr) -> i32;
 }
 
+#[cfg(unix)]
+unsafe extern "C" {
+    fn __printf_chk(level: i32, format: Ptr, ...) -> i32;
+    fn __fprintf_chk(stream: Ptr, level: i32, format: Ptr, ...) -> i32;
+    fn __vprintf_chk(level: i32, format: Ptr, args: Ptr) -> i32;
+}
+
+#[cfg(windows)]
+unsafe extern "C" {
+    fn printf(format: Ptr, ...) -> i32;
+    fn fprintf(stream: Ptr, format: Ptr, ...) -> i32;
+    fn vprintf(format: Ptr, args: Ptr) -> i32;
+}
+
 pub(crate) unsafe fn stdout_list(format: Ptr, args: Ptr) -> i32 {
-    unsafe { __vprintf_chk(1, format, args) }
+    #[cfg(windows)]
+    unsafe {
+        vprintf(format, args)
+    }
+    #[cfg(unix)]
+    unsafe {
+        __vprintf_chk(1, format, args)
+    }
 }
 
 unsafe fn bounded(out: Ptr, capacity: i32, write: impl FnOnce(Ptr, u64) -> i32) {
@@ -45,11 +62,17 @@ pub(crate) unsafe extern "C" fn prompt_kind(title: Ptr, body: Ptr, kind: u32) ->
 macro_rules! render {
     (out, $name:ident $(, $a:ident:$t:ty)*) => {
         pub(crate) unsafe extern "C" fn $name(fmt:Ptr, $($a:$t),*) -> i32 {
+            #[cfg(windows)]
+            unsafe { printf(fmt $(, $a)*) }
+            #[cfg(unix)]
             unsafe { __printf_chk(2, fmt $(, $a)*) }
         }
     };
     (file, $name:ident $(, $a:ident:$t:ty)*) => {
         pub(crate) unsafe extern "C" fn $name(stream:Ptr, fmt:Ptr, $($a:$t),*) -> i32 {
+            #[cfg(windows)]
+            unsafe { fprintf(stream, fmt $(, $a)*) }
+            #[cfg(unix)]
             unsafe { __fprintf_chk(stream, 2, fmt $(, $a)*) }
         }
     };

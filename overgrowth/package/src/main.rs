@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Assemble a relocatable Linux client from the Rust workspace and an
+//! Assemble a relocatable Linux or Windows client from the Rust workspace and an
 //! explicit list of Overdone overrides, never a copy of the Steam tree.
 #![forbid(unsafe_code)]
 mod source;
@@ -11,18 +11,21 @@ use std::{
     error::Error,
     ffi::OsString,
     fs,
-    io::Read,
+    io::{Read, Seek, SeekFrom},
     path::{Component, Path, PathBuf},
     process::{Command, ExitCode},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const CLIENT: &str = "lichenthrope-client";
+const WINDOWS_CLIENT: &str = "lichenthrope-client.exe";
+const WIN64: &str = "x86_64-pc-windows-gnu";
 const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [options]
   --languages           Count source bytes in the export, with and without game overrides
   --sources             Export a detached Rust workspace (requires OUTPUT)
   --source DIR          Overdone checkout or exported content root
   --target-dir DIR      Cargo build tree for the movable client
+  --windows             Build a Windows x64 MinGW package, including from Linux
   -j, --jobs N          Rust compilation jobs
   --nrd                 Include an installed local NRD SDK runtime and license
   --shader-runtime DIR  Include local glslang libraries and copyright
@@ -31,6 +34,7 @@ const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [option
   --check               Validate the input file list without building";
 
 struct Options {
+    windows: bool,
     output: PathBuf,
     source: PathBuf,
     target: PathBuf,
@@ -46,7 +50,8 @@ impl Options {
     fn parse(project: &Path, mut args: impl Iterator<Item = OsString>) -> Result<Self> {
         let mut output = None;
         let mut source = source_paths::overrides(project);
-        let mut target = project.join("target/linux-runtime");
+        let mut target = None;
+        let mut windows = cfg!(windows);
         let mut jobs = std::thread::available_parallelism()
             .map_or(2, usize::from)
             .min(6);
@@ -68,7 +73,8 @@ impl Options {
                     std::process::exit(0)
                 }
                 Some("--source") => source = next()?.into(),
-                Some("--target-dir") => target = next()?.into(),
+                Some("--target-dir") => target = Some(PathBuf::from(next()?)),
+                Some("--windows") => windows = true,
                 Some("-j" | "--jobs") => {
                     jobs = next()?
                         .to_string_lossy()
@@ -107,14 +113,25 @@ impl Options {
         if system && shaders.is_some() {
             return Err("Choose one shader runtime".into());
         }
+        if windows && (nrd || verifier.is_some()) {
+            return Err("The NRD and software verifier packages are Linux-only".into());
+        }
         let source = source.canonicalize()?;
         let default = source_paths::dependencies(&source).join("gpu/runtime");
-        if !sources && !system && shaders.is_none() && default.is_dir() {
+        if !sources && !system && shaders.is_none() && !windows && default.is_dir() {
             shaders = Some(default);
         }
+        let target = target.unwrap_or_else(|| {
+            project.join(if windows {
+                "target/windows-runtime"
+            } else {
+                "target/linux-runtime"
+            })
+        });
         let output =
             std::path::absolute(output.unwrap_or_else(|| project.join("target/Lichenthrope")))?;
         Ok(Self {
+            windows,
             output,
             source,
             target: std::path::absolute(target)?,
@@ -196,6 +213,22 @@ fn require_package_build(file: &Path) -> Result<()> {
     Ok(())
 }
 
+// Cross builds cannot run the Windows program on the build host. Reject
+// misplaced import libraries, Linux shared objects and 32-bit DLLs.
+fn require_win64(path: &Path) -> Result<()> {
+    let mut file = fs::File::open(path)?;
+    let mut header = [0; 64];
+    file.read_exact(&mut header)?;
+    let offset = u32::from_le_bytes(header[60..64].try_into()?);
+    file.seek(SeekFrom::Start(offset.into()))?;
+    let mut signature = [0; 6];
+    file.read_exact(&mut signature)?;
+    if &header[..2] != b"MZ" || &signature != b"PE\0\0\x64\x86" {
+        return Err(format!("Expected a Windows x64 binary at {}", path.display()).into());
+    }
+    Ok(())
+}
+
 fn run(command: &mut Command) -> Result<()> {
     let status = command.status()?;
     if !status.success() {
@@ -238,11 +271,19 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
     } else {
         None
     };
-    const RUNTIME: [&str; 2] = ["libglslang.so", "libglslang-default-resource-limits.so"];
+    let runtime = if opt.windows {
+        ["glslang.dll", "glslang-default-resource-limits.dll"]
+    } else {
+        ["libglslang.so", "libglslang-default-resource-limits.so"]
+    };
     if let Some(dir) = &opt.shaders {
-        for path in RUNTIME.into_iter().chain(["glslang-copyright.txt"]) {
-            regular(dir, Path::new(path))?;
+        for name in runtime {
+            let path = regular(dir, Path::new(name))?;
+            if opt.windows {
+                require_win64(&path)?;
+            }
         }
+        regular(dir, Path::new("glslang-copyright.txt"))?;
     } else if !opt.sources {
         println!("Vulkan will look for glslang on the target machine.");
     }
@@ -254,9 +295,11 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
     if opt.check {
         return Ok(());
     }
+    let mut build_dir = opt.target.clone();
     if !opt.sources {
         let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        run(Command::new(cargo)
+        let mut build = Command::new(cargo);
+        build
             .current_dir(project)
             .args([
                 "build",
@@ -274,7 +317,12 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
             .env_remove("DLSS_SDK")
             .env("LICH_RELOCATABLE", "1")
             .env("OVERDONE_SOURCE", &opt.source)
-            .env("NRD_SDK", nrd.as_deref().unwrap_or(Path::new(""))))?;
+            .env("NRD_SDK", nrd.as_deref().unwrap_or(Path::new("")));
+        if opt.windows {
+            build.args(["--target", WIN64]);
+            build_dir.push(WIN64);
+        }
+        run(&mut build)?;
     }
     let parent = opt
         .output
@@ -296,8 +344,13 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         if opt.sources {
             source::export(project, &opt.source, &out)?;
         } else {
-            copy(&opt.target.join("release").join(CLIENT), &out.join(CLIENT))?;
-            require_package_build(&out.join(CLIENT))?;
+            let name = if opt.windows { WINDOWS_CLIENT } else { CLIENT };
+            let client = out.join(name);
+            copy(&build_dir.join("release").join(name), &client)?;
+            require_package_build(&client)?;
+            if opt.windows {
+                require_win64(&client)?;
+            }
             if let Some(path) = &opt.verifier {
                 let verifier = out.join("lichenthrope-software");
                 copy(path, &verifier)?;
@@ -328,7 +381,7 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
                 }
             }
             if let Some(dir) = &opt.shaders {
-                for name in RUNTIME {
+                for name in runtime {
                     copy(&dir.join(name), &out.join(name))?;
                 }
                 copy(
@@ -340,11 +393,13 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
                 copy(&dir.join("_Bin/libNRD.so"), &out.join("libNRD.so"))?;
                 copy(&dir.join("LICENSE.txt"), &notices.join("NRD.txt"))?;
             }
-            run(Command::new(out.join(CLIENT))
-                .arg("--version")
-                .current_dir(&out)
-                .env_remove("LD_PRELOAD")
-                .env_remove("LD_LIBRARY_PATH"))?;
+            if opt.windows == cfg!(windows) {
+                run(Command::new(client)
+                    .arg("--version")
+                    .current_dir(&out)
+                    .env_remove("LD_PRELOAD")
+                    .env_remove("LD_LIBRARY_PATH"))?;
+            }
         }
         if opt.output.symlink_metadata().is_ok() {
             return Err("Output created by another process during build".into());
@@ -360,7 +415,8 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
     if opt.sources {
         println!("Source workspace at {}", opt.output.display());
     } else {
-        println!("Ready to play at {}", opt.output.join(CLIENT).display());
+        let name = if opt.windows { WINDOWS_CLIENT } else { CLIENT };
+        println!("Ready to play at {}", opt.output.join(name).display());
     }
     Ok(())
 }
@@ -421,7 +477,10 @@ mod tests {
         let root = env::temp_dir().join(format!("lt-package-test-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         fs::write(root.join("plain"), b"ok").unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink("plain", root.join("link")).unwrap();
+        #[cfg(windows)]
+        fs::create_dir(root.join("link")).unwrap();
         assert!(regular(&root, Path::new("plain")).is_ok());
         assert!(regular(&root, Path::new("link")).is_err());
         assert!(regular(&root, Path::new("../plain")).is_err());

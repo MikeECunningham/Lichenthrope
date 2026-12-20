@@ -8,6 +8,7 @@ pub(crate) struct Time(i64);
 const SECOND: i64 = 1_000_000_000;
 const MS: i64 = 1_000_000;
 
+#[cfg(unix)]
 fn read(clock: libc::clockid_t) -> Time {
     let mut stamp = std::mem::MaybeUninit::<libc::timespec>::uninit();
     // SAFETY: both clock ids have process lifetime. clock_gettime fills
@@ -23,12 +24,28 @@ fn read(clock: libc::clockid_t) -> Time {
     )
 }
 
+#[cfg(unix)]
 pub(crate) fn now() -> Time {
     read(libc::CLOCK_MONOTONIC)
 }
 
+#[cfg(unix)]
 pub(crate) fn epoch_ms() -> i64 {
     read(libc::CLOCK_REALTIME).whole_ms()
+}
+
+#[cfg(windows)]
+pub(crate) fn now() -> Time {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let start = EPOCH.get_or_init(std::time::Instant::now);
+    Time(start.elapsed().as_nanos() as i64)
+}
+
+#[cfg(windows)]
+pub(crate) fn epoch_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |dt| dt.as_millis() as i64)
 }
 
 impl Time {

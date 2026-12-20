@@ -55,7 +55,7 @@ pub(crate) fn submit(f: impl FnOnce(&mut ui::Frame)) {
     with(|u| f(&mut u.canvas.frame))
 }
 unsafe fn face(file: Ptr, size: f32) -> Ptr {
-    use std::os::unix::ffi::OsStrExt;
+    use lichenthrope_storage::OsStrExt;
     let bytes = unsafe { CStr::from_ptr(file.cast()) }.to_bytes();
     let path = std::ffi::OsStr::from_bytes(bytes);
     let Ok(data) = std::fs::read(path) else {

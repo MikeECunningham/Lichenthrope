@@ -126,9 +126,9 @@ pub(crate) unsafe extern "C" fn script_file_get_mod_pollution_information(
 
 pub(crate) mod source;
 use crate::{AssetPath, internal::name_hash::djb2, text, view::tree::lookup::Key};
+use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CString, OsStr},
-    os::unix::ffi::OsStrExt,
     path::Path,
 };
 

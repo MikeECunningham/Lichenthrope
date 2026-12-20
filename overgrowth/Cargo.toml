@@ -1,7 +1,7 @@
 [package]
 name = "overgrowth-port"
 edition = "2024"
-version = "0.1.0"
+version = "0.1.1"
 license = "Apache-2.0 AND Zlib"
 default-run = "lichenthrope-client"
 
@@ -29,6 +29,10 @@ quick-xml = "0.41"
 serde = {version="1", features=["derive","rc"]}
 rmp-serde="1"
 miniz_oxide = "0.8.9"
+getrandom = "0.3.4"
 libc = "0.2"
 bevy_render = { version = "0.20.1", default-features = false, features = ["multi_threaded"] }
 bevy_extract = { version = "0.20.1", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_Networking_WinSock", "Win32_System_Registry", "Win32_System_Threading"] }

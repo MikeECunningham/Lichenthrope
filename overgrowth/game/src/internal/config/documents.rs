@@ -1,7 +1,8 @@
 //! File and stream inputs share the same parser. Save only persistent
 //! values and leave the runtime override table intact across a write.
 use super::*;
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt, path::Path};
+use lichenthrope_storage::OsStrExt;
+use std::{ffi::OsStr, path::Path};
 
 pub(super) unsafe fn path<'a>(name: Ptr) -> &'a Path {
     Path::new(OsStr::from_bytes(unsafe { text::bytes(name) }))

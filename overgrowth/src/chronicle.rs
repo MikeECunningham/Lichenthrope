@@ -22,6 +22,7 @@ mod diagnostics;
 mod entry;
 mod environment;
 pub(crate) mod events;
+mod files;
 mod inputs;
 mod invite;
 mod library;

@@ -3,21 +3,23 @@
 //! Clocks for the UI, profiler and platform. The simulation consumes a fixed
 //! step. The wrapping millisecond counter is never the simulation epoch.
 use crate::host_abi::{Text, lich_host_timer};
-use std::ffi::{c_char, c_int};
+use std::ffi::c_char;
+#[cfg(unix)]
+use std::ffi::c_int;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[cfg(unix)]
 unsafe extern "C" {
-    fn pthread_self() -> usize;
     fn prctl(op: c_int, ...) -> c_int;
 }
 static MAIN: AtomicUsize = AtomicUsize::new(0);
 #[unsafe(export_name = "_Z20RegisterMainThreadIDv")]
 extern "C" fn register() {
-    MAIN.store(unsafe { pthread_self() }, Ordering::Release);
+    MAIN.store(lichenthrope_storage::current_thread(), Ordering::Release);
 }
 #[unsafe(export_name = "_Z12IsMainThreadv")]
 extern "C" fn main_thread() -> bool {
-    MAIN.load(Ordering::Acquire) == unsafe { pthread_self() }
+    MAIN.load(Ordering::Acquire) == lichenthrope_storage::current_thread()
 }
 #[unsafe(export_name = "_Z16AssertMainThreadv")]
 extern "C" fn check_thread() -> bool {
@@ -31,9 +33,20 @@ extern "C" fn check_thread() -> bool {
 }
 #[unsafe(export_name = "_Z17NameCurrentThreadPKc")]
 unsafe extern "C" fn name(label: *const c_char) {
-    const PR_SET_NAME: c_int = 15;
+    #[cfg(unix)]
     unsafe {
+        const PR_SET_NAME: c_int = 15;
         prctl(PR_SET_NAME, label, 0usize, 0usize, 0usize);
+    }
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadDescription};
+        let title: Vec<_> = std::ffi::CStr::from_ptr(label)
+            .to_string_lossy()
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        SetThreadDescription(GetCurrentThread(), title.as_ptr());
     }
 }
 #[unsafe(export_name = "_Z15SDL_TS_GetTicksv")]

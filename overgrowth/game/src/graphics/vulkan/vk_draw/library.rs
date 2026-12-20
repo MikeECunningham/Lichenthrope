@@ -3,12 +3,12 @@
 //! The menu and level workers must see the same ordered list of layouts.
 //! Drop the lock before shader reflection, driver calls or a possible retry.
 use super::pipeline;
+use lichenthrope_storage::OsStrExt;
 use std::{
     collections::BTreeSet,
     ffi::OsStr,
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
 };

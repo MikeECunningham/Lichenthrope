@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{ERROR, INFO, base, log, spirv};
+#[cfg(windows)]
+use libloading::Library;
+#[cfg(unix)]
 use libloading::os::unix::{Library, RTLD_LOCAL, RTLD_NOW};
 use std::{
     ffi::{CStr, c_char, c_void},
@@ -136,20 +139,26 @@ pub(super) fn load() -> Option<&'static Compiler> {
         let mut dirs: Vec<PathBuf> = base().into_iter().collect();
         if let Some(sdk) = std::env::var_os("VULKAN_SDK").filter(|path| !path.is_empty()) {
             let sdk = PathBuf::from(sdk);
+            #[cfg(windows)]
+            dirs.push(sdk.join("Bin"));
             dirs.push(sdk.join("lib"));
             dirs.push(sdk.join("lib64"));
         }
         // An empty prefix delegates to the dynamic loader's normal search.
+        #[cfg(unix)]
         dirs.push(PathBuf::new());
         for dir in dirs {
-            let open = |file: &str| unsafe { Library::open(Some(dir.join(file)),RTLD_NOW|RTLD_LOCAL) };
-            let Ok(lib) = open("libglslang.so") else { continue };
-            let Ok(limits) = open("libglslang-default-resource-limits.so") else { continue };
+            #[cfg(windows)]
+            let open = |file: &str| unsafe { Library::new(dir.join(format!("{file}.dll"))) };
+            #[cfg(unix)]
+            let open = |file: &str| unsafe { Library::open(Some(dir.join(format!("lib{file}.so"))),RTLD_NOW|RTLD_LOCAL) };
+            let Ok(lib) = open("glslang") else { continue };
+            let Ok(limits) = open("glslang-default-resource-limits") else { continue };
             let source = dir.to_string_lossy();
             let from = if source.is_empty() { "the library path" } else { source.as_ref() };
             return unsafe { Compiler::open(lib,limits,from) }.map_err(|e|log(ERROR,&format!("Vulkan: {e}"))).ok();
         }
-        log(ERROR,"Vulkan: no glslang (libglslang.so and libglslang-default-resource-limits.so beside the game or on the library path): programs missing from the SPIR-V build can't be made");
+        log(ERROR,"Vulkan: no glslang (install the glslang and glslang-default-resource-limits libraries beside the game): programs missing from the SPIR-V build can't be made");
         None
     }).as_ref()
 }

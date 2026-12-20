@@ -96,7 +96,7 @@ fn converted_rgba(input: impl std::io::Read) -> Option<image::RgbaImage> {
 fn read_converted(path: &std::ffi::CStr) -> Option<image::RgbaImage> {
     #[cfg(unix)]
     let path = {
-        use std::os::unix::ffi::OsStrExt;
+        use lichenthrope_storage::OsStrExt;
         std::ffi::OsStr::from_bytes(path.to_bytes())
     };
     #[cfg(not(unix))]

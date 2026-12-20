@@ -3,7 +3,8 @@
 //! The requested path survives lookup, even when a mod supplies the file.
 //! Keep filenames as bytes. Canonicalize only for an explicit absolute path.
 use crate::{EngineText, Ptr};
-use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+use lichenthrope_storage::OsStrExt;
+use std::ffi::OsStr;
 
 pub(super) const CAP: usize = 2048;
 #[repr(C)]
@@ -110,7 +111,16 @@ unsafe fn put(out: Ptr, value: &[u8]) {
 pub(crate) unsafe extern "C" fn absolute_string(out: Ptr, path: Ptr) {
     let path = unsafe { &*path.cast::<AssetPath>() };
     let abs = std::fs::canonicalize(OsStr::from_bytes(path.resolved())).unwrap_or_default();
-    unsafe { put(out, abs.as_os_str().as_bytes()) }
+    // The engine normalizes separators and repeated slashes, which would
+    // turn a Windows verbatim prefix into an invalid /?/C:/ asset name.
+    #[cfg(windows)]
+    unsafe {
+        put(out, lichenthrope_storage::game_path(&abs).as_bytes())
+    }
+    #[cfg(unix)]
+    unsafe {
+        put(out, abs.as_os_str().as_bytes())
+    }
 }
 pub(crate) unsafe extern "C" fn full_string(out: Ptr, path: Ptr) {
     unsafe { put(out, (&*path.cast::<AssetPath>()).resolved()) }
