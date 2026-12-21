@@ -2343,7 +2343,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                 checkbox_val_4 = crate::internal::config::lookup::boolean("fps_label");
             }
             if ffi::im_gui_checkbox(
-                c_text(c"Performance HUD (FPS and network)"),
+                c_text(c"Performance HUD (FPS, TPS, frame time, network)"),
                 (&raw mut checkbox_val_4).cast::<u8>(),
             ) {
                 ffi::string_variant_assign_3(

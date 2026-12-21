@@ -118,7 +118,7 @@ Both exports use an explicit list of runtime overrides. Steam assets, personal m
 
 Set `OVERGROWTH_DATA` or pass `--game-data` if Steam is outside the usual location. Lichenthrope keeps its own settings, caches, saves and recordings in `$XDG_DATA_HOME/Lichenthrope`, normally `~/.local/share/Lichenthrope`. Pass `--write-dir` to keep another profile separate.
 
-Open **Settings → Game → Performance HUD** to see FPS, frame time and average traffic in kbit/s. The total combines incoming and outgoing traffic across this computer’s connections. It updates once a second. Command Link counts complete messages including framing. Host and Connect use the transport’s rolling rates.
+Open **Settings → Game → Performance HUD** to see FPS, TPS, frame time and average traffic in kbit/s. TPS measures forward simulation steps per real second. It includes catch-up steps and excludes rollback retries and paused UI updates. Traffic combines incoming and outgoing rates across this computer’s connections. All readings update once a second. Command Link counts complete messages including framing. Host and Connect use the transport’s rolling rates.
 
 ## Replays and saves
 

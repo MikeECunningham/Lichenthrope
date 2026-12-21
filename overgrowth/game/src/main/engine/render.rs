@@ -1798,50 +1798,13 @@ impl RenderFrame {
                 }
                 let show_stats = crate::internal::config::lookup::boolean("fps_label")
                     && !ffi::graphics_media_mode(graphics);
-                if let Some((mut rates, [mean, fastest, slowest])) =
-                    crate::traffic::sample(show_stats)
-                {
-                    let fps = |ms: f64| {
-                        if ms > 0.0 {
-                            (1000.0 / ms).round() as i32
-                        } else {
-                            0
-                        }
-                    };
-                    let (frames, times) = if mean > 0.0 {
-                        ffi::format_string_4(
-                            this.add(ENGINE_FPS_LABEL_STR),
-                            64,
-                            c_text(c"FPS: [%d, %d] avg: %d"),
-                            fps(slowest),
-                            fps(fastest),
-                            fps(mean),
-                        );
-                        ffi::format_string_5(
-                            this.add(ENGINE_FRAME_TIME_LABEL_STR),
-                            64,
-                            c_text(c"Frame time: [%.3f, %.3f] ms avg: %.3f ms"),
-                            fastest,
-                            slowest,
-                            mean,
-                        );
-                        (
-                            std::ffi::CStr::from_ptr(this.add(ENGINE_FPS_LABEL_STR).cast())
-                                .to_bytes(),
-                            std::ffi::CStr::from_ptr(this.add(ENGINE_FRAME_TIME_LABEL_STR).cast())
-                                .to_bytes(),
-                        )
-                    } else {
-                        (
-                            "FPS: sampling".as_bytes(),
-                            "Frame time: sampling".as_bytes(),
-                        )
-                    };
+                if let Some((mut rates, frame_times)) = crate::traffic::sample(show_stats) {
+                    let (frames, times) = rates.frame_labels(frame_times);
                     crate::online::online::add_link_rates(ffi::online_instance(), &mut rates);
                     let network = rates.label();
                     for (key, bytes) in [
-                        (c"_framerate", frames),
-                        (c"_frametime", times),
+                        (c"_framerate", frames.as_bytes()),
+                        (c"_frametime", times.as_bytes()),
                         (c"_network", network.as_bytes()),
                     ] {
                         let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));

@@ -152,6 +152,7 @@ fn inputs(mut frame: NonSendMut<Frame>, tick: Res<Tick>, mut keys: ResMut<reduce
 
 fn scene(
     mut frame: NonSendMut<Frame>,
+    tick: Res<Tick>,
     mut perception: ResMut<Perception>,
     mut reports: ResMut<perception::SquadSight>,
 ) {
@@ -164,6 +165,10 @@ fn scene(
         frame.run(Camera);
     } else {
         reports.apply(|| perception.apply(|| frame.run(Scene(chronicle::floor_claim_key()))));
+        // Prediction retries have already been counted on the first pass.
+        if !tick.replay {
+            lichenthrope_game::traffic::simulation_tick();
+        }
     }
     if frame.yes(Online) {
         frame.run(SyncObjects);

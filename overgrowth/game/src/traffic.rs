@@ -1,12 +1,19 @@
-//! Display-only frame timing and bandwidth. The game transport supplies per-connection rates.
+//! Display-only frame timing, simulation rate and bandwidth.
 //! The command link counts complete frames on its reader and writer threads.
-//! These clocks and counters never enter a simulation step or a checkpoint.
+//! No simulation decisions or checkpoint data depend on these counters.
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 static UP: AtomicU64 = AtomicU64::new(0);
 static DOWN: AtomicU64 = AtomicU64::new(0);
+static TICKS: AtomicU64 = AtomicU64::new(0);
+
+/// Report one forward scene update. The timeline clock itself can jump
+/// backwards during reconciliation, seeking or a checkpoint load.
+pub fn simulation_tick() {
+    TICKS.fetch_add(1, Ordering::Relaxed);
+}
 
 pub fn sent(bytes: usize) {
     UP.fetch_add(bytes as u64, Ordering::Relaxed);
@@ -19,17 +26,45 @@ pub fn received(bytes: usize) {
 #[derive(Clone, Copy)]
 struct Sample {
     at: Instant,
+    ticks: u64,
     up: u64,
     down: u64,
 }
 
 #[derive(Default)]
 pub(crate) struct Rates {
+    ticks_per_second: f64,
     incoming: f64,
     outgoing: f64,
 }
 
 impl Rates {
+    pub(crate) fn frame_labels(&self, [mean, fastest, slowest]: [f64; 3]) -> (String, String) {
+        if mean <= 0.0 {
+            return (
+                "FPS: sampling   TPS: sampling".into(),
+                "Frame time: sampling".into(),
+            );
+        }
+        let fps = |ms: f64| {
+            if ms > 0.0 {
+                (1000.0 / ms).round() as u32
+            } else {
+                0
+            }
+        };
+        (
+            format!(
+                "FPS: [{}, {}] avg: {}   TPS: {:.0}",
+                fps(slowest),
+                fps(fastest),
+                fps(mean),
+                self.ticks_per_second
+            ),
+            format!("Frame time: [{fastest:.3}, {slowest:.3}] ms avg: {mean:.3} ms"),
+        )
+    }
+
     pub(crate) fn add_peer(&mut self, incoming: f32, outgoing: f32) {
         if incoming.is_finite() && incoming > 0.0 {
             self.incoming += f64::from(incoming);
@@ -53,6 +88,7 @@ impl Sample {
         };
         let seconds = self.at.duration_since(old.at).as_secs_f64();
         Rates {
+            ticks_per_second: self.ticks.wrapping_sub(old.ticks) as f64 / seconds,
             incoming: self.down.wrapping_sub(old.down) as f64 / seconds,
             outgoing: self.up.wrapping_sub(old.up) as f64 / seconds,
         }
@@ -119,6 +155,7 @@ pub(crate) fn sample(visible: bool) -> Option<(Rates, [f64; 3])> {
     };
     let now = Sample {
         at,
+        ticks: TICKS.load(Ordering::Relaxed),
         up: UP.load(Ordering::Relaxed),
         down: DOWN.load(Ordering::Relaxed),
     };
@@ -134,11 +171,13 @@ mod tests {
     fn combine_peer_rates_and_real_time_command_deltas_once() {
         let first = Sample {
             at: Instant::now(),
+            ticks: 600,
             up: 100,
             down: 300,
         };
         let second = Sample {
             at: first.at + Duration::from_millis(1250),
+            ticks: 750,
             up: 1350,
             down: 2800,
         };
@@ -147,6 +186,7 @@ mod tests {
         rates.add_peer(250., 875.);
         rates.add_peer(f32::NAN, -1.);
         assert_eq!(rates.label(), "Net avg: 38.0 kbit/s (in 22.0, out 16.0)");
+        assert_eq!(rates.ticks_per_second, 120.0);
         assert_eq!(
             second.rates(None).label(),
             "Net avg: 0.0 kbit/s (in 0.0, out 0.0)"
@@ -154,10 +194,41 @@ mod tests {
     }
 
     #[test]
+    fn catch_up_and_pause_change_tps_independently_of_rendering() {
+        let mut now = Sample {
+            at: Instant::now(),
+            ticks: u64::MAX - 50,
+            up: 0,
+            down: 0,
+        };
+        assert_eq!(
+            now.rates(None).frame_labels([0.; 3]).0,
+            "FPS: sampling   TPS: sampling"
+        );
+        for (steps, expected) in [(3, 120), (0, 0), (1, 40)] {
+            let first = now;
+            let mut window = Window::new(first);
+            for frame in 1..=40 {
+                now.at += Duration::from_millis(25);
+                now.ticks = now.ticks.wrapping_add(steps);
+                let times = window.frame(now.at);
+                if frame < 40 {
+                    assert!(times.is_none());
+                } else {
+                    let (label, _) = now.rates(Some(first)).frame_labels(times.unwrap());
+                    assert_eq!(label, format!("FPS: [40, 40] avg: 40   TPS: {expected}"));
+                }
+            }
+            assert_eq!(now.rates(Some(first)).ticks_per_second, f64::from(expected));
+        }
+    }
+
+    #[test]
     fn frame_statistics_count_elapsed_intervals_and_ignore_uptime() {
         let start = Instant::now() + Duration::from_secs(72000);
         let mut window = Window::new(Sample {
             at: start,
+            ticks: 0,
             up: 0,
             down: 0,
         });

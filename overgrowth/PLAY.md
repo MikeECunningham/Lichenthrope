@@ -40,7 +40,7 @@ On Linux, use the same option with the path to your Steam library.
 - **Play** opens a local lobby. Pick a game and mode, set options and choose a map. Add controllers and bots as needed. Use **Load game** to reopen a save.
 - For friends on other computers, choose **Play → Options → Hosting options → Open to online players**. Guests choose **Join** and enter your address or select a saved host. The lobby uses QUIC over UDP. Use matching Lichenthrope builds on every computer. Starting without remote players closes the listener. You can reopen it from **Pause → Open to online players**.
 - For a fixed roster with prediction and rollback, enable **Command Link** in Hosting options, then choose **Invite players**. Guests use **Join → Command Link**. Agree on the number of seats and use matching game builds, data and gameplay mods.
-- Turn on **Settings → Game → Performance HUD** for FPS, frame time and average network traffic. **Net avg** shows total traffic on this computer with incoming and outgoing rates in kbit/s.
+- Turn on **Settings → Game → Performance HUD** for FPS, TPS, frame time and average network traffic. **TPS** counts simulation steps per real second. **Net avg** shows total traffic on this computer with incoming and outgoing rates in kbit/s.
 
 ## Watching together
 

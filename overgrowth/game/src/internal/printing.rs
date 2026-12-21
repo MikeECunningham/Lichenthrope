@@ -141,6 +141,7 @@ render!(fatal, fatal_ssi, a0:Ptr, a1:Ptr, a2:i32);
 render!(fatal, fatal_sss, a0:Ptr, a1:Ptr, a2:Ptr);
 render!(fatal, fatal_text,);
 render!(fatal, fatal_u, a0:u32);
+#[cfg(test)]
 render!(format, format_ddd, a0:f64, a1:f64, a2:f64);
 render!(format, format_ddddii, a0:f64, a1:f64, a2:f64, a3:f64, a4:i32, a5:i32);
 render!(format, format_i, a0:i32);
