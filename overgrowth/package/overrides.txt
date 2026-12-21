@@ -384,6 +384,7 @@ Data/Scripts/menu_common_t2.as
 Data/Scripts/mocap.as
 Data/Scripts/mod_common.as
 Data/Scripts/modmenu/main.as
+Data/Scripts/modmenu/sources.as
 Data/Scripts/multi_arena.as
 Data/Scripts/multi_arena/multi_arena_base_spawn.as
 Data/Scripts/multi_arena/multi_arena_battle.as

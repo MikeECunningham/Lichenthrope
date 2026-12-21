@@ -177,8 +177,14 @@ fn overrides() -> Result<Vec<&'static Path>> {
         }
         paths.push(path);
     }
-    if !unique.contains(Path::new("Data/Scripts/multiplayer_lobby.as")) {
-        return Err("Missing Play lobby".into());
+    for required in [
+        "Data/Scripts/multiplayer_lobby.as",
+        "Data/Scripts/modmenu/main.as",
+        "Data/Scripts/modmenu/sources.as",
+    ] {
+        if !unique.contains(Path::new(required)) {
+            return Err(format!("Missing menu script {required}").into());
+        }
     }
     Ok(paths)
 }
