@@ -6,6 +6,8 @@ Lichenthrope is a Rust and Bevy port of [Wolfire’s Overgrowth](https://github.
 
 You'll need Overgrowth installed through Steam. Lichenthrope uses your copy for the levels, characters, animations and sounds. It carries forward Overdone’s campaigns, Arena, Survival, PvP, split-screen and multiplayer features.
 
+On Windows, the [DirectX build](https://github.com/MikeECunningham/Lichenthrope/releases/tag/v0.1.1-build.c4857ab) lets you choose DirectX 11, DirectX 12, Vulkan or OpenGL under **Settings → Screen → Renderer**. Restart the game after switching.
+
 ## The same fight from the same inputs
 
 A match runs at **120 simulation ticks per second**, independently of how often your screen redraws. Given the same starting state, seed and human inputs, each computer can work out what the fighters do, where a thrown spear lands and how the bots react. The game checks that those results agree.
