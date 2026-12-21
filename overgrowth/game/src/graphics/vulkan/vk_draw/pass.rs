@@ -386,7 +386,15 @@ pub(crate) fn vk_draw_clear(color: Option<[f32; 4]>, depth: bool, clip: Option<[
 pub(crate) fn vk_draw_present() -> bool {
     #[cfg(windows)]
     if crate::globals::direct3d() {
-        return super::super::dx::dx_present(Window::get().color);
+        use super::super::dx::{PresentResult, dx_present};
+        let mut window = Window::get();
+        let result = dx_present(window.color, window.depth);
+        if result == PresentResult::Recreate {
+            // Retire both names at the next Window::get, even without a resize.
+            window.size = [-1; 2];
+            WINDOW.set(window);
+        }
+        return result != PresentResult::Stop;
     }
     unsafe { backend::present(WINDOW.get().color) }
     true

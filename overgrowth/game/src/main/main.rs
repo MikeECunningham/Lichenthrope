@@ -272,6 +272,8 @@ pub unsafe fn launch(
         let code = match mode {
             Mode::Game => {
                 game(&options, argv[0], run);
+                #[cfg(windows)]
+                overdone_direct3d::driver::api::dx_finish_recovery();
                 0
             }
             Mode::ConvertTextures => ffi::dds_convert_main(

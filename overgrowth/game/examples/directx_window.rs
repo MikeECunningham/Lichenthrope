@@ -35,7 +35,7 @@ fn main() {
                 window::pump_pending();
                 let color = [0.05, (frame + 1) as f32 / 10., 0.4, 1.];
                 dx::dx_clear(&target, 1, 0, &color, 0, &[0; 4]);
-                assert!(dx::dx_present(1));
+                assert_eq!(dx::dx_present(1, 0), dx::PresentResult::Presented);
             }
             dx::dx_wait();
             dx::dx_texture_delete(1);

@@ -2567,27 +2567,30 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     crate::internal::config::lookup::global_value("renderer"),
                 );
             });
-            let requested = Renderer::from_config(crate::text::bytes(renderer));
+            let mut requested = Renderer::from_config(crate::text::bytes(renderer));
             // The startup guard also protects D3D driver initialization.
-            let mut want_explicit = requested != Renderer::Gl;
-            if {
+            let interrupted = {
                 let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                want_explicit
+                requested != Renderer::Gl
                     && (ffi::fileexists(
                         view::characters(tmp_6.create(|dst| {
                             ffi::vulkan_start_guard(dst);
                         }))
                         .first,
                     ) == 0i32)
-            } {
-                {
-                    crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1481)
-                        .bytes(b"The previous renderer failed during startup. Using OpenGL (Settings, Screen, Renderer).")
-                        .newline();
-                }
-                graphics_init_screen_callback();
-                want_explicit = false;
+            };
+            #[cfg(windows)]
+            let interrupted =
+                interrupted || (requested == Renderer::D3d12 && super::vulkan::dx::dx_retrying());
+            if interrupted {
+                requested = requested.fallback();
+                crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1481)
+                    .bytes(b"Graphics startup did not finish. Trying ")
+                    .bytes(requested.name().as_bytes())
+                    .newline();
+                save_renderer_fallback(requested, requested == Renderer::D3d11);
             }
+            let want_explicit = requested != Renderer::Gl;
             if want_explicit {
                 PRESENT_ATTEMPTED.set(false);
                 {
@@ -2835,7 +2838,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 }
             }
             *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
-            if ffi::explicit_renderer() {
+            while ffi::explicit_renderer() {
                 *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = ffi::sdl_create_window(
                     window_title,
                     (536805376u32 | (target_monitor as u32)) as i32,
@@ -2849,63 +2852,36 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                             0
                         },
                 );
-                if {
-                    (*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() == NULL)
-                        || !(ffi::vk_backend_init(
-                            *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>(),
-                            ffi::graphics_config_v_sync(this.add(GRAPHICS_CONFIG)),
-                            crate::internal::config::lookup::integer("vk_validation"),
-                        ))
-                } {
-                    {
-                        let tmp_16 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_17 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_18 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_19 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1608)
-                            .bytes(b"The selected renderer didn't start")
-                            .text(
-                                if !(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>()).is_null() {
-                                    tmp_16.create(|dst| {
-                                        ffi::init_basic_string_2(dst, c_text(c""));
-                                    })
-                                } else {
-                                    tmp_19.create(|dst| {
-                                        ffi::std_add(
-                                            dst,
-                                            tmp_18.create(|dst| {
-                                                ffi::std_add(
-                                                    dst,
-                                                    tmp_17.create(|dst| {
-                                                        ffi::init_basic_string_2(
-                                                            dst,
-                                                            c_text(c" (window: "),
-                                                        );
-                                                    }),
-                                                    ffi::sdl_get_error(),
-                                                );
-                                            }),
-                                            c_text(c")"),
-                                        );
-                                    })
-                                },
-                            )
-                            .bytes(b": using OpenGL")
-                            .newline();
-                    }
-                    if !(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>()).is_null() {
-                        ffi::sdl_destroy_window(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>());
-                        *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
-                    }
-                    if crate::globals::direct3d() {
-                        graphics_init_screen_callback();
-                    }
-                    select_renderer(Renderer::Gl);
+                let window = *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>();
+                if !window.is_null()
+                    && ffi::vk_backend_init(
+                        window,
+                        ffi::graphics_config_v_sync(this.add(GRAPHICS_CONFIG)),
+                        crate::internal::config::lookup::integer("vk_validation"),
+                    )
+                {
+                    break;
                 }
+                let current = crate::globals::renderer();
+                let next = current.fallback();
+                crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1608)
+                    .bytes(current.name().as_bytes())
+                    .bytes(b" did not start. Trying ")
+                    .bytes(next.name().as_bytes())
+                    .newline();
+                if window.is_null() {
+                    crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1609)
+                        .c_string(ffi::sdl_get_error())
+                        .newline();
+                } else {
+                    // A failed flip-model swap chain can still own its HWND.
+                    ffi::sdl_destroy_window(window);
+                    *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
+                }
+                if crate::globals::direct3d() {
+                    save_renderer_fallback(next, next == Renderer::D3d11);
+                }
+                select_renderer(next);
             }
             if !ffi::explicit_renderer() {
                 if want_explicit {
@@ -2929,7 +2905,6 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     window_flags | SDL_WINDOW_OPENGL,
                 );
             } else {
-                // (the GPU lost or out of reach later: the next start is OpenGL's, stage 5.8)
                 super::vulkan::vk_backend::hooks::on_fatal(graphics_init_screen_callback);
             }
             if (*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>()).is_null() {
@@ -4061,11 +4036,22 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
 }
 pub(crate) unsafe extern "C" fn graphics_init_screen_callback() {
     unsafe {
+        save_renderer_fallback(crate::globals::renderer().fallback(), false);
+    }
+}
+
+unsafe fn save_renderer_fallback(next: crate::globals::Renderer, still_starting: bool) {
+    unsafe {
+        let value = if next == crate::globals::Renderer::D3d11 {
+            c"d3d11"
+        } else {
+            c"gl"
+        };
         let renderer = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"renderer")),
             renderer.create(|dst| {
-                ffi::init_basic_string_2(dst, c_text(c"gl"));
+                ffi::init_basic_string_2(dst, c_text(value));
             }),
         );
         let path = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -4074,7 +4060,8 @@ pub(crate) unsafe extern "C" fn graphics_init_screen_callback() {
             path.create(|dst| {
                 ffi::get_config_path(dst);
             }),
-        ) {
+        ) && !still_starting
+        {
             // A saved fallback must not veto the next deliberate renderer change.
             retire_vulkan_start_guard();
         }

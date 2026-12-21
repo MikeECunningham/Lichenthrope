@@ -89,6 +89,13 @@ pub(crate) enum Renderer {
     D3d12 = 12,
 }
 impl Renderer {
+    pub fn fallback(self) -> Self {
+        match self {
+            Self::D3d12 => Self::D3d11,
+            _ => Self::Gl,
+        }
+    }
+
     pub fn from_config(value: &[u8]) -> Self {
         match value {
             b"vulkan" | b"auto" => Self::Vulkan,
@@ -106,6 +113,15 @@ impl Renderer {
         }
     }
 }
+
+#[test]
+fn renderer_recovery_is_bounded() {
+    assert_eq!(Renderer::D3d12.fallback(), Renderer::D3d11);
+    for renderer in [Renderer::Gl, Renderer::D3d11, Renderer::Vulkan] {
+        assert_eq!(renderer.fallback(), Renderer::Gl);
+    }
+}
+
 static RENDERER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(Renderer::Gl as u8);
 pub(crate) fn select_renderer(renderer: Renderer) {
     RENDERER.store(renderer as u8, std::sync::atomic::Ordering::Relaxed);

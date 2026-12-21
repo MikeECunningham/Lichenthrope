@@ -43,6 +43,13 @@ impl Parser {
         if key.is_empty() || skip(key) {
             return None;
         }
+        // Both a new configuration and Reset to Defaults need a concrete
+        // entry for the renderer dropdown. A saved choice wins above.
+        let value = match (key, value) {
+            (b"renderer", b"default") if cfg!(windows) => &b"d3d12"[..],
+            (b"renderer", b"default") => &b"gl"[..],
+            _ => value,
+        };
         Some((key, value, order))
     }
 }
@@ -238,6 +245,29 @@ pub(crate) fn names(difficulty: bool, mut put: impl FnMut(&'static str)) {
 #[doc(hidden)]
 pub use tests::CHECKS;
 mod tests {
+    #[test]
+    fn platform_renderer_is_a_default_only() {
+        let mut parser = super::Parser::default();
+        let line = b"renderer: default // platform";
+        let default = parser.decode(line, |_| false).unwrap().1;
+        assert_eq!(
+            default,
+            if cfg!(windows) {
+                &b"d3d12"[..]
+            } else {
+                &b"gl"[..]
+            }
+        );
+        assert!(parser.decode(line, |key| key == b"renderer").is_none());
+        for renderer in ["gl", "vulkan", "d3d11", "d3d12"] {
+            let line = format!("renderer: {renderer}");
+            assert_eq!(
+                parser.decode(line.as_bytes(), |_| false).unwrap().1,
+                renderer.as_bytes()
+            );
+        }
+    }
+
     crate::diagnostics::suite!(
         "SettingsChanges",
         first_colon_and_first_comment_have_different_roles,

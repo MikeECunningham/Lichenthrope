@@ -95,7 +95,10 @@ cargo run --locked -p lichenthrope-stage -- --sources target/Lichenthrope-source
 
 For a standalone Windows package, build the shared shader runtime on a Linux
 build host and pass it to the staging tool. This uses the same reviewed game
-files as the Linux package. The Windows client runs with OpenGL by default.
+files as the Linux package. New Windows profiles start on DirectX 12. If
+startup fails, the client tries DirectX 11 and keeps the DirectX 12 log
+in `Data\Direct3D\startup-dx12.txt`. OpenGL remains available if neither
+DirectX version starts.
 
 ~~~sh
 bash ../Overdone/Tools/package/windows_runtime.sh /tmp/overdone-x64-runtime

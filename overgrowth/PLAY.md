@@ -7,16 +7,17 @@ Install Overgrowth through Steam and extract the complete archive into its own f
 | Windows 10 or 11 x64 | **lichenthrope-client.exe** | %LOCALAPPDATA%\Lichenthrope |
 | Linux x86-64 | ./lichenthrope-client | $XDG_DATA_HOME/Lichenthrope, usually ~/.local/share/Lichenthrope |
 
-On Windows, choose **DirectX 11**, **DirectX 12**, **Vulkan** or **OpenGL**
-under **Settings → Screen → Renderer**, then restart. The first time you
-load a level with a new renderer, the game may take a little longer to
-prepare its shaders. Use Vulkan for ray tracing and upscaling.
+New Windows installations try **DirectX 12** first, then **DirectX 11**
+if startup fails. If you get a blank window, close it and launch again.
+Linux starts with **OpenGL**. The game remembers your last renderer.
+To change it, choose **Settings → Screen → Renderer** and restart.
+Choose **Vulkan** for ray tracing and upscaling.
 
-If DirectX 12 gets stuck on a blank window, close the game and open it again.
-An interrupted startup should switch the next launch to OpenGL. To switch
-manually, open `%LOCALAPPDATA%\Lichenthrope\Data\config.txt` and change the
-renderer line to `renderer: gl`. The last DirectX startup log is in
-`%LOCALAPPDATA%\Lichenthrope\Data\Direct3D\startup.txt`. OpenGL leaves it intact.
+If you can't reach the menu on Windows, open
+`%LOCALAPPDATA%\Lichenthrope\Data\config.txt` and set `renderer: d3d11`
+or `renderer: gl`. The Direct3D folder beside that file contains
+`startup.txt` and, after a fallback, `startup-dx12.txt`. Include both
+if you report a launch problem.
 
 For a rendering error, copy **logfile.txt** from this folder before launching again. On Windows, paste `%LOCALAPPDATA%\Lichenthrope` into File Explorer. Include the map and your Steam branch. For an OpenGL buffer error, keep the nearby lines with the buffer number and the operation that used it.
 
