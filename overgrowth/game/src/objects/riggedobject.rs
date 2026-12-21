@@ -3956,19 +3956,17 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
                 }),
             );
         }
-        if view::characters(
-            (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC))).add(OBJECT_FILE_SHADER_NAME),
-        )
-        .is_empty()
-            || ffi::std_equal_2(
-                (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC))).add(OBJECT_FILE_SHADER_NAME),
-                c_text(c"cubemapobjchar"),
-            )
-        {
-            ffi::basic_string_assign_2(
-                (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC))).add(OBJECT_FILE_SHADER_NAME),
-                c_text(c"envobject #CHARACTER"),
-            );
+        let shader = ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC)).add(OBJECT_FILE_SHADER_NAME);
+        match crate::text::bytes(shader) {
+            // Same tangent-space material as a legacy environment object,
+            // with the skinned vertex path selected for this character.
+            b"cubemap" => {
+                ffi::basic_string_assign_2(shader, c_text(c"envobject #CHARACTER #TANGENT"));
+            }
+            b"" | b"cubemapobjchar" => {
+                ffi::basic_string_assign_2(shader, c_text(c"envobject #CHARACTER"));
+            }
+            _ => {}
         }
         let mut use_tangent: bool = false;
         if ffi::basic_string_find(

@@ -5,6 +5,8 @@ use super::{CAMPAIGN_LEVELS, Ptr, SAVE, Storage, c_text, ffi, view};
 use crate::online::escorts;
 use std::cell::RefCell;
 
+pub mod slot;
+
 /// The map contains logical player slots. Scene ids are recreated on load.
 pub type Escorts = std::collections::BTreeMap<u32, u32>;
 

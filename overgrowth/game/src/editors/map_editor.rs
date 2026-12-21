@@ -9672,6 +9672,13 @@ pub(crate) unsafe extern "C" fn map_editor_duplicate_object(this: Ptr, obj: Ptr)
         let mut id: i32 = 1i32.wrapping_neg();
         if !new_obj.is_null() {
             id = ffi::object_get_id(new_obj);
+            if crate::timeline::active() {
+                crate::main::scenegraph::roster::note_duplicate(
+                    this.add(MAP_EDITOR_SCENEGRAPH).cast::<Ptr>().read(),
+                    obj,
+                    new_obj,
+                );
+            }
         } else {
             {
                 crate::logging::Line::new(ERROR, b"__", b"map_editor.cpp", 2928)

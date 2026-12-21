@@ -2252,8 +2252,15 @@ unsafe fn sample_map(
     field: usize,
 ) -> [f32; 3] {
     unsafe {
-        let [u, v] = terrain_get_uv_at_point(this, (&raw mut point).cast(), tri).0;
         let bitmap = ffi::asset_ref_get_3(this.add(field));
+        if bitmap.is_null() {
+            return if field == TERRAIN_WEIGHT_BITMAP {
+                [1., 0., 0.]
+            } else {
+                [1.; 3]
+            };
+        }
+        let [u, v] = terrain_get_uv_at_point(this, (&raw mut point).cast(), tri).0;
         let [r, g, b, _] = ffi::image_sampler_get_interpolated_color_uv(bitmap, u, v).0;
         [r, g, b]
     }

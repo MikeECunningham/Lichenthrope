@@ -91,6 +91,29 @@ pub(crate) unsafe extern "C" fn find_file_path_2(
     }
 }
 
+/// Match the detail array loader, including converted-only Workshop textures.
+pub(crate) fn image_available(path: &std::ffi::CStr) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let mut resolved = [0u8; 2048];
+    // SAFETY: both strings live for the lookup. The path is read-only and
+    // the output buffer has exactly the length passed to the resolver.
+    unsafe {
+        find_image_path_2(
+            path.as_ptr().cast_mut().cast(),
+            resolved.as_mut_ptr(),
+            resolved.len() as i32,
+            (K_DATA_PATHS | K_MOD_PATHS | K_WRITE_DIR | K_MOD_WRITE_DIRS) as i32,
+            false,
+            NULL,
+            true,
+            true,
+            NULL,
+        ) != -1
+    }
+}
+
 // FindImagePath
 
 // Currently ignoring the modsource, should set it to the correct source if it's not null TODO

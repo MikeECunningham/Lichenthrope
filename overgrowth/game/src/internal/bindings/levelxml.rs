@@ -65,7 +65,6 @@ crate::view::vector::bind!(crate::game::terraininfo::storage::OBJECTS, vector_cl
 crate::view::vector::bind!(crate::game::terraininfo::storage::OBJECTS, vector_push_back, push_move(object: Ptr, a0: Ptr));
 crate::view::vector::bind!(crate::view::records::editor::SPAWNERS, vector_push_back_4, push(object: Ptr, a0: Ptr));
 pub(super) use crate::view::tree_ops::gui_dimgui_dimgui_map_at as map_at;
-pub(super) use crate::internal::printing::fatal_text as fatal_error;
 pub(super) use crate::internal::printing::prompt as display_error;
 pub(super) use crate::internal::printing::fatal_s as fatal_error_2;
 pub(super) use crate::internal::printing::fatal_ssi as fatal_error_3;

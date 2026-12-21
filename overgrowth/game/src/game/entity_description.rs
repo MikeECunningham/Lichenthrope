@@ -424,86 +424,34 @@ pub(crate) unsafe extern "C" fn entity_description_return_paths(this: Ptr, path_
                 view::advance_cursor(begin1, 32);
             }
         }
+        // References to absent Workshop dependencies are already in the set.
+        // The failed load returns an empty handle with no subpaths to traverse.
+        use crate::asset::assetmanager::sync;
+        let load: Option<unsafe fn(Ptr, Ptr, Ptr)> = match type_value as u32 {
+            ENV_OBJECT => Some(sync::object_file::open),
+            DECAL_OBJECT => Some(sync::decal_file::open),
+            HOTSPOT_OBJECT => Some(sync::hotspot_file::open),
+            AMBIENT_SOUND_OBJECT => Some(sync::ambient_sound::open),
+            MOVEMENT_OBJECT => Some(sync::actor_file::open),
+            ITEM_OBJECT => Some(sync::item::open),
+            _ => None,
+        };
+        if let Some(load) = load {
+            let handle = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref)));
+            let asset = ffi::asset_ref_get(handle.create(|dst| {
+                load(
+                    dst,
+                    ffi::engine_get_asset_manager(ffi::engine_instance()),
+                    str_value,
+                );
+            }));
+            if !asset.is_null() {
+                crate::dispatch::resources::asset_info_return_paths(asset, path_set);
+            }
+            return;
+        }
         'choice_3: {
             match type_value as i32 {
-                key if key == (ENV_OBJECT as i32) => {
-                    let tmp_6 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref)));
-                    ffi::object_file_return_paths(
-                        ffi::asset_ref_get(tmp_6.create(|dst| {
-                            ffi::asset_manager_load_sync(
-                                dst,
-                                ffi::engine_get_asset_manager(ffi::engine_instance()),
-                                str_value,
-                            );
-                        })),
-                        path_set,
-                    );
-                }
-                key if key == (DECAL_OBJECT as i32) => {
-                    let tmp_7 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_2)));
-                    ffi::decal_file_return_paths(
-                        ffi::asset_ref_get_2(tmp_7.create(|dst| {
-                            ffi::asset_manager_load_sync_2(
-                                dst,
-                                ffi::engine_get_asset_manager(ffi::engine_instance()),
-                                str_value,
-                            );
-                        })),
-                        path_set,
-                    );
-                }
-                key if key == (HOTSPOT_OBJECT as i32) => {
-                    let tmp_8 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_3)));
-                    ffi::hotspot_file_return_paths(
-                        ffi::asset_ref_get_3(tmp_8.create(|dst| {
-                            ffi::asset_manager_load_sync_3(
-                                dst,
-                                ffi::engine_get_asset_manager(ffi::engine_instance()),
-                                str_value,
-                            );
-                        })),
-                        path_set,
-                    );
-                }
-                key if key == (AMBIENT_SOUND_OBJECT as i32) => {
-                    let tmp_9 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_4)));
-                    ffi::ambient_sound_return_paths(
-                        ffi::asset_ref_get_4(tmp_9.create(|dst| {
-                            ffi::asset_manager_load_sync_4(
-                                dst,
-                                ffi::engine_get_asset_manager(ffi::engine_instance()),
-                                str_value,
-                            );
-                        })),
-                        path_set,
-                    );
-                }
-                key if key == (MOVEMENT_OBJECT as i32) => {
-                    let tmp_10 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_5)));
-                    ffi::actor_file_return_paths(
-                        ffi::asset_ref_get_5(tmp_10.create(|dst| {
-                            ffi::asset_manager_load_sync_5(
-                                dst,
-                                ffi::engine_get_asset_manager(ffi::engine_instance()),
-                                str_value,
-                            );
-                        })),
-                        path_set,
-                    );
-                }
-                key if key == (ITEM_OBJECT as i32) => {
-                    let tmp_11 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_6)));
-                    ffi::item_return_paths(
-                        ffi::asset_ref_get_6(tmp_11.create(|dst| {
-                            ffi::asset_manager_load_sync_6(
-                                dst,
-                                ffi::engine_get_asset_manager(ffi::engine_instance()),
-                                str_value,
-                            );
-                        })),
-                        path_set,
-                    );
-                }
                 key if key == (GROUP as i32) => {
                     {
                         {

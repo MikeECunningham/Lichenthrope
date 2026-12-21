@@ -110,25 +110,15 @@ pub(crate) unsafe extern "C" fn initialize_placeholder_object_placeholder_object
 // PlaceholderObject::DisposePreviewObjects
 pub(crate) unsafe extern "C" fn placeholder_object_dispose_preview_objects(this: Ptr) {
     unsafe {
-        {
-            let range1: Ptr = this.add(PLACEHOLDER_OBJECT_PREVIEW_OBJECTS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let preview_object: Ptr = view::cursor(begin1);
-                    {
-                        ffi::delete_object(*preview_object.cast::<Ptr>());
-                    }
-                }
-                view::advance_cursor(begin1, 8);
+        let previews = view::elements::<8>(this.add(PLACEHOLDER_OBJECT_PREVIEW_OBJECTS));
+        for i in 0..previews.len() {
+            let object = previews.get(i).cast::<Ptr>().read();
+            // SetPreview initializes these objects without adding them
+            // to the scene's disposal list. Release their resources here.
+            if !object.add(OBJECT_SCENEGRAPH).cast::<Ptr>().read().is_null() {
+                crate::dispatch::object::dispose(object);
             }
+            ffi::delete_object(object);
         }
         ffi::vector_clear(this.add(PLACEHOLDER_OBJECT_PREVIEW_OBJECTS));
     }

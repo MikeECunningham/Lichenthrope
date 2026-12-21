@@ -32,7 +32,7 @@ use crate::{Ptr, Storage, c_text, view};
 const OBJECT_PERMISSION_FLAGS: usize = 40;
 const OBJECT_BOX: usize = 64;
 const BOX_DIMS: usize = 12;
-const PATH_POINT_OBJECT_CONNECTION_IDS: usize = 648;
+pub(crate) const PATH_POINT_OBJECT_CONNECTION_IDS: usize = 648;
 const ENTITY_DESCRIPTION_FIELDS: usize = 24;
 const ENTITY_DESCRIPTION_FIELD_TYPE: usize = 0;
 const OBJECT_SP: usize = 360;

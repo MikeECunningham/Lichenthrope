@@ -19,6 +19,13 @@ pub(crate) fn leave() {
     TICK.set(None);
 }
 
+/// Legacy mods sometimes time an action with a UI function. Match ui_time
+/// during the fixed update, including when that update is being replayed.
+/// Outside the step the menu and renderer still have their own clock.
+pub(crate) fn seconds() -> Option<f32> {
+    TICK.get().map(|tick| (tick as f64 / 120.0) as f32)
+}
+
 pub fn reset() {
     leave();
     ORIGIN.set(None);
@@ -61,6 +68,18 @@ pub(crate) fn lap() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ui_seconds_follow_rewound_steps_only_inside_simulation() {
+        reset();
+        assert_eq!(seconds(), None);
+        for (tick, expected) in [(30, 0.25), (90, 0.75), (30, 0.25)] {
+            enter(Some(tick));
+            assert_eq!(seconds(), Some(expected));
+            leave();
+            assert_eq!(seconds(), None);
+        }
+    }
 
     #[test]
     fn skipped_presentation_and_pause_do_not_change_laps() {

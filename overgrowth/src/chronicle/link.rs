@@ -244,6 +244,7 @@ impl Link {
             no_dialogues: false,
             entry: None,
             environment: None,
+            level_history: Default::default(),
             witness: super::tape::WITNESS,
         };
         let mut hello = hello(
@@ -616,6 +617,7 @@ mod tests {
             seed: 157,
             environment: None,
             entry: None,
+            level_history: Default::default(),
             witness: crate::chronicle::tape::WITNESS,
         };
         let a = hello(&header, 700, 1, 4).unwrap();

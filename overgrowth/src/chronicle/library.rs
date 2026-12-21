@@ -6,9 +6,36 @@ use crate::host_abi::Text;
 use std::{
     cell::RefCell,
     fs,
+    io::{self, BufWriter},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+// A seed can span several maps. Reserve each diagnostic file independently
+// so an earlier chapter (or another instance) can't block the next recording.
+fn chapter_trace(root: &Path, kind: &str, seed: u32) -> io::Result<fs::File> {
+    let mut name = format!("{kind}-{seed}.trace");
+    for part in 1..=1024 {
+        match fs::File::create_new(root.join(&name)) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                name = format!("{kind}-{seed}-{part}.trace");
+            }
+            result => return result,
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+fn menu_trace(root: &Path, kind: &str, seed: u32) -> Option<BufWriter<fs::File>> {
+    std::env::var_os("LICH_TRACE_MENUS")?;
+    match chapter_trace(root, kind, seed) {
+        Ok(file) => Some(BufWriter::new(file)),
+        Err(e) => {
+            eprintln!("Skipping {kind} trace for seed {seed}: {e}");
+            None
+        }
+    }
+}
 
 struct Film {
     path: PathBuf,
@@ -120,7 +147,56 @@ thread_local! {
 }
 pub(super) fn init(root: PathBuf) {
     super::tape::recover(&root.join("Replays"));
+    lichenthrope_game::timeline::slot::register(prepare_slot);
     LOCAL.with_borrow_mut(|s| s.root = root)
+}
+
+fn prepare_slot(slot: i32, map: &str) -> Result<lichenthrope_game::timeline::slot::Start, String> {
+    // Validate the card, recording, active providers and output file before
+    // accepting the load. The active session may still be using the same map.
+    let session = LOCAL.with_borrow(|library| {
+        let ready = SESSION.with(|current| {
+            current.try_borrow().is_ok_and(|s| {
+                s.as_ref().is_some_and(|s| {
+                    s.link.is_none()
+                        && s.reader.is_none()
+                        && s.viewer.is_none()
+                        && (!s.streaming() || library.previous.is_some())
+                })
+            })
+        });
+        if !ready {
+            return Err("Return to the main menu before loading this save.".to_owned());
+        }
+        let (path, id, ticks) = crate::session_saves::recording(&library.root, slot)
+            .ok_or("The saved timeline is unavailable.")?;
+        if !path.symlink_metadata().is_ok_and(|m| m.is_file()) || ticks == 0 {
+            return Err("The saved timeline is missing or empty.".into());
+        }
+        let mut session = library.read_film(path, id, true)?;
+        if session.header.level != map
+            || session.header.entry.is_some()
+            || session.branch != Some(ticks)
+        {
+            return Err("The recording does not belong to this standalone save.".into());
+        }
+        session.mounted(false)?;
+        session.trace = menu_trace(&library.root, "resume", session.seed);
+        Ok(session)
+    })?;
+    Ok(Box::new(move || {
+        // Only the engine thread invokes this after disposing the old world.
+        // The normal library exit restores the player's private save file.
+        unsafe { lich_library_config(true) };
+        session.apply_slot_rules();
+        LOCAL.with_borrow_mut(|library| {
+            eprintln!(
+                "Resuming slot {slot} at tick {}",
+                session.branch.unwrap_or_default()
+            );
+            library.begin_playback(session);
+        });
+    }))
 }
 pub(super) fn automatic() -> bool {
     LOCAL.with_borrow(|s| s.recording)
@@ -284,12 +360,11 @@ pub(super) fn connect(ready: super::menu::Ready) -> Result<String, String> {
                 launch.timeline.replay = Some(path);
             }
             launch.timeline.record = Some(last);
-            if std::env::var_os("LICH_TRACE_MENUS").is_some() {
-                launch.timeline.trace =
-                    Some(library.root.join(format!("match-{}.trace", header.seed)));
-            }
         }
         let mut session = super::build(&mut launch)?.ok_or("Cannot start a match.")?;
+        if !room.honour {
+            session.trace = menu_trace(&library.root, "match", header.seed);
+        }
         if let Some(source) = &link.resume
             && session
                 .reader
@@ -336,20 +411,7 @@ impl Library {
             return Err("Return to the main menu before opening a replay.".into());
         }
         let film = self.films.get(at).ok_or("Select a recording.")?;
-        let mut opts = crate::Options {
-            write: Some(self.root.clone().into()),
-            ..Default::default()
-        };
-        opts.timeline.replay = Some(film.path.clone());
-        opts.timeline.resume = takeover;
-        opts.timeline.strict = takeover;
-        if takeover {
-            opts.timeline.record = Some(branch_path(&self.root)?);
-        }
-        let mut session = super::build(&mut opts)?.ok_or("Replay unavailable")?;
-        if session.reader.as_ref().is_none_or(|r| r.id != film.id) {
-            return Err("This recording has changed. Reopen the library.".into());
-        }
+        let mut session = self.read_film(film.path.clone(), film.id, takeover)?;
         let level = session.header.level.clone();
         unsafe { lich_library_config(true) };
         if let Err(e) = session.mounted(true) {
@@ -357,15 +419,35 @@ impl Library {
             unsafe { lich_library_config(false) };
             return Err(e);
         }
+        eprintln!("Opening {} from the replay library", film.name);
+        self.begin_playback(session);
+        Ok(level)
+    }
+    fn read_film(&self, path: PathBuf, id: [u8; 32], takeover: bool) -> Result<Session, String> {
+        let mut opts = crate::Options {
+            write: Some(self.root.clone().into()),
+            ..Default::default()
+        };
+        opts.timeline.replay = Some(path);
+        opts.timeline.resume = takeover;
+        opts.timeline.strict = takeover;
+        if takeover {
+            opts.timeline.record = Some(branch_path(&self.root)?);
+        }
+        let session = super::build(&mut opts)?.ok_or("Replay unavailable")?;
+        if session.reader.as_ref().is_none_or(|r| r.id != id) {
+            return Err("This recording has changed. Reopen the library.".into());
+        }
+        Ok(session)
+    }
+    fn begin_playback(&mut self, session: Session) {
         let cfg = std::ffi::CString::new(format!(
             "no_dialogues: {}\nskip_loading_pause: true\n",
             session.header.no_dialogues
         ))
         .unwrap();
         unsafe { lichenthrope_game::load_config(&cfg) };
-        eprintln!("Opening {} from the replay library", film.name);
         self.push(session, false);
-        Ok(level)
     }
     fn record(&mut self, level: &str, no_dialogues: bool) -> Result<(), String> {
         if self.previous.is_some() || self.root.as_os_str().is_empty() || super::streaming() {
@@ -373,9 +455,10 @@ impl Library {
         }
         let path = self.root.join("Replays");
         fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+        let seed = super::with(|s| s.seed);
         let mut launch = crate::Options {
             write: Some(self.root.clone().into()),
-            seed: Some(super::with(|s| s.seed)),
+            seed: Some(seed),
             level: level.into(),
             ..Default::default()
         };
@@ -384,6 +467,7 @@ impl Library {
         }
         launch.timeline.record = Some(path.join("Last game.lct"));
         let mut session = super::build(&mut launch)?.ok_or("Recording unavailable")?;
+        session.trace = menu_trace(&self.root, "level", seed);
         session.header.entry = super::entry::Entry::capture()?;
         session.mounted(false)?;
         self.push(session, true);
@@ -512,11 +596,11 @@ impl Library {
             .is_some_and(|r| r.honour);
         if !honour {
             options.timeline.record = Some(self.root.join("Replays/Last linked game.lct"));
-            if std::env::var_os("LICH_TRACE_MENUS").is_some() {
-                options.timeline.trace = Some(self.root.join(format!("match-{seed}.trace")));
-            }
         }
         let mut next = super::build(&mut options)?.ok_or("Cannot record the next level")?;
+        if !honour {
+            next.trace = menu_trace(&self.root, "match", seed);
+        }
         next.header.no_dialogues = prior.header.no_dialogues;
         next.header.environment = Some(
             prior
@@ -658,11 +742,13 @@ extern "C" fn lich_auto_film(level: &Text, no_dialogues: bool) {
             }
             let start = || {
                 if path != s.header.level {
-                    return Err("Campaign opened a different map".into());
+                    return Err("Recording opened a different map".into());
                 }
-                let data = super::entry::Entry::capture()?
-                    .ok_or("Campaign launch did not enter its story")?;
-                s.header.entry = Some(data);
+                if s.header.entry.is_some() {
+                    let data = super::entry::Entry::capture()?
+                        .ok_or("Campaign launch did not enter its story")?;
+                    s.header.entry = Some(data);
+                }
                 s.open_writer()
             };
             let mut try_start = start;
@@ -761,6 +847,23 @@ unsafe extern "C" fn lich_film_open(out: *mut Text, index: i32, play: bool) -> *
 mod tests {
     use super::super::{Header, Writer};
     use super::*;
+
+    #[test]
+    fn chapters_with_the_same_seed_never_overwrite_a_trace() {
+        use std::io::Write;
+        let root = std::env::temp_dir().join(format!("chapter-trace-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for data in [b"first", b"intro"] {
+            chapter_trace(&root, "level", 42)
+                .unwrap()
+                .write_all(data)
+                .unwrap();
+        }
+        assert_eq!(fs::read(root.join("level-42.trace")).unwrap(), b"first");
+        assert_eq!(fs::read(root.join("level-42-1.trace")).unwrap(), b"intro");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn library_only_accepts_complete_local_recordings() {
         let root = std::env::temp_dir().join(format!("library-test-{}", std::process::id()));
@@ -775,6 +878,7 @@ mod tests {
                 no_dialogues: false,
                 environment: Some(crate::chronicle::environment::tests::sample()),
                 entry: None,
+                level_history: Default::default(),
                 witness: crate::chronicle::tape::WITNESS,
             },
         )

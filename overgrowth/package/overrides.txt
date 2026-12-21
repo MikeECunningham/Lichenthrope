@@ -204,6 +204,7 @@ Data/Objects/pvp/zone.xml
 Data/Scripts/CREDIT TO ELEGARO.txt
 Data/Scripts/CREDIT TO HALZOID.txt
 Data/Scripts/CREDIT TO THOMASON.txt
+Data/Scripts/actor_checks.as
 Data/Scripts/aircontrols.as
 Data/Scripts/aircontrols_params.as
 Data/Scripts/arena_campaign_menu.as

@@ -221,6 +221,18 @@ fn scripts(a: &mut Archive, scene: &Scene, level: &LevelState) -> Result<()> {
     })
 }
 
+// A level script can duplicate a player after the initial seat assignment.
+// Until the next control pass the copy still has its NPC script globals.
+pub(super) unsafe fn awaiting_control(graph: Handle) -> Result<bool> {
+    let mut pending = false;
+    unsafe { Scene::get(graph) }.actors.pointers(|actor| {
+        let avatar = unsafe { Avatar::get(actor) };
+        pending |= avatar.is_player.flag()? && !avatar.controlled.flag()?;
+        Ok(())
+    })?;
+    Ok(pending)
+}
+
 pub(super) unsafe fn loaded_scripts(
     visit: impl FnMut(i32, i32, Handle) -> Result<()>,
 ) -> Result<()> {

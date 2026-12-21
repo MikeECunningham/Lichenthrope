@@ -284,6 +284,22 @@ fn mip_levels_2d(width: i32, height: i32) -> i32 {
     mip_levels(width, height, 1)
 }
 
+// Even a one-texel normal map needs storage. Limit the quality setting
+// to the mip levels the file actually contains.
+fn reduced_extent(size: i32, quality_drop: i32, levels: u32) -> i32 {
+    let last = levels.clamp(1, 31) as i32 - 1;
+    (size >> quality_drop.clamp(0, last)).max(1)
+}
+
+#[test]
+fn quality_reduction_keeps_the_last_available_mip() {
+    assert_eq!(reduced_extent(1, 3, 1), 1);
+    assert_eq!(reduced_extent(2, 3, 6), 1);
+    assert_eq!(reduced_extent(32, 3, 6), 4);
+    assert_eq!(reduced_extent(32, 3, 2), 16);
+    assert_eq!(reduced_extent(25, 1, 5), 12);
+}
+
 #[test]
 fn mip_chain_includes_the_single_texel_level() {
     assert_eq!(mip_levels_2d(0, 0), 1);
@@ -2134,25 +2150,19 @@ pub(crate) unsafe extern "C" fn textures_texture_to_vram(this: Ptr, which: u32) 
             *tex.add(TEXTURE_WIDTH).cast::<i32>() = width as i32;
             *tex.add(TEXTURE_HEIGHT).cast::<i32>() = height as i32;
         }
-        if !(*tex.add(TEXTURE_NO_REDUCE).cast::<bool>()) {
-            {
-                let place = tex.add(TEXTURE_WIDTH);
-                *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_div(
-                    ffi::graphics_config_texture_reduction_factor(
-                        ffi::graphics_instance().add(GRAPHICS_CONFIG),
-                    ),
-                );
+        if !*tex.add(TEXTURE_NO_REDUCE).cast::<bool>() {
+            let drop =
+                ffi::graphics_config_texture_reduce(ffi::graphics_instance().add(GRAPHICS_CONFIG));
+            let width = tex.add(TEXTURE_WIDTH).cast::<i32>();
+            let height = tex.add(TEXTURE_HEIGHT).cast::<i32>();
+            let levels = if tex_compressed {
+                num_mips
+            } else {
+                mip_levels_2d(*width, *height) as u32
             };
-            {
-                let place = tex.add(TEXTURE_HEIGHT);
-                *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_div(
-                    ffi::graphics_config_texture_reduction_factor(
-                        ffi::graphics_instance().add(GRAPHICS_CONFIG),
-                    ),
-                );
-            };
+            *width = reduced_extent(*width, drop, levels);
+            *height = reduced_extent(*height, drop, levels);
         }
-        // the reduced-size paths used to ask for more than the smaller size has)
         let anisotropy: f32 =
             ffi::graphics_config_anisotropy(ffi::graphics_instance().add(GRAPHICS_CONFIG));
         if (tex_compressed as i32) == (false as i32) {
@@ -2693,114 +2703,35 @@ pub(crate) unsafe extern "C" fn textures_texture_to_vram(this: Ptr, which: u32) 
                         *tex.add(TEXTURE_HEIGHT).cast::<i32>(),
                         *tex.add(TEXTURE_NUM_SLICES).cast::<u32>() as i32,
                     );
-                    {
-                        let mut slice_2: u32 = 0i32 as u32;
-                        while slice_2 < *tex.add(TEXTURE_NUM_SLICES).cast::<u32>() {
-                            {
-                                let tex_data_5: Ptr =
-                                    *((view::elements::<96>(tex.add(TEXTURE_SUB_TEXTURES))
-                                        .get(slice_2 as u64))
-                                    .add(SUB_TEXTURE_TEXTURE_DATA))
-                                    .cast::<Ptr>();
-                                let mut width_4: i32 =
-                                    ffi::texture_data_get_width(tex_data_5) as i32;
-                                let mut height_4: i32 =
-                                    ffi::texture_data_get_height(tex_data_5) as i32;
-                                if !ffi::texture_data_is_compressed(tex_data_5) {
-                                    {
-                                        crate::logging::Line::new(
-                                            FATAL,
-                                            b"__",
-                                            b"textures.cpp",
-                                            1397,
-                                        )
-                                        .bytes(b"Failed assert \x22tex_data->IsCompressed()\x22")
-                                        .newline();
-                                    }
-                                }
-                                if !(num_mips <= ffi::texture_data_get_mip_levels(tex_data_5)) {
-                                    {
-                                        crate::logging::Line::new(FATAL, b"__", b"textures.cpp", 1398)
-                                            .bytes(b"Failed assert \x22num_mips <= tex_data->GetMipLevels()\x22")
-                                            .newline();
-                                    }
-                                }
-                                // in case the slice is larger than others find the starting level
-                                let mut start_mip_2: u32 = 0u32;
-                                {
-                                    start_mip_2 = 0i32 as u32;
-                                    'cycle_14: while start_mip_2
-                                        < ffi::texture_data_get_mip_levels(tex_data_5)
-                                    {
-                                        {
-                                            if (width_4 == *tex.add(TEXTURE_WIDTH).cast::<i32>())
-                                                && (height_4
-                                                    == *tex.add(TEXTURE_HEIGHT).cast::<i32>())
-                                            {
-                                                break 'cycle_14;
-                                            }
-                                            {
-                                                width_4 = crate::math::scalar::maximum::<i32>(
-                                                    1i32,
-                                                    width_4.wrapping_add(1i32).wrapping_div(2i32),
-                                                );
-                                            }
-                                            {
-                                                height_4 = crate::math::scalar::maximum::<i32>(
-                                                    1i32,
-                                                    height_4.wrapping_add(1i32).wrapping_div(2i32),
-                                                );
-                                            }
-                                        }
-                                        start_mip_2 = start_mip_2.wrapping_add(1u32);
-                                    }
-                                }
-                                {
-                                    let mut i_7: u32 = start_mip_2;
-                                    while (i_7 < ffi::texture_data_get_mip_levels(tex_data_5))
-                                        && ((i_7.wrapping_sub(start_mip_2) as i32) < levels_4)
-                                    {
-                                        {
-                                            resources::compressed_texture_sub_image3_d(
-                                                id_3,
-                                                i_7.wrapping_sub(start_mip_2) as i32,
-                                                0i32,
-                                                0i32,
-                                                slice_2 as i32,
-                                                width_4,
-                                                height_4,
-                                                1i32,
-                                                *internal_format.cast::<u32>(),
-                                                ffi::texture_data_get_mip_data_size(
-                                                    tex_data_5,
-                                                    0i32 as u32,
-                                                    i_7,
-                                                )
-                                                    as i32,
-                                                ffi::texture_data_get_mip_data(
-                                                    tex_data_5,
-                                                    0i32 as u32,
-                                                    i_7,
-                                                ),
-                                            );
-                                            {
-                                                width_4 = crate::math::scalar::maximum::<i32>(
-                                                    1i32,
-                                                    width_4.wrapping_add(1i32).wrapping_div(2i32),
-                                                );
-                                            }
-                                            {
-                                                height_4 = crate::math::scalar::maximum::<i32>(
-                                                    1i32,
-                                                    height_4.wrapping_add(1i32).wrapping_div(2i32),
-                                                );
-                                            }
-                                        }
-                                        i_7 = i_7.wrapping_add(1u32);
-                                    }
-                                }
-                            }
-                            slice_2 = slice_2.wrapping_add(1u32);
+                    // The slices can have different base resolutions. Use
+                    // encoded dimensions (also for non-power-of-two maps).
+                    let width = *tex.add(TEXTURE_WIDTH).cast::<i32>();
+                    let height = *tex.add(TEXTURE_HEIGHT).cast::<i32>();
+                    for slice in 0..*tex.add(TEXTURE_NUM_SLICES).cast::<u32>() {
+                        let sub = view::elements::<96>(tex.add(TEXTURE_SUB_TEXTURES))
+                            .get(u64::from(slice));
+                        let data = *sub.add(SUB_TEXTURE_TEXTURE_DATA).cast::<Ptr>();
+                        let count = ffi::texture_data_get_mip_levels(data);
+                        let Some(first) = (0..count).find(|&mip| {
+                            ffi::texture_data_get_mip_width(data, mip) as i32 == width
+                                && ffi::texture_data_get_mip_height(data, mip) as i32 == height
+                        }) else {
+                            continue;
+                        };
+                        for mip in first..count.min(first + levels_4 as u32) {
+                            resources::compressed_texture_sub_image3_d(
+                                id_3,
+                                (mip - first) as i32,
+                                0,
+                                0,
+                                slice as i32,
+                                ffi::texture_data_get_mip_width(data, mip) as i32,
+                                ffi::texture_data_get_mip_height(data, mip) as i32,
+                                1,
+                                *internal_format.cast::<u32>(),
+                                ffi::texture_data_get_mip_data_size(data, 0, mip) as i32,
+                                ffi::texture_data_get_mip_data(data, 0, mip),
+                            );
                         }
                     }
                 }

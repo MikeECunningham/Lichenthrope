@@ -79,13 +79,15 @@ pub(crate) unsafe extern "C" fn material_load(this: Ptr, path: Ptr, _load_flags:
         });
         {
             let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::load_xml_retryable(
+            if !ffi::load_xml_retryable(
                 doc,
                 path,
                 tmp_3.create(|dst| {
                     ffi::init_basic_string(dst, c_text(c"Material"));
                 }),
-            );
+            ) {
+                return 2; // kLoadErrorMissingFile
+            }
         }
         let h_doc_storage = std::pin::pin!(Storage::<8>::new(None));
         let h_doc = h_doc_storage.create(|dst| {
@@ -95,10 +97,14 @@ pub(crate) unsafe extern "C" fn material_load(this: Ptr, path: Ptr, _load_flags:
         let h_root = h_root_storage.create(|dst| {
             ffi::ti_xml_handle_first_child_element(dst, h_doc);
         });
-        let mut events: Ptr = ffi::ti_xml_node_to_element(ffi::ti_xml_node_first_child(
-            ffi::ti_xml_handle_to_element(h_root),
-            c_text(c"events"),
-        ));
+        let root = ffi::ti_xml_handle_to_element(h_root);
+        if root.is_null() {
+            return 6; // kLoadErrorCouldNotOpenXML
+        }
+        let mut events = ffi::ti_xml_node_first_child(root, c_text(c"events"));
+        if !events.is_null() {
+            events = ffi::ti_xml_node_to_element(events);
+        }
         while !events.is_null() {
             let mod_cstr: Ptr = ffi::ti_xml_element_attribute(events, c_text(c"mod"));
             let mod_value_storage =

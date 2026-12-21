@@ -258,32 +258,51 @@ pub(crate) unsafe extern "C" fn object_file_load(
                 );
             }))
         };
-        while !detail_map_element.is_null() {
-            {
-                let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::vector_push_back(
-                    this.add(OBJECT_FILE_M_DETAIL_COLOR_MAPS),
-                    tmp_7.create(|dst| {
-                        ffi::init_basic_string(
-                            dst,
-                            ffi::ti_xml_element_attribute(detail_map_element, c_text(c"colorpath")),
-                        );
-                    }),
-                );
+        // All four channels share one weight map. Check the optional legacy
+        // layers before committing any slices. The base maps and collision
+        // material still describe a complete object if a pack is absent.
+        let shader = this.add(OBJECT_FILE_SHADER_NAME);
+        let legacy = matches!(
+            crate::text::bytes(shader),
+            b"detailmap4" | b"detailmap4tangent"
+        );
+        let mut layers = [None; 4];
+        'collect: for slot in &mut layers {
+            if detail_map_element.is_null() {
+                break;
             }
-            {
-                let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let color = ffi::ti_xml_element_attribute(detail_map_element, c_text(c"colorpath"));
+            let normal = ffi::ti_xml_element_attribute(detail_map_element, c_text(c"normalpath"));
+            for path in [color, normal] {
+                let image = (!path.is_null()).then(|| std::ffi::CStr::from_ptr(path.cast()));
+                if legacy && !image.is_some_and(crate::internal::filesystem::image_available) {
+                    eprintln!(
+                        "Missing detail texture {} in {}. Using base maps.",
+                        image.unwrap_or(c"(unspecified)").to_string_lossy(),
+                        String::from_utf8_lossy(crate::text::bytes(rel_path)),
+                    );
+                    ffi::basic_string_assign(shader, c_text(c"envobject #TANGENT"));
+                    layers.fill(None);
+                    break 'collect;
+                }
+                if image.is_none() {
+                    this.add(OBJECT_FILE_SUB_ERROR).cast::<i32>().write(5);
+                    return 10;
+                }
+            }
+            *slot = Some((detail_map_element, color, normal));
+            detail_map_element =
+                crate::xml::nodes::sibling(detail_map_element, c_text(c"DetailMap"));
+        }
+        for (detail_map_element, color, normal) in layers.into_iter().flatten() {
+            for (offset, source) in [
+                (OBJECT_FILE_M_DETAIL_COLOR_MAPS, color),
+                (OBJECT_FILE_M_DETAIL_NORMAL_MAPS, normal),
+            ] {
+                let text = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::vector_push_back(
-                    this.add(OBJECT_FILE_M_DETAIL_NORMAL_MAPS),
-                    tmp_8.create(|dst| {
-                        ffi::init_basic_string(
-                            dst,
-                            ffi::ti_xml_element_attribute(
-                                detail_map_element,
-                                c_text(c"normalpath"),
-                            ),
-                        );
-                    }),
+                    this.add(offset),
+                    text.create(|dst| ffi::init_basic_string(dst, source)),
                 );
             }
             let material: Ptr =
@@ -321,7 +340,6 @@ pub(crate) unsafe extern "C" fn object_file_load(
                     );
                 }
             }
-            detail_map_element = ffi::ti_xml_node_next_sibling_element(detail_map_element);
         }
         let mut detail_object_element: Ptr = {
             let tmp_12 = std::pin::pin!(Storage::<8>::new(None));
@@ -641,6 +659,7 @@ pub(crate) unsafe extern "C" fn object_file_get_load_error_string(this: Ptr) -> 
                 2i32 => c_text(c"Color map not found. Aborting object load."),
                 3i32 => c_text(c"Normal map not found. Aborting object load."),
                 4i32 => c_text(c"Shader name not found. Aborting object load."),
+                5 => c_text(c"Detail map missing a color or normal image."),
                 _ => c_text(c"Undefined error"),
             }
         }

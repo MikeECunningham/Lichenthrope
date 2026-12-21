@@ -15,6 +15,7 @@ use std::{cell::RefCell, ffi::CStr};
 const UNLOADED: u32 = 0;
 const LOADING: u32 = 1;
 const LOADED: u32 = ASSET_LOADING_LOADED;
+pub(super) const FAILED: u32 = 3;
 
 struct Factory {
     construct: unsafe fn(Ptr, u32) -> Ptr,
@@ -216,6 +217,9 @@ unsafe fn obtain(manager: Ptr, input: Ptr, flags: u32, hold: u32, factory: &Fact
         if (*row).state == LOADED {
             return asset;
         }
+        if (*row).state == FAILED {
+            return NULL;
+        }
         let id = (*row).id;
         let Some(_request) = Request::enter(manager, id) else {
             eprintln!("Circular asset load at {name:?}");
@@ -234,14 +238,15 @@ unsafe fn obtain(manager: Ptr, input: Ptr, flags: u32, hold: u32, factory: &Fact
             match (*entry).state {
                 LOADING => asset_manager_update(manager),
                 LOADED => return (*entry).asset,
+                FAILED => return NULL,
                 UNLOADED => {
                     (*entry).state = LOADING;
                     let success = load_steps(asset, path, flags);
                     if let Some(entry) = locate() {
                         (*entry).modified = modified(c_path);
-                        // Like the original, the attempted asset stays in cache.
-                        // Continue after a load error yields an empty reference.
-                        (*entry).state = LOADED;
+                        // A second reference to a missing dependency must not
+                        // expose a half-initialized asset after Continue.
+                        (*entry).state = if success { LOADED } else { FAILED };
                         if success {
                             return asset;
                         }

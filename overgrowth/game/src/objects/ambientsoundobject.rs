@@ -49,6 +49,9 @@ const K_TRANSLATE: u32 = 1u32;
 // AmbientSoundObject::Initialize
 pub(crate) unsafe extern "C" fn ambient_sound_object_initialize(this: Ptr) -> bool {
     unsafe {
+        if !ffi::asset_ref_valid(this.add(AMBIENT_SOUND_OBJECT_AS_REF)) {
+            return false;
+        }
         if (ffi::ambient_sound_get_sound_type(ffi::asset_ref_get(
             this.add(AMBIENT_SOUND_OBJECT_AS_REF),
         )) as i32)
@@ -158,6 +161,11 @@ pub(crate) unsafe extern "C" fn ambient_sound_object_set_from_desc(this: Ptr, de
                                                         );
                                                     }),
                                                 );
+                                            }
+                                            if !ffi::asset_ref_valid(
+                                                this.add(AMBIENT_SOUND_OBJECT_AS_REF),
+                                            ) {
+                                                return false;
                                             }
                                             if (ffi::ambient_sound_get_sound_type(
                                                 ffi::asset_ref_get(

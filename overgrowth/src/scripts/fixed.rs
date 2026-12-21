@@ -27,8 +27,73 @@ const RESET: &[u8] = br"void PreDrawCameraNoCull(float curr_game_time) {
 
     if(this_mo.controlled) {";
 
-fn inherited_reset(text: &[u8]) -> bool {
-    find(text, RESET).is_some() && find(text, b"LichFlushDiscontinuity").is_none()
+// Accept either brace style and literal diagnostics in older copies of
+// this callback. Match every statement before editing either boundary.
+// Custom calls, logging expressions or draw-time data must stay in place.
+fn bind_reset(text: &mut Vec<u8>) -> bool {
+    const DRAW: &[u8] = b"void PreDrawCameraNoCull(float curr_game_time)";
+    let Some(start) = find(text, DRAW) else {
+        return false;
+    };
+    if find(text, b"LichFlushDiscontinuity").is_some()
+        || find(&text[start + DRAW.len()..], DRAW).is_some()
+        || !text[..start]
+            .rsplit(|&b| b == b'\n')
+            .next()
+            .unwrap_or_default()
+            .trim_ascii()
+            .is_empty()
+    {
+        return false;
+    }
+    let mut actual = &text[start..];
+    let mut split = 0;
+    for expected in RESET
+        .split(|&b| b == b'\n')
+        .map(<[u8]>::trim_ascii)
+        .filter(|s| !s.is_empty())
+    {
+        split = text.len() - actual.len();
+        actual = actual.trim_ascii_start();
+        if !expected.starts_with(b"if(this_mo.controlled) ") {
+            while let Some(log) = actual.strip_prefix(b"Log(info, \"") {
+                let Some(end) = log.iter().position(|&b| b == b'"') else {
+                    return false;
+                };
+                if log[..end]
+                    .iter()
+                    .any(|&b| matches!(b, b'\\' | b'\r' | b'\n'))
+                {
+                    return false;
+                }
+                let Some(after) = log[end + 1..].strip_prefix(b");") else {
+                    return false;
+                };
+                actual = after.trim_ascii_start();
+            }
+        }
+        let brace = expected.strip_suffix(b" {");
+        let Some(rest) = actual.strip_prefix(brace.unwrap_or(expected)) else {
+            return false;
+        };
+        actual = if brace.is_some() {
+            let Some(rest) = rest.trim_ascii_start().strip_prefix(b"{") else {
+                return false;
+            };
+            rest
+        } else {
+            rest
+        };
+    }
+    // The last line checked is the start of the camera effects. Leave it
+    // and all subsequent author code inside the original camera callback.
+    let resume = b"\n}\n\nvoid PreDrawCameraNoCull(float curr_game_time) {";
+    text.splice(split..split, resume.iter().copied());
+    text.splice(
+        start..start + DRAW.len(),
+        b"void LichFlushDiscontinuity()".iter().copied(),
+    );
+    true
 }
 
 // Only move the campaign outcome block when it is still the authored
@@ -161,21 +226,8 @@ fn bind_lf(path: &Path, text: &mut Vec<u8>, core: bool, mut log: impl FnMut(&[u8
     // PreDrawCameraNoCull used to run an extra full character update after
     // resets and teleports. The camera may be drawn once per local player
     // or skipped completely. Run this block on the tick that queues it.
-    if path.ends_with("Data/Scripts/aschar.as") && (core || inherited_reset(text)) {
-        let discontinuities = Group {
-            name: b"aschar.as",
-            label: "fixed-step character reset",
-            rules: &[
-
-            (b"void PreDrawCameraNoCull(float curr_game_time) {\n    if(queue_fix_discontinuity) {",
-             b"void LichFlushDiscontinuity() {\n    if(queue_fix_discontinuity) {"),
-            (b"        queue_fix_discontinuity = false;\n    }\n\n    if(this_mo.controlled) {",
-             b"        queue_fix_discontinuity = false;\n    }\n}\n\nvoid PreDrawCameraNoCull(float curr_game_time) {\n    if(this_mo.controlled) {"),
-            ],
-        };
-        if discontinuities.bind(text) {
-            log(b"Rust fixed-step actor resets bound");
-        }
+    if path.ends_with("Data/Scripts/aschar.as") && bind_reset(text) {
+        log(b"Rust fixed-step actor resets bound");
     }
     // A transition that releases a dialogue cannot wait for DrawGUI.
     // Advance its queue once at the end of the first eligible script tick.
@@ -236,6 +288,45 @@ mod tests {
             v
         };
         assert_eq!(patched(&windows(&bytes)), windows(&fixed));
+    }
+
+    #[test]
+    fn inert_reset_diagnostics_do_not_make_simulation_depend_on_drawing() {
+        let sample = std::str::from_utf8(RESET).unwrap();
+        let with_log =
+            |body: &str| sample.replace("Update(1);", &format!("Update(1);\n        {body}"));
+        let literal = with_log(r#"Log(info, "resetting");"#);
+        let fixed = patched(literal.as_bytes());
+        assert!(find(&fixed, b"void LichFlushDiscontinuity()").is_some());
+        assert!(find(&fixed, br#"Log(info, "resetting");"#).is_some());
+        for expression in [
+            r#"Log(info, "clock " + curr_game_time);"#,
+            r#"Log(info, ""); Custom(); Log(info, "");"#,
+        ] {
+            let custom = with_log(expression);
+            assert_eq!(patched(custom.as_bytes()), custom.as_bytes());
+        }
+    }
+
+    #[test]
+    fn resets_allow_braces_on_separate_lines_without_moving_camera_code() {
+        let inherited = std::str::from_utf8(RESET)
+            .unwrap()
+            .replace(" {", " \r\n\t{")
+            .replace("Update(1);", "Update(1);\n\tLog(info, \"reset\");");
+        let camera = "\n    ModTint(curr_game_time);\n}\n}";
+        let source = format!("{inherited}{camera}");
+        let fixed = patched(source.as_bytes());
+        let fixed = std::str::from_utf8(&fixed).unwrap();
+        let (reset, render) = fixed.split_once("void PreDrawCameraNoCull").unwrap();
+        assert!(reset.starts_with("void LichFlushDiscontinuity()"));
+        assert!(reset.contains("Update(1);"));
+        assert!(!render.contains("Update(1);"));
+        assert!(render.ends_with(camera));
+        let changed = source.replace("Update(1);", "Update(1);\nUseTime(curr_game_time);");
+        assert_eq!(patched(changed.as_bytes()), changed.as_bytes());
+        let duplicate = format!("{source}{}", std::str::from_utf8(RESET).unwrap());
+        assert_eq!(patched(duplicate.as_bytes()), duplicate.as_bytes());
     }
 
     #[test]

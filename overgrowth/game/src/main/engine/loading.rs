@@ -53,7 +53,7 @@ fn scoped<T: Send>(load: impl FnOnce() -> T + Send, mut screen: impl FnMut()) ->
 /// # Safety
 /// Called on the main thread for an exclusively loading engine. The path
 /// is valid at entry. The engine must stay live until all work has joined.
-pub(super) unsafe fn drive(engine: Ptr, path: Ptr) {
+pub(super) unsafe fn drive(engine: Ptr, path: Ptr) -> bool {
     unsafe {
         let request = Load {
             engine,
@@ -71,6 +71,7 @@ pub(super) unsafe fn drive(engine: Ptr, path: Ptr) {
         *engine.add(ENGINE_FINISHED_LOADING_TIME).cast::<f32>() = done.at;
         *engine.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>() = done.ready;
         *engine.add(ENGINE_LOADING_IN_PROGRESS).cast::<bool>() = false;
+        done.ready
     }
 }
 

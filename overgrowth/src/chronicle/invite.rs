@@ -109,6 +109,7 @@ impl Invite {
                 room,
             )),
             environment: None,
+            level_history: Default::default(),
             witness: tape::WITNESS,
             no_dialogues: self.no_dialogues,
         };

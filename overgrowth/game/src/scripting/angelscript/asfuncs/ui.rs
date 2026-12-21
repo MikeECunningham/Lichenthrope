@@ -323,7 +323,7 @@ pub(super) extern "C" fn as_im_gui_is_pos_hovering_any_window(_pos: Ptr) -> bool
 
 // AS_ImGui_GetTime
 pub(super) extern "C" fn as_im_gui_get_time() -> f32 {
-    ffi::im_gui_get_time() as f32
+    crate::timeline::watch::seconds().unwrap_or_else(|| ffi::im_gui_get_time() as f32)
 }
 
 // AS_ImGui_GetStyleColorName

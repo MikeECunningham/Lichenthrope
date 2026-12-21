@@ -20,7 +20,12 @@ pub(super) fn load(
     core: bool,
     mut log: impl FnMut(&[u8]),
 ) -> std::io::Result<Vec<u8>> {
-    let raw = read(path)?;
+    // Strip only a leading UTF-8 signature. A nested include must not
+    // insert an editor's byte order mark into the middle of a module.
+    let mut raw = read(path)?;
+    if raw.starts_with(b"\xEF\xBB\xBF") {
+        raw.drain(..3);
+    }
     Ok(match PROCESSOR.get() {
         Some(adapt) => adapt(path, core, raw, &mut log),
         None => raw,
@@ -190,6 +195,18 @@ mod tests {
     use super::*;
     use crate::internal::name_hash::djb2;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn only_strip_a_utf8_signature_at_the_start_of_each_source() {
+        let path = std::env::temp_dir().join(format!("lich-bom-{}.as", std::process::id()));
+        let body = b"#include \"a.as\"\n// \xef\xbb\xbf inside the script\n";
+        let bytes = [b"\xef\xbb\xbf".as_slice(), body].concat();
+        std::fs::write(&path, bytes).unwrap();
+        let raw = load(&path, false, |_| {}).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(raw, body);
+    }
+
     #[test]
     fn nested_includes_correct_source_lines_and_suppress_repeats() {
         let mut seen = BTreeSet::new();

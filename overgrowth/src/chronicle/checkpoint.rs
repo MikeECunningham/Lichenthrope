@@ -503,6 +503,20 @@ extern "C" fn lich_chapter_begin(path: &crate::host_abi::Text, level: &crate::ho
     super::ENTRY_PENDING.set(true);
     super::with(|s| {
         let index = &mut s.checkpoints;
+        let first = if index.returning {
+            index.pending.as_ref().is_some_and(|e| e.chapter == 0)
+        } else {
+            s.frame == 0
+        };
+        let empty = lichenthrope_game::timeline::persistence::History::default();
+        let recorded = if first && s.reader.is_some() {
+            Some(&s.header.level_history)
+        } else if first && s.link.is_some() {
+            Some(&empty)
+        } else {
+            None
+        };
+        lichenthrope_game::timeline::persistence::begin_level(recorded);
         if index.returning {
             let entry = index.pending.as_ref().expect("return destination");
             let visit = &index.visited[&entry.chapter];
@@ -647,6 +661,15 @@ extern "C" fn lich_checkpoint(scene: Handle) {
                 && let Some(Ok(offset)) = s.reader.as_mut().map(|r| r.offset())
             {
                 index.remember(s.frame, offset, &s.current, &origin);
+            }
+            // Prime a second tick only if first-tick spawns are still
+            // waiting for a player script. This tick is verified normally.
+            if s.frame == index.chapter + 1
+                && entry.tick > s.frame + 1
+                && unsafe { scene::awaiting_control(scene) }.unwrap_or(false)
+            {
+                index.pending = Some(entry);
+                return;
             }
             if let Err(e) = entry.state.restore(scene) {
                 eprintln!("Skipping incompatible checkpoint: {e}");

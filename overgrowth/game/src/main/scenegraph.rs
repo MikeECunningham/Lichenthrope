@@ -881,51 +881,34 @@ pub(crate) unsafe extern "C" fn scene_graph_assign_id(this: Ptr, obj: Ptr) {
                 ffi::object_set_id(obj, id);
             }
         }
-        let mut temp_id: i32 = ffi::object_get_id(obj);
-        let mut say_new_id: bool = false;
-        // The id 0 is reserved for the terrain.
-        if (temp_id == 0i32) && ((ffi::object_get_type(obj) as i32) != (TERRAIN_TYPE as i32)) {
-            temp_id = 1i32.wrapping_neg();
-        }
-        if temp_id != 1i32.wrapping_neg() {
-            let obj_with_id: Ptr =
-                get_id_to_object_map_value(this.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), temp_id);
-            if (temp_id < 0i32) || ((obj_with_id != obj) && (obj_with_id != NULL)) {
-                if temp_id != 1i32.wrapping_neg() {
-                    {
-                        crate::logging::Line::new(INFO, b"__", b"scene.cpp", 272)
-                            .bytes(b"Object has a taken id: ")
-                            .detail(crate::main::scenegraph::log_object, obj)
-                            .bytes(b" giving it a new id")
-                            .newline();
-                    }
-                    {
-                        crate::logging::Line::new(INFO, b"__", b"scene.cpp", 273)
-                            .bytes(b"It collided with: ")
-                            .detail(crate::main::scenegraph::log_object, obj_with_id)
-                            .newline();
-                    }
-                    say_new_id = true;
-                }
-                temp_id = 1i32.wrapping_neg();
-            }
-        }
-        let mut id: i32 = 0i32;
-        if temp_id != 1i32.wrapping_neg() {
-            id = temp_id;
+        let entries = this.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP);
+        let requested = ffi::object_get_id(obj);
+        // Prefabs can bypass level XML repair. Allocate a new ID for a
+        // negative local reference. High effect IDs have their own table.
+        let valid = requested > 0 || (requested == 0 && kind == TERRAIN_TYPE);
+        let occupied = if valid {
+            get_id_to_object_map_value(entries, requested)
         } else {
-            id = ffi::scene_graph_get_and_reserve_id(this);
-            if say_new_id {
-                {
-                    crate::logging::Line::new(INFO, b"__", b"scene.cpp", 286)
-                        .bytes(b"Gave object id ")
-                        .number((id) as i32)
-                        .newline();
-                }
+            NULL
+        };
+        let id = if valid && (occupied.is_null() || occupied == obj) {
+            requested
+        } else {
+            let id = ffi::scene_graph_get_and_reserve_id(this);
+            if !occupied.is_null() {
+                crate::logging::Line::new(INFO, b"__", b"scene.cpp", 272)
+                    .bytes(b"Assigning ID ")
+                    .number(id)
+                    .bytes(b" to ")
+                    .detail(log_object, obj)
+                    .bytes(b" after a collision with ")
+                    .detail(log_object, occupied)
+                    .newline();
             }
             ffi::object_set_id(obj, id);
-        }
-        ffi::set_id_to_object_map_value(this.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), id, obj);
+            id
+        };
+        ffi::set_id_to_object_map_value(entries, id, obj);
         static TRACE_FROM: std::sync::OnceLock<Option<i32>> = std::sync::OnceLock::new();
         if TRACE_FROM
             .get_or_init(|| std::env::var("LICH_TRACE_ALLOCATION").ok()?.parse().ok())
@@ -5056,7 +5039,23 @@ pub unsafe fn scene_update_order(
             }
             let mut ordered = Vec::with_capacity(ids.len());
             for &id in ids {
-                let object = get_id_to_object_map_value(objects, id);
+                // The editor camera added by the level loader has no map ID.
+                // Some level scripts enable its Update callback. Reuse only
+                // that live camera and keep its position in the tick order.
+                let object = if id == -1 {
+                    const CAMERA_TYPE: u32 = 2;
+                    let mut cameras = existing.iter().copied().filter(|&object| {
+                        ffi::object_get_id(object) == -1
+                            && crate::dispatch::object::get_type(object) == CAMERA_TYPE
+                    });
+                    let camera = cameras.next().ok_or("missing scene update camera")?;
+                    if cameras.next().is_some() {
+                        return Err("ambiguous scene update camera");
+                    }
+                    camera
+                } else {
+                    get_id_to_object_map_value(objects, id)
+                };
                 if object.is_null() || ffi::object_get_id(object) != id {
                     return Err("stale scene update object");
                 }

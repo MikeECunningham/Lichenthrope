@@ -219,6 +219,11 @@ pub(super) unsafe fn refresh(
             if (*row).kind != kind {
                 continue;
             }
+            if (*row).state == super::sync::FAILED {
+                // A new request can retry after a mod or file reload.
+                (*row).state = 0;
+                continue;
+            }
             let asset = (*row).asset;
             if !asset.is_null()
                 && let Some(stamp) = timestamp(asset)

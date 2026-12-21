@@ -213,6 +213,35 @@ pub fn campaign_archive(bytes: &[u8], id: &str) -> bool {
     });
     version == Ok(VERSION) && file.0.is_empty()
 }
+
+/// A timeline may carry exactly one record from GetSavedLevel(name).
+/// Empty campaign alone is insufficient. Global preferences use it too.
+/// Check the name a second time against the mounted scene, before Init.
+pub fn level_archive(bytes: &[u8], name: Option<&str>) -> bool {
+    if bytes.is_empty() {
+        return true;
+    }
+    if bytes.len() > 128 * 1024 {
+        return false;
+    }
+    let mut file = Reader(bytes);
+    let mut seen = false;
+    let version = file.visit(|level| {
+        let [campaign, category, key] = level.key;
+        if seen
+            || !campaign.is_empty()
+            || !category.is_empty()
+            || key.is_empty()
+            || key.contains(&0)
+            || name.is_some_and(|n| n.as_bytes() != key)
+        {
+            return Err(Error::Output);
+        }
+        seen = true;
+        Ok(())
+    });
+    seen && version == Ok(VERSION) && file.0.is_empty()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +272,36 @@ mod tests {
         writer.header(count)?;
         writer.0.extend(payload.0);
         Ok(writer.0)
+    }
+
+    #[test]
+    fn standalone_history_is_limited_to_the_loaded_level() {
+        let mut file = Writer::default();
+        file.header(1).unwrap();
+        let record = Level {
+            key: [b"", b"", b"high tower"],
+            digest: [0; 16],
+            strings: vec![Entry {
+                key: b"visited",
+                value: b"yes",
+            }],
+            arrays: Vec::new(),
+            integers: Vec::new(),
+        };
+        file.level(&record, true).unwrap();
+        assert!(level_archive(&[], Some("high tower")));
+        assert!(level_archive(&file.0, None));
+        assert!(level_archive(&file.0, Some("high tower")));
+        assert!(!level_archive(&file.0, Some("other")));
+        assert!(!level_archive(CAMPAIGN, None));
+        assert!(!level_archive(&file.0[..file.0.len() - 1], None));
+        let mut double = Writer::default();
+        double.header(2).unwrap();
+        double.level(&record, true).unwrap();
+        double.level(&record, true).unwrap();
+        assert!(!level_archive(&double.0, None));
+        file.0.push(0);
+        assert!(!level_archive(&file.0, None));
     }
 
     #[test]

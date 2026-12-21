@@ -18,6 +18,8 @@ use std::{
 };
 #[path = "document/file.rs"]
 mod file;
+#[path = "document/level_ids.rs"]
+pub(crate) mod level_ids;
 #[path = "document/parse.rs"]
 pub(crate) mod parse;
 #[path = "document/types.rs"]

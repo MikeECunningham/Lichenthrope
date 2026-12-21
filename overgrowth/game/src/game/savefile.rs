@@ -172,6 +172,12 @@ unsafe fn import_level(levels: Ptr, input: &Level<'_>) {
         {
             set_text(saved.add(offset), field);
         }
+        import_values(saved, input);
+    }
+}
+
+unsafe fn import_values(saved: Ptr, input: &Level<'_>) {
+    unsafe {
         saved
             .add(SAVED_LEVEL_MD5)
             .cast::<[u8; 16]>()
@@ -323,6 +329,131 @@ pub(crate) unsafe fn campaign_records(this: Ptr, id: &str) -> Result<Vec<u8>, St
         encode_records(selected.into_iter())
             .map_err(|_| "Unable to capture story progress".to_string())
     }
+}
+
+// A replay or Command Link match entered from the menu has a private
+// backup. Discard unscoped per-map decisions in the temporary copy before
+// scripts run. Keep campaign records and the global preferences category.
+pub(crate) unsafe fn clear_local_level_data(file: Ptr) {
+    unsafe {
+        let records = view::elements::<256>(file.add(SAVE_FILE_LEVELS));
+        for i in 0..records.len() {
+            let record = records.get(i);
+            if text::bytes(record.add(SAVED_LEVEL_CAMPAIGN_ID)).is_empty()
+                && text::bytes(record.add(SAVED_LEVEL_SAVE_CATEGORY)).is_empty()
+            {
+                saved_level_clear_data(record);
+                record
+                    .add(SAVED_LEVEL_MD5)
+                    .cast::<[u8; 16]>()
+                    .write([0; 16]);
+            }
+        }
+    }
+}
+
+// Match the three fields used by GetSavedLevel, without creating a
+// record for every unrelated level that passes through the recorder.
+unsafe fn legacy_level(file: Ptr, name: &str) -> Option<Ptr> {
+    if name.is_empty() {
+        return None;
+    }
+    unsafe {
+        let records = view::elements::<256>(file.add(SAVE_FILE_LEVELS));
+        (0..records.len()).map(|i| records.get(i)).find(|&record| {
+            text::bytes(record.add(SAVED_LEVEL_CAMPAIGN_ID)).is_empty()
+                && text::bytes(record.add(SAVED_LEVEL_SAVE_CATEGORY)).is_empty()
+                && text::bytes(record.add(SAVED_LEVEL_SAVE_NAME)) == name.as_bytes()
+        })
+    }
+}
+
+// GetValue inserts a missing string into the map. An observation must have
+// the same empty default without modifying a player's live save.
+pub(crate) unsafe fn input_value(
+    file: Ptr,
+    record: &str,
+    key: &str,
+    remaining: usize,
+) -> Result<Vec<u8>, &'static str> {
+    let mut data = Ok(Vec::new());
+    unsafe {
+        if let Some(saved) = legacy_level(file, record) {
+            view::tree::visit(saved.add(SAVED_LEVEL_DATA), |p| {
+                if text::bytes(p.add(PAIR_FIRST)) == key.as_bytes() {
+                    let bytes = text::bytes(p.add(PAIR_SECOND));
+                    data = if bytes.len() <= remaining {
+                        Ok(bytes.to_vec())
+                    } else {
+                        Err("Declared level inputs exceed 64 KiB")
+                    };
+                }
+            });
+        }
+    }
+    data
+}
+
+pub(crate) unsafe fn restore_input(file: Ptr, record: &str, key: &str, value: &[u8]) {
+    unsafe {
+        if input_value(file, record, key, value.len()).as_deref() == Ok(value) {
+            return;
+        }
+        let saved = with_text(record.as_bytes(), |name| {
+            save_file_get_saved_level_deprecated(file, name)
+        });
+        with_text(key.as_bytes(), |key| {
+            set_text(ffi::map_at_2(saved.add(SAVED_LEVEL_DATA), key), value)
+        });
+    }
+}
+
+pub(crate) unsafe fn level_record(file: Ptr, name: &str) -> Result<Vec<u8>, &'static str> {
+    unsafe {
+        let Some(record) = legacy_level(file, name) else {
+            return Ok(Vec::new());
+        };
+        encode_records(std::iter::once(record))
+            .map_err(|_| "Cannot snapshot the current map's save record")
+    }
+}
+
+pub(crate) unsafe fn restore_level(
+    file: Ptr,
+    name: &str,
+    saved: &[u8],
+) -> Result<(), &'static str> {
+    if !codec::level_archive(saved, Some(name)) {
+        return Err("Recording contains a save for a different level");
+    }
+    unsafe {
+        let existing = legacy_level(file, name);
+        // Scripts can hold SavedLevel@ across ticks. Preserve its address
+        // when rewinding and never replace the whole profile.
+        if let Some(record) = existing {
+            if level_record(file, name)? == saved {
+                return Ok(());
+            }
+            saved_level_clear_data(record);
+            record
+                .add(SAVED_LEVEL_MD5)
+                .cast::<[u8; 16]>()
+                .write([0; 16]);
+        }
+        if !saved.is_empty() {
+            Reader(saved)
+                .visit(|entry| {
+                    if let Some(record) = existing {
+                        import_values(record, entry);
+                    } else {
+                        import_level(file.add(SAVE_FILE_LEVELS), entry);
+                    }
+                    Ok(())
+                })
+                .map_err(|_| "Cannot restore level progress")?;
+        }
+    }
+    Ok(())
 }
 
 // SaveFile::WriteToFile
@@ -551,9 +682,33 @@ pub(crate) unsafe extern "C" fn save_file_get_loaded_version(this: Ptr) -> u32 {
     unsafe { *this.add(SAVE_FILE_LOADED_VERSION).cast::<u16>() as u32 }
 }
 
+// Optional mod diagnostics. Read the names only, never the field contents.
+// A script may call several of these getters on every simulation step.
+#[inline]
+unsafe fn trace_read(level: Ptr, key: Ptr, kind: &'static str) {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("LICH_TRACE_SAVE_READS").is_some());
+    if *ENABLED {
+        unsafe {
+            if text::bytes(level.add(SAVED_LEVEL_CAMPAIGN_ID)).is_empty()
+                && text::bytes(level.add(SAVED_LEVEL_SAVE_CATEGORY)).is_empty()
+            {
+                crate::timeline::persistence::observe_read(
+                    text::bytes(level.add(SAVED_LEVEL_SAVE_NAME)),
+                    text::bytes(key),
+                    kind,
+                );
+            }
+        }
+    }
+}
+
 // SavedLevel::GetValue
 pub(crate) unsafe extern "C" fn saved_level_get_value(this: Ptr, key_value: Ptr) -> Ptr {
-    unsafe { ffi::map_at_2(this.add(SAVED_LEVEL_DATA), key_value) }
+    unsafe {
+        trace_read(this, key_value, "string");
+        ffi::map_at_2(this.add(SAVED_LEVEL_DATA), key_value)
+    }
 }
 
 // SavedLevel::SetValue
@@ -703,6 +858,7 @@ pub(crate) unsafe extern "C" fn saved_level_array_contains_value(
 // SavedLevel::GetArraySize
 pub(crate) unsafe extern "C" fn saved_level_get_array_size(this: Ptr, key_value: Ptr) -> u32 {
     unsafe {
+        trace_read(this, key_value, "array");
         let v: Ptr = ffi::map_at_3(this.add(SAVED_LEVEL_ARRAY_DATA), key_value);
         view::elements::<32>(v).len() as u32
     }
@@ -716,6 +872,7 @@ pub(crate) unsafe extern "C" fn saved_level_get_array_value(
     index: i32,
 ) -> Ptr {
     unsafe {
+        trace_read(this, key_value, "array");
         let v: Ptr = ffi::map_at_3(this.add(SAVED_LEVEL_ARRAY_DATA), key_value);
         if (index as u64) < view::elements::<32>(v).len() {
             ffi::init_basic_string_3(output, view::elements::<32>(v).get(index as u64));
@@ -734,6 +891,7 @@ pub(crate) unsafe extern "C" fn saved_level_get_array(
     key_value: Ptr,
 ) -> Ptr {
     unsafe {
+        trace_read(this, key_value, "array");
         ffi::init_vector_7(
             output,
             ffi::map_at_3(this.add(SAVED_LEVEL_ARRAY_DATA), key_value),
@@ -751,12 +909,16 @@ pub(crate) unsafe extern "C" fn saved_level_set_int32_value(this: Ptr, key_value
 
 // SavedLevel::GetInt32Value
 pub(crate) unsafe extern "C" fn saved_level_get_int32_value(this: Ptr, key_value: Ptr) -> i32 {
-    unsafe { *(ffi::map_at_4(this.add(SAVED_LEVEL_DATA_INT32), key_value)).cast::<u32>() as i32 }
+    unsafe {
+        trace_read(this, key_value, "int32");
+        *(ffi::map_at_4(this.add(SAVED_LEVEL_DATA_INT32), key_value)).cast::<u32>() as i32
+    }
 }
 
 // SavedLevel::HasInt32Value
 pub(crate) unsafe extern "C" fn saved_level_has_int32_value(this: Ptr, key_value: Ptr) -> bool {
     unsafe {
+        trace_read(this, key_value, "int32");
         {
             let tmp = std::pin::pin!(Storage::<8>::new(None));
             let tmp_2 = std::pin::pin!(Storage::<8>::new(None));

@@ -2,6 +2,7 @@
 //! never an address, a native EntityDescription blob, or executable script.
 //! File descriptors, nested groups and their authored children keep their IDs.
 //! Original level entities must still match the source map.
+mod patrol;
 mod tree;
 use super::*;
 use crate::objects::movementobject::equipment;
@@ -43,10 +44,17 @@ struct Source {
 
 impl Source {
     fn validate(&self) -> Result<(), &'static str> {
-        if !(self.path.starts_with("Data/Objects/") || self.path.starts_with("Data/Items/"))
+        // The script object factory accepts authored character and prefab
+        // descriptors too. Treat their child IDs like any other asset tree.
+        if !(self.path.starts_with("Data/Objects/")
+            || self.path.starts_with("Data/Items/")
+            || (matches!(self.factory, Factory::Script { .. })
+                && (self.path.starts_with("Data/Characters/")
+                    || self.path.starts_with("Data/Prefabs/"))))
             || !self.path.ends_with(".xml")
             || self.path.len() > 1024
-            || self.path.contains(['\\', ':', '\0'])
+            || self.path.contains(['\\', ':', '#', '?'])
+            || self.path.chars().any(char::is_control)
             || self.path.split('/').any(|c| matches!(c, "" | "." | ".."))
             || self
                 .placement
@@ -72,10 +80,60 @@ impl Source {
     }
 }
 
-type Registry = BTreeMap<(usize, i32), Source>;
-static SPAWNS: Mutex<Registry> = Mutex::new(BTreeMap::new());
+#[derive(Default)]
+struct Registry {
+    sources: BTreeMap<(usize, i32), Source>,
+    parents: BTreeMap<(usize, i32), i32>,
+}
+impl Registry {
+    fn insert(&mut self, key: (usize, i32), source: Source) {
+        let (graph, root) = key;
+        self.remove_root(key);
+        for id in source.ids(root).skip(1) {
+            self.parents.insert((graph, id), root);
+        }
+        self.sources.insert(key, source);
+    }
+
+    fn remove_root(&mut self, key: (usize, i32)) {
+        if let Some(source) = self.sources.remove(&key) {
+            for id in source.ids(key.1).skip(1) {
+                self.parents.remove(&(key.0, id));
+            }
+        }
+    }
+
+    fn forget(&mut self, graph: usize, id: i32) {
+        let key = (graph, id);
+        if let Some(root) = self.parents.remove(&key)
+            && let Some(source) = self.sources.get_mut(&(graph, root))
+        {
+            source.forget_child(id);
+        }
+        self.remove_root(key);
+    }
+}
+
+static SPAWNS: Mutex<Registry> = Mutex::new(Registry {
+    sources: BTreeMap::new(),
+    parents: BTreeMap::new(),
+});
 fn registry() -> std::sync::MutexGuard<'static, Registry> {
     SPAWNS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+// The asset loader tolerates repeated separators in a script's request.
+// Canonicalize the successful request only. A supplied checkpoint must
+// already be canonical and dot components are never resolved here.
+fn recorded_path(name: &str) -> String {
+    if name.starts_with("Data/") && name.contains("//") {
+        name.split('/')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("/")
+    } else {
+        name.to_owned()
+    }
 }
 
 pub(crate) unsafe fn note(
@@ -90,7 +148,9 @@ pub(crate) unsafe fn note(
     // shadow projectors here would retire a live projector when seeking to a
     // tick before its first draw, while the actor still references it.
     let id = unsafe { ffi::object_get_id(object) };
-    if id >= effects::FIRST || id <= 0 {
+    // A terrain-free map can legitimately assign slot zero to the first
+    // generated object. Restore still rejects any occupied authored ID.
+    if !(0..effects::FIRST).contains(&id) {
         return;
     }
     unsafe {
@@ -110,7 +170,7 @@ pub(crate) unsafe fn note(
         let source = Source {
             children,
             part,
-            path: name.to_owned(),
+            path: recorded_path(name),
             kind,
             factory,
             placement: (!initial.is_null()).then(|| initial.cast::<[u32; 3]>().read_unaligned()),
@@ -125,13 +185,52 @@ pub(crate) unsafe fn note(
         }
     }
 }
+// Only a clone of a known, file-backed template can be recreated. Objects
+// authored directly in the map remain part of the fixed roster.
+pub(crate) unsafe fn note_duplicate(graph: Ptr, original: Ptr, copy: Ptr) {
+    unsafe {
+        let old = ffi::object_get_id(original);
+        let id = ffi::object_get_id(copy);
+        if !(0..effects::FIRST).contains(&id) || old == id {
+            return;
+        }
+        let source = registry().sources.get(&(graph as usize, old)).cloned();
+        let Some(source) = source else { return };
+        let kind = source.kind;
+        if matches!(source.factory, Factory::Armor { .. })
+            || kind != ffi::object_get_type(copy)
+            || kind != ffi::object_get_type(original)
+        {
+            return;
+        }
+        let Some(before) = tree::describe(original, kind) else {
+            return;
+        };
+        let Some(after) = tree::describe(copy, kind) else {
+            return;
+        };
+        if let Some(duplicate) = source.duplicated(&before, &after)
+            && tree::intact(copy, id, &duplicate)
+        {
+            placements::link(graph, copy, true);
+            registry().insert((graph as usize, id), duplicate);
+        }
+    }
+}
+
 pub(super) fn forget(graph: Ptr, id: i32) {
     placements::forget(graph, id);
-    registry().remove(&(graph as usize, id));
+    registry().forget(graph as usize, id);
 }
 pub(super) fn clear(graph: Ptr) {
     placements::clear(graph);
-    registry().retain(|(scene, _), _| *scene != graph as usize);
+    let mut registry = registry();
+    registry
+        .sources
+        .retain(|(scene, _), _| *scene != graph as usize);
+    registry
+        .parents
+        .retain(|(scene, _), _| *scene != graph as usize);
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -143,6 +242,7 @@ pub struct Roster {
     items: Vec<i32>,
     gear: equipment::Gear,
     triggers: Vec<i32>,
+    patrol: patrol::Routes,
     #[serde(default)]
     team_changes: Option<crate::timeline::TeamChanges>,
     #[serde(default)]
@@ -161,7 +261,7 @@ fn plan<'a>(have: &'a Roster, want: &'a Roster) -> Result<Reconcile<'a>, &'stati
                 return Err("missing armor wearer");
             }
             for member in source.ids(id) {
-                if !(1..=1_048_576).contains(&member) || !ids.insert(member) {
+                if !(0..=1_048_576).contains(&member) || !ids.insert(member) {
                     return Err("invalid or duplicate dynamic object ID");
                 }
             }
@@ -191,10 +291,11 @@ fn plan<'a>(have: &'a Roster, want: &'a Roster) -> Result<Reconcile<'a>, &'stati
         }
     }
     // Validate the entire plan before changing a single object.
-    for (old, new) in [
-        (&have.actors, &want.actors),
-        (&have.items, &want.items),
-        (&have.triggers, &want.triggers),
+    for (kind, old, new) in [
+        ("character", &have.actors, &want.actors),
+        ("item", &have.items, &want.items),
+        ("trigger", &have.triggers, &want.triggers),
+        ("patrol point", &have.patrol.ids, &want.patrol.ids),
     ] {
         let fixed = |v: &[i32], r: &BTreeSet<i32>| {
             v.iter()
@@ -202,7 +303,10 @@ fn plan<'a>(have: &'a Roster, want: &'a Roster) -> Result<Reconcile<'a>, &'stati
                 .filter(|id| !r.contains(id))
                 .collect::<BTreeSet<_>>()
         };
-        if fixed(old, &before) != fixed(new, &after) {
+        let live = fixed(old, &before);
+        let recorded = fixed(new, &after);
+        if let Some(id) = live.symmetric_difference(&recorded).next() {
+            eprintln!("Untracked {kind} {id} changed between the loaded scene and checkpoint");
             return Err("authored roster changed");
         }
     }
@@ -217,6 +321,7 @@ impl Roster {
         unsafe {
             let scene = graph as usize;
             let sources = registry()
+                .sources
                 .range((scene, i32::MIN)..=(scene, i32::MAX))
                 .map(|(&(_, id), s)| (id, s.clone()))
                 .collect();
@@ -243,6 +348,7 @@ impl Roster {
                 gear,
                 sources,
                 costumes,
+                patrol: patrol::Routes::capture(graph),
                 mode_teams: crate::online::lobby::mode_teams(None),
                 actors: ids(SCENE_GRAPH_MOVEMENT_OBJECTS),
                 items: ids(SCENE_GRAPH_ITEM_OBJECTS),
@@ -270,6 +376,7 @@ impl Roster {
                 return Err("incompatible team choices");
             }
             equipment::validate(&self.gear, &self.actors, &self.items)?;
+            self.patrol.validate(&self.actors)?;
             let (retire, create) = plan(&have, self)?;
             let at = |id| get_id_to_object_map_value(graph.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), id);
             let freed = retire
@@ -281,12 +388,16 @@ impl Roster {
                 let src = &have.sources[&id];
                 if root.is_null()
                     || ffi::object_get_type(root) != src.kind
-                    || tree::describe(root, src.kind).as_ref() != Some(&src.children)
+                    || !tree::intact(root, id, src)
                 {
                     return Err("dynamic scene hierarchy was edited");
                 }
             }
-            for id in create.iter().flat_map(|&(id, s)| s.ids(id)) {
+            let reserved = create
+                .iter()
+                .flat_map(|&(id, s)| s.ids(id))
+                .collect::<BTreeSet<_>>();
+            for &id in &reserved {
                 if !at(id).is_null() && !freed.contains(&id) {
                     return Err("checkpoint ID is in use");
                 }
@@ -325,7 +436,11 @@ impl Roster {
                     path.create(|p| ffi::init_basic_string_2(p, name.as_ptr().cast_mut().cast()));
                 let mut pos = s.placement.map(|p| p.map(f32::from_bits));
                 let place = pos.as_mut().map_or(NULL, |p| p.as_mut_ptr().cast());
-                let binding = Some(Reservation { id, source: s });
+                let mut free =
+                    (1..=1_048_576).filter(|n| !reserved.contains(n) && at(*n).is_null());
+                let staged = s.stage(|| free.next())?;
+                let source = staged.as_ref().map_or(s, |(full, _)| full);
+                let binding = Some(Reservation { id, source });
                 let created = match s.factory {
                     Factory::Armor { .. } => unreachable!(),
                     Factory::Script { exclude } => {
@@ -340,11 +455,23 @@ impl Roster {
                 if created != id {
                     return Err("could not recreate scene object");
                 }
+                if let Some((full, removed)) = staged {
+                    if registry().sources.get(&(graph as usize, id)) != Some(&full) {
+                        return Err("restored group has different children");
+                    }
+                    for child in removed {
+                        if registry().parents.get(&(graph as usize, child)) != Some(&id) {
+                            return Err("restored group lost a child");
+                        }
+                        as_delete_object_id(child);
+                    }
+                }
             }
             for (offset, ids) in [
                 (SCENE_GRAPH_MOVEMENT_OBJECTS, &self.actors),
                 (SCENE_GRAPH_ITEM_OBJECTS, &self.items),
                 (SCENE_GRAPH_HOTSPOTS, &self.triggers),
+                (SCENE_GRAPH_PATH_POINTS, &self.patrol.ids),
             ] {
                 let v = view::elements::<8>(graph.add(offset));
                 if v.len() != ids.len() as u64 {
@@ -409,13 +536,17 @@ impl Roster {
                     return Err("could not restore fitted armor");
                 }
             }
-            if Self::capture(graph).sources != self.sources {
+            let rebuilt = Self::capture(graph);
+            if rebuilt.sources != self.sources || rebuilt.actors != self.actors {
                 return Err("scene construction changed object set");
             }
+            self.patrol.check_targets(&rebuilt.patrol, &self.actors)?;
+            drop(rebuilt);
             // Attachment callbacks can update scripts and the animation
             // reader. Run them before restoring the fields of either.
             equipment::restore(&self.gear, &self.actors, at)?;
             self.layout.restore(graph)?;
+            self.patrol.restore(graph);
             if let Some(choices) = &self.team_changes
                 && have.team_changes != self.team_changes
             {
@@ -513,6 +644,29 @@ mod tests {
         assert!(plan(&Roster::default(), &want).is_err());
     }
     #[test]
+    fn a_script_spawned_character_can_be_recreated_across_rollback() {
+        let actor = dynamic(&recorded_path("Data//Characters/pack//scout.xml"));
+        assert_eq!(actor.path, "Data/Characters/pack/scout.xml");
+        let spawned = Roster {
+            sources: BTreeMap::from([(42, actor.clone())]),
+            actors: vec![42],
+            ..Default::default()
+        };
+        let blank = Roster::default();
+        assert_eq!(
+            plan(&blank, &spawned).unwrap(),
+            (vec![], vec![(42, &actor)])
+        );
+        assert_eq!(plan(&spawned, &blank).unwrap(), (vec![42], vec![]));
+        assert!(dynamic("Data/Prefabs/camp.xml").validate().is_ok());
+        assert!(
+            dynamic(&recorded_path("Data//Characters/../a.xml"))
+                .validate()
+                .is_err()
+        );
+    }
+
+    #[test]
     fn scene_assets_cannot_escape_mount_or_inject_options() {
         for path in [
             "Data/Objects/../B.xml",
@@ -520,6 +674,10 @@ mod tests {
             "Data/Items/..\\x.xml",
             "Data/Objects/y.as",
             "Data/Objects//z.xml",
+            "Data/Characters/#arg.xml",
+            "Data/Prefabs/start\nend.xml",
+            "Data/Characters/../../escape.xml",
+            "Data/Levels/test.xml",
         ] {
             assert!(dynamic(path).validate().is_err(), "{path}");
         }

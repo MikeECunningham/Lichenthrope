@@ -250,6 +250,7 @@ mod tests {
                     level: "Data/Levels/Recovery.xml".into(),
                     seed: 812,
                     no_dialogues: true,
+                    level_history: Default::default(),
                     witness: WITNESS,
                     environment: Some(crate::chronicle::environment::tests::sample()),
                     entry: None,

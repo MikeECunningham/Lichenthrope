@@ -494,6 +494,10 @@ fn build(launch: &mut crate::Options) -> Result<Option<Session>, String> {
         (elapsed.as_nanos() as u32) ^ std::process::id()
     });
     let mut header = Header {
+        level_history: reader
+            .as_ref()
+            .map(|r| r.header.level_history.clone())
+            .unwrap_or_default(),
         witness: tape::WITNESS,
         level,
         environment: None,

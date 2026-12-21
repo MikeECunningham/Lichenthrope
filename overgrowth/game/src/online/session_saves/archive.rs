@@ -45,8 +45,23 @@ fn asset(path: &str, prefix: &str, max: usize) -> bool {
         && !path.contains(['\r', '\n', '\\', ':', '\0'])
 }
 
-pub(super) fn valid_map(path: &[u8]) -> bool {
-    std::str::from_utf8(path).is_ok_and(|p| asset(p, "Data/Levels/", 4096))
+/// File-format check. It is safe to list a card before its mod is mounted.
+pub fn valid_map(path: &[u8]) -> bool {
+    std::str::from_utf8(path).is_ok_and(|p| {
+        (asset(p, "Data/Levels/", 4096)
+            || (asset(p, "Data/Custom/", 4096) && p[12..].contains("/Levels/")))
+            && !p.split('/').any(|s| matches!(s, "" | "." | ".."))
+            && !p.contains('#')
+            && !p.chars().any(char::is_control)
+    })
+}
+
+/// # Safety
+/// Called only at a main-thread barrier with the mod registry mounted.
+pub unsafe fn available_map(path: &[u8]) -> bool {
+    valid_map(path)
+        && (path.starts_with(b"Data/Levels/")
+            || unsafe { crate::internal::modloading::declares_map(path) })
 }
 
 fn image(slot: i32, id: &str) -> String {
@@ -211,21 +226,21 @@ impl Card {
 /// cannot make the replay browser open a path from its JSON fields.
 pub fn recordings(root: &Path) -> impl Iterator<Item = (i32, PathBuf, [u8; 32], u64)> + '_ {
     (0..SLOTS).filter_map(move |slot| {
-        let card = Card::new(root, slot)?;
-        let (data, image) = card.read()?;
-        let v: J = serde_json::from_slice(&data).ok()?;
-        let t = &v["timeline"];
-        if t["version"] != 1 {
-            return None;
-        }
-        let digest = blake3::Hash::from_hex(t["digest"].as_str()?).ok()?;
-        Some((
-            slot,
-            card.tape(&image),
-            *digest.as_bytes(),
-            t["ticks"].as_u64()?,
-        ))
+        let (path, id, ticks) = recording(root, slot)?;
+        Some((slot, path, id, ticks))
     })
+}
+
+pub fn recording(root: &Path, slot: i32) -> Option<(PathBuf, [u8; 32], u64)> {
+    let card = Card::new(root, slot)?;
+    let (data, image) = card.read()?;
+    let v: J = serde_json::from_slice(&data).ok()?;
+    let t = &v["timeline"];
+    if t["version"] != 1 {
+        return None;
+    }
+    let digest = blake3::Hash::from_hex(t["digest"].as_str()?).ok()?;
+    Some((card.tape(&image), *digest.as_bytes(), t["ticks"].as_u64()?))
 }
 
 use serde_json::{Value as J, json};
@@ -246,7 +261,7 @@ fn validate_header(bytes: &[u8]) -> Option<String> {
     if id.is_empty()
         || id.len() > 24
         || !id.bytes().all(|c| c.is_ascii_digit())
-        || !asset(v["map"].as_str()?, "Data/Levels/", 4096)
+        || !valid_map(v["map"].as_str()?.as_bytes())
         || !sized(&v["mode"], 256)
         || !sized(&v["campaign"], 256)
         || !v["date"].is_string()
@@ -730,6 +745,22 @@ mod tests {
         assert_eq!(card.delete(&image(3, "49")), 1);
         assert!(card.read().is_none());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn custom_map_paths_stay_in_level_directories() {
+        assert!(valid_map(b"Data/Custom/team/pack/Levels/Old Fort.xml"));
+        for path in [
+            "Data/Custom/pack/Items/weapon.xml",
+            "Data/Custom/pack/Levels/../../settings.xml",
+            "Data/Custom/pack/Levels/./level.xml",
+            "Data/Custom/pack/Levels//level.xml",
+            "Data/Custom/pack/Levels/other#setting.xml",
+            "Data/Custom/pack/Levels/bad\nkey.xml",
+            "Data/Other/pack/Levels/level.xml",
+        ] {
+            assert!(!valid_map(path.as_bytes()), "{path}");
+        }
     }
 
     #[test]

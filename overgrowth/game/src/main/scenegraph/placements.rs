@@ -2,7 +2,7 @@
 //! moves a collider or a level-script trigger. Visit roots in scene-ID order,
 //! and then each group's children in the order authored by the level.
 use super::*;
-use crate::objects::{envobject, group};
+use crate::objects::{envobject, group, hotspot};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const PREFAB: u32 = 43;
@@ -164,15 +164,15 @@ impl Node {
     }
 
     unsafe fn collider(self) -> Ptr {
-        if self.kind == ENV_OBJECT {
-            unsafe {
+        match self.kind {
+            ENV_OBJECT => unsafe {
                 self.object
                     .add(envobject::ENV_OBJECT_BULLET_OBJECT)
                     .cast::<Ptr>()
                     .read()
-            }
-        } else {
-            std::ptr::null_mut()
+            },
+            HOTSPOT_OBJECT => unsafe { hotspot::collision_body(self.object) },
+            _ => std::ptr::null_mut(),
         }
     }
 
@@ -278,8 +278,9 @@ pub(crate) unsafe fn observe(scene: Ptr, out: &mut Vec<u32>) {
     }
 }
 
-/// Sorted identities of the environment bodies, which can leave and
-/// re-enter the world as a script toggles an authored object.
+/// Register static colliders in both worlds by scene ID. Rebuilding a
+/// prefab can insert its triggers in a different order. Using list position
+/// as identity would restore a broadphase proxy onto the wrong trigger.
 ///
 /// # Safety
 /// Scene and Bullet ownership must be stable for the whole checkpoint.
@@ -342,9 +343,8 @@ impl Layout {
             }
         }
         unsafe {
-            // Virtual move notifications update trigger and environment
-            // collision shapes. Apply all of them before resetting group
-            // flags, since moving a child can invalidate its parent.
+            // Apply moves before resetting group flags, since moving a
+            // child can invalidate its parent.
             for (&id, want) in &self.0 {
                 let obj = object(scene, id);
                 if obj.is_null() {
@@ -359,11 +359,19 @@ impl Layout {
                         group::enable_placement(obj, want.enabled);
                     }
                 }
-                if want.world != current.0[&id].world {
+                let moved = want.world != current.0[&id].world;
+                if moved {
                     crate::objects::object::restore_placement(obj, want.world);
                 }
                 // Collision may also be toggled without hiding the object.
-                if want.kind == ENV_OBJECT {
+                if want.kind == HOTSPOT_OBJECT {
+                    if hotspot::collision_body(obj).is_null() == want.colliding {
+                        hotspot::as_set_collision_enabled(obj, want.colliding);
+                        if hotspot::collision_body(obj).is_null() == want.colliding {
+                            return Err("could not restore hotspot collision");
+                        }
+                    }
+                } else if want.kind == ENV_OBJECT {
                     let node = Node {
                         id,
                         object: obj,
@@ -379,6 +387,16 @@ impl Layout {
                         if node.collider().is_null() == want.colliding {
                             return Err("could not restore scenery collision");
                         }
+                    }
+                    // Object::Moved refreshes render data. Script setters also
+                    // move the static Bullet body. Do this before restoring the
+                    // broadphase or a regenerated floor can be drawn at the
+                    // right spot while its collider stays at the prefab origin.
+                    if want.colliding
+                        && (moved || !current.0[&id].colliding)
+                        && !envobject::env_object_update_physics_transform(obj)
+                    {
+                        return Err("could not move scenery collider");
                     }
                 }
             }

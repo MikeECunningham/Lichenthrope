@@ -473,14 +473,85 @@ pub(crate) unsafe extern "C" fn level_asset_path(output: Ptr, this: Ptr) -> Ptr 
         let file = file_storage.create(|dst| {
             ffi::fixed_string_str(dst, this.add(LEVEL_PATH));
         });
-        (if ffi::basic_string_compare(file, 0i32 as u64, 12i32 as u64, c_text(c"Data/Levels/"))
-            == 0i32
-        {
+        let bytes = crate::text::bytes(file);
+        (if bytes.starts_with(b"Data/Levels/") || bytes.starts_with(b"Data/Custom/") {
             ffi::init_basic_string_2(output, file)
         } else {
             ffi::std_add(output, c_text(c"Data/Levels/"), file)
         });
         output
+    }
+}
+
+/// A level that cannot load may be missing a separately installed pack.
+/// Only look up names inside Data and never change the active provider set.
+pub(crate) unsafe fn missing_map_asset(kind: &str, path: &[u8], image: bool) -> String {
+    use lichenthrope_storage::OsStrExt;
+    use std::{ffi::OsStr, path::Path};
+    let name = String::from_utf8_lossy(path);
+    let mut providers = Vec::new();
+    if path.starts_with(b"Data/") && !name.contains("..") && !name.contains(['\\', ':', '\0']) {
+        // SAFETY: the level loader retains the mod registry for this load.
+        unsafe {
+            let mods = view::elements::<8>(mod_loading_get_mods(mod_loading_instance()));
+            for i in 0..mods.len() {
+                let entry = mods.get(i).cast::<Ptr>().read();
+                let root = crate::text::bytes(entry.add(MOD_INSTANCE_PATH));
+                if mod_instance_is_active(entry) || root.is_empty() {
+                    continue;
+                }
+                let root = Path::new(OsStr::from_bytes(root));
+                if root.join(OsStr::from_bytes(path)).is_file()
+                    || (image
+                        && ["_converted.dds", "_converted.crn"]
+                            .iter()
+                            .any(|suffix| root.join(format!("{name}{suffix}")).is_file()))
+                {
+                    let title = std::ffi::CStr::from_ptr(entry.add(MOD_INSTANCE_NAME).cast());
+                    providers.push(title.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    if providers.is_empty() {
+        format!("Missing {kind} {name}. Check the map's required mods.")
+    } else {
+        let titles = providers.join(", ");
+        format!(
+            "Missing {kind} {name}. Installed mods containing this file include {titles}. Check which version the map needs."
+        )
+    }
+}
+
+// A save may use a full map path outside Data/Levels only if the active
+// catalog contains it. Some older manifests use different ASCII case from
+// their files on disk, just as in the level picker.
+pub(crate) unsafe fn declares_map(path: &[u8]) -> bool {
+    unsafe {
+        let listed = |levels| {
+            let entries = view::elements::<824>(levels);
+            (0..entries.len()).any(|i| {
+                let field = entries.get(i).add(LEVEL_PATH);
+                std::ffi::CStr::from_ptr(field.cast())
+                    .to_bytes()
+                    .eq_ignore_ascii_case(path)
+            })
+        };
+        let mods = view::elements::<8>(mod_loading_get_mods(mod_loading_instance()));
+        for i in 0..mods.len() {
+            let entry = mods.get(i).cast::<Ptr>().read();
+            if !mod_instance_is_active(entry) {
+                continue;
+            }
+            if listed(entry.add(MOD_INSTANCE_LEVELS)) {
+                return true;
+            }
+            let campaigns = view::elements::<1168>(entry.add(MOD_INSTANCE_CAMPAIGNS));
+            if (0..campaigns.len()).any(|n| listed(campaigns.get(n).add(CAMPAIGN_LEVELS))) {
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -945,6 +1016,21 @@ pub(crate) unsafe extern "C" fn mod_instance_parse_level(
                 level.add(LEVEL_PARAMETER).add(PARAMETER_TYPE),
                 c_text(c"empty"),
             );
+        }
+        // An old level list can contain tabs before the extension. The
+        // catalog, network request and save card must use the same spelling.
+        let path = level.add(LEVEL_PATH);
+        let name = std::ffi::CStr::from_ptr(path.cast()).to_bytes();
+        if let Some(stem) = name.strip_suffix(b".xml") {
+            let mut cut = stem.len();
+            while cut > 0 && matches!(stem[cut - 1], b'\t' | b'\r' | b'\n') {
+                cut -= 1;
+            }
+            if cut < stem.len() {
+                let mut clean = stem[..cut].to_vec();
+                clean.extend_from_slice(b".xml\0");
+                ffi::fixed_string_set_3(path, clean.as_mut_ptr());
+            }
         }
     }
 }

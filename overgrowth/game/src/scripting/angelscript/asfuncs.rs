@@ -8855,6 +8855,37 @@ pub(crate) unsafe extern "C" fn as_read_hotspot(which: i32) -> Ptr {
     }
 }
 
+// Loading a prefab can invoke a handler once per child before a player
+// has been assigned. Keep the full stack for new or recurring call sites
+// without printing thousands of identical messages in a single frame.
+fn missing_player_warning(stack: &[u8]) -> Option<u32> {
+    thread_local! {
+        static LAST: std::cell::RefCell<(Vec<u8>, u32)> =
+            const { std::cell::RefCell::new((Vec::new(), 0)) };
+    }
+    LAST.with_borrow_mut(|(previous, count)| {
+        if previous != stack {
+            previous.clear();
+            previous.extend_from_slice(stack);
+            *count = 0;
+        }
+        *count = count.wrapping_add(1);
+        (*count == 1 || count.is_multiple_of(1024)).then_some(*count)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn character_lookup_warnings_keep_new_stacks_and_count_repeats() {
+    assert_eq!(missing_player_warning(b"Init A"), Some(1));
+    for _ in 2..1024 {
+        assert_eq!(missing_player_warning(b"Init A"), None);
+    }
+    assert_eq!(missing_player_warning(b"Init A"), Some(1024));
+    assert_eq!(missing_player_warning(b"Init B"), Some(1));
+    assert_eq!(missing_player_warning(b"Init A"), Some(1));
+}
+
 // ASReadCharacterID
 pub(crate) unsafe extern "C" fn as_read_character_id(which: i32) -> Ptr {
     unsafe {
@@ -8867,9 +8898,11 @@ pub(crate) unsafe extern "C" fn as_read_character_id(which: i32) -> Ptr {
                     *(ffi::stack_top(ffi::global_active_context_stack())).cast::<Ptr>(),
                 );
             });
-            {
+            if let Some(count) = missing_player_warning(crate::text::bytes(callstack)) {
                 crate::logging::Line::new(WARNING, b"as", b"economy_scripts.cpp", 3530)
-                    .bytes(b"Called ReadCharacter ID with parameter -1 from\x0a ")
+                    .bytes(b"ReadCharacterID(-1) returned null (occurrence ")
+                    .number(count)
+                    .bytes(b")\n ")
                     .c_string(view::characters(callstack).first)
                     .newline();
             }

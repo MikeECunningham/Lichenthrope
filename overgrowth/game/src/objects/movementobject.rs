@@ -75,7 +75,7 @@ const MOVEMENT_OBJECT_REMOTE: usize = 793;
 const MOVEMENT_OBJECT_WAS_CONTROLLED: usize = 794;
 const MOVEMENT_OBJECT_STATIC_CHAR: usize = 795;
 const MOVEMENT_OBJECT_VOICE_SOUND: usize = 800;
-const MOVEMENT_OBJECT_CONNECTED_PATHPOINT_ID: usize = 1088;
+pub(crate) const MOVEMENT_OBJECT_CONNECTED_PATHPOINT_ID: usize = 1088;
 const MOVEMENT_OBJECT_DO_CONNECTION_FINALIZATION_REMAP: usize = 1168;
 const MOVEMENT_OBJECT_CONTROLLER_ID: usize = 1208;
 const MOVEMENT_OBJECT_CAMERA_ID: usize = 1212;
@@ -1354,51 +1354,50 @@ pub(crate) unsafe extern "C" fn initialize_movement_object_movement_object(this:
     }
 }
 
+/// Child objects in an actor's asset are inserted into the scene before
+/// the actor itself. They need their own IDs even though they are not items.
+/// Use the descriptor only during construction. After that it may still
+/// refer to an attachment which was removed from the live rig.
+pub(crate) unsafe fn scene_children(actor: Ptr, constructing: bool) -> Vec<Ptr> {
+    unsafe {
+        let collect = |array: Ptr| {
+            let rows = view::elements::<312>(array);
+            (0..rows.len())
+                .map(|i| {
+                    rows.get(i)
+                        .add(ATTACHED_ENV_OBJECT_DIRECT_PTR)
+                        .cast::<Ptr>()
+                        .read()
+                })
+                .filter(|object| !object.is_null())
+                .collect()
+        };
+        if !constructing {
+            let rig = ffi::unique_ptr_get_3(actor.add(MOVEMENT_OBJECT_RIGGED_OBJECT));
+            return if rig.is_null() {
+                Vec::new()
+            } else {
+                collect(rig.add(RIGGED_OBJECT_CHILDREN))
+            };
+        }
+        let data = actor.add(MOVEMENT_OBJECT_ENV_OBJECT_ATTACH_DATA);
+        if view::elements::<1>(data).is_empty() {
+            return Vec::new();
+        }
+        let storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
+        let attachments = storage.create(|value| ffi::init_vector_3(value));
+        ffi::deserialize(data, attachments);
+        collect(attachments)
+    }
+}
+
 // MovementObject::GetChildren
 pub(crate) unsafe extern "C" fn movement_object_get_children(this: Ptr, ret_children: Ptr) {
     unsafe {
-        if !(view::elements::<1>(this.add(MOVEMENT_OBJECT_ENV_OBJECT_ATTACH_DATA)).is_empty()) {
-            let attached_env_objects_storage =
-                std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
-            let attached_env_objects = attached_env_objects_storage.create(|dst| {
-                ffi::init_vector_3(dst);
-            });
-            ffi::deserialize(
-                this.add(MOVEMENT_OBJECT_ENV_OBJECT_ATTACH_DATA),
-                attached_env_objects,
-            );
-            ffi::vector_reserve_2(
-                ret_children,
-                view::elements::<312>(attached_env_objects).len(),
-            );
-            {
-                let range2: Ptr = attached_env_objects;
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<312>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<312>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let attached_env_object: Ptr = view::cursor(begin2);
-                        {
-                            let obj: Ptr = *attached_env_object
-                                .add(ATTACHED_ENV_OBJECT_DIRECT_PTR)
-                                .cast::<Ptr>();
-                            if !obj.is_null() {
-                                ffi::vector_push_back_3(
-                                    ret_children,
-                                    attached_env_object.add(ATTACHED_ENV_OBJECT_DIRECT_PTR),
-                                );
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin2, 312);
-                }
-            }
+        let objects = scene_children(this, true);
+        ffi::vector_reserve_2(ret_children, objects.len() as u64);
+        for mut object in objects {
+            ffi::vector_push_back_3(ret_children, (&raw mut object).cast());
         }
     }
 }

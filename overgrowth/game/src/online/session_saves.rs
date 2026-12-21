@@ -131,7 +131,7 @@ fn normalized_map(path: &[u8]) -> Vec<u8> {
     }
     if let Some(index) = result
         .windows(b"Data/Levels/".len())
-        .position(|w| w == b"Data/Levels/")
+        .position(|w| w == b"Data/Levels/" || w == b"Data/Custom/")
     {
         result.drain(..index);
     }
@@ -147,7 +147,7 @@ pub(crate) unsafe extern "C" fn session_saves_anonymous_namespace_writable() -> 
             ffi::online_is_client(net),
             ffi::online_lobby_honour_mode(net),
             ffi::SURVIVAL_FINISHED.get(),
-            in_stage(Stage::Idle),
+            !session_saves_loading(),
             crate::timeline::access(),
         )
     }
@@ -160,7 +160,7 @@ pub(crate) unsafe extern "C" fn session_saves_anonymous_namespace_slot(slot_2: i
 
 // SessionSaves::(anonymous namespace)::ValidMap
 pub(crate) unsafe extern "C" fn session_saves_anonymous_namespace_valid_map(path: Ptr) -> bool {
-    unsafe { archive::valid_map(text::bytes(path)) }
+    unsafe { archive::available_map(text::bytes(path)) }
 }
 
 // SessionSaves::(anonymous namespace)::Read
@@ -1685,9 +1685,11 @@ pub(crate) unsafe extern "C" fn session_saves_can_write() -> bool {
 pub(crate) unsafe extern "C" fn session_saves_delete(slot_2: i32, expected_image: Ptr) -> bool {
     unsafe {
         let net: Ptr = ffi::online_instance();
-        if ((ffi::online_is_client(net) || ffi::online_lobby_migration_busy(net))
-            || (in_stage(Stage::OpenLobby)))
-            || (in_stage(Stage::LoadWorld))
+        if ffi::online_is_client(net)
+            || ffi::online_lobby_migration_busy(net)
+            || in_stage(Stage::OpenLobby)
+            || in_stage(Stage::LoadWorld)
+            || timeline::slot::pending()
         {
             ffi::basic_string_assign(
                 cards::status(),
@@ -1805,7 +1807,7 @@ pub(crate) unsafe extern "C" fn session_saves_save(slot_2: i32) -> bool {
 
 // SessionSaves::Loading
 pub(crate) unsafe extern "C" fn session_saves_loading() -> bool {
-    !in_stage(Stage::Idle)
+    !in_stage(Stage::Idle) || timeline::slot::pending()
 }
 
 // SessionSaves::HasSoloRoster
@@ -2147,7 +2149,10 @@ pub(crate) unsafe extern "C" fn session_saves_resume_lobby(
 pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
     unsafe {
         let net: Ptr = ffi::online_instance();
-        if ffi::online_is_client(net) || ffi::online_lobby_migration_busy(net) {
+        if timeline::slot::pending()
+            || ffi::online_is_client(net)
+            || ffi::online_lobby_migration_busy(net)
+        {
             return false;
         }
         let r_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -2169,16 +2174,13 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
         if {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_2 = std::pin::pin!(Storage::<4108>::new(None));
-            !(ffi::path_is_valid(tmp_2.create(|dst| {
-                ffi::find_file_path(
-                    dst,
-                    tmp.create(|dst| {
-                        ffi::value_as_string(dst, ffi::value_at_3(r, c_text(c"map")));
-                    }),
-                    K_ANY_PATH as i32,
-                    false,
-                );
-            })))
+            let map = tmp.create(|dst| {
+                ffi::value_as_string(dst, ffi::value_at_3(r, c_text(c"map")));
+            });
+            !archive::available_map(text::bytes(map))
+                || !ffi::path_is_valid(tmp_2.create(|dst| {
+                    ffi::find_file_path(dst, map, K_ANY_PATH as i32, false);
+                }))
         } {
             ffi::basic_string_assign(
                 cards::status(),
@@ -2354,6 +2356,38 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
                 c_text(c"The save contains invalid competitive scores."),
             );
             return false;
+        }
+        // The direct-level route has no campaign or roster to reopen. Applying
+        // its legacy snapshot *after* Init would reroll the map and duplicate
+        // any actors the scripts just created. Resume the verified prefix once.
+        let card = &*r.cast::<Value>();
+        if route == 0
+            && timeline::active()
+            && !ffi::online_is_active(net)
+            && !card.field_bool(b"single_player")
+            && card.field_bytes(b"campaign").is_empty()
+            && card.field_bytes(b"mode").is_empty()
+            && card.lookup(b"timeline").is_some()
+        {
+            if let Err(reason) = timeline::slot::queue(slot_2, card.field_bytes(b"map")) {
+                eprintln!("Cannot resume slot {slot_2}: {reason}");
+                text::assign_n(
+                    cards::status(),
+                    reason.as_ptr().cast_mut(),
+                    reason.len() as u64,
+                );
+                return false;
+            }
+            REQUESTS.clear();
+            session_saves_leave_lobby();
+            SCENE_READY.set(None);
+            let map = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            ffi::engine_scriptable_ui_callback(
+                ffi::engine_instance(),
+                map.create(|dst| ffi::value_as_string(dst, ffi::value_at_3(r, c_text(c"map")))),
+            );
+            ffi::basic_string_clear(cards::status());
+            return true;
         }
         REQUESTS.clear();
         ffi::LEDGER_APPLIED.set(false);

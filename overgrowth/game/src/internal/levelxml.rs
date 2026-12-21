@@ -155,12 +155,6 @@ pub(crate) unsafe extern "C" fn handle_detail_maps(dmiv: Ptr, mut field: Ptr) {
             }
             field = ffi::ti_xml_node_next_sibling_element(field);
         }
-        if view::elements::<96>(dmiv).len() < (4i32 as u64) {
-            ffi::fatal_error(
-                c_text(c"Error"),
-                c_text(c"Detail textures are not specified"),
-            );
-        }
     }
 }
 
@@ -623,6 +617,7 @@ pub(crate) unsafe extern "C" fn parse_level_xml(path: Ptr, li: Ptr) {
         {
             root = ffi::ti_xml_node_first_child_element(root);
         }
+        crate::xml::level_ids::repair(root);
         if root.is_null() {
             {
                 crate::logging::Line::new(ERROR, b"__", b"levelxml.cpp", 271)

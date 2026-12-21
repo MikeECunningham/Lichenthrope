@@ -57,6 +57,7 @@ const LEVEL_INFO_VISIBLE_DESCRIPTION: usize = 256;
 const GRAPHICS_POST_SHADER_NAME: usize = 1464;
 const LEVEL_INFO_SHADER: usize = 96;
 const LEVEL_INFO_TERRAIN_INFO: usize = 376;
+const TERRAIN_INFO_MINIMAL: usize = 0;
 const TERRAIN_INFO_COLORMAP: usize = 40;
 const LEVEL_INFO_DESC_LIST: usize = 656;
 const SCENE_GRAPH_MAP_EDITOR: usize = 32;
@@ -131,6 +132,98 @@ const ITEM_OBJECT: u32 = 32u32;
 const DECAL_OBJECT: u32 = 24u32;
 const HOTSPOT_OBJECT: u32 = 26u32;
 const NO_TYPE: u32 = 1u32;
+
+// Missing definitions would leave unresolved attachments and incomplete
+// actors in the scene. Inspect the descriptions after applying the variant.
+unsafe fn check_placements(descriptions: Ptr) -> Result<(), String> {
+    use crate::internal::{filesystem::locate, modloading::missing_map_asset};
+    let mut checked = std::collections::HashSet::new();
+    let mut lists = vec![descriptions];
+    unsafe {
+        while let Some(list) = lists.pop() {
+            let entries = view::elements::<48>(list);
+            for i in 0..entries.len() {
+                let entry = entries.get(i);
+                let children = entry.add(ENTITY_DESCRIPTION_CHILDREN);
+                if !view::elements::<48>(children).is_empty() {
+                    lists.push(children);
+                }
+                let field = ffi::entity_description_get_field(entry, EDF_ENTITY_TYPE);
+                if field.is_null() {
+                    continue;
+                }
+                let mut kind = 0u32;
+                ffi::entity_description_field_read_int(field, (&raw mut kind).cast());
+                if !matches!(kind, MOVEMENT_OBJECT | ITEM_OBJECT | DECAL_OBJECT) {
+                    continue;
+                }
+                let file = ffi::entity_description_get_field(entry, EDF_FILE_PATH);
+                if file.is_null() {
+                    continue;
+                }
+                let path =
+                    view::elements::<1>(file.add(ENTITY_DESCRIPTION_FIELD_DATA)).read_slice::<u8>();
+                if path.is_empty() || !checked.insert(path) {
+                    continue;
+                }
+                let name = std::ffi::CString::new(path).map_err(|_| "Invalid object path")?;
+                if !locate(&name, K_ANY_PATH as i32, false).valid() {
+                    return Err(missing_map_asset("object definition", path, false));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+unsafe fn check_terrain_layers(terrain: Ptr) -> Result<(), String> {
+    // A missing terrain array slice is fatal after allocation. Use the
+    // renderer's resolver, including DDS/CRN-only Workshop packages.
+    use crate::internal::filesystem::{image_available, locate};
+    use crate::internal::modloading::missing_map_asset;
+    use std::ffi::CString;
+    unsafe {
+        let check_image = |path| {
+            let name = view::characters(path);
+            if name.is_empty() || !image_available(std::ffi::CStr::from_ptr(name.first.cast())) {
+                return Err(missing_map_asset(
+                    "terrain texture",
+                    crate::text::bytes(path),
+                    true,
+                ));
+            }
+            Ok(())
+        };
+        check_image(terrain.add(TERRAIN_INFO_COLORMAP))?;
+        let minimal = terrain.add(TERRAIN_INFO_MINIMAL).cast::<bool>().read();
+        let height = crate::text::bytes(terrain.add(TERRAIN_INFO_HEIGHTMAP));
+        let found = |suffix: &[u8], paths: u32| {
+            CString::new([height, suffix].concat())
+                .is_ok_and(|name| locate(&name, paths as i32, false).valid())
+        };
+        // Full terrain needs both resolutions if only the caches were bundled.
+        if !found(b"", K_DATA_PATHS | K_MOD_PATHS)
+            && (height.is_empty()
+                || !found(b"_hmcache_scaled", K_ANY_PATH)
+                || (!minimal && !found(b"_hmcache", K_ANY_PATH)))
+        {
+            return Err(missing_map_asset("heightmap", height, false));
+        }
+        if minimal {
+            return Ok(());
+        }
+        let layers = view::elements::<96>(terrain.add(TERRAIN_INFO_DETAIL_MAP_INFO));
+        if layers.len() < 4 {
+            return Err("This map needs at least four terrain detail layers.".into());
+        }
+        for i in 0..layers.len() {
+            for field in [DETAIL_MAP_INFO_COLORPATH, DETAIL_MAP_INFO_NORMALPATH] {
+                check_image(layers.get(i).add(field))?;
+            }
+        }
+        Ok(())
+    }
+}
 
 // LoadTerrain
 pub(crate) unsafe extern "C" fn load_terrain(s: Ptr, ti: Ptr) {
@@ -569,7 +662,6 @@ pub(crate) unsafe extern "C" fn id_and_type_compare_id(a: Ptr, b: Ptr) -> i32 {
 // Finds entity IDs that are used more than once, and replaces repeats with -1 so they will be automatically reassigned
 pub(crate) unsafe extern "C" fn extract_flat_list(desc_list: Ptr, id_used: Ptr) {
     unsafe {
-        let mut counter: u32 = 1i32 as u32;
         {
             let range1: Ptr = desc_list;
             let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -604,11 +696,8 @@ pub(crate) unsafe extern "C" fn extract_flat_list(desc_list: Ptr, id_used: Ptr) 
                             ),
                             id_and_type.add(ID_AND_TYPE_ID),
                         );
-                        *id_and_type.add(ID_AND_TYPE_COUNTER).cast::<u32>() = {
-                            let previous = counter;
-                            counter = counter.wrapping_add(1u32);
-                            previous
-                        };
+                        *id_and_type.add(ID_AND_TYPE_COUNTER).cast::<u32>() =
+                            view::elements::<24>(id_used).len() as u32;
                         if !(view::elements::<48>(
                             (*id_and_type.add(ID_AND_TYPE_DESC).cast::<Ptr>())
                                 .add(ENTITY_DESCRIPTION_CHILDREN),
@@ -670,6 +759,27 @@ pub(crate) unsafe extern "C" fn fix_duplicate_i_ds(desc_list: Ptr, has_terrain: 
                 *terrain_id_and_type.add(ID_AND_TYPE_TYPE).cast::<u32>() = TERRAIN_TYPE;
                 *terrain_id_and_type.add(ID_AND_TYPE_DESC).cast::<Ptr>() = terrain_desc;
                 ffi::vector_push_back(id_used, terrain_id_and_type);
+            }
+            // Reserve authored IDs across all nested groups before an
+            // unnumbered camera or placeholder can claim a later actor's ID.
+            let entries = view::elements::<24>(id_used);
+            let id = |i| entries.get(i).add(ID_AND_TYPE_ID).cast::<i32>();
+            if (0..entries.len()).any(|i| id(i).read() == -1) {
+                let reserved: std::collections::HashSet<_> =
+                    (0..entries.len()).map(|i| id(i).read()).collect();
+                let mut next = 0;
+                for i in 0..entries.len() {
+                    if id(i).read() != -1 {
+                        continue;
+                    }
+                    while reserved.contains(&next) {
+                        next += 1;
+                    }
+                    let desc = entries.get(i).add(ID_AND_TYPE_DESC).cast::<Ptr>().read();
+                    ffi::set_desc_id(desc, next);
+                    id(i).write(next);
+                    next += 1;
+                }
             }
             ffi::qsort(
                 view::elements::<24>(id_used).get(0i32 as u64),
@@ -1255,6 +1365,26 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
         let has_terrain: bool =
             !(view::characters(li.add(LEVEL_INFO_TERRAIN_INFO).add(TERRAIN_INFO_COLORMAP))
                 .is_empty());
+        let requirements = check_placements(li.add(LEVEL_INFO_DESC_LIST)).and_then(|()| {
+            if has_terrain {
+                check_terrain_layers(li.add(LEVEL_INFO_TERRAIN_INFO))
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(message) = requirements {
+            eprintln!("Map could not load. {message}");
+            crate::calls::with_text(b"Map could not load", |title| {
+                crate::calls::with_text(message.as_bytes(), |description| {
+                    crate::main::engine::engine_queue_error_message(
+                        ffi::engine_instance(),
+                        title,
+                        description,
+                    );
+                });
+            });
+            return false;
+        }
         if has_terrain {
             let _p442 = crate::graphics::frame_timers::zone(c"Loading terrain");
             ffi::load_terrain(s, li.add(LEVEL_INFO_TERRAIN_INFO));

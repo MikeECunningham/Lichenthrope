@@ -276,6 +276,38 @@ unsafe fn rigid(arc: &mut impl Archive, b: *mut Rigid) -> Result<()> {
     Ok(())
 }
 
+// A group can be moved and rescaled several times as a level is assembled.
+// The renderer's decomposed transform can be a few ULPs away from the last
+// values applied to Bullet. Keep those exact bits alongside the scene ID.
+// Restore the broadphase separately, after all colliders are in place.
+unsafe fn scenery_pose(arc: &mut impl Archive, world: &mut Transform, shape: Raw) -> Result<()> {
+    if shape.is_null() {
+        return Err("missing scenery shape");
+    }
+    // SAFETY: the owning body holds this shape for the whole traversal.
+    // Copy the scale before invoking the setter, which can rebuild the mesh.
+    let scale = unsafe { super::game::scaling(shape.cast()).cast::<Vector>().read() };
+    let mut saved = scale;
+    let mut pose = *world;
+    pose.field(arc)?;
+    saved.field(arc)?;
+    if arc.loading() {
+        if !pose
+            .basis
+            .iter()
+            .chain([&pose.origin, &saved])
+            .all(|v| v.xyz.iter().all(|x| x.is_finite()))
+        {
+            return Err("invalid scenery collision transform");
+        }
+        if scale.xyz.map(f32::to_bits) != saved.xyz.map(f32::to_bits) {
+            unsafe { super::game::set_scaling(shape.cast(), (&raw mut saved).cast()) };
+        }
+        *world = pose;
+    }
+    Ok(())
+}
+
 // Borrow only fields whose offsets are checked by the game adapter. C++ owns
 // the vector storage, including multiplication and growth on resize.
 type Mat = [f32; 16];
@@ -503,6 +535,8 @@ impl Physics {
             if obj.body.is_null() || !self.bodies.register(obj.body) {
                 return Err("missing or duplicate scenery body");
             }
+            let co = unsafe { &mut (*obj.body).co };
+            unsafe { scenery_pose(arc, &mut co.world, co.shape)? };
         }
         Ok(())
     }
@@ -599,6 +633,35 @@ mod tests {
         packet.bytes = vec![0; 8];
         assert!(after.ordered(&mut packet, &mut fixed, |p| p).is_err());
         assert_eq!(fixed, [new_a, new_b]);
+    }
+
+    #[test]
+    fn restored_scenery_keeps_bullet_precision_across_group_reconstruction() {
+        use crate::physics::game;
+        let mut packet = Packet {
+            read: false,
+            bytes: vec![],
+            calls: 0,
+        };
+        let scale = [1.0f32.next_down(), 1., 1.0f32.next_up()];
+        let shape = game::ellipsoid_part(0.5, scale);
+        let mut original = INITIAL;
+        original.origin.xyz = [4., -13.0f32.next_up(), 50.];
+        let mut rebuilt = INITIAL;
+        rebuilt.origin.xyz = [4., -13., 50.];
+        let other = game::ellipsoid_part(0.5, [1.; 3]);
+        // SAFETY: these two isolated, unlinked shapes belong to this test.
+        unsafe {
+            scenery_pose(&mut packet, &mut original, shape.cast()).unwrap();
+            assert_eq!(packet.bytes.len(), 15 * 4);
+            packet.read = true;
+            scenery_pose(&mut packet, &mut rebuilt, other.cast()).unwrap();
+            let result = game::scaling(other).cast::<Vector>().read().xyz;
+            game::delete(shape);
+            game::delete(other);
+            assert_eq!(scale, result);
+            assert_eq!(original.origin.xyz, rebuilt.origin.xyz);
+        }
     }
 
     #[test]

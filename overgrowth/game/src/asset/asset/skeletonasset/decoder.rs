@@ -199,10 +199,10 @@ fn skin(
     }
     for (i, &p) in model.vertices.iter().enumerate() {
         let intermediate = model.optimize[i] as usize;
-        if intermediate >= model.vertices.len() {
-            return Err(Error::VertexCount);
-        }
-        let original = model.collapse[intermediate] as usize;
+        // Discarding degenerate faces can remove vertices during
+        // optimization. The intermediate index addresses the larger
+        // collapse table, not the final, compact vertex buffer.
+        let original = *model.collapse.get(intermediate).ok_or(Error::VertexCount)? as usize;
         let mut weight = quad(weights, original)?;
         let mut id = quad(ids, original)?;
         if weight[0] + weight[1] + weight[2] + weight[3] < 0.99 {
@@ -335,6 +335,23 @@ mod tests {
         assert!(decode(&file, &empty()).is_err());
         file[4..8].copy_from_slice(&i32::MAX.to_le_bytes());
         assert!(decode(&file, &empty()).is_err());
+    }
+    #[test]
+    fn pruned_mesh_keeps_influences_from_the_full_collapse_table() {
+        let model = Binding {
+            original: 2,
+            vertices: &[Vec3::ZERO],
+            collapse: &[0, 1],
+            optimize: &[1],
+            mass: &[],
+        };
+        let mut bytes = [0; 64];
+        bytes[16..20].copy_from_slice(&1f32.to_le_bytes());
+        bytes[48..52].copy_from_slice(&4f32.to_le_bytes());
+        let mut out = Rig::default();
+        skin(&mut Reader(&bytes), &model, &[], &mut out).unwrap();
+        assert_eq!(out.weights[0][0], 1.);
+        assert_eq!(out.ids[0][0], 4.);
     }
     #[test]
     fn invalid_collapse_and_optimization_indices_fail_before_binding() {

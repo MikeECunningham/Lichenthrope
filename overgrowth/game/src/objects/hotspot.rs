@@ -149,6 +149,12 @@ pub(crate) unsafe extern "C" fn destroy_hotspot_hotspot(this: Ptr) {
     }
 }
 
+/// A hotspot's query box lives in the abstract world. Its allocation can
+/// change on every group move, even when the owner keeps its scene ID.
+pub(crate) unsafe fn collision_body(this: Ptr) -> Ptr {
+    unsafe { this.add(HOTSPOT_COLLISION_OBJECT).cast::<Ptr>().read() }
+}
+
 // Hotspot::UpdateCollisionShape
 pub(crate) unsafe extern "C" fn hotspot_update_collision_shape(this: Ptr) {
     unsafe {

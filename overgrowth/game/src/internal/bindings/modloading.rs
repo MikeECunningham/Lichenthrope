@@ -47,7 +47,6 @@ pub(super) use crate::internal::locale::add_level_tip as add_level_tip;
 pub(super) use crate::text::empty as init_basic_string;
 pub(super) use crate::text::assign as basic_string_assign;
 pub(super) use crate::text::destroy as drop_basic_string;
-pub(super) use crate::text::compare_c as basic_string_compare;
 pub(super) use crate::text::copy as init_basic_string_2;
 pub(super) use crate::sdk::std_add_v2 as std_add;
 pub(super) use crate::sdk::ti_xml_base_row as ti_xml_base_row;

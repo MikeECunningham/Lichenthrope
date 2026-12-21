@@ -2,6 +2,7 @@
 //! simulation ticks are independent checks. A replay stores no host paths,
 //! raw process memory, configuration commands, scripts or simulated poses.
 use super::{Change, Digest};
+use lichenthrope_game::timeline::persistence::History;
 mod recovery;
 pub(super) use recovery::recover;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 // One simulation contract for recording, rewind, takeover and live
 // lockstep. Revisions are identities, never runtime feature masks.
-pub(super) const WITNESS: u8 = 41;
+pub(super) const WITNESS: u8 = 42;
 const MAGIC: &[u8; 8] = b"LICH\0\x01\r\n";
 const MAX_PACKET: usize = 1 << 20;
 const FOOTER: u64 = 40;
@@ -25,6 +26,9 @@ pub(super) struct Header {
     pub environment: Option<super::environment::Environment>,
     pub entry: Option<super::entry::Entry>,
     pub witness: u8,
+    // Independent of campaign routing. Standalone mod levels have no Entry.
+    #[serde(default, skip_serializing_if = "History::is_empty")]
+    pub level_history: History,
 }
 impl Header {
     // A live invitation precedes negotiation. A recording is always sealed
@@ -41,6 +45,9 @@ impl Header {
     }
 
     pub fn validate(&self) -> Result<(), String> {
+        if !self.level_history.valid() {
+            return Err("Invalid level save in recording".into());
+        }
         if self.witness != WITNESS {
             return Err(format!(
                 "Incompatible timeline revision {}. This build uses {WITNESS}.",
@@ -54,14 +61,8 @@ impl Header {
             entry.validate()?;
         }
         let level = &self.level;
-        if !level.starts_with("Data/Levels/")
-            || !level.ends_with(".xml")
-            || level.len() > 1024
-            || level.split('/').any(|s| matches!(s, "" | "." | ".."))
-            || level.contains(['\\', ':', '#'])
-            || level.chars().any(char::is_control)
-        {
-            return Err("A recording requires a local Data/Levels/...xml level".into());
+        if level.len() > 1024 || !lichenthrope_game::session_saves::valid_map(level.as_bytes()) {
+            return Err("A recording requires a local level XML file in a Levels directory".into());
         }
         Ok(())
     }
@@ -416,6 +417,7 @@ mod tests {
             no_dialogues: true,
             environment: Some(crate::chronicle::environment::tests::sample()),
             entry: None,
+            level_history: Default::default(),
             witness: crate::chronicle::tape::WITNESS,
             seed: 101,
         };
@@ -460,6 +462,7 @@ mod tests {
             no_dialogues: true,
             environment: Some(crate::chronicle::environment::tests::sample()),
             entry: None,
+            level_history: Default::default(),
             witness: crate::chronicle::tape::WITNESS,
             seed: 84,
         };
@@ -492,6 +495,7 @@ mod tests {
             no_dialogues: false,
             environment: Some(crate::chronicle::environment::tests::sample()),
             entry: None,
+            level_history: Default::default(),
             witness: crate::chronicle::tape::WITNESS,
         };
         let mut w = Writer::create(path.clone(), &header).unwrap();
@@ -526,6 +530,7 @@ mod tests {
             no_dialogues: true,
             environment: Some(crate::chronicle::environment::tests::sample()),
             entry: None,
+            level_history: Default::default(),
             witness: WITNESS,
             seed: 84,
         };
@@ -557,6 +562,7 @@ mod tests {
                     level: bad.into(),
                     environment: Some(crate::chronicle::environment::tests::sample()),
                     entry: None,
+                    level_history: Default::default(),
                     witness: crate::chronicle::tape::WITNESS,
                     seed: 0,
                     no_dialogues: false
@@ -577,6 +583,7 @@ fn timeline_contract_is_exact_in_both_directions() {
         no_dialogues: false,
         environment: Some(crate::chronicle::environment::tests::sample()),
         entry: None,
+        level_history: Default::default(),
         witness: WITNESS,
     };
     assert!(header.validate_recording().is_ok());

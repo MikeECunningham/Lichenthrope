@@ -35,7 +35,7 @@ const LOCALIZED: u32 = 1 << 1;
 const WEIGHTED: u32 = 1 << FLAGS.len();
 // All file-backed timelines bind both the gameplay catalog and the
 // map-specific terrain, collision and navigation inputs.
-const RULE_VERSION: u32 = 2;
+const RULE_VERSION: u32 = 3;
 const GROUPS: [&str; 9] = [
     "Scripts",
     "Attacks",
@@ -391,6 +391,35 @@ fn files(
         }
         let key = relative.join(&name);
         let kind = item.file_type()?;
+        // Top-level scans run only inside active mod mounts. The standard
+        // folders are handled separately, including the selected map and its
+        // navigation data. Never descend into other (inactive) mods or caches.
+        if relative.as_os_str().is_empty() && kind.is_dir() {
+            let folder = name.to_str().unwrap_or_default();
+            if GROUPS.contains(&folder)
+                || matches!(folder, "Models" | "Custom")
+                || matches!(
+                    folder.to_ascii_lowercase().as_str(),
+                    "mods"
+                        | "modsdatacache"
+                        | "temp"
+                        | "levelnavmeshes"
+                        | "textures"
+                        | "images"
+                        | "fonts"
+                        | "sounds"
+                        | "sound"
+                        | "music"
+                        | "glsl"
+                        | "shaders"
+                        | "particles"
+                        | "decals"
+                        | "localization"
+                )
+            {
+                continue;
+            }
+        }
         if kind.is_dir() {
             files(base, &key, list, depth + 1)?;
         } else if (kind.is_file() || kind.is_symlink() && item.path().is_file())
@@ -415,6 +444,10 @@ fn content(roots: &[PathBuf]) -> io::Result<([u8; 32], usize)> {
             files(&root, Path::new(group), &mut catalog, 0)?;
         }
         files(&root, Path::new("Models"), &mut catalog, 0)?;
+        files(&root, Path::new("Custom"), &mut catalog, 0)?;
+        if path.join("mod.xml").is_file() {
+            files(&root, Path::new(""), &mut catalog, 0)?;
+        }
         for file in [
             "weapon_categories.xml",
             "version.xml",
@@ -428,6 +461,27 @@ fn content(roots: &[PathBuf]) -> io::Result<([u8; 32], usize)> {
         }
     }
     catalog.retain(|key, _| {
+        // Workshop packs often keep everything in a single author directory.
+        // Include their simulation inputs without hashing texture/audio caches.
+        if !key.starts_with("Models") && !GROUPS.iter().any(|group| key.starts_with(group)) {
+            return key.extension().and_then(OsStr::to_str).is_some_and(|ext| {
+                if key.starts_with("Levels") && ext.eq_ignore_ascii_case("xml") {
+                    return false;
+                }
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "as" | "xml"
+                        | "json"
+                        | "obj"
+                        | "fzx"
+                        | "phxbn"
+                        | "rig"
+                        | "skl"
+                        | "anim"
+                        | "anm"
+                )
+            });
+        }
         !key.starts_with("Models")
             || key.extension().and_then(OsStr::to_str).is_some_and(|ext| {
                 ext.eq_ignore_ascii_case("obj") || ext.eq_ignore_ascii_case("fzx")
@@ -453,6 +507,9 @@ impl Scan {
         let path = CString::new(name).map_err(|e| e.to_string())?;
         let ctx = std::ptr::from_mut(&mut sources).cast();
         unsafe {
+            if !lichenthrope_game::session_saves::available_map(name.as_bytes()) {
+                return Err(format!("No active mod declares the map {name}"));
+            }
             lich_rule_sources(ctx);
             lich_rule_level(ctx, path.as_ptr())
         }
@@ -485,6 +542,12 @@ impl Scan {
 }
 
 impl Session {
+    pub(super) fn apply_slot_rules(&self) {
+        if let Some(environment) = &self.header.environment {
+            environment.rules.apply();
+        }
+    }
+
     pub(super) fn mounted(&mut self, apply: bool) -> Result<(), String> {
         if !self.streaming() {
             return Ok(());
@@ -522,16 +585,27 @@ impl Session {
             f32::from_bits(current.rules.difficulty),
             current.rules.ledges
         );
+        // Traces identify the stack the engine actually activated. A mod
+        // that failed validation must not count as a successful replay test.
+        if self.trace.is_some() {
+            if let Ok(providers) = serde_json::to_string(&current.mods) {
+                eprintln!("Timeline providers {providers}");
+            }
+        }
         self.header.environment = Some(current);
-        // A direct --campaign launch is configured before the engine has
-        // loaded the local save. Finalize its header at the pre-play hook.
-        if apply && self.reader.is_none() && self.header.entry.is_some() {
+        // Even a standalone --level may read a private SavedLevel in Init.
+        // Finalize local headers at the same pre-play hook as campaigns.
+        if apply && self.reader.is_none() && (self.link.is_none() || self.header.entry.is_some()) {
             return Ok(());
         }
         self.open_writer()
     }
     pub(super) fn open_writer(&mut self) -> Result<(), String> {
         if let Some(path) = self.destination.take() {
+            if self.reader.is_none() && self.link.is_none() {
+                self.header.level_history =
+                    lichenthrope_game::timeline::persistence::take_level_history()?;
+            }
             let mut writer = Writer::create(path, &self.header).map_err(|e| e.to_string())?;
             if let (Some(n), Some(source)) = (self.branch, &mut self.reader) {
                 writer
@@ -681,6 +755,33 @@ pub(super) mod tests {
         fs::write(roots[1].join("Data/Scripts/a.as"), b"fn(){abc()}").unwrap();
         assert_eq!(content(&roots).unwrap(), expected);
         assert_ne!(content(&roots[1..]).unwrap(), expected);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn mounted_authors_can_keep_simulation_files_outside_standard_folders() {
+        let dir = std::env::temp_dir().join(format!("lich-author-data-{}", std::process::id()));
+        let roots = std::slice::from_ref(&dir);
+        let data = dir.join("Data");
+        for file in [
+            "WorkshopPack/Objects/door.xml",
+            "Custom/Collision/layer.obj",
+            "01_scripts/waves.as",
+            "WorkshopPack/cached.crn",
+            "Mods/disabled/Data/Scripts/player.as",
+            "Music/playlist.xml",
+            "Levels/another.xml",
+        ] {
+            let file = data.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, b"before").unwrap();
+        }
+        assert_eq!(content(roots).unwrap().1, 1);
+        fs::write(dir.join("mod.xml"), b"<Mod/>").unwrap();
+        let before = content(roots).unwrap();
+        assert_eq!(before.1, 3);
+        fs::write(data.join("WorkshopPack/Objects/door.xml"), b"after").unwrap();
+        assert_ne!(content(roots).unwrap(), before);
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -5038,6 +5038,7 @@ pub(crate) unsafe extern "C" fn lich_library_config(save: bool) {
             ffi::map_assign(overlay, ffi::global_config().add(CONFIG_SHADOW_MAP));
             ffi::save_file_execute_queued_write(game);
             ffi::unique_ptr_reset_3(backup, ffi::new_save_file(game));
+            crate::game::savefile::clear_local_level_data(game);
         } else {
             if ffi::unique_ptr_as_bool_3(backup) {
                 ffi::map_assign_2(
@@ -13602,6 +13603,9 @@ pub(crate) unsafe extern "C" fn engine_clear_loaded_level(this: Ptr) {
 
 unsafe fn clear_for_transition(this: Ptr, advance: bool) {
     crate::timeline::local_world(false);
+    if !advance {
+        crate::timeline::slot::cancel();
+    }
     unsafe {
         crate::graphics::temporal::shutdown();
         ffi::raytrace_release_targets();
@@ -13644,7 +13648,9 @@ unsafe fn clear_for_transition(this: Ptr, advance: bool) {
             // The scene has been disposed. Roster restoration correctly
             // rejects changes while a level still owns its controllers.
             *this.add(ENGINE_LEVEL_LOADED).cast::<bool>() = false;
-            if (!advance || !lich_chain_film()) && ffi::lich_finish_film() {
+            if (!advance || crate::timeline::slot::pending() || !lich_chain_film())
+                && ffi::lich_finish_film()
+            {
                 ffi::input_request_quit(ffi::input_instance());
             }
         }
@@ -13889,6 +13895,11 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 ffi::engine_add_level_path_to_recent_levels(this, level_path);
                 clear_for_transition(this, true);
                 let session = ffi::online_instance();
+                if crate::timeline::slot::pending() {
+                    let map = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                    let path = map.create(|p| ffi::path_get_original_path_str(p, level_path));
+                    crate::timeline::slot::begin(crate::text::bytes(path));
+                }
                 let fixed_lobby = crate::timeline::active()
                     && ffi::online_is_local_only_session(session)
                     && !ffi::online_lobby_waiting(session)
@@ -14046,14 +14057,14 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 ffi::clear_file_lookups();
                 ffi::engine_load_screen_loop(this, true);
                 ffi::INTERRUPT_LOADING.set(false);
-                loading::drive(this, level_path);
+                let loaded = loading::drive(this, level_path);
                 {
                     ffi::graphics_set_simple_shadows(
                         ffi::graphics_instance(),
                         crate::internal::config::lookup::boolean("simple_shadows"),
                     );
                 }
-                if ffi::INTERRUPT_LOADING.get() {
+                if ffi::INTERRUPT_LOADING.get() || !loaded {
                     ffi::engine_clear_loaded_level(this);
                     return;
                 }
@@ -14080,6 +14091,10 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 }
                 {
                     let _p6186 = crate::graphics::frame_timers::zone(c"Initialize level");
+                    crate::timeline::persistence::initialize_level(
+                        *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
+                        &*level_path.cast::<crate::AssetPath>(),
+                    );
                     ffi::level_initialize(
                         *((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_LEVEL))
                             .cast::<Ptr>(),
@@ -14893,7 +14908,9 @@ pub(crate) unsafe extern "C" fn engine_initialize(this: Ptr) {
         }
         crate::internal::timer::GAME.set_frequency(120i32);
         crate::internal::timer::UI.set_frequency(120i32);
-        {
+        // Command-line playback and linked launches do not go through the
+        // menu's save overlay. Start with a fresh file in those sessions.
+        if crate::timeline::access() == crate::timeline::Access::Live {
             let save_storage = std::pin::pin!(Storage::<2048>::new(None));
             let save = save_storage.zeroed();
             {

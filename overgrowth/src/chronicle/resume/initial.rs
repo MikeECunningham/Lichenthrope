@@ -53,7 +53,8 @@ pub(super) fn validate(point: Point, header: &Header) -> Result<(), String> {
     }
     let entry = header.entry.as_ref().ok_or(LOCAL)?;
     let room = entry.room.as_ref().ok_or(LOCAL)?;
-    if room.humans != point.players
+    if !header.level_history.is_empty()
+        || room.humans != point.players
         || room.honour
         || room.teams
         || !room.settings.is_empty()

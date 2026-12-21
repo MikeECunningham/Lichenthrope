@@ -565,8 +565,8 @@ impl TickPhase {
             wall_ticks: GAME.wall_ticks(),
             updates: GAME.updates(),
         };
-        if let Some(tick) = script_tick {
-            UI.time.set((tick as f64 / 120.0) as f32);
+        if let Some(seconds) = crate::timeline::watch::seconds() {
+            UI.time.set(seconds);
         }
         GAME.error.set(0.);
         if local {

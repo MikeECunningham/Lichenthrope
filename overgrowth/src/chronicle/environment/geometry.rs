@@ -108,18 +108,17 @@ pub(super) fn level(roots: &[PathBuf], name: &str, xml: &[u8]) -> io::Result<[u8
     // Data/Levels. Compare path components here. Tape headers still require
     // portable names, and entry() canonicalizes the bytes used for hashing.
     let map = Path::new(name);
-    let relative = map
-        .strip_prefix("Data/Levels")
-        .map_err(|_| io::Error::other("Invalid level name"))?;
-    if relative.as_os_str().is_empty()
-        || !relative
-            .components()
-            .all(|c| matches!(c, Component::Normal(_)))
-        || name.contains(':')
-    {
+    if !lichenthrope_game::session_saves::valid_map(
+        name.replace(std::path::MAIN_SEPARATOR, "/").as_bytes(),
+    ) {
         return Err(io::Error::other("Invalid level name"));
     }
-    let nav = Path::new("Data/LevelNavmeshes").join(relative);
+    // Match AssetPath::parallel and ai/navmesh/cache::location for mod maps
+    // with a complete Data/Custom path in their manifest.
+    let nav = Path::new("Data/LevelNavmeshes").join(match map.strip_prefix("Data/Levels") {
+        Ok(relative) => relative.to_owned(),
+        Err(_) => Path::new("unknown_source").join(map.file_name().unwrap()),
+    });
     for suffix in ["nav", "nav.xml", "nav.zip"] {
         names.insert(nav.with_extension(suffix));
     }
@@ -219,11 +218,22 @@ mod tests {
         );
         write(&roots[1], "Data/LevelNavmeshes/elsewhere.nav", b"other");
         assert_eq!(fingerprint(), expected);
+        let custom = "Data/Custom/author/maps/Levels/test.01.xml";
+        let initial = level(&roots, custom, xml).unwrap();
+        write(
+            &roots[0],
+            "Data/LevelNavmeshes/unknown_source/test.01.nav",
+            b"authored",
+        );
+        assert_ne!(level(&roots, custom, xml).unwrap(), initial);
         let mut before = content(&roots).unwrap();
         for item in [
             "Data/Models/camp.OBJ",
             "Data/Models/boxes/one.obj",
             "Data/Models/tree.fzx",
+            "Data/Custom/test/Items/scythe.xml",
+            "Data/Custom/test/Scythe.AS",
+            "Data/Custom/test/Models/geometry.obj",
         ] {
             write(&roots[1], item, b"a");
             let after = content(&roots).unwrap();
@@ -234,6 +244,7 @@ mod tests {
             before = after;
         }
         write(&roots[1], "Data/Models/camp.obj_UV2", b"visual");
+        write(&roots[1], "Data/Custom/test/scythe.tga", b"visual");
         assert_eq!(content(&roots).unwrap(), before);
         fs::remove_dir_all(temp).unwrap();
     }

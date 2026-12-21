@@ -163,6 +163,7 @@ mod tests {
             no_dialogues: false,
             entry: None,
             environment: Some(crate::chronicle::environment::tests::sample()),
+            level_history: Default::default(),
             witness: crate::chronicle::tape::WITNESS,
         }
     }

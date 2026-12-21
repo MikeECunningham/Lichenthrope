@@ -462,17 +462,35 @@ pub(crate) unsafe extern "C" fn level_initialize(this: Ptr, scenegraph: Ptr, gui
                 level_find_script(dst, this, level_script);
             });
             if (ffi::path_is_valid(level_specific_script_path) as i32) == (false as i32) {
+                let message = match std::str::from_utf8(crate::text::bytes(level_script)) {
+                    Ok(name) if !name.chars().any(char::is_control) => {
+                        let path = if name.starts_with("Data/") {
+                            name.to_owned()
+                        } else {
+                            format!("Data/Scripts/{name}")
+                        };
+                        crate::internal::modloading::missing_map_asset(
+                            "level script",
+                            path.as_bytes(),
+                            false,
+                        )
+                    }
+                    _ => "The map contains an invalid level script name.".to_owned(),
+                };
+                let message = format!("{message} The map will open without its custom rules.");
+                crate::logging::Line::new(ERROR, b"__", b"level.cpp", 193)
+                    .bytes(message.as_bytes())
+                    .newline();
+                let body = std::ffi::CString::new(message);
                 ffi::display_error(
-                    c_text(c"Couldn't find file"),
-                    c_text(c"Couldn't find player script file, default will be used"),
+                    c_text(c"Level script unavailable"),
+                    body.as_deref()
+                        .unwrap_or(c"The map will open without its custom rules.")
+                        .as_ptr()
+                        .cast_mut()
+                        .cast(),
                     OK,
                 );
-                {
-                    crate::logging::Line::new(ERROR, b"__", b"level.cpp", 193)
-                        .bytes(b"Could not find file specified in <Script> in level: ")
-                        .text(level_script)
-                        .newline();
-                }
             }
             if ffi::path_is_valid(level_specific_script_path) {
                 let hasc_2_storage =

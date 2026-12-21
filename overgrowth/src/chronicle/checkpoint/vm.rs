@@ -21,6 +21,18 @@ struct Node {
 
 const QUALIFIERS: i32 = 0x6000_0000;
 
+// Mods often keep linked lists of script objects, with one node per line
+// of dialogue or action. Visit them in the same depth-first wire order
+// without putting one Rust call frame on the thread stack per node.
+// Keep one cursor per open container, never one per unvisited element.
+enum Cursor {
+    Properties(Handle, std::ops::Range<u32>),
+    Elements(Handle, std::ops::Range<u32>, i32, Kind),
+    WriteDictionary(std::vec::IntoIter<(Vec<u8>, *mut Variant)>),
+    ReadDictionary(*mut Dictionary, usize, Option<Vec<u8>>),
+    Variant(*mut Variant),
+}
+
 struct Vm<'a> {
     context: Handle,
     primitives: [Option<Kind>; 12],
@@ -29,6 +41,7 @@ struct Vm<'a> {
     type_ids: BTreeMap<Vec<u8>, i32>,
     indices: BTreeMap<usize, u32>,
     refs: Vec<Node>,
+    pending: Vec<Cursor>,
     finalizers: bool,
     arc: &'a mut Archive,
 }
@@ -42,6 +55,7 @@ impl<'a> Vm<'a> {
             type_ids: Default::default(),
             indices: Default::default(),
             refs: vec![],
+            pending: vec![],
             finalizers: false,
             arc,
         }
@@ -55,12 +69,12 @@ impl<'a> Vm<'a> {
             .entry(id)
             .or_insert_with(|| unsafe { lich_ck_type(self.context, id) })
     }
-    fn bytes(&mut self, mut data: Vec<u8>) -> Result<Vec<u8>> {
-        let n = self.arc.size(data.len(), 1 << 20)?;
-        if self.arc.reading {
+    fn bytes(arc: &mut Archive, mut data: Vec<u8>) -> Result<Vec<u8>> {
+        let n = arc.size(data.len(), 1 << 20)?;
+        if arc.reading {
             data.resize(n, 0);
         }
-        self.arc.data(&mut data)?;
+        arc.data(&mut data)?;
         Ok(data)
     }
     // A type number can depend on the order of template instantiations
@@ -124,14 +138,18 @@ impl<'a> Vm<'a> {
             if alias && !value.is_null() {
                 lich_dict_retain(engine, value, id);
             }
-            let old = cell.cast::<Handle>().replace(value);
+            // AngelScript lays out class properties on DWORD boundaries.
+            // A handle following an int can be only four-byte aligned.
+            let slot = cell.cast::<Handle>();
+            let old = slot.read_unaligned();
+            slot.write_unaligned(value);
             if !old.is_null() {
                 lich_dict_release(engine, old, id);
             }
         }
     }
 
-    fn variant(&mut self, cell: *mut Variant, depth: usize) -> Result<()> {
+    fn variant(&mut self, cell: *mut Variant) -> Result<()> {
         let value = unsafe { &mut *cell };
         let ty = self.declaration(value.id)?;
         if self.arc.reading {
@@ -149,32 +167,20 @@ impl<'a> Vm<'a> {
         }
         if value.id != 0 {
             let ty = self.kind(value.id);
-            self.item(value.storage(), value.id, ty, depth + 1)?;
+            self.item(value.storage(), value.id, ty)?;
         }
         Ok(())
     }
-    fn dictionary(&mut self, object: Handle, depth: usize) -> Result<()> {
+    fn dictionary(&mut self, object: Handle) -> Result<()> {
         let dict = object.cast::<Dictionary>();
         if self.arc.reading {
             let count = self.arc.size(0, 1 << 20)?;
             unsafe { (*dict).clear() };
-            let mut last: Option<Vec<u8>> = None;
-            for _ in 0..count {
-                let key = self.bytes(vec![])?;
-                if last.as_ref().is_some_and(|s| *s >= key) {
-                    return Err("invalid dictionary key order");
-                }
-                let cell = unsafe { (*dict).blank(&key) };
-                self.variant(cell, depth)?;
-                last = Some(key);
-            }
+            self.pending.push(Cursor::ReadDictionary(dict, count, None));
         } else {
             let rows = unsafe { (*dict).entries() };
             self.arc.size(rows.len(), 1 << 20)?;
-            for (key, cell) in rows {
-                self.bytes(key)?;
-                self.variant(cell, depth)?;
-            }
+            self.pending.push(Cursor::WriteDictionary(rows.into_iter()));
         }
         Ok(())
     }
@@ -196,7 +202,7 @@ impl<'a> Vm<'a> {
             };
             // Never retain or release these pointers. The graph owns them.
             unsafe {
-                cell.cast::<Handle>().write(value);
+                cell.cast::<Handle>().write_unaligned(value);
             }
         } else if let Some((id, kind)) = unsafe { ty.identify(object)? } {
             self.arc.word(id)?;
@@ -206,12 +212,59 @@ impl<'a> Vm<'a> {
         }
         Ok(())
     }
-    fn value(&mut self, value: Value, depth: usize) -> Result<()> {
-        if value.cell.is_null() {
-            return Ok(());
+    fn property(&mut self, value: Value) -> Result<()> {
+        if !value.cell.is_null() {
+            let kind = self.kind(value.kind);
+            self.item(value.cell, value.kind, kind)?;
         }
-        let kind = self.kind(value.kind);
-        self.item(value.cell, value.kind, kind, depth)
+        Ok(())
+    }
+    fn value(&mut self, root: Value) -> Result<()> {
+        debug_assert!(self.pending.is_empty());
+        self.property(root)?;
+        // Parent objects remain live while their children are visited.
+        // Complete each dictionary value before inserting the next key,
+        // which may move entries in its storage.
+        while let Some(cursor) = self.pending.last_mut() {
+            match cursor {
+                Cursor::Properties(object, index) if index.start < index.end => {
+                    let child = unsafe { lich_ck_property(*object, index.next().unwrap()) };
+                    self.property(child)?;
+                }
+                Cursor::Elements(object, index, id, kind) if index.start < index.end => {
+                    let slot = unsafe { lich_ck_slot(*object, index.next().unwrap()) };
+                    if slot.is_null() {
+                        return Err("missing script element");
+                    }
+                    let (id, kind) = (*id, *kind);
+                    self.item(slot, id, kind)?;
+                }
+                Cursor::ReadDictionary(dict, count, last) if *count > 0 => {
+                    let key = Self::bytes(self.arc, vec![])?;
+                    if last.as_ref().is_some_and(|s| *s >= key) {
+                        return Err("invalid dictionary key order");
+                    }
+                    let cell = unsafe { (**dict).blank(&key) };
+                    *count -= 1;
+                    *last = Some(key);
+                    self.variant(cell)?;
+                }
+                Cursor::WriteDictionary(rows) if rows.len() > 0 => {
+                    let (key, cell) = rows.next().unwrap();
+                    Self::bytes(self.arc, key)?;
+                    self.variant(cell)?;
+                }
+                Cursor::Variant(cell) => {
+                    let cell = *cell;
+                    self.pending.pop();
+                    self.variant(cell)?;
+                }
+                _ => {
+                    self.pending.pop();
+                }
+            }
+        }
+        Ok(())
     }
     // A script value array stores pointers, but the archive contains
     // only the corresponding initialized values in index order. Check
@@ -228,7 +281,7 @@ impl<'a> Vm<'a> {
         }
         let data = &mut self.arc.bytes[span];
         for (i, chunk) in data.chunks_exact_mut(width).enumerate() {
-            let cell = unsafe { cells.add(i).read() };
+            let cell = unsafe { cells.add(i).read_unaligned() };
             if cell.is_null() {
                 return Err("missing script element");
             }
@@ -240,8 +293,8 @@ impl<'a> Vm<'a> {
         }
         Ok(())
     }
-    fn item(&mut self, cell: Handle, id: i32, kind: Kind, depth: usize) -> Result<()> {
-        if depth > 128 {
+    fn item(&mut self, cell: Handle, id: i32, kind: Kind) -> Result<()> {
+        if self.pending.len() > 8192 {
             return Err("script graph exceeds nesting limit");
         }
         if kind.name.is_null() {
@@ -252,7 +305,7 @@ impl<'a> Vm<'a> {
         }
         let name = unsafe { CStr::from_ptr(kind.name) }.to_bytes();
         let mut object = if kind.handle {
-            unsafe { *cell.cast::<Handle>() }
+            unsafe { cell.cast::<Handle>().read_unaligned() }
         } else {
             cell
         };
@@ -338,7 +391,7 @@ impl<'a> Vm<'a> {
                 });
             }
             if dictionary {
-                self.dictionary(object, depth)?;
+                self.dictionary(object)?;
             } else if array {
                 let size = self
                     .arc
@@ -351,7 +404,7 @@ impl<'a> Vm<'a> {
                 let kind = self.kind(id);
                 // Arrays of vectors are frequent in rigs and AI. Inspect
                 // the element type once, not once per bone or waypoint.
-                if size != 0 && depth < 128 {
+                if size != 0 {
                     use lichenthrope_game::script_state as state;
                     let width = unsafe { state::flat_width(kind) } as usize;
                     if width != 0 {
@@ -368,13 +421,8 @@ impl<'a> Vm<'a> {
                         }
                     }
                 }
-                for i in 0..size {
-                    let slot = unsafe { lich_ck_slot(object, i) };
-                    if slot.is_null() {
-                        return Err("missing script element");
-                    }
-                    self.item(slot, id, kind, depth + 1)?;
-                }
+                self.pending
+                    .push(Cursor::Elements(object, 0..size, id, kind));
             } else {
                 if let Some(done) = unsafe { crate::script_vm::completed(object.cast(), None) } {
                     self.finalizers = true;
@@ -388,9 +436,7 @@ impl<'a> Vm<'a> {
                 }
                 let count = unsafe { lich_ck_properties(object) };
                 self.arc.matches(count)?;
-                for i in 0..count {
-                    self.value(unsafe { lich_ck_property(object, i) }, depth + 1)?;
-                }
+                self.pending.push(Cursor::Properties(object, 0..count));
             }
         } else if kind.handle {
             if let Some(ty) = lichenthrope_game::SceneReference::for_script(name) {
@@ -417,7 +463,7 @@ impl<'a> Vm<'a> {
             }
             unsafe { self.arc.field(object, kind.size as usize) }?;
         } else if name == b"dictionaryValue" {
-            self.variant(object.cast(), depth)?;
+            self.pending.push(Cursor::Variant(object.cast()));
         } else if name == b"string" {
             let text = unsafe { &mut *object.cast::<Text>() };
             self.arc.text(text)?;
@@ -486,14 +532,11 @@ impl<'a> Vm<'a> {
                     let result = if width != 0 {
                         self.arc.field(cell, width)
                     } else {
-                        self.value(
-                            Value {
-                                cell,
-                                kind: id,
-                                name: ptr::null(),
-                            },
-                            0,
-                        )
+                        self.value(Value {
+                            cell,
+                            kind: id,
+                            name: ptr::null(),
+                        })
                     };
                     if let Err(error) = result {
                         let v = lich_ck_global(self.context, slot);
@@ -529,14 +572,11 @@ pub(super) unsafe fn witness(
             if width != 0 {
                 vm.arc.field(cell, width)?;
             } else {
-                vm.value(
-                    Value {
-                        cell,
-                        kind: id,
-                        name: ptr::null(),
-                    },
-                    0,
-                )?;
+                vm.value(Value {
+                    cell,
+                    kind: id,
+                    name: ptr::null(),
+                })?;
             }
             let size = (vm.arc.bytes.len() - start - 4) as u32;
             vm.arc.bytes[start..start + 4].copy_from_slice(&size.to_le_bytes());
