@@ -703,6 +703,12 @@ pub fn inject(data: Record) {
 pub fn poll() -> Option<Record> {
     HOST.with_borrow_mut(Host::poll)
 }
+/// Service the native window during driver startup. Leave the buffered
+/// events for the game's regular input pass.
+#[cfg(windows)]
+pub fn pump_pending() {
+    HOST.with_borrow_mut(Host::pump);
+}
 pub fn with<R>(f: impl FnOnce(&mut Desktop) -> R) -> R {
     HOST.with_borrow_mut(|host| f(&mut host.desktop))
 }

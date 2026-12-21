@@ -1914,7 +1914,10 @@ pub(crate) unsafe extern "C" fn graphics_swap_to_screen(this: Ptr) {
         }
         if ffi::explicit_renderer() {
             PRESENT_ATTEMPTED.set(true);
-            ffi::vk_draw_present();
+            if !ffi::vk_draw_present() {
+                graphics_init_screen_callback();
+                crate::user_input::input::input_request_quit(crate::services::input_instance());
+            }
             ffi::log_slow_frame();
             if ffi::vk_backend_frames_presented() == VULKAN_GUARD_FRAMES {
                 retire_vulkan_start_guard();
@@ -2582,33 +2585,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                         .bytes(b"The previous renderer failed during startup. Using OpenGL (Settings, Screen, Renderer).")
                         .newline();
                 }
-                {
-                    let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::deletefile(
-                        view::characters(tmp_8.create(|dst| {
-                            ffi::vulkan_start_guard(dst);
-                        }))
-                        .first,
-                    );
-                }
-                {
-                    let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::string_variant_assign(
-                        ffi::config_get_ref(ffi::global_config(), c_text(c"renderer")),
-                        tmp_9.create(|dst| {
-                            ffi::init_basic_string_2(dst, c_text(c"gl"));
-                        }),
-                    );
-                }
-                {
-                    let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::config_save(
-                        ffi::global_config(),
-                        tmp_10.create(|dst| {
-                            ffi::get_config_path(dst);
-                        }),
-                    );
-                }
+                graphics_init_screen_callback();
                 want_explicit = false;
             }
             if want_explicit {
@@ -2923,6 +2900,9 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     if !(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>()).is_null() {
                         ffi::sdl_destroy_window(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>());
                         *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
+                    }
+                    if crate::globals::direct3d() {
+                        graphics_init_screen_callback();
                     }
                     select_renderer(Renderer::Gl);
                 }
@@ -4081,25 +4061,22 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
 }
 pub(crate) unsafe extern "C" fn graphics_init_screen_callback() {
     unsafe {
-        {
-            {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::string_variant_assign(
-                    ffi::config_get_ref(ffi::global_config(), c_text(c"renderer")),
-                    tmp.create(|dst| {
-                        ffi::init_basic_string_2(dst, c_text(c"gl"));
-                    }),
-                );
-            }
-            {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::config_save(
-                    ffi::global_config(),
-                    tmp_2.create(|dst| {
-                        ffi::get_config_path(dst);
-                    }),
-                );
-            }
+        let renderer = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        ffi::string_variant_assign(
+            ffi::config_get_ref(ffi::global_config(), c_text(c"renderer")),
+            renderer.create(|dst| {
+                ffi::init_basic_string_2(dst, c_text(c"gl"));
+            }),
+        );
+        let path = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        if ffi::config_save(
+            ffi::global_config(),
+            path.create(|dst| {
+                ffi::get_config_path(dst);
+            }),
+        ) {
+            // A saved fallback must not veto the next deliberate renderer change.
+            retire_vulkan_start_guard();
         }
     }
 }

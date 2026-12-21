@@ -12,6 +12,12 @@ under **Settings → Screen → Renderer**, then restart. The first time you
 load a level with a new renderer, the game may take a little longer to
 prepare its shaders. Use Vulkan for ray tracing and upscaling.
 
+If DirectX 12 gets stuck on a blank window, close the game and open it again.
+An interrupted startup should switch the next launch to OpenGL. To switch
+manually, open `%LOCALAPPDATA%\Lichenthrope\Data\config.txt` and change the
+renderer line to `renderer: gl`. The last DirectX startup log is in
+`%LOCALAPPDATA%\Lichenthrope\Data\Direct3D\startup.txt`. OpenGL leaves it intact.
+
 For a rendering error, copy **logfile.txt** from this folder before launching again. On Windows, paste `%LOCALAPPDATA%\Lichenthrope` into File Explorer. Include the map and your Steam branch. For an OpenGL buffer error, keep the nearby lines with the buffer number and the operation that used it.
 
 To copy a save, open **Data/SessionSaves** under that folder. Take **slotN.json** and the matching **slotN-ID.lct** together. The ID is the **image_id** in the JSON. Slot 0 is the autosave. Full recordings are in **Replays**. If you launched with **--write-dir**, look under that directory instead.

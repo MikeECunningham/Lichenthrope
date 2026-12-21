@@ -133,6 +133,7 @@ pub(crate) unsafe fn vk_backend_init(_window: Ptr, vsync: bool, validation: i32)
                 vsync,
                 Some(cache),
                 Some(direct3d_log),
+                lichenthrope_platform::window::pump_pending,
             )
         };
     }

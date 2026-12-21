@@ -57,6 +57,8 @@ from the extracted folder.
 
 Windows supports DirectX 11 and 12 alongside OpenGL and Vulkan. Use **Settings → Screen → Renderer** and restart, or launch with `-c "renderer: d3d11"` or `-c "renderer: d3d12"`. The Windows build compiles the Rust Direct3D renderer from Overdone and uses a C++ compiler for SPIRV-Cross.
 
+To isolate Windows display startup from loading game content, run `cargo run --locked --release -p lichenthrope-game --example directx_window`. It opens and resizes the client window with DirectX 12, switches to DirectX 11 and returns to DirectX 12. Set `OVERDONE_D3D_WARP=1` to use Microsoft's software adapter. For a hang in the full client, check `Data\Direct3D\startup.txt` under the game's write directory.
+
 Vulkan and DirectX use glslang to compile shaders. On Windows, put the glslang 16.2.0 libraries `glslang.dll` and `glslang-default-resource-limits.dll` beside the executable or install the matching Vulkan SDK. DirectX uses the Windows graphics runtime. Ray tracing and upscaling require Vulkan. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
 
 The Vulkan renderer includes AMD FidelityFX Super Resolution 3.1.4. Legacy VR is disabled.

@@ -383,12 +383,13 @@ pub(crate) fn vk_draw_clear(color: Option<[f32; 4]>, depth: bool, clip: Option<[
     }
 }
 
-pub(crate) fn vk_draw_present() {
+pub(crate) fn vk_draw_present() -> bool {
     #[cfg(windows)]
     if crate::globals::direct3d() {
         return super::super::dx::dx_present(Window::get().color);
     }
     unsafe { backend::present(WINDOW.get().color) }
+    true
 }
 
 pub(crate) unsafe fn vk_draw_read_pixels(
