@@ -119,8 +119,8 @@ impl Window {
         if current.color != 0 || current.depth != 0 {
             // Retire any pass using the old window before freeing its views.
             end();
-            let mut names = [current.color, current.depth];
-            unsafe { ffi::vkgl_delete_textures(2, names.as_mut_ptr().cast()) };
+            ffi::vkgl_delete_texture(current.color);
+            ffi::vkgl_delete_texture(current.depth);
         }
         let mut next = Self {
             size,
@@ -128,11 +128,8 @@ impl Window {
         };
         if width > 0 && height > 0 {
             let make = |format| {
-                let mut texture = 0u32;
-                unsafe {
-                    ffi::vkgl_create_textures(0x0de1, 1, (&raw mut texture).cast()); // GL_TEXTURE_2D
-                    ffi::vkgl_texture_storage2_d(texture, 1, format, width, height);
-                }
+                let texture = ffi::vkgl_create_texture(0x0de1); // GL_TEXTURE_2D
+                ffi::vkgl_texture_storage2_d(texture, 1, format, width, height);
                 texture
             };
             next.color = make(0x8058); // GL_RGBA8
@@ -308,9 +305,9 @@ pub(super) fn begin(read_only: bool) -> Option<Surface> {
     ATTACHED.set(std::mem::replace(&mut acquired.0, Target::WINDOW));
     ACTIVE.set(Some(surface));
     BOUND.set(vk::Pipeline::null());
-    unsafe {
-        *ffi::global_passes().cast::<u64>() += 1;
-    }
+    let mut stats = super::STATS.get();
+    stats.passes = stats.passes.wrapping_add(1);
+    super::STATS.set(stats);
     ffi::vk_queries_on_pass_begin();
     Some(surface)
 }

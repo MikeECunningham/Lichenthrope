@@ -6,7 +6,12 @@
 //! Call only on the rendering thread with the matching current context.
 //! Data pointers refer to the byte ranges specified by each GL operation.
 //! A mapped pointer is borrowed until the buffer is unmapped or replaced.
-use super::{drivers::gl, vulkan::vk_gl};
+pub(crate) mod buffers;
+use super::{
+    driver_debug::{self, Binding},
+    drivers::gl,
+    vulkan::vk_gl,
+};
 use crate::{Ptr, globals::use_vulkan};
 
 /// Static mesh destructors can run after the window and device have
@@ -104,59 +109,90 @@ pub(crate) unsafe fn compressed_texture_sub_image3_d(
     }
 }
 #[inline]
-pub(crate) unsafe fn create_buffers(n: i32, out_value: Ptr) {
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_create_buffers(n, out_value)
-        } else {
-            gl(|gl| gl.CreateBuffers(n, out_value.cast()))
-        }
+pub(super) fn create_buffer() -> u32 {
+    if use_vulkan() {
+        return vk_gl::vkgl_create_buffer();
     }
+    let mut id = 0;
+    // SAFETY: one initialized word, filled before the call returns.
+    unsafe { gl(|gl| gl.CreateBuffers(1, &mut id)) };
+    buffers::track(id, true);
+    id
 }
+
 #[inline]
-pub(crate) unsafe fn create_samplers(n: i32, out_value: Ptr) {
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_create_samplers(n, out_value)
-        } else {
-            gl(|gl| gl.CreateSamplers(n, out_value.cast()))
-        }
+pub(super) fn create_sampler() -> u32 {
+    if use_vulkan() {
+        return vk_gl::vkgl_create_sampler();
     }
+    let mut id = 0;
+    // SAFETY: one initialized word, filled before the call returns.
+    unsafe { gl(|gl| gl.CreateSamplers(1, &mut id)) };
+    id
 }
+
 #[inline]
-pub(crate) unsafe fn create_textures(target: u32, n: i32, out_value: Ptr) {
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_create_textures(target, n, out_value)
-        } else {
-            gl(|gl| gl.CreateTextures(target, n, out_value.cast()))
-        }
+pub(super) fn create_texture(target: u32) -> u32 {
+    if use_vulkan() {
+        return vk_gl::vkgl_create_texture(target);
     }
+    let mut id = 0;
+    // SAFETY: one initialized word, filled before the call returns.
+    unsafe { gl(|gl| gl.CreateTextures(target, 1, &mut id)) };
+    id
 }
+
+// TextureView needs an unused name, not an allocated texture.
 #[inline]
-pub(crate) unsafe fn delete_buffers(n: i32, names: Ptr) {
-    if !live() {
+pub(super) fn texture_view_name() -> u32 {
+    if use_vulkan() {
+        return vk_gl::vkgl_create_texture(0);
+    }
+    let mut id = 0;
+    // SAFETY: one initialized word, filled before the call returns.
+    unsafe { gl(|gl| gl.GenTextures(1, &mut id)) };
+    id
+}
+
+/// # Safety
+/// The caller must retire the last owner and all CPU mappings first.
+#[inline]
+pub(super) unsafe fn delete_buffer(id: u32) {
+    if !live() || id == 0 {
         return;
     }
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_delete_buffers(n, names)
-        } else {
-            gl(|gl| gl.DeleteBuffers(n, names.cast()))
-        }
+    if use_vulkan() {
+        vk_gl::vkgl_delete_buffer(id);
+    } else if buffers::with(|names| names.contains(id)) {
+        buffers::track(id, false);
+        // SAFETY: the driver defers release while GPU work is outstanding.
+        unsafe { gl(|gl| gl.DeleteBuffers(1, &id)) };
     }
 }
+
 #[inline]
-pub(crate) unsafe fn delete_samplers(count: i32, names: Ptr) {
-    if !live() {
+pub(super) fn delete_sampler(id: u32) {
+    if !live() || id == 0 {
         return;
     }
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_delete_samplers(count, names)
-        } else {
-            gl(|gl| gl.DeleteSamplers(count, names.cast()))
-        }
+    if use_vulkan() {
+        vk_gl::vkgl_delete_sampler(id);
+    } else {
+        // SAFETY: the driver reads one local name, ignored if unallocated.
+        unsafe { gl(|gl| gl.DeleteSamplers(1, &id)) };
+    }
+}
+
+#[inline]
+pub(super) fn delete_texture(id: u32) {
+    if !live() || id == 0 {
+        return;
+    }
+    if use_vulkan() {
+        vk_gl::vkgl_delete_texture(id);
+    } else {
+        // SAFETY: the driver reads one local name, ignored if unallocated.
+        unsafe { gl(|gl| gl.DeleteTextures(1, &id)) };
     }
 }
 #[inline]
@@ -173,45 +209,12 @@ pub(crate) unsafe fn delete_sync(sync: Ptr) {
     }
 }
 #[inline]
-pub(crate) unsafe fn delete_textures(n: i32, names: Ptr) {
-    if !live() {
-        return;
-    }
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_delete_textures(n, names)
-        } else {
-            gl(|gl| gl.DeleteTextures(n, names.cast()))
-        }
-    }
-}
-#[inline]
 pub(crate) unsafe fn fence_sync(condition: u32, flags: u32) -> Ptr {
     unsafe {
         if use_vulkan() {
             vk_gl::vkgl_fence_sync(condition, flags)
         } else {
             gl(|gl| gl.FenceSync(condition, flags)).cast_mut().cast()
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn gen_buffers(n: i32, out_value: Ptr) {
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_gen_buffers(n, out_value)
-        } else {
-            gl(|gl| gl.GenBuffers(n, out_value.cast()))
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn gen_textures(n: i32, out_value: Ptr) {
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_gen_textures(n, out_value)
-        } else {
-            gl(|gl| gl.GenTextures(n, out_value.cast()))
         }
     }
 }
@@ -338,19 +341,6 @@ pub(crate) unsafe fn get_texture_sub_image(
     }
 }
 #[inline]
-pub(crate) fn is_buffer(buffer: u32) -> u8 {
-    if !live() {
-        return 0;
-    }
-    unsafe {
-        if use_vulkan() {
-            vk_gl::vkgl_is_buffer(buffer)
-        } else {
-            gl(|gl| gl.IsBuffer(buffer))
-        }
-    }
-}
-#[inline]
 pub(crate) fn is_texture(texture: u32) -> u8 {
     if !live() {
         return 0;
@@ -363,6 +353,21 @@ pub(crate) fn is_texture(texture: u32) -> u8 {
         }
     }
 }
+// Never forward a stale asset slot or uninitialized name to a DSA
+// entry point. The GL callback may run synchronously, so release the
+// name table before either logging or entering the driver.
+#[track_caller]
+#[inline]
+fn transfer<T: Default>(buffer: u32, operation: &'static str, f: impl FnOnce() -> T) -> T {
+    let site = std::panic::Location::caller();
+    if !buffers::with(|names| names.contains(buffer)) {
+        driver_debug::rejected(Binding::Transfer(operation), buffer, site);
+        return T::default();
+    }
+    driver_debug::binding(Binding::Transfer(operation), buffer, site, f)
+}
+
+#[track_caller]
 #[inline]
 pub(crate) unsafe fn map_named_buffer_range(
     buffer: u32,
@@ -374,38 +379,53 @@ pub(crate) unsafe fn map_named_buffer_range(
         if use_vulkan() {
             vk_gl::vkgl_map_named_buffer_range(buffer, offset, length, access)
         } else {
-            gl(|gl| gl.MapNamedBufferRange(buffer, (offset) as isize, (length) as isize, access))
+            transfer(buffer, "MapNamedBufferRange", || {
+                gl(|gl| {
+                    gl.MapNamedBufferRange(buffer, (offset) as isize, (length) as isize, access)
+                })
                 .cast()
+            })
         }
     }
 }
+#[track_caller]
 #[inline]
 pub(crate) unsafe fn named_buffer_data(buffer: u32, size: i64, data: Ptr, usage: u32) {
     unsafe {
         if use_vulkan() {
             vk_gl::vkgl_named_buffer_data(buffer, size, data, usage)
         } else {
-            gl(|gl| gl.NamedBufferData(buffer, (size) as isize, data.cast(), usage))
+            transfer(buffer, "NamedBufferData", || {
+                gl(|gl| gl.NamedBufferData(buffer, (size) as isize, data.cast(), usage))
+            })
         }
     }
 }
+#[track_caller]
 #[inline]
 pub(crate) unsafe fn named_buffer_storage(buffer: u32, size: i64, data: Ptr, flags: u32) {
     unsafe {
         if use_vulkan() {
             vk_gl::vkgl_named_buffer_storage(buffer, size, data, flags)
         } else {
-            gl(|gl| gl.NamedBufferStorage(buffer, (size) as isize, data.cast(), flags))
+            transfer(buffer, "NamedBufferStorage", || {
+                gl(|gl| gl.NamedBufferStorage(buffer, (size) as isize, data.cast(), flags))
+            })
         }
     }
 }
+#[track_caller]
 #[inline]
 pub(crate) unsafe fn named_buffer_sub_data(buffer: u32, offset: i64, size: i64, data: Ptr) {
     unsafe {
         if use_vulkan() {
             vk_gl::vkgl_named_buffer_sub_data(buffer, offset, size, data)
         } else {
-            gl(|gl| gl.NamedBufferSubData(buffer, (offset) as isize, (size) as isize, data.cast()))
+            transfer(buffer, "NamedBufferSubData", || {
+                gl(|gl| {
+                    gl.NamedBufferSubData(buffer, (offset) as isize, (size) as isize, data.cast())
+                })
+            })
         }
     }
 }
@@ -429,13 +449,16 @@ pub(crate) fn sampler_parameteri(sampler: u32, pname: u32, param: i32) {
         }
     }
 }
+#[track_caller]
 #[inline]
 pub(crate) fn texture_buffer(texture: u32, internalformat: u32, buffer: u32) {
     unsafe {
         if use_vulkan() {
             vk_gl::vkgl_texture_buffer(texture, internalformat, buffer)
         } else {
-            gl(|gl| gl.TextureBuffer(texture, internalformat, buffer))
+            transfer(buffer, "TextureBuffer", || {
+                gl(|gl| gl.TextureBuffer(texture, internalformat, buffer))
+            })
         }
     }
 }
@@ -617,13 +640,16 @@ pub(crate) fn texture_view(
         }
     }
 }
+#[track_caller]
 #[inline]
 pub(crate) fn unmap_named_buffer(buffer: u32) -> u8 {
     unsafe {
         if use_vulkan() {
             vk_gl::vkgl_unmap_named_buffer(buffer)
         } else {
-            gl(|gl| gl.UnmapNamedBuffer(buffer))
+            transfer(buffer, "UnmapNamedBuffer", || {
+                gl(|gl| gl.UnmapNamedBuffer(buffer))
+            })
         }
     }
 }

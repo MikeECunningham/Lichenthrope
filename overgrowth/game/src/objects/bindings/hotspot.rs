@@ -88,11 +88,8 @@ pub(super) use crate::asset::asset::texture::texture_asset_get_texture_ref as te
 pub(super) use crate::math::values::scale as star;
 pub(super) use crate::math::values::normalize as normalize;
 pub(super) use crate::globals::global_core_game_mod_id;
-pub(super) use crate::globals::global_g_debug_runtime_disable_hotspot_draw;
-pub(super) use crate::globals::global_g_debug_runtime_disable_hotspot_pre_draw_frame;
 pub(super) use crate::globals::global_preview_script_name;
 pub(super) use crate::globals::global_script_dir_path;
-pub(super) use crate::globals::global_show_script;
 pub(super) use crate::objects::object::copy_name as object_get_name;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::rotation as object_get_rotation;

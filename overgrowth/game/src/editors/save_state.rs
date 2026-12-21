@@ -39,12 +39,8 @@ const STATE_HISTORY_NUM_STATES: usize = 32;
 // SavedChunk::SavedChunk
 pub(crate) unsafe extern "C" fn initialize_saved_chunk_saved_chunk(this: Ptr) {
     unsafe {
-        *this.add(SAVED_CHUNK_GLOBAL_CHUNK_ID).cast::<u32>() = {
-            let place = ffi::global_global_chunk_id_counter();
-            let previous = *place.cast::<u32>();
-            *place.cast::<u32>() = (*place.cast::<u32>()).wrapping_add(1u32);
-            previous
-        };
+        *this.add(SAVED_CHUNK_GLOBAL_CHUNK_ID).cast::<u32>() =
+            CHUNK_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         ffi::init_entity_description(this.add(SAVED_CHUNK_DESC));
     }
 }
@@ -104,5 +100,4 @@ unsafe extern "C" fn copy_chunk(dst: Ptr, src: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN10SavedChunk23global_chunk_id_counterE")]
-static mut CHUNK_ID: u32 = 1;
+static CHUNK_ID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);

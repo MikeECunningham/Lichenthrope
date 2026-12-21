@@ -17,3 +17,8 @@ pub(crate) mod imui;
 pub(crate) mod imui_script;
 pub(crate) mod message;
 pub(crate) mod style;
+
+/// The VM exposes the same sentinel as a read-only property. Rust layout
+/// code compares against the value, never a script-owned pointer.
+pub(crate) static UNDEFINED_SIZE: f32 = -1.;
+pub(crate) static UNDEFINED_SIZE_I: i32 = -1;

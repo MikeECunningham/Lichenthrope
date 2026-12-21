@@ -140,6 +140,10 @@ void check_native_args(int count, ...) {
 #include <thread>
 #include <array>
 extern "C" bool inside_job();
+// The comparison SDK owns std::function. The Rust marker never decodes it.
+extern "C" void sdk_invoke(const void* p, int a, int b) {
+    (*static_cast<const std::function<void(int,int)>*>(p))(a,b);
+}
 extern "C" void call_scoped(const void*, int, int);
 static void worker() {
     std::array<int,24> bias{};

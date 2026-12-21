@@ -179,22 +179,6 @@ pub(crate) unsafe extern "C" fn graphics_csg_std_sort_8(first: Ptr, last: Ptr) {
     }
 }
 
-pub(crate) unsafe extern "C" fn graphics_frame_timers_std_sort(
-    first: Ptr,
-    last: Ptr,
-    _context: Ptr,
-) {
-    unsafe {
-        crate::view::records::WORD.order(cursor(first), cursor(last), false, |a, b| {
-            crate::graphics::frame_timers::frame_timers_anonymous_namespace_close_window_callback(
-                crate::NULL,
-                a.cast::<i32>().read(),
-                b.cast::<i32>().read(),
-            )
-        });
-    }
-}
-
 pub(crate) unsafe extern "C" fn graphics_hudimage_std_sort(first: Ptr, last: Ptr, ctx: Ptr) {
     unsafe {
         crate::view::records::attachments::IMAGES.order(

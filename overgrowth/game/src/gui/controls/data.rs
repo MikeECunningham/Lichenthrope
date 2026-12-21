@@ -167,28 +167,6 @@ pub(super) unsafe fn numeric(
     }
     true
 }
-pub(super) unsafe fn angle_slider(name: Ptr, dst: Ptr, lo: f32, hi: f32, spec: Ptr) -> bool {
-    let mut degrees = unsafe { read::<f32>(dst) }.to_degrees();
-    let edited = unsafe {
-        numeric(
-            name,
-            8,
-            (&raw mut degrees).cast(),
-            1,
-            Numeric::Slider {
-                min: lo.into(),
-                max: hi.into(),
-            },
-            spec,
-        )
-    };
-    if edited {
-        unsafe {
-            write(dst, degrees.to_radians());
-        }
-    }
-    edited
-}
 pub(super) unsafe fn plots(
     name: Ptr,
     callback: Ptr,

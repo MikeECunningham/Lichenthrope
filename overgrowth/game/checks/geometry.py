@@ -1,5 +1,5 @@
 """Drive the game collision symbols from the same C++ caller as Overdone."""
-import json
+import sys
 import os
 from pathlib import Path
 import subprocess
@@ -7,23 +7,16 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "overgrowth/native"))
+from check_crates import libraries, links
 SOURCE = Path(os.getenv("OVERDONE_SOURCE", ROOT.parent / "overgrowth-online")).resolve() / "Source"
 
 
-def game_library(work, *, graphics=False):
-    cmd = ["cargo", "rustc" if graphics else "build", "--release", "--locked", "--offline",
-           "--message-format=json-render-diagnostics", "-p", "lichenthrope-game"]
-    if graphics:
-        cmd.extend(["--lib", "--", "--cfg", "lich_reference"])
-    cargo = subprocess.check_output(cmd, cwd=ROOT, text=True)
-    game = next(Path(file) for event in map(json.loads, cargo.splitlines())
-                if event["reason"] == "compiler-artifact"
-                and event["target"]["name"] == "lichenthrope_game"
-                for file in event["filenames"] if file.endswith(".rlib"))
+def game_library(work, *, reference=False):
+    crates = libraries("lichenthrope-game", cfg="lich_reference" if reference else None)
     lib = work / "game.a"
     subprocess.run(["rustc", "--edition=2024", "-O", "--crate-type=staticlib",
-                    "--extern", f"lichenthrope_game={game}", "-L",
-                    f"dependency={game.parent / 'deps'}", "--crate-name", "test_geometry",
+                    *links(crates, "lichenthrope_game"), "--crate-name", "test_geometry",
                     "-", "-o", lib], input=b"extern crate lichenthrope_game;", check=True)
     return lib
 

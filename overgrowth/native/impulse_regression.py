@@ -9,7 +9,7 @@ from pathlib import Path
 import shlex
 import subprocess
 
-from test_libm import pinned_libm
+from test_libm import physics_dependencies
 from strict_math import redirect
 
 HERE = Path(__file__).resolve().parent
@@ -32,8 +32,9 @@ def compile_drivers():
     def run(*args, source=None):
         subprocess.run(args, cwd=BUILD, check=True, text=True, input=source)
 
+    libm, dependencies = physics_dependencies()
     common = ["rustc", "--edition=2024", "--crate-type=staticlib", "-C", "panic=abort",
-              "-O", "--extern", f"libm={pinned_libm()}"]
+              "-O", "--extern", f"libm={libm}"]
     libs = []
     for name in ("BulletDynamics", "BulletCollision", "LinearMath"):
         path = OUT / f"lib{name}.a"
@@ -44,7 +45,7 @@ def compile_drivers():
     for variant, module, archives in (("reference", "scalar", libs), ("port", "physics", [])):
         lib = OUT / f"{module}.a"
         source = "physics/lib.rs" if module == "physics" else f"src/{module}.rs"
-        run(*common, HERE.parent / source, "-o", lib)
+        run(*common, *(dependencies if module == "physics" else []), HERE.parent / source, "-o", lib)
         run(cxx, OUT / "scene.o", *archives, lib, "-ldl", "-lpthread", "-o", OUT / variant)
 
 

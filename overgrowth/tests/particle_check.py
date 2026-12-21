@@ -7,7 +7,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from retarget import motion_source, BUILD, HERE, PROJECT, ROOT, cargo_libm
+from retarget import motion_source, BUILD, HERE, PROJECT, ROOT
+from test_libm import pinned_libm
 import particles
 
 OUT = PROJECT / "target" / "particle-check"
@@ -17,7 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--libm", type=Path, help="Use an existing libm .rlib")
     args = parser.parse_args()
-    libm = args.libm.resolve() if args.libm else cargo_libm()
+    libm = args.libm.resolve() if args.libm else pinned_libm()
     OUT.mkdir(parents=True, exist_ok=True)
     source = (ROOT / particles.SOURCE).read_text()
     particles.patch(source)  # Reject stale excerpt ranges.
@@ -32,9 +33,16 @@ def main():
                               ("instance",1131,1203), ("quad",426,547), ("ribbon",568,646),
                               ("normal",785,805), ("decal",809,838)):
         (OUT / f"stock_{name}.inc").write_text(excerpt(first,last))
-    modules = ("rig", "movement", "blend", "ragdoll", "collision", "camera",
-               "scalar", "abi_bool", "quaternions", "particles")
-    code = motion_source(modules)
+    wind = (ROOT / "Source/Physics/physics.cpp").read_text()
+    start = wind.index("vec3 Physics::GetWind(")
+    (OUT / "wind.inc").write_text(wind[start:wind.index("\n}", start) + 2])
+    code = motion_source(("movement", "scalar", "quaternions"))
+    # The game uses native Rust layouts. Only the standalone ABI fixture
+    # needs stable field offsets for the C++ driver. Use the live functions.
+    model = (HERE / "game/src/graphics/particles/model.rs").read_text()
+    (OUT / "model.rs").write_text(model.replace("pub(super) struct ", "#[repr(C)]\npub(super) struct "))
+    code += 'extern crate self as lichenthrope_physics;\nmod model;\n'
+    code += (HERE / "tests/fixtures/particles.rs").read_text()
     (OUT / "check.rs").write_text(code)
     compiler = shlex.split((BUILD / "CMakeFiles/Overgrowth.dir/link.txt").read_text())[0]
     sources = [HERE / "tests/particle_check.cpp",

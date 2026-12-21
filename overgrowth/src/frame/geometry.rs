@@ -73,7 +73,7 @@ pub(super) fn gather(
 pub(super) fn pack(geometry: Res<Geometry>, mut jobs: Query<&mut Page>) {
     // In play it's common for only one attachment to have moved. Don't
     // schedule a full parallel scan just because the level is large.
-    if geometry.pending.len() < 8 || crate::jobs::workers() == 0 {
+    if geometry.pending.len() < 8 || lichenthrope_game::job::workers() == 0 {
         for &index in &geometry.pending {
             let mut job = jobs.get_mut(geometry.pages[index]).unwrap();
             geometry.source.update(index, &mut job.buffer);

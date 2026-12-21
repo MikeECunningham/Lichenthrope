@@ -11,8 +11,6 @@ pub(super) use crate::main::engine::engine_get_asset_manager as engine_get_asset
 pub(super) use crate::sdk::vector_resize_v4 as vector_resize;
 pub(super) use crate::text::copy as init_basic_string;
 pub(super) use crate::asset::asset::soundgroupinfo::sound_group_info_get_sound_path as sound_group_info_get_sound_path;
-unsafe extern "C" {
-}
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::assign as asset_ref_assign;
 pub(super) use crate::asset::assetref::get as asset_ref_get;

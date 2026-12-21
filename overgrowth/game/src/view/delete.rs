@@ -48,7 +48,6 @@ dynamic!(al_audio_basic_link, 1);
 dynamic!(asset, 4);
 dynamic!(pending_state, 4);
 dynamic!(asset_loader_base, 1);
-dynamic!(asset_ref_base, 1);
 dynamic!(asset_ref_texture_asset, 1);
 dynamic!(decal_object, 8);
 dynamic!(engine, 2);
@@ -80,7 +79,12 @@ owned!(imui_context, 18064, "_ZN11IMUIContextD1Ev");
 owned!(map_editor, 23392, "_ZN9MapEditorD1Ev");
 owned!(mat4, 64, 0, release::trivial);
 owned!(nav_path, 56, 0, release::nav_path);
-owned!(particle_system, 16320, "_ZN14ParticleSystemD1Ev");
+owned!(
+    particle_system,
+    16320,
+    0,
+    crate::graphics::particles::destroy_particle_system_particle_system
+);
 #[cfg(unix)]
 owned!(
     process_handle,

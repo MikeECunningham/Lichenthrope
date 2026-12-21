@@ -49,10 +49,6 @@ extern "C" fn lich_transfer_origin() -> u32 {
     protocol::origin()
 }
 #[unsafe(no_mangle)]
-extern "C" fn lich_transfer_handshake(token: Text, origin: u8) {
-    protocol::handshake(String::from_utf8_lossy(token.bytes()).into_owned(), origin);
-}
-#[unsafe(no_mangle)]
 extern "C" fn lich_transfer_text(token: bool, sink: Return) {
     let value = if token {
         protocol::join_token()

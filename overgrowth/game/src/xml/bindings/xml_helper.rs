@@ -19,7 +19,6 @@ pub(super) use crate::sdk::ti_xml_document_load_file_v2 as ti_xml_document_load_
 pub(super) use crate::sdk::std_add_v3 as std_add;
 pub(super) use crate::sdk::std_add_v5 as std_add_2;
 pub(super) use crate::sdk::std_add as std_add_3;
-pub(super) use crate::globals::global_alloc;
 pub(super) use crate::xml::nodes::{
     attribute as ti_xml_element_attribute,
     first_text as ti_xml_element_get_text,
@@ -28,9 +27,7 @@ unsafe extern "C" {
     #[link_name = "fseek"] pub(super) fn fseek(a0: Ptr, a1: i64, a2: i32) -> i32;
     #[link_name = "ftell"] pub(super) fn ftell(a0: Ptr) -> i64;
     #[link_name = "rewind"] pub(super) fn rewind(a0: Ptr);
-    #[link_name = "_ZN14StackAllocator5AllocEm"] pub(super) fn stack_allocator_alloc(object: Ptr, a0: u64) -> Ptr;
     #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
-    #[link_name = "_ZN14StackAllocator4FreeEPv"] pub(super) fn stack_allocator_free(object: Ptr, a0: Ptr);
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
 }
 pub(super) use crate::internal::printing::prompt_kind as display_error;

@@ -253,7 +253,7 @@ pub(crate) fn gate() -> Gate {
 // input affecting the decision has arrived. A correction cancels the
 // queued actions before running the corrected step again.
 #[unsafe(no_mangle)]
-extern "C" fn lich_transition_gate(scene: Handle, timer: Handle) -> i32 {
+extern "C" fn lich_transition_gate(scene: Handle) -> i32 {
     let gate = super::with(|s| {
         if !s.rollback.active() || s.error.is_some() {
             return Gate::Advance;
@@ -268,7 +268,7 @@ extern "C" fn lich_transition_gate(scene: Handle, timer: Handle) -> i32 {
     });
     match gate {
         Gate::Wait => 0,
-        Gate::Restore if lich_prediction_anchor(scene, timer, true) => 2,
+        Gate::Restore if lich_prediction_anchor(scene, true) => 2,
         // Never perform a queued map transition if its input was retracted
         // and the correction could not be restored, or a peer has left.
         Gate::Restore | Gate::Stop => 3,
@@ -277,7 +277,7 @@ extern "C" fn lich_transition_gate(scene: Handle, timer: Handle) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn lich_prediction_anchor(scene: Handle, timer: Handle, restore: bool) -> bool {
+extern "C" fn lich_prediction_anchor(scene: Handle, restore: bool) -> bool {
     super::with(|s| {
         let window = &mut s.rollback;
         if restore {
@@ -285,7 +285,7 @@ extern "C" fn lich_prediction_anchor(scene: Handle, timer: Handle, restore: bool
                 s.error = Some("No prediction anchor".into());
                 return false;
             };
-            match run.origin.restore(scene, timer) {
+            match run.origin.restore(scene) {
                 Ok(()) => {
                     run.dirty = false;
                     window.corrections += 1;
@@ -299,7 +299,7 @@ extern "C" fn lich_prediction_anchor(scene: Handle, timer: Handle, restore: bool
             return s.error.is_none();
         }
         let mut origin = std::mem::take(&mut window.spare);
-        if let Err(e) = origin.visit(scene, timer) {
+        if let Err(e) = origin.visit(scene) {
             window.recycle(origin);
             if window.retry_interval == 0 {
                 eprintln!(

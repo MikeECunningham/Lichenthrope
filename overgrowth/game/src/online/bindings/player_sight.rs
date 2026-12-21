@@ -58,7 +58,6 @@ pub(super) use crate::online::online::online_get_player_states as online_get_pla
 pub(super) use crate::online::online::online_get_peers as online_get_peers;
 pub(super) use crate::online::pvp_settings::pv_p_rules_weapon as pv_p_rules_weapon;
 pub(super) use crate::online::lobby::online_get_local_player_states as online_get_local_player_states;
-pub(super) use crate::globals::global_game_timer;
 pub(super) use crate::online::message::handler::service as global_message_handler;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::services::online_instance;

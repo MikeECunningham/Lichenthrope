@@ -1530,7 +1530,7 @@ pub(crate) unsafe extern "C" fn level_get_pc_script(output: Ptr, this: Ptr, obje
             }
         } else {
             (if view::characters(this.add(LEVEL_PC_SCRIPT)).is_empty() {
-                ffi::init_basic_string(output, *ffi::global_default_player_script().cast::<Ptr>())
+                ffi::init_basic_string(output, crate::c_text(crate::globals::DEFAULT_PLAYER_SCRIPT))
             } else {
                 ffi::init_basic_string_2(output, this.add(LEVEL_PC_SCRIPT))
             });
@@ -1569,7 +1569,7 @@ pub(crate) unsafe extern "C" fn level_get_npc_script(output: Ptr, this: Ptr, obj
             }
         } else {
             (if view::characters(this.add(LEVEL_NPC_SCRIPT)).is_empty() {
-                ffi::init_basic_string(output, *ffi::global_default_enemy_script().cast::<Ptr>())
+                ffi::init_basic_string(output, crate::c_text(crate::globals::DEFAULT_ENEMY_SCRIPT))
             } else {
                 ffi::init_basic_string_2(output, this.add(LEVEL_NPC_SCRIPT))
             });

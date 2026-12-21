@@ -47,15 +47,6 @@ const CONFIG_VAL_DATA: usize = 0;
 const INPUT_DEBUG_KEYS: usize = 1;
 const GRAPHICS_CONFIG_DYNAMIC_CHARACTER_CUBEMAP: usize = 0;
 const DEBUG_DRAW_AUX_VISIBLE_SOUND_SPHERES: usize = 0;
-const ANIMATION_CONFIG_K_DISABLE_IK: usize = 0;
-const ANIMATION_CONFIG_K_DISABLE_MODIFIERS: usize = 1;
-const ANIMATION_CONFIG_K_DISABLE_SOFT_ANIMATION: usize = 2;
-const ANIMATION_CONFIG_K_DISABLE_INTERPOLATION: usize = 3;
-const ANIMATION_CONFIG_K_DISABLE_ANIMATION_LAYERS: usize = 4;
-const ANIMATION_CONFIG_K_DISABLE_ANIMATION_MIX: usize = 5;
-const ANIMATION_CONFIG_K_DISABLE_ANIMATION_TRANSITION: usize = 6;
-const ANIMATION_CONFIG_K_DISABLE_PHYSICS_INTERPOLATION: usize = 7;
-const ANIMATION_CONFIG_K_FORCE_IDLE_ANIM: usize = 8;
 const ENGINE_SAVE_FILE: usize = 256;
 const CAMPAIGN_ID: usize = 0;
 const CAMPAIGN_LEVELS: usize = 928;
@@ -435,7 +426,7 @@ pub(crate) unsafe extern "C" fn update_no_reflection_capture(val: bool) {
                 .number((val) as u8)
                 .newline();
         }
-        *ffi::global_g_no_reflection_capture().cast::<bool>() = val;
+        crate::globals::NO_REFLECTION_CAPTURE.set(val);
         ffi::string_variant_assign_3(
             ffi::config_get_ref_2(ffi::global_config(), c_text(c"no_reflection_capture")),
             val,
@@ -527,7 +518,7 @@ pub(crate) unsafe extern "C" fn add_resolution_dropdown_im_gui() {
             );
         }
         // Add dropdown list
-        static mut item: i32 = 0i32;
+        let mut item = 0_i32;
         {
             let mut i: i32 = 0i32;
             let len: i32 = view::elements::<8>(resolutions).len() as i32;
@@ -1038,8 +1029,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                     ffi::config_get_ref_2(ffi::global_config(), c_text(c"imgui_scale")),
                     dropdown_item,
                 );
-                *ffi::global_imgui_scale().cast::<f32>() =
-                    1.0f32 + ((dropdown_item as f32) / 4.0f32);
+                crate::gui::dimgui::SCALE.set(1.0f32 + ((dropdown_item as f32) / 4.0f32));
             }
             checkbox_val = ffi::graphics_config_v_sync(graphics.add(GRAPHICS_CONFIG));
             if ffi::im_gui_checkbox(c_text(c"VSync"), (&raw mut checkbox_val).cast::<u8>()) {
@@ -1083,7 +1073,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                     ffi::graphics_set_max_frame_rate(graphics, max_fps_val);
                 }
             }
-            checkbox_val = *ffi::global_g_simple_shadows().cast::<bool>();
+            checkbox_val = crate::globals::SIMPLE_SHADOWS.get();
             if ffi::im_gui_checkbox(
                 c_text(c"Simple shadows"),
                 (&raw mut checkbox_val).cast::<u8>(),
@@ -1125,9 +1115,9 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
             }
             ffi::im_gui_end_disabled();
             ffi::im_gui_begin_disabled(
-                !(*ffi::global_g_attrib_envobj_instancing_support().cast::<bool>()),
+                !(crate::globals::ATTRIB_ENVOBJ_INSTANCING_SUPPORT.get()),
             );
-            checkbox_val = *ffi::global_g_attrib_envobj_instancing_enabled().cast::<bool>();
+            checkbox_val = crate::globals::ATTRIB_ENVOBJ_INSTANCING_ENABLED.get();
             if ffi::im_gui_checkbox(
                 c_text(c"Vertex Attrib Instancing"),
                 (&raw mut checkbox_val).cast::<u8>(),
@@ -2423,44 +2413,9 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                 ffi::graphics_set_seamless_cubemaps(ffi::graphics_instance(), checkbox_val_4);
             }
             if ffi::im_gui_begin_menu(c_text(c"Animation")) {
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable IK"),
-                    ffi::global_animation_config().add(ANIMATION_CONFIG_K_DISABLE_IK),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable Modifiers"),
-                    ffi::global_animation_config().add(ANIMATION_CONFIG_K_DISABLE_MODIFIERS),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable Soft Animation"),
-                    ffi::global_animation_config().add(ANIMATION_CONFIG_K_DISABLE_SOFT_ANIMATION),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable Interpolation"),
-                    ffi::global_animation_config().add(ANIMATION_CONFIG_K_DISABLE_INTERPOLATION),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable Animation Layers"),
-                    ffi::global_animation_config().add(ANIMATION_CONFIG_K_DISABLE_ANIMATION_LAYERS),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable Animation Mix"),
-                    ffi::global_animation_config().add(ANIMATION_CONFIG_K_DISABLE_ANIMATION_MIX),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable Animation Transition"),
-                    ffi::global_animation_config()
-                        .add(ANIMATION_CONFIG_K_DISABLE_ANIMATION_TRANSITION),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Disable Physics Interpolation"),
-                    ffi::global_animation_config()
-                        .add(ANIMATION_CONFIG_K_DISABLE_PHYSICS_INTERPOLATION),
-                );
-                ffi::im_gui_checkbox(
-                    c_text(c"Force Idle Anim"),
-                    ffi::global_animation_config().add(ANIMATION_CONFIG_K_FORCE_IDLE_ANIM),
-                );
+                for &(label, option) in crate::blend::settings::OPTIONS {
+                    crate::gui::controls::checkbox(label, option);
+                }
                 ffi::im_gui_end_menu();
             }
             if ffi::im_gui_begin_menu(c_text(c"Movement")) {
@@ -2626,7 +2581,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         ffi::config_get_ref_2(ffi::global_config(), c_text(c"albedo_only")),
                         checkbox_val_4,
                     );
-                    *ffi::global_g_albedo_only().cast::<bool>() = checkbox_val_4;
+                    crate::globals::ALBEDO_ONLY.set(checkbox_val_4);
                 }
                 {
                     checkbox_val_4 = crate::internal::config::lookup::boolean("no_decals");
@@ -2639,7 +2594,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         ffi::config_get_ref_2(ffi::global_config(), c_text(c"no_decals")),
                         checkbox_val_4,
                     );
-                    *ffi::global_g_no_decals().cast::<bool>() = checkbox_val_4;
+                    crate::globals::NO_DECALS.set(checkbox_val_4);
                 }
                 {
                     checkbox_val_4 = crate::internal::config::lookup::boolean("no_decal_elements");
@@ -2652,7 +2607,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         ffi::config_get_ref_2(ffi::global_config(), c_text(c"no_decal_elements")),
                         checkbox_val_4,
                     );
-                    *ffi::global_g_no_decal_elements().cast::<bool>() = checkbox_val_4;
+                    crate::globals::NO_DECAL_ELEMENTS.set(checkbox_val_4);
                 }
                 {
                     checkbox_val_4 = crate::internal::config::lookup::boolean("occlusion_query");
@@ -2665,7 +2620,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         ffi::config_get_ref_2(ffi::global_config(), c_text(c"occlusion_query")),
                         checkbox_val_4,
                     );
-                    *ffi::global_g_perform_occlusion_query().cast::<bool>() = checkbox_val_4;
+                    crate::globals::PERFORM_OCCLUSION_QUERY.set(checkbox_val_4);
                 }
                 {
                     checkbox_val_4 =
@@ -2682,7 +2637,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         ),
                         checkbox_val_4,
                     );
-                    *ffi::global_g_gamma_correct_final_output().cast::<bool>() = checkbox_val_4;
+                    crate::globals::GAMMA_CORRECT_FINAL_OUTPUT.set(checkbox_val_4);
                 }
                 if ffi::global_gl_version_4_0() {
                     {
@@ -2700,7 +2655,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                             ),
                             checkbox_val_4,
                         );
-                        *ffi::global_g_single_pass_shadow_cascade().cast::<bool>() = checkbox_val_4;
+                        crate::globals::SINGLE_PASS_SHADOW_CASCADE.set(checkbox_val_4);
                     }
                 }
                 {
@@ -2714,15 +2669,15 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         ffi::config_get_ref_2(ffi::global_config(), c_text(c"no_detailmaps")),
                         checkbox_val_4,
                     );
-                    *ffi::global_g_no_detailmaps().cast::<bool>() = checkbox_val_4;
+                    crate::globals::NO_DETAILMAPS.set(checkbox_val_4);
                 }
-                checkbox_val_4 = *ffi::global_g_ubo_batch_multiplier_force_1x().cast::<bool>();
+                checkbox_val_4 = crate::globals::UBO_BATCH_MULTIPLIER_FORCE_1X.get();
                 if ffi::im_gui_checkbox(
                     c_text(c"Disable UBO Batch Multiplier"),
                     (&raw mut checkbox_val_4).cast::<u8>(),
                 ) {
                     // Not saved to config (at least for now)
-                    *ffi::global_g_ubo_batch_multiplier_force_1x().cast::<bool>() = checkbox_val_4;
+                    crate::globals::UBO_BATCH_MULTIPLIER_FORCE_1X.set(checkbox_val_4);
                 }
                 {
                     checkbox_val_4 = crate::internal::config::lookup::boolean("volume_shadows");
@@ -2757,8 +2712,7 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         checkbox_val_4,
                     );
                     {
-                        *ffi::global_g_disable_fog().cast::<bool>() =
-                            crate::internal::config::lookup::boolean("disable_fog");
+                        crate::globals::DISABLE_FOG.set(crate::internal::config::lookup::boolean("disable_fog"));
                     }
                 }
                 {

@@ -1,6 +1,5 @@
 //! Immediate drawing and window views exposed to scripts.
 use super::{NULL, Ptr, Vec2};
-use crate::gui::controls::{layer, with};
 
 mod api {
     pub(super) use crate::gui::controls::ui_add_font_default as default_font;
@@ -114,34 +113,4 @@ pub(crate) unsafe extern "C" fn swap(a: Ptr, b: Ptr) {
         a.cast::<Vec2>().write_unaligned(point(b));
         b.cast::<Vec2>().write_unaligned(tmp);
     }
-}
-
-pub(crate) fn clear_path(list: Ptr) {
-    with(|u| u.canvas.path(layer(list)).clear())
-}
-pub(crate) unsafe fn path_line(list: Ptr, value: Ptr) {
-    let p = unsafe { crate::gui::controls::point(value) };
-    with(|u| u.canvas.path(layer(list)).push(p))
-}
-pub(crate) unsafe fn path_merge(list: Ptr, value: Ptr) {
-    let p = unsafe { crate::gui::controls::point(value) };
-    with(|u| {
-        let path = u.canvas.path(layer(list));
-        if path.last() != Some(&p) {
-            path.push(p);
-        }
-    })
-}
-pub(crate) fn path_fill(list: Ptr, color: u32) {
-    with(|u| {
-        let path = std::mem::take(u.canvas.path(layer(list)));
-        u.canvas.fill(layer(list), path, color)
-    })
-}
-pub(crate) fn path_stroke(list: Ptr, color: u32, flags: i32, weight: f32) {
-    with(|u| {
-        let path = std::mem::take(u.canvas.path(layer(list)));
-        u.canvas
-            .line(layer(list), path, flags & 1 != 0, color, weight)
-    })
 }

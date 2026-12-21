@@ -228,7 +228,7 @@ pub(crate) unsafe extern "C" fn actors_editor_add_entity(
             && !(*((ffi::asset_ref_get(o.add(ENV_OBJECT_OFR))).add(OBJECT_FILE_DYNAMIC))
                 .cast::<bool>())
         {
-            *ffi::global_shadow_cache_dirty().cast::<bool>() = true;
+            crate::globals::SHADOW_CACHE_DIRTY.set(true);
         }
         let children_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
         let children = children_storage.create(|dst| {
@@ -319,7 +319,7 @@ pub(crate) unsafe extern "C" fn actors_editor_add_entity(
         }
         if ffi::scene_graph_add_object(scenegraph, o) {
             if !level_loading {
-                static mut k_buf_size: i32 = 256i32;
+                let k_buf_size: i32 = 256i32;
                 let msg_storage = std::pin::pin!(Storage::<256>::new(None));
                 let msg = msg_storage.zeroed();
                 ffi::format_string(

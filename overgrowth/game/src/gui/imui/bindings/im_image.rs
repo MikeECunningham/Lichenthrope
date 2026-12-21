@@ -26,7 +26,6 @@ pub(super) use crate::text::different_c as std_different;
 pub(super) use crate::math::values::add2 as vec2_add;
 pub(super) use crate::globals::global_i_mref_count_tracker;
 pub(super) use crate::globals::global_screen_metrics;
-pub(super) use crate::globals::global_undefinedsize;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::gui::imui::im_element::im_element_clense;
 pub(super) use crate::gui::imui::imui::imui_image_set_render_size as imui_image_set_render_size;

@@ -610,7 +610,7 @@ pub(crate) unsafe extern "C" fn navmesh_connection_object_update_poly_areas(this
 // NavmeshConnectionObject::Draw
 pub(crate) unsafe extern "C" fn navmesh_connection_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_navmesh_connection_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::NavmeshConnectionObjectDraw.disabled() {
             return;
         }
         if (!(ffi::graphics_media_mode(ffi::graphics_instance()))
@@ -663,8 +663,8 @@ pub(crate) unsafe extern "C" fn navmesh_connection_object_draw(this: Ptr) {
                     if obj == NULL {
                         loop {
                             {
-                                static mut once: bool = true;
-                                if once {
+                                static WARNED: crate::switch::Switch = crate::switch::Switch::new(false);
+                                if !WARNED.get() && !WARNED.replace(true) {
                                     {
                                         crate::logging::Line::new(
                                             WARNING,
@@ -675,7 +675,6 @@ pub(crate) unsafe extern "C" fn navmesh_connection_object_draw(this: Ptr) {
                                         .bytes(b"Navemesh connection object is connected to -1")
                                         .newline();
                                     }
-                                    once = false;
                                 }
                             }
                             if !false {

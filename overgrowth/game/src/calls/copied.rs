@@ -49,7 +49,7 @@ copied! {
     gui::progression_ui => progression_ui_anonymous_namespace_stats_column(draw: Ptr, box_value: Ptr => 16, stats: Ptr, scale: f32, armor_details: bool);
     main::engine => clip_poly_to_plane(poly_verts: Ptr, plane_normal: Ptr => 12, plane_distance: f32);
     objects::movementobject => anonymous_namespace_c_set_eye_look_dir_impl(rigged_object: Ptr, eye_dir: Ptr => 12);
-    objects::movementobject => anonymous_namespace_c_update_eye_look_impl(mo: Ptr, time: Ptr, eye_dir: Ptr, eye_look_target: Ptr => 12, eye_offset: Ptr, eye_offset_time: Ptr, species: u32, knocked_out: i32, ik_chain_elements: Ptr, ik_chain_start_index: Ptr, skeleton_bind_transforms: Ptr);
+    objects::movementobject => anonymous_namespace_c_update_eye_look_impl(mo: Ptr, time: f32, eye_dir: Ptr, eye_look_target: Ptr => 12, eye_offset: Ptr, eye_offset_time: Ptr, species: u32, knocked_out: i32, ik_chain_elements: Ptr, ik_chain_start_index: Ptr, skeleton_bind_transforms: Ptr);
     online::match_score => match_score_anonymous_namespace_order_bot(seat: Ptr, dest: Ptr => 12, rush: bool);
     online::match_score => match_score_draw_round_scores(draw: Ptr, screen: Ptr => 8);
     online::match_score => objective_sites_project(this: Ptr, p: Ptr => 12, height: f32);

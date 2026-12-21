@@ -5,6 +5,13 @@
 #[rustfmt::skip]
 #[path = "bindings/session_saves.rs"]
 mod ffi;
+
+thread_local! {
+    // Match state is advanced and restored by the owner of the simulation.
+    static ARENA_ROUND: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    static PENDING_SLOT: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
+}
+
 pub mod archive;
 pub mod cards;
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
@@ -136,10 +143,10 @@ pub(crate) unsafe extern "C" fn session_saves_anonymous_namespace_writable() -> 
     unsafe {
         let net: Ptr = ffi::online_instance();
         archive::writable(
-            *ffi::global_client_scene().cast::<bool>(),
+            ffi::CLIENT_SCENE.get(),
             ffi::online_is_client(net),
             ffi::online_lobby_honour_mode(net),
-            *ffi::global_survival_finished().cast::<bool>(),
+            ffi::SURVIVAL_FINISHED.get(),
             in_stage(Stage::Idle),
             crate::timeline::access(),
         )
@@ -1070,7 +1077,7 @@ pub(crate) unsafe extern "C" fn session_saves_anonymous_namespace_capture_world(
             ffi::value_assign(
                 ffi::value_at_3(world, c_text(c"round")),
                 tmp_31.create(|dst| {
-                    ffi::init_value_7(dst, *ffi::global_arena_round().cast::<i32>());
+                    ffi::init_value_7(dst, ARENA_ROUND.get());
                 }),
             );
         }
@@ -1711,7 +1718,7 @@ pub(crate) unsafe extern "C" fn session_saves_delete(slot_2: i32, expected_image
             INITIAL_SAVE.set(false);
         }
         if (in_stage(Stage::WaitingForStart))
-            && (slot_2 == *ffi::global_pending_slot().cast::<i32>())
+            && (slot_2 == PENDING_SLOT.get())
         {
             ffi::session_saves_leave_lobby();
             ffi::session_saves_anonymous_namespace_reset_game_run(net);
@@ -1928,13 +1935,13 @@ pub(crate) unsafe extern "C" fn session_saves_autosave() {
 pub(crate) unsafe extern "C" fn session_saves_finish_survival_run() {
     unsafe {
         let net: Ptr = ffi::online_instance();
-        if ((*ffi::global_survival_finished().cast::<bool>() || !ffi::online_is_hosting(net))
+        if ((ffi::SURVIVAL_FINISHED.get() || !ffi::online_is_hosting(net))
             || !ffi::online_is_survival_mode(net))
             || ffi::online_lobby_waiting(net)
         {
             return;
         }
-        *ffi::global_survival_finished().cast::<bool>() = true;
+        ffi::SURVIVAL_FINISHED.set(true);
         // A queued save would capture the defeated world. Preserve the last playable checkpoint.
         REQUESTS.clear();
         INITIAL_SAVE.set(false);
@@ -1946,7 +1953,7 @@ pub(crate) unsafe extern "C" fn session_saves_finish_survival_run() {
 pub(crate) unsafe extern "C" fn session_saves_end_survival_run() -> bool {
     unsafe {
         let net: Ptr = ffi::online_instance();
-        if ((!(*ffi::global_survival_finished().cast::<bool>()) || !ffi::online_is_hosting(net))
+        if ((!(ffi::SURVIVAL_FINISHED.get()) || !ffi::online_is_hosting(net))
             || !ffi::online_is_survival_mode(net))
             || ffi::session_saves_loading()
         {
@@ -1967,8 +1974,8 @@ pub(crate) unsafe extern "C" fn session_saves_retry_survival_run() -> bool {
         {
             return false;
         }
-        if !(*ffi::global_survival_retry().cast::<bool>()) {
-            *ffi::global_survival_retry().cast::<bool>() = true;
+        if !(ffi::SURVIVAL_RETRY.get()) {
+            ffi::SURVIVAL_RETRY.set(true);
             ffi::online_roll_survival_retry_seed(net);
             {
                 let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -1991,7 +1998,7 @@ pub(crate) unsafe extern "C" fn session_saves_on_return_to_lobby() {
         if !in_stage(Stage::OpenLobby) {
             ffi::session_saves_leave_lobby();
         }
-        *ffi::global_survival_retry().cast::<bool>() = false;
+        ffi::SURVIVAL_RETRY.set(false);
         REQUESTS.clear();
         INITIAL_SAVE.set(false);
         ffi::session_saves_anonymous_namespace_reset_game_run(ffi::online_instance());
@@ -2001,7 +2008,7 @@ pub(crate) unsafe extern "C" fn session_saves_on_return_to_lobby() {
 // SessionSaves::SceneLoaded
 pub(crate) unsafe extern "C" fn session_saves_scene_loaded() {
     unsafe {
-        *ffi::global_client_scene().cast::<bool>() = ffi::online_is_client(ffi::online_instance());
+        ffi::CLIENT_SCENE.set(ffi::online_is_client(ffi::online_instance()));
         // A saved map already has its original shared unlock pool. Fresh maps
         // sample the participating profiles once, before the first game tick.
         if !in_stage(Stage::LoadWorld) {
@@ -2010,7 +2017,7 @@ pub(crate) unsafe extern "C" fn session_saves_scene_loaded() {
         // Survival saves only after the director has published a playable battery.
         let net: Ptr = ffi::online_instance();
         INITIAL_SAVE.set(
-            !*ffi::global_client_scene().cast::<bool>()
+            !ffi::CLIENT_SCENE.get()
                 && !(ffi::online_is_hosting(net) && ffi::online_is_survival_mode(net)),
         );
         SCENE_READY.set(Some(std::time::Instant::now()));
@@ -2022,14 +2029,14 @@ pub(crate) unsafe extern "C" fn session_saves_scene_closed() {
     unsafe {
         // The old director can publish or award XP up to its last simulation tick.
         // Reset here, before the new map deploys its roster or reads the director.
-        if *ffi::global_survival_retry().cast::<bool>() {
-            *ffi::global_survival_retry().cast::<bool>() = false;
+        if ffi::SURVIVAL_RETRY.get() {
+            ffi::SURVIVAL_RETRY.set(false);
             ffi::session_saves_anonymous_namespace_reset_game_run(ffi::online_instance());
         }
         REQUESTS.clear();
         INITIAL_SAVE.set(false);
-        *ffi::global_survival_finished().cast::<bool>() = false;
-        *ffi::global_arena_round().cast::<i32>() = 0i32;
+        ffi::SURVIVAL_FINISHED.set(false);
+        ARENA_ROUND.set(0i32);
         ffi::value_clear(cards::arena_points());
         {
             let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -2056,14 +2063,11 @@ pub(crate) unsafe extern "C" fn session_saves_scene_closed() {
 pub(crate) unsafe extern "C" fn session_saves_leave_lobby() {
     unsafe {
         enter(Stage::Idle);
-        *ffi::global_pending_slot().cast::<i32>() = 1i32.wrapping_neg();
+        PENDING_SLOT.set(1i32.wrapping_neg());
         ffi::value_clear(cards::pending());
-        *ffi::global_ledger_applied().cast::<bool>() = false;
-        *ffi::global_world_applied().cast::<bool>() = {
-            let place = ffi::global_arena_armed();
-            *place.cast::<bool>() = false;
-            *place.cast::<bool>()
-        };
+        ffi::LEDGER_APPLIED.set(false);
+        ffi::ARENA_ARMED.set(false);
+        ffi::WORLD_APPLIED.set(false);
         ffi::value_clear(cards::arena_restore());
     }
 }
@@ -2097,7 +2101,7 @@ pub(crate) unsafe extern "C" fn session_saves_lobby_slot(
             build,
             layout: ffi::online_lobby_layout(ffi::online_instance()) as i32,
         };
-        archive::matching_slot(*ffi::global_pending_slot().cast::<i32>(), saved, current)
+        archive::matching_slot(PENDING_SLOT.get(), saved, current)
     }
 }
 
@@ -2352,14 +2356,11 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
             return false;
         }
         REQUESTS.clear();
-        *ffi::global_ledger_applied().cast::<bool>() = false;
-        *ffi::global_world_applied().cast::<bool>() = {
-            let place = ffi::global_arena_armed();
-            *place.cast::<bool>() = false;
-            *place.cast::<bool>()
-        };
+        ffi::LEDGER_APPLIED.set(false);
+        ffi::ARENA_ARMED.set(false);
+        ffi::WORLD_APPLIED.set(false);
         ffi::value_assign(cards::pending(), ffi::std_move(r));
-        *ffi::global_pending_slot().cast::<i32>() = slot_2;
+        PENDING_SLOT.set(slot_2);
         if (route & 2i32) != 0i32 {
             ffi::online_clear_single_player(net);
             let local_only: bool = {
@@ -2644,7 +2645,7 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
                 && (!ffi::online_is_hosting(net)
                     || *net.add(ONLINE_HOST_STARTED_LEVEL).cast::<bool>())
         } {
-            if !(*ffi::global_ledger_applied().cast::<bool>()) {
+            if !(ffi::LEDGER_APPLIED.get()) {
                 // Level entry resets pending XP and shopping time. Restore these once,
                 // after deployment, including when Arena is waiting for shoppers.
                 if !(ffi::value_as_bool(ffi::value_at_3(cards::pending(), c_text(c"lobby")))) {
@@ -2654,7 +2655,7 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
                     );
                 }
                 ffi::session_mods_restore_gameplay(cards::pending());
-                *ffi::global_ledger_applied().cast::<bool>() = true;
+                ffi::LEDGER_APPLIED.set(true);
             }
             if {
                 let tmp_9 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -2669,7 +2670,7 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
                         }),
                     );
                 })) > 0i32)
-                    && (*ffi::global_arena_round().cast::<i32>() == 0i32)
+                    && (ARENA_ROUND.get() == 0i32)
             } {
                 return;
             }
@@ -2734,8 +2735,8 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
                     view::advance_cursor(begin2, 72);
                 }
             }
-            if (*ffi::global_arena_round().cast::<i32>() == 0i32)
-                && !(*ffi::global_world_applied().cast::<bool>())
+            if (ARENA_ROUND.get() == 0i32)
+                && !(ffi::WORLD_APPLIED.get())
             {
                 let level: Ptr = *ffi::engine_get_scene_graph(engine)
                     .add(SCENE_GRAPH_LEVEL)
@@ -2777,7 +2778,7 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
                         c_text(c"campaign_transition"),
                     ),
                 );
-                *ffi::global_world_applied().cast::<bool>() = true;
+                ffi::WORLD_APPLIED.set(true);
                 return;
             }
             let inventories_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
@@ -2842,7 +2843,7 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
                         ffi::value_at(world, c_text(c"arena")),
                         c_text(c"phase"),
                     )) <= 2i32))
-                    && !(*ffi::global_arena_armed().cast::<bool>()))
+                    && !(ffi::ARENA_ARMED.get()))
                     && !ffi::friendly_progression_shop_open()
                 {
                     return;
@@ -3482,10 +3483,8 @@ pub(crate) unsafe extern "C" fn session_saves_capture_frame() {
 }
 
 // SessionSaves::ArenaArmed
-pub(crate) unsafe extern "C" fn session_saves_arena_armed() {
-    unsafe {
-        *ffi::global_arena_armed().cast::<bool>() = true;
-    }
+pub(crate) extern "C" fn session_saves_arena_armed() {
+    ffi::ARENA_ARMED.set(true);
 }
 
 // SessionSaves::ArenaRound
@@ -3509,7 +3508,7 @@ pub(crate) unsafe extern "C" fn session_saves_arena_round(mut round: i32) -> i32
         } {
             round = ffi::value_as_int(ffi::value_at_3(cards::arena_restore(), c_text(c"round")));
         }
-        *ffi::global_arena_round().cast::<i32>() = round;
+        ARENA_ROUND.set(round);
         {
             let tmp_3 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
@@ -3585,8 +3584,7 @@ pub(crate) unsafe extern "C" fn session_saves_arena_state(state: Ptr) {
             return;
         }
         ffi::value_assign(cards::arena_state(), ffi::std_move(value));
-        *ffi::global_arena_round().cast::<i32>() =
-            ffi::value_as_int(ffi::value_at_3(cards::arena_state(), c_text(c"round")));
+        ARENA_ROUND.set(ffi::value_as_int(ffi::value_at_3(cards::arena_state(), c_text(c"round"))));
         {
             let tmp_2 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
@@ -3640,7 +3638,7 @@ pub(crate) unsafe extern "C" fn session_saves_arena_restore(output: Ptr) -> Ptr 
         // Progression includes the remaining shop time. Let native restoration
         // apply that ledger before the Arena decides whether to deploy or shop.
         {
-            (if ((in_stage(Stage::LoadWorld)) && *ffi::global_ledger_applied().cast::<bool>())
+            (if ((in_stage(Stage::LoadWorld)) && ffi::LEDGER_APPLIED.get())
                 && ffi::value_is_object(ffi::value_at_3(cards::arena_restore(), c_text(c"arena")))
             {
                 ffi::fast_writer_write(

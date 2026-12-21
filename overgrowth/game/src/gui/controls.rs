@@ -22,6 +22,28 @@ thread_local! {
 pub(crate) fn with<R>(f: impl FnOnce(&mut Interface) -> R) -> R {
     VIEW.with_borrow_mut(|slot| f(slot.get_or_insert_with(Box::default)))
 }
+
+pub(crate) fn checkbox(label: &str, flag: &crate::switch::Switch) -> bool {
+    toggle(flag, |value| with(|ui| ui.check(label, value, false)))
+}
+
+pub(crate) fn menu_switch(label: &str, key: &str, flag: &crate::switch::Switch) -> bool {
+    toggle(flag, |value| with(|ui| ui.menu_item(label, key, value, true)))
+}
+
+fn toggle(flag: &crate::switch::Switch, clicked: impl FnOnce(bool) -> bool) -> bool {
+    let old = flag.get();
+    if clicked(old) {
+        flag.set(!old);
+        true
+    } else {
+        false
+    }
+}
+
+pub(crate) fn begin_window(label: &str, open: &crate::switch::Switch, flags: i32) -> bool {
+    open.edit(|value| with(|ui| ui.begin(label, Some(value), flags)))
+}
 pub(crate) fn active() -> bool {
     VIEW.with_borrow(|slot| slot.as_ref().is_some_and(|ui| ui.state.within_frame_scope))
 }
@@ -264,21 +286,6 @@ unsafe fn filter(buf: Ptr, p: Ptr, end: Ptr) -> bool {
             && (f.include.is_empty() || f.include.iter().any(|s| line.contains(s)))
     })
 }
-unsafe fn toggle_bits(name: Ptr, slot: Ptr, bits: u32) -> bool {
-    if slot.is_null() {
-        return false;
-    }
-    let value = unsafe { slot.cast::<u32>().read_unaligned() };
-    let checked = value & bits == bits;
-    if !with(|u| u.check(&unsafe { text(name) }, checked, false)) {
-        return false;
-    }
-    unsafe {
-        slot.cast::<u32>()
-            .write_unaligned(if checked { value & !bits } else { value | bits });
-    }
-    true
-}
 unsafe fn radio(name: Ptr, slot: Ptr, value: i32) -> bool {
     if slot.is_null() {
         return false;
@@ -288,47 +295,6 @@ unsafe fn radio(name: Ptr, slot: Ptr, value: i32) -> bool {
         return false;
     }
     unsafe { slot.cast::<i32>().write_unaligned(value) }
-    true
-}
-unsafe fn drag_pair(
-    name: Ptr,
-    key: i32,
-    x: Ptr,
-    y: Ptr,
-    speed: f32,
-    lo: f64,
-    hi: f64,
-    spec: Ptr,
-) -> bool {
-    if x.is_null() || y.is_null() {
-        return false;
-    }
-    let name = unsafe { text(name) };
-    let spec = unsafe { optional(spec) };
-    let fmt = spec
-        .as_deref()
-        .unwrap_or(if key == 4 { "%d" } else { "%.3f" });
-    let mut pair = unsafe { [scalar(key, x), scalar(key, y)] };
-    let range = Numeric::Drag {
-        speed: speed.into(),
-        min: lo,
-        max: hi,
-    };
-    if !with(|u| u.number(&name, &mut pair, range, fmt, key == 4)) {
-        return false;
-    }
-    if pair[0] > pair[1] {
-        pair.swap(0, 1)
-    }
-    for (p, v) in [x, y].into_iter().zip(pair) {
-        unsafe {
-            if key == 4 {
-                p.cast::<i32>().write_unaligned(v as i32)
-            } else {
-                p.cast::<f32>().write_unaligned(v as f32)
-            }
-        }
-    }
     true
 }
 unsafe fn clip_rows(n: i32, h: f32, first: Ptr, last: Ptr) {

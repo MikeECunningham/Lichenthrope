@@ -14,6 +14,8 @@ mod bullet_callbacks;
 mod bullet_clock;
 #[path = "bullet_memory.rs"]
 mod bullet_memory;
+#[path = "bullet_tuning.rs"]
+mod tuning;
 #[path = "bullet_world.rs"]
 mod bullet_world;
 #[path = "casts.rs"]

@@ -313,14 +313,10 @@ pub(super) use crate::calls::defaults::online_request_pause_default1 as online_r
 pub(super) use crate::calls::defaults::input_set_up_for_x_players_default1 as input_set_up_for_x_players;
 pub(super) use crate::online::lobby::honour_mode as online_lobby_honour_mode;
 
-crate::globals::local!(global_join_input_enabled, bool, true);
-crate::globals::local!(global_role_device_pending, bool, false);
-crate::globals::local!(global_role_controller, i32, -1);
-crate::globals::local!(global_used_lobby_context, bool, false);
-crate::globals::local!(global_was_world, bool, false);
-crate::globals::local!(global_previous_button_time, f32, 0.0);
-crate::globals::local!(global_previous_button_instance, i32, -1);
-crate::globals::local!(global_world_primary_device, i32, -1);
+pub(super) static JOIN_INPUT_ENABLED: crate::switch::Switch = crate::switch::Switch::new(true);
+pub(super) static ROLE_DEVICE_PENDING: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static USED_LOBBY_CONTEXT: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static WAS_WORLD: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(super) use crate::view::release::lobby_slot as drop_lobby_slot;
 pub(super) use crate::view::release::lobby_player as lobby_player_lobby_player;
 pub(super) use crate::view::release::lobby_player as drop_lobby_player;

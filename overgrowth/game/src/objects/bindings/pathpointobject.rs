@@ -20,7 +20,6 @@ pub(super) use crate::sdk::vector_erase as vector_erase;
 pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::text::assign_c as basic_string_assign;
-pub(super) use crate::globals::global_g_debug_runtime_disable_pathpoint_object_draw;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::translation as object_get_translation;
 pub(super) use crate::services::debug_draw_instance;

@@ -28,18 +28,8 @@ pub(crate) struct Binding {
     pub integer: bool,
     pub used: bool,
 }
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Member {
-    pub offset: u32,
-    array_stride: u32,
-    matrix_stride: u32,
-    pub count: u32,
-    kind: u32,
-    boolean: bool,
-    _pad: [u8; 3],
-}
-const _: () = assert!(size_of::<Member>() == 24 && size_of::<Binding>() == 24);
+use crate::graphics::shaders::program::Member;
+const _: () = assert!(size_of::<Binding>() == 24);
 #[derive(Default)]
 pub(super) struct Block {
     pub name: String,
@@ -265,7 +255,6 @@ impl<'a> Interface<'a> {
             } else {
                 1
             };
-            let boolean = op == Op::TypeBool || op == Op::TypeInt && !signed;
             let kind = match (c, r) {
                 (1, n) => {
                     let choices = match op {
@@ -291,10 +280,8 @@ impl<'a> Interface<'a> {
                 offset: member.offset.ok_or(INVALID)?,
                 count,
                 kind,
-                boolean,
                 array_stride: self.desc(ty, None).array_stride.unwrap_or(0),
                 matrix_stride: member.matrix_stride.unwrap_or(if c > 1 { 16 } else { 0 }),
-                _pad: [0; 3],
             };
             if let Some(previous) = block.members.insert(name.to_owned(), m)
                 && previous.offset != m.offset

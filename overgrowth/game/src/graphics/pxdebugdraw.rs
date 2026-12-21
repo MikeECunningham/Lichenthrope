@@ -49,6 +49,7 @@ pub(crate) unsafe fn add_white_text(
     }
 }
 mod element;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const DEBUG_DRAW_ELEMENTS: usize = 312;
@@ -193,7 +194,7 @@ pub(crate) unsafe extern "C" fn debug_draw_draw(this: Ptr) {
         *gl_state.add(GL_STATE_DEPTH_TEST).cast::<bool>() = true;
         *gl_state.add(GL_STATE_DEPTH_WRITE).cast::<bool>() = false;
         ffi::graphics_set_gl_state(ffi::graphics_instance(), gl_state);
-        if !(*ffi::global_g_debug_runtime_disable_debug_draw().cast::<bool>()) {
+        if !(crate::graphics::passes::Pass::DebugDraw.disabled()) {
             ffi::temp_lines_draw(this.add(DEBUG_DRAW_DELETE_ON_UPDATE));
             ffi::temp_lines_draw(this.add(DEBUG_DRAW_DELETE_ON_DRAW));
         }
@@ -215,7 +216,7 @@ pub(crate) unsafe extern "C" fn debug_draw_draw(this: Ptr) {
             let element: Ptr = *ffi::rb_tree_iterator_star(iter)
                 .add(PAIR_SECOND)
                 .cast::<Ptr>();
-            if (!(*ffi::global_g_debug_runtime_disable_debug_draw().cast::<bool>())
+            if (!(crate::graphics::passes::Pass::DebugDraw.disabled())
                 && (((*element.add(DEBUG_DRAW_ELEMENT_TYPE).cast::<u32>() as i32)
                     == (K_RIBBON as i32))
                     || editor_draw))
@@ -1823,16 +1824,13 @@ pub(crate) unsafe extern "C" fn debug_draw_point_draw(this: Ptr) {
         };
         ffi::shaders_set_program(shaders, shader_id);
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_3 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_4 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp"));
-                }),
+                c"mvp",
                 ffi::mat4_as_const_float(tmp_6.create(|dst| {
                     ffi::mat4_star(
                         dst,
@@ -1853,42 +1851,30 @@ pub(crate) unsafe extern "C" fn debug_draw_point_draw(this: Ptr) {
             );
         }
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color_uniform"));
-                }),
+                c"color_uniform",
                 this.add(DEBUG_DRAW_POINT_COLOR),
             );
         }
         {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_9 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"opacity"));
-                }),
-                tmp_9.put(1.0f32 - *this.add(DEBUG_DRAW_ELEMENT_FADE_AMOUNT).cast::<f32>()),
+                c"opacity",
+                1.0f32 - *this.add(DEBUG_DRAW_ELEMENT_FADE_AMOUNT).cast::<f32>(),
             );
         }
         // Overgrowth Online (GL 4.6 stage 2.4): positions only
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_attrib", 0, 3);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = ffi::reference_counter_get_ptr(ffi::global_vbo_2());
-            };
-        });
-        ffi::graphics_begin_vertex_layout(graphics, layout, shader_id, vbos, 0i32 as u32);
+        vertex_layout::begin(
+            graphics,
+            layout,
+            shader_id,
+            &[VertexSource::model(ffi::reference_counter_get_ptr(ffi::global_vbo_2()))],
+            0,
+        );
         ffi::graphics_draw_arrays(
             graphics,
             0i32 as u32,
@@ -1898,7 +1884,6 @@ pub(crate) unsafe extern "C" fn debug_draw_point_draw(this: Ptr) {
             .wrapping_div(3i32 as u64) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
@@ -1927,7 +1912,7 @@ pub(crate) unsafe extern "C" fn initialize_debug_draw_circle_debug_draw_circle(
     _flags: Ptr,
 ) {
     unsafe {
-        static mut num_lines: u32 = 50u32;
+        let num_lines: u32 = 50u32;
         if !(ffi::vbo_container_valid(ffi::reference_counter_get(ffi::global_circle_vert_vbo()))) {
             let circle_verts_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
             let circle_verts = circle_verts_storage.create(|dst| {
@@ -2076,16 +2061,13 @@ pub(crate) unsafe extern "C" fn debug_draw_wire_draw_vert(this: Ptr) {
         };
         ffi::shaders_set_program(shaders, shader_id);
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_3 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_4 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp"));
-                }),
+                c"mvp",
                 ffi::mat4_as_const_float(tmp_6.create(|dst| {
                     ffi::mat4_star(
                         dst,
@@ -2106,46 +2088,31 @@ pub(crate) unsafe extern "C" fn debug_draw_wire_draw_vert(this: Ptr) {
             );
         }
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color_uniform"));
-                }),
+                c"color_uniform",
                 this.add(DEBUG_DRAW_WIRE_COLOR),
             );
         }
         {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_9 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"opacity"));
-                }),
-                tmp_9.put(
-                    *this.add(DEBUG_DRAW_WIRE_OPACITY).cast::<f32>()
-                        * (1.0f32 - *this.add(DEBUG_DRAW_ELEMENT_FADE_AMOUNT).cast::<f32>()),
-                ),
+                c"opacity",
+                *this.add(DEBUG_DRAW_WIRE_OPACITY).cast::<f32>()
+                    * (1.0f32 - *this.add(DEBUG_DRAW_ELEMENT_FADE_AMOUNT).cast::<f32>()),
             );
         }
         // Overgrowth Online (GL 4.6 stage 2.4): positions only
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_attrib", 0, 3);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() =
-                    ffi::reference_counter_get_ptr(this.add(DEBUG_DRAW_WIRE_VBO));
-            };
-        });
-        ffi::graphics_begin_vertex_layout(graphics, layout, shader_id, vbos, 0i32 as u32);
+        vertex_layout::begin(
+            graphics,
+            layout,
+            shader_id,
+            &[VertexSource::model(ffi::reference_counter_get_ptr(this.add(DEBUG_DRAW_WIRE_VBO)))],
+            0,
+        );
         ffi::graphics_draw_arrays(
             graphics,
             1i32 as u32,
@@ -2156,7 +2123,6 @@ pub(crate) unsafe extern "C" fn debug_draw_wire_draw_vert(this: Ptr) {
             .wrapping_div(3i32 as u64) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
@@ -2178,16 +2144,13 @@ pub(crate) unsafe extern "C" fn debug_draw_wire_draw_vert_color(this: Ptr) {
         };
         ffi::shaders_set_program(shaders, shader_id);
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_3 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_4 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp"));
-                }),
+                c"mvp",
                 ffi::mat4_as_const_float(tmp_6.create(|dst| {
                     ffi::mat4_star(
                         dst,
@@ -2208,80 +2171,25 @@ pub(crate) unsafe extern "C" fn debug_draw_wire_draw_vert_color(this: Ptr) {
             );
         }
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_8 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"opacity"));
-                }),
-                tmp_8.put(
-                    *this.add(DEBUG_DRAW_WIRE_OPACITY).cast::<f32>()
-                        * (1.0f32 - *this.add(DEBUG_DRAW_ELEMENT_FADE_AMOUNT).cast::<f32>()),
-                ),
+                c"opacity",
+                *this.add(DEBUG_DRAW_WIRE_OPACITY).cast::<f32>()
+                    * (1.0f32 - *this.add(DEBUG_DRAW_ELEMENT_FADE_AMOUNT).cast::<f32>()),
             );
         }
         // Overgrowth Online (GL 4.6 stage 2.4): position then colour, interleaved
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_attrib", 0, 3);
+            layout.float_at(c"color_attrib", 0, 4, 12);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-            ffi::vertex_layout_add_2(
-                layout,
-                c_text(c"color_attrib"),
-                0i32 as u32,
-                4i32,
-                5126i32 as u32,
-                0i32 as u8,
-                4u64.wrapping_mul(3i32 as u64) as u32,
-            );
-        }
         {
-            let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-            let buffers = buffers_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<u32>() = ffi::vbo_container_id(ffi::reference_counter_get(
-                        this.add(DEBUG_DRAW_WIRE_VBO),
-                    ));
-                    *dst.add(4).cast::<u32>() = ffi::vbo_container_id(ffi::reference_counter_get(
-                        this.add(DEBUG_DRAW_WIRE_VBO),
-                    ));
-                };
-            });
-            let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-            let offsets = offsets_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 16);
-                    *dst.add(0).cast::<i64>() = 0i32 as i64;
-                    *dst.add(8).cast::<i64>() = 0i32 as i64;
-                };
-            });
-            let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-            let strides = strides_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<i32>() = 4u64.wrapping_mul(7i32 as u64) as i32;
-                    *dst.add(4).cast::<i32>() = 4u64.wrapping_mul(7i32 as u64) as i32;
-                };
-            });
-            ffi::graphics_begin_vertex_layout_2(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 shader_id,
-                if ffi::vbo_container_valid(ffi::reference_counter_get(
-                    this.add(DEBUG_DRAW_WIRE_VBO),
-                )) {
-                    3u32
-                } else {
-                    0u32
-                },
-                buffers,
-                offsets,
-                strides,
-                0i32 as u32,
+                &[VertexSource::model(ffi::reference_counter_get(this.add(DEBUG_DRAW_WIRE_VBO))).interleaved(28)],
+                0,
             );
         }
         ffi::graphics_draw_arrays(
@@ -2294,7 +2202,6 @@ pub(crate) unsafe extern "C" fn debug_draw_wire_draw_vert_color(this: Ptr) {
             .wrapping_div(7i32 as u64) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
@@ -2315,16 +2222,13 @@ pub(crate) unsafe extern "C" fn debug_draw_stipple_mesh_draw(this: Ptr) {
         };
         ffi::shaders_set_program(shaders, shader_id);
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_3 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_4 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp"));
-                }),
+                c"mvp",
                 ffi::mat4_as_const_float(tmp_6.create(|dst| {
                     ffi::mat4_star(
                         dst,
@@ -2345,71 +2249,53 @@ pub(crate) unsafe extern "C" fn debug_draw_stipple_mesh_draw(this: Ptr) {
             );
         }
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_8 = std::pin::pin!(Storage::<12>::new(None));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"close_stipple_color"));
-                }),
+                c"close_stipple_color",
                 tmp_8.create(|dst| {
                     (view::Components::<3>([0.1_f32, 0.8_f32, 1.0f32])).store(dst);
                 }),
             );
         }
         {
-            let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_10 = std::pin::pin!(Storage::<12>::new(None));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_9.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"far_stipple_color"));
-                }),
+                c"far_stipple_color",
                 tmp_10.create(|dst| {
                     (view::Components::<3>([0.25f32, 0.29_f32, 0.3_f32])).store(dst);
                 }),
             );
         }
         {
-            let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_11.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"camera_forward"));
-                }),
+                c"camera_forward",
                 ffi::camera_get_facing(cam),
             );
         }
         {
-            let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_13 = std::pin::pin!(Storage::<12>::new(None));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_12.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"camera_position"));
-                }),
+                c"camera_position",
                 tmp_13.create(|dst| {
                     ffi::camera_get_pos(cam).store(dst);
                 }),
             );
         }
         // Overgrowth Online (GL 4.6 stage 2.4): positions only
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_attrib", 0, 3);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() =
-                    ffi::reference_counter_get_ptr(this.add(DEBUG_DRAW_STIPPLE_MESH_VBO));
-            };
-        });
-        ffi::graphics_begin_vertex_layout(graphics, layout, shader_id, vbos, 0i32 as u32);
+        vertex_layout::begin(
+            graphics,
+            layout,
+            shader_id,
+            &[VertexSource::model(ffi::reference_counter_get_ptr(this.add(DEBUG_DRAW_STIPPLE_MESH_VBO)))],
+            0,
+        );
         ffi::graphics_draw_arrays(
             graphics,
             4i32 as u32,
@@ -2420,14 +2306,13 @@ pub(crate) unsafe extern "C" fn debug_draw_stipple_mesh_draw(this: Ptr) {
                 .wrapping_div(4u64.wrapping_mul(3i32 as u64)) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
 // DebugDrawRibbon::Draw
 pub(crate) unsafe extern "C" fn debug_draw_ribbon_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_debug_ribbon_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::DebugRibbonDraw.disabled() {
             return;
         }
         let _p933 = crate::graphics::frame_timers::gpu_zone(c"DebugDrawRibbon::Draw()");
@@ -2458,15 +2343,12 @@ pub(crate) unsafe extern "C" fn debug_draw_ribbon_draw(this: Ptr) {
         };
         ffi::shaders_set_program(shaders, shader_id);
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_3 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_4 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp"));
-                }),
+                c"mvp",
                 ffi::mat4_as_const_float(tmp_5.create(|dst| {
                     ffi::mat4_star(
                         dst,
@@ -2723,38 +2605,22 @@ pub(crate) unsafe extern "C" fn debug_draw_ribbon_draw(this: Ptr) {
                     i_3 = i_3.wrapping_add(1i32);
                 }
             }
+            ffi::shaders_set_uniform_vec2(shaders, c"viewport_dims", viewport_dims);
             {
-                let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_vec2(
-                    shaders,
-                    tmp_10.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"viewport_dims"));
-                    }),
-                    viewport_dims,
-                );
-            }
-            {
-                let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_12 = std::pin::pin!(Storage::<12>::new(None));
                 ffi::shaders_set_uniform_vec3(
                     shaders,
-                    tmp_11.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                    }),
+                    c"cam_pos",
                     tmp_12.create(|dst| {
                         ffi::camera_get_pos(cam).store(dst);
                     }),
                 );
             }
             {
-                let tmp_13 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_14 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_float(
                     shaders,
-                    tmp_13.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"time"));
-                    }),
-                    tmp_14.put(ffi::timer_get_render_time(ffi::global_game_timer())),
+                    c"time",
+                    crate::internal::timer::GAME.render_time(),
                 );
             }
             ffi::textures_bind_texture(
@@ -2763,17 +2629,7 @@ pub(crate) unsafe extern "C" fn debug_draw_ribbon_draw(this: Ptr) {
                 5i32,
             );
         } else {
-            {
-                let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_16 = std::pin::pin!(Storage::<4>::new(None));
-                ffi::shaders_set_uniform_float(
-                    shaders,
-                    tmp_15.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"opacity"));
-                    }),
-                    tmp_16.put(1.0f32),
-                );
-            }
+            ffi::shaders_set_uniform_float(shaders, c"opacity", 1.0f32);
         }
         static ONCE_DATA_VBO: OnceValue<64> = OnceValue::new(Some(ffi::drop_vbo_ring_container));
         let data_vbo = ONCE_DATA_VBO.get(|dst| {
@@ -2789,60 +2645,17 @@ pub(crate) unsafe extern "C" fn debug_draw_ribbon_draw(this: Ptr) {
             view::elements::<4>(data).get(0i32 as u64),
         );
         // Overgrowth Online (GL 4.6 stage 2.4): colour then position, interleaved
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float_at(c"vert_attrib", 0, 3, 16);
+            layout.float(c"color_attrib", 0, 4);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add_2(
-                layout,
-                c_text(c"vert_attrib"),
-                0i32 as u32,
-                3i32,
-                5126i32 as u32,
-                0i32 as u8,
-                4u64.wrapping_mul(4i32 as u64) as u32,
-            );
-            ffi::vertex_layout_add(layout, c_text(c"color_attrib"), 0i32 as u32, 4i32);
-        }
         {
-            let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-            let buffers = buffers_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<u32>() = ffi::vbo_ring_container_id(data_vbo);
-                    *dst.add(4).cast::<u32>() = ffi::vbo_ring_container_id(data_vbo);
-                };
-            });
-            let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-            let offsets = offsets_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 16);
-                    *dst.add(0).cast::<i64>() = ffi::vbo_ring_container_offset(data_vbo) as i64;
-                    *dst.add(8).cast::<i64>() = ffi::vbo_ring_container_offset(data_vbo) as i64;
-                };
-            });
-            let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-            let strides = strides_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<i32>() = (7i32 as u64).wrapping_mul(4u64) as i32;
-                    *dst.add(4).cast::<i32>() = (7i32 as u64).wrapping_mul(4u64) as i32;
-                };
-            });
-            ffi::graphics_begin_vertex_layout_2(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 shader_id,
-                if ffi::vbo_ring_container_valid(data_vbo) {
-                    3u32
-                } else {
-                    0u32
-                },
-                buffers,
-                offsets,
-                strides,
-                0i32 as u32,
+                &[VertexSource::ring(data_vbo).interleaved(28)],
+                0,
             );
         }
         ffi::graphics_draw_arrays(
@@ -2853,7 +2666,6 @@ pub(crate) unsafe extern "C" fn debug_draw_ribbon_draw(this: Ptr) {
                 .wrapping_mul(2i32 as u64) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
@@ -2956,15 +2768,12 @@ pub(crate) unsafe extern "C" fn temp_lines_draw(this: Ptr) {
             };
             ffi::shaders_set_program(shaders, shader_id);
             {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_3 = std::pin::pin!(Storage::<64>::new(None));
                 let tmp_4 = std::pin::pin!(Storage::<64>::new(None));
                 let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_2.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"mvp"));
-                    }),
+                    c"mvp",
                     ffi::mat4_as_const_float(tmp_5.create(|dst| {
                         ffi::mat4_star(
                             dst,
@@ -2978,76 +2787,19 @@ pub(crate) unsafe extern "C" fn temp_lines_draw(this: Ptr) {
                     })),
                 );
             }
-            {
-                let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_7 = std::pin::pin!(Storage::<4>::new(None));
-                ffi::shaders_set_uniform_float(
-                    shaders,
-                    tmp_6.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"opacity"));
-                    }),
-                    tmp_7.put(1.0f32),
-                );
-            }
+            ffi::shaders_set_uniform_float(shaders, c"opacity", 1.0f32);
             // Overgrowth Online (GL 4.6 stage 2.4): position then colour, interleaved
-            static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = ONCE_LAYOUT.get(|dst| {
-                ffi::init_vertex_layout(dst);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"vert_attrib", 0, 3);
+                layout.float_at(c"color_attrib", 0, 4, 12);
             });
-            if ffi::vertex_layout_count(layout) == 0i32 {
-                ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-                ffi::vertex_layout_add_2(
-                    layout,
-                    c_text(c"color_attrib"),
-                    0i32 as u32,
-                    4i32,
-                    5126i32 as u32,
-                    0i32 as u8,
-                    4u64.wrapping_mul(3i32 as u64) as u32,
-                );
-            }
             {
-                let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-                let buffers = buffers_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<u32>() =
-                            ffi::vbo_ring_container_id(this.add(TEMP_LINES_VBO));
-                        *dst.add(4).cast::<u32>() =
-                            ffi::vbo_ring_container_id(this.add(TEMP_LINES_VBO));
-                    };
-                });
-                let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-                let offsets = offsets_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 16);
-                        *dst.add(0).cast::<i64>() =
-                            ffi::vbo_ring_container_offset(this.add(TEMP_LINES_VBO)) as i64;
-                        *dst.add(8).cast::<i64>() =
-                            ffi::vbo_ring_container_offset(this.add(TEMP_LINES_VBO)) as i64;
-                    };
-                });
-                let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-                let strides = strides_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<i32>() = 4u64.wrapping_mul(7i32 as u64) as i32;
-                        *dst.add(4).cast::<i32>() = 4u64.wrapping_mul(7i32 as u64) as i32;
-                    };
-                });
-                ffi::graphics_begin_vertex_layout_2(
+                vertex_layout::begin(
                     graphics,
                     layout,
                     shader_id,
-                    if ffi::vbo_ring_container_valid(this.add(TEMP_LINES_VBO)) {
-                        3u32
-                    } else {
-                        0u32
-                    },
-                    buffers,
-                    offsets,
-                    strides,
-                    0i32 as u32,
+                    &[VertexSource::ring(this.add(TEMP_LINES_VBO)).interleaved(28)],
+                    0,
                 );
             }
             ffi::graphics_draw_arrays(
@@ -3058,7 +2810,6 @@ pub(crate) unsafe extern "C" fn temp_lines_draw(this: Ptr) {
                     .wrapping_div(7i32 as u64) as u32,
             );
             ffi::graphics_end_vertex_layout(graphics);
-            ffi::graphics_reset_vertex_attrib_arrays(graphics);
         }
     }
 }

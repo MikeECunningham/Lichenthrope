@@ -26,9 +26,12 @@
 #[rustfmt::skip]
 #[path = "bindings/envobject.rs"]
 mod ffi;
+mod batches;
+pub(crate) mod instances;
 pub(crate) mod plants;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::scripting::angelscript::callable::HostCall;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
+use crate::{NULL, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const GL_STATE_DEPTH_TEST: usize = 0;
 const GL_STATE_CULL_FACE: usize = 1;
@@ -502,7 +505,7 @@ pub(crate) unsafe extern "C" fn destroy_env_object_env_object(this: Ptr) {
 // EnvObject::Draw
 pub(crate) unsafe extern "C" fn env_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_env_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::EnvObjectDraw.disabled() {
             return;
         }
         let instances_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -572,11 +575,9 @@ pub(crate) unsafe extern "C" fn env_object_draw(this: Ptr) {
                 i = i.wrapping_add(1i32);
             }
         }
-        *ffi::global_last_ofr_is_valid().cast::<bool>() = false;
         ffi::env_object_draw_instances(
-            this,
-            instances,
-            1i32,
+            &mut instances::Pass::default(),
+            &[this],
             proj_view_mat,
             prev_proj_view_mat,
             shadow_matrix,
@@ -716,197 +717,63 @@ pub(crate) unsafe extern "C" fn update_normal_override(obj: Ptr, model: Ptr) {
 }
 
 // EnvObjectLayout
-pub(crate) unsafe extern "C" fn env_object_layout() -> Ptr {
-    unsafe {
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
-        });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            let names_storage = std::pin::pin!(Storage::<88>::new(None));
-            let names = names_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 88);
-                    *dst.add(0).cast::<Ptr>() = c_text(c"vertex_attrib");
-                    *dst.add(8).cast::<Ptr>() = c_text(c"tangent_attrib");
-                    *dst.add(16).cast::<Ptr>() = c_text(c"bitangent_attrib");
-                    *dst.add(24).cast::<Ptr>() = c_text(c"normal_attrib");
-                    *dst.add(32).cast::<Ptr>() = c_text(c"tex_coord_attrib");
-                    *dst.add(40).cast::<Ptr>() = c_text(c"plant_stability_attrib");
-                    *dst.add(48).cast::<Ptr>() = c_text(c"model_translation_attrib");
-                    *dst.add(56).cast::<Ptr>() = c_text(c"model_scale_attrib");
-                    *dst.add(64).cast::<Ptr>() = c_text(c"model_rotation_quat_attrib");
-                    *dst.add(72).cast::<Ptr>() = c_text(c"color_tint_attrib");
-                    *dst.add(80).cast::<Ptr>() = c_text(c"detail_scale_attrib");
-                };
-            });
-            let sizes_storage = std::pin::pin!(Storage::<44>::new(None));
-            let sizes = sizes_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 44);
-                    *dst.add(0).cast::<i32>() = 3i32;
-                    *dst.add(4).cast::<i32>() = 3i32;
-                    *dst.add(8).cast::<i32>() = 3i32;
-                    *dst.add(12).cast::<i32>() = 3i32;
-                    *dst.add(16).cast::<i32>() = 2i32;
-                    *dst.add(20).cast::<i32>() = 3i32;
-                    *dst.add(24).cast::<i32>() = 3i32;
-                    *dst.add(28).cast::<i32>() = 3i32;
-                    *dst.add(32).cast::<i32>() = 4i32;
-                    *dst.add(36).cast::<i32>() = 4i32;
-                    *dst.add(40).cast::<i32>() = 4i32;
-                };
-            });
-            {
-                let mut i: i32 = 0i32;
-                while i < (11u64 as i32) {
-                    {
-                        ffi::vertex_layout_add(
-                            layout,
-                            *(array_element::<8>(names, i as isize)).cast::<Ptr>(),
-                            i as u32,
-                            *(array_element::<4>(sizes, i as isize)).cast::<i32>(),
-                        );
-                        ffi::vertex_layout_set_divisor(
-                            layout,
-                            i as u32,
-                            (if i >= 6i32 { 1i32 } else { 0i32 }) as u32,
-                        );
-                    }
-                    i = i.wrapping_add(1i32);
-                }
-            }
+pub(crate) fn env_object_layout() -> crate::graphics::vertex_layout::Layout {
+    crate::graphics::vertex_layout::cached!(layout, {
+        layout.float(c"vertex_attrib", 0, 3);
+        layout.float(c"tangent_attrib", 1, 3);
+        layout.float(c"bitangent_attrib", 2, 3);
+        layout.float(c"normal_attrib", 3, 3);
+        layout.float(c"tex_coord_attrib", 4, 2);
+        layout.float(c"plant_stability_attrib", 5, 3);
+        layout.float(c"model_translation_attrib", 6, 3);
+        layout.float(c"model_scale_attrib", 7, 3);
+        layout.float(c"model_rotation_quat_attrib", 8, 4);
+        layout.float(c"color_tint_attrib", 9, 4);
+        layout.float(c"detail_scale_attrib", 10, 4);
+        for binding in 6..11 {
+            layout.divisor(binding, 1);
         }
-        layout
-    }
+    })
 }
 
 // BeginEnvObjectLayout
 
 // The model's buffers and this batch's instance data, into the layout (what
 // SetupAttribPointers did with the engine's VAO)
-pub(crate) unsafe extern "C" fn begin_env_object_layout(
-    shader_is_v1_5_or_greater: bool,
+unsafe fn begin_env_object_layout(
     model: Ptr,
-    instance_vbos: Ptr,
+    instance_streams: [VertexSource; 5],
     the_shader: i32,
     graphics: Ptr,
 ) {
     unsafe {
-        let attrib_envobj_instancing: bool = *ffi::global_g_attrib_envobj_instancing_support()
-            .cast::<bool>()
-            && *ffi::global_g_attrib_envobj_instancing_enabled().cast::<bool>();
-        let attrib_count: i32 = (if shader_is_v1_5_or_greater {
-            if attrib_envobj_instancing {
-                11u64
-            } else {
-                7u64
-            }
-        } else {
-            6u64
-        }) as i32;
-        let model_vbos_storage = std::pin::pin!(Storage::<48>::new(None));
-        let model_vbos = model_vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 48);
-                *dst.add(0).cast::<Ptr>() = model.add(MODEL_VBO_VERTICES);
-                *dst.add(8).cast::<Ptr>() = model.add(MODEL_VBO_TANGENTS);
-                *dst.add(16).cast::<Ptr>() = model.add(MODEL_VBO_BITANGENTS);
-                *dst.add(24).cast::<Ptr>() = model.add(MODEL_VBO_NORMALS);
-                *dst.add(32).cast::<Ptr>() = model.add(MODEL_VBO_TEX_COORDS);
-                *dst.add(40).cast::<Ptr>() = model.add(MODEL_VBO_AUX);
-            };
-        });
-        let sizes_storage = std::pin::pin!(Storage::<44>::new(None));
-        let sizes = sizes_storage.create(|dst| {
-            {
-                zero_bytes(dst, 44);
-                *dst.add(0).cast::<i32>() = 3i32;
-                *dst.add(4).cast::<i32>() = 3i32;
-                *dst.add(8).cast::<i32>() = 3i32;
-                *dst.add(12).cast::<i32>() = 3i32;
-                *dst.add(16).cast::<i32>() = 2i32;
-                *dst.add(20).cast::<i32>() = 3i32;
-                *dst.add(24).cast::<i32>() = 3i32;
-                *dst.add(28).cast::<i32>() = 3i32;
-                *dst.add(32).cast::<i32>() = 4i32;
-                *dst.add(36).cast::<i32>() = 4i32;
-                *dst.add(40).cast::<i32>() = 4i32;
-            };
-        });
-        let buffers_storage = std::pin::pin!(Storage::<44>::new(None));
-        let buffers = buffers_storage.create(|dst| {
-            {
-                zero_bytes(dst, 44);
-                *dst.add(0).cast::<u32>() = 0i32 as u32;
-            };
-        });
-        let offsets_storage = std::pin::pin!(Storage::<88>::new(None));
-        let offsets = offsets_storage.create(|dst| {
-            {
-                zero_bytes(dst, 88);
-                *dst.add(0).cast::<i64>() = 0i32 as i64;
-            };
-        });
-        let strides_storage = std::pin::pin!(Storage::<44>::new(None));
-        let strides = strides_storage.create(|dst| {
-            {
-                zero_bytes(dst, 44);
-                *dst.add(0).cast::<i32>() = 0i32;
-            };
-        });
-        let mut enabled: u32 = 0i32 as u32;
-        {
-            let mut i: i32 = 0i32;
-            while i < attrib_count {
-                {
-                    if i < 6i32 {
-                        if ffi::vbo_container_valid(
-                            *(array_element::<8>(model_vbos, i as isize)).cast::<Ptr>(),
-                        ) {
-                            *(array_element::<4>(buffers, i as isize)).cast::<u32>() =
-                                ffi::vbo_container_id(
-                                    *(array_element::<8>(model_vbos, i as isize)).cast::<Ptr>(),
-                                );
-                            enabled = enabled | 1u32.wrapping_shl(i as u32);
-                        }
-                    } else {
-                        let ring: Ptr =
-                            *(array_element::<8>(instance_vbos, i.wrapping_sub(6i32) as isize))
-                                .cast::<Ptr>();
-                        if ffi::vbo_ring_container_valid(ring) {
-                            *(array_element::<4>(buffers, i as isize)).cast::<u32>() =
-                                ffi::vbo_ring_container_id(ring);
-                            *(array_element::<8>(offsets, i as isize)).cast::<i64>() =
-                                ffi::vbo_ring_container_offset(ring) as i64;
-                            enabled = enabled | 1u32.wrapping_shl(i as u32);
-                        }
-                    }
-                    *(array_element::<4>(strides, i as isize)).cast::<i32>() =
-                        (*(array_element::<4>(sizes, i as isize)).cast::<i32>() as u64)
-                            .wrapping_mul(4u64) as i32;
-                }
-                i = i.wrapping_add(1i32);
-            }
+        let model_streams = [
+            MODEL_VBO_VERTICES,
+            MODEL_VBO_TANGENTS,
+            MODEL_VBO_BITANGENTS,
+            MODEL_VBO_NORMALS,
+            MODEL_VBO_TEX_COORDS,
+            MODEL_VBO_AUX,
+        ];
+        let mut streams = [VertexSource::default(); 11];
+        for (stream, offset) in streams.iter_mut().zip(model_streams) {
+            *stream = VertexSource::model(model.add(offset));
         }
-        ffi::graphics_begin_vertex_layout(
+        streams[6..].copy_from_slice(&instance_streams);
+        vertex_layout::begin(
             graphics,
             ffi::env_object_layout(),
             the_shader,
-            enabled,
-            buffers,
-            offsets,
-            strides,
+            &streams,
             ffi::vbo_container_id(model.add(MODEL_VBO_FACES)),
         );
     }
 }
 
 // EnvObject::DrawInstances
-pub(crate) unsafe extern "C" fn env_object_draw_instances(
-    this: Ptr,
-    instance_array: Ptr,
-    num_instances: i32,
+pub(crate) unsafe fn env_object_draw_instances(
+    pass: &mut instances::Pass,
+    objects: &[Ptr],
     proj_view_matrix: Ptr,
     prev_proj_view_matrix: Ptr,
     shadow_matrix: Ptr,
@@ -914,11 +781,17 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
     type_value: u32,
 ) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_env_object_draw_instances().cast::<bool>() {
+        let Some(&this) = objects.last() else { return };
+        let ofr = ffi::asset_ref_get(this.add(ENV_OBJECT_OFR));
+        if ofr.is_null() {
+            pass.invalidate();
             return;
         }
-        if *ffi::global_g_debug_runtime_disable_env_object_draw_instances_transparent()
-            .cast::<bool>()
+        let shader_options = crate::graphics::suffix::current();
+        if crate::graphics::passes::Pass::EnvObjectDrawInstances.disabled() {
+            return;
+        }
+        if crate::graphics::passes::Pass::EnvObjectDrawInstancesTransparent.disabled()
             && *this.add(OBJECT_TRANSPARENT).cast::<bool>()
         {
             return;
@@ -929,7 +802,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
             return;
         }
         let _p324 = crate::graphics::frame_timers::gpu_zone(c"EnvObject::DrawInstances");
-        if *ffi::global_g_draw_collision().cast::<bool>() {
+        if crate::globals::DRAW_COLLISION.get() {
             if (ffi::env_object_get_collision_model_id(this) == 1i32.wrapping_neg())
                 || *((ffi::asset_ref_get(this.add(ENV_OBJECT_OFR))).add(OBJECT_FILE_NO_COLLISION))
                     .cast::<bool>()
@@ -944,10 +817,9 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
         let models: Ptr = ffi::models_instance();
         let graphics: Ptr = ffi::graphics_instance();
         let textures: Ptr = ffi::textures_instance();
-        let timer: Ptr = ffi::global_game_timer();
         let mut model: Ptr =
             ffi::models_get_model(models, *this.add(ENV_OBJECT_MODEL_ID).cast::<i32>());
-        if *ffi::global_g_draw_collision().cast::<bool>() {
+        if crate::globals::DRAW_COLLISION.get() {
             model = ffi::models_get_model(models, ffi::env_object_get_collision_model_id(this));
         }
         let cam: Ptr = ffi::active_cameras_get();
@@ -966,7 +838,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
             if *this.add(OBJECT_TRANSPARENT).cast::<bool>() {
                 *gl_state.add(GL_STATE_BLEND).cast::<bool>() = false;
                 *gl_state.add(GL_STATE_DEPTH_WRITE).cast::<bool>() = false;
-                if *ffi::global_g_simple_water().cast::<bool>() {
+                if crate::globals::SIMPLE_WATER.get() {
                     *gl_state.add(GL_STATE_DEPTH_WRITE).cast::<bool>() = true;
                 }
             } else {
@@ -984,42 +856,15 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                 !(*this.add(OBJECT_TRANSPARENT).cast::<bool>()),
             );
         }
-        static mut ubo_batch_size_multiplier: i32 = 1i32;
-        static ONCE_MAX_UBO_SIZE: OnceValue<4> = OnceValue::new(None);
-        let max_ubo_size = ONCE_MAX_UBO_SIZE.get(|dst| {
-            *dst.cast::<i32>() = 1i32.wrapping_neg();
-        });
-        if *max_ubo_size.cast::<i32>() == 1i32.wrapping_neg() {
-            *max_ubo_size.cast::<i32>() = ffi::graphics_max_uniform_block_size(graphics);
-            if *max_ubo_size.cast::<i32>() >= 131072i32 {
-                ubo_batch_size_multiplier = 8i32;
-            } else {
-                if *max_ubo_size.cast::<i32>() >= 65536i32 {
-                    ubo_batch_size_multiplier = 4i32;
-                } else {
-                    if *max_ubo_size.cast::<i32>() >= 32768i32 {
-                        ubo_batch_size_multiplier = 2i32;
-                    }
-                }
-            }
-        }
-        let mut the_shader: i32 = *ffi::global_last_shader().cast::<i32>();
-        let mut use_textures: bool = true;
-        if (((type_value as i32) == (K_DRAW_DEPTH_ONLY as i32))
-            || ((type_value as i32) == (K_DRAW_DEPTH_NO_AA as i32)))
-            || ((type_value as i32) == (K_DRAW_ALL_SHADOW_CASCADES as i32))
-        {
-            use_textures = false;
-        }
-        let mut shader_changed: bool = true;
-        if *ffi::global_last_ofr_is_valid().cast::<bool>()
-            && ffi::std_equal(
-                (ffi::asset_ref_get(this.add(ENV_OBJECT_OFR))).add(OBJECT_FILE_SHADER_NAME),
-                ffi::global_last_ofr_shader_name(),
-            )
-        {
-            shader_changed = false;
-        }
+        let ubo_batch_size_multiplier = crate::graphics::config::uniform_batch(ffi::graphics_max_uniform_block_size(graphics));
+        let key = ofr.add(OBJECT_FILE_SHADER_NAME);
+        let cached = pass.program(crate::text::bytes(key));
+        let shader_changed = cached.is_none();
+        let mut the_shader = cached.unwrap_or(0);
+        let use_textures = !matches!(
+            type_value,
+            K_DRAW_DEPTH_ONLY | K_DRAW_DEPTH_NO_AA | K_DRAW_ALL_SHADOW_CASCADES
+        );
         if shader_changed {
             let k_shader_str_size: i32 = 1024i32;
             let buf_storage = std::pin::pin!(Storage::<2048>::new(None));
@@ -1032,7 +877,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                     *dst.add(8).cast::<Ptr>() = buf.wrapping_add(1024);
                 };
             });
-            if (*ffi::global_g_make_invisible_visible().cast::<bool>()
+            if (crate::globals::MAKE_INVISIBLE_VISIBLE.get()
                 && (ffi::basic_string_find(
                     (ffi::asset_ref_get(this.add(ENV_OBJECT_OFR))).add(OBJECT_FILE_SHADER_NAME),
                     c_text(c"#INVISIBLE"),
@@ -1102,7 +947,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                 );
                 ffi::std_swap(shader_str, shader_str.wrapping_add(8));
             }
-            if *ffi::global_g_draw_collision().cast::<bool>() {
+            if crate::globals::DRAW_COLLISION.get() {
                 ffi::format_string(
                     *shader_str.wrapping_add(8).cast::<Ptr>(),
                     k_shader_str_size,
@@ -1134,7 +979,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                 k_shader_str_size,
                 c_text(c"%s %s"),
                 *shader_str.cast::<Ptr>(),
-                *ffi::global_global_shader_suffix().cast::<Ptr>(),
+                shader_options.ptr(),
             );
             {
                 let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -1150,49 +995,29 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                     },
                 );
             }
-            *ffi::global_last_shader().cast::<i32>() = the_shader;
             ffi::shaders_set_program(shaders, the_shader);
             {
-                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_4.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"projection_view_mat"));
-                    }),
+                    c"projection_view_mat",
                     ffi::mat4_as_const_float(proj_view_matrix),
                 );
             }
             {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"prev_projection_view_mat"));
-                    }),
+                    c"prev_projection_view_mat",
                     ffi::mat4_as_const_float(prev_proj_view_matrix),
                 );
             }
             {
-                let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_7 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_float(
                     shaders,
-                    tmp_6.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"time"));
-                    }),
-                    tmp_7.put(ffi::timer_get_render_time(timer)),
+                    c"time",
+                    crate::internal::timer::GAME.render_time(),
                 );
             }
-            {
-                let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_vec3(
-                    shaders,
-                    tmp_8.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                    }),
-                    cam_pos,
-                );
-            }
+            ffi::shaders_set_uniform_vec3(shaders, c"cam_pos", cam_pos);
             if (type_value as i32) == (K_FULL_DRAW as i32) {
                 if !shadow_matrix.is_null() {
                     let temp_shadow_matrix_storage =
@@ -1200,8 +1025,8 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                     let temp_shadow_matrix = temp_shadow_matrix_storage.create(|dst| {
                         ffi::init_vector_2(dst, shadow_matrix);
                     });
-                    if *ffi::global_g_simple_shadows().cast::<bool>()
-                        || !(*ffi::global_g_level_shadows().cast::<bool>())
+                    if crate::globals::SIMPLE_SHADOWS.get()
+                        || !(crate::globals::LEVEL_SHADOWS.get())
                     {
                         {
                             let tmp_9 = std::pin::pin!(Storage::<64>::new(None));
@@ -1217,38 +1042,21 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                             );
                         }
                     }
-                    {
-                        let tmp_10 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_mat4_array(
-                            shaders,
-                            tmp_10.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"shadow_matrix"));
-                            }),
-                            temp_shadow_matrix,
-                        );
-                    }
+                    ffi::shaders_set_uniform_mat4_array(shaders, c"shadow_matrix", temp_shadow_matrix);
                 }
                 {
-                    let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_11.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"ws_light"));
-                        }),
-                        ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                            .add(SCENE_GRAPH_PRIMARY_LIGHT))
-                        .add(SCENE_LIGHT_POS),
+                        c"ws_light",
+                        ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+                            .add(SCENE_LIGHT_POS),
                     );
                 }
                 {
-                    let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_13 = std::pin::pin!(Storage::<16>::new(None));
                     ffi::shaders_set_uniform_vec4(
                         shaders,
-                        tmp_12.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"primary_light_color"));
-                        }),
+                        c"primary_light_color",
                         tmp_13.create(|dst| {
                             ({
                                 let v = view::Components::<3>::load(
@@ -1315,16 +1123,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                         i = i.wrapping_add(1u32);
                     }
                 }
-                {
-                    let tmp_14 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_set_uniform_vec4(
-                        shaders,
-                        tmp_14.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"detail_color_indices"));
-                        }),
-                        temp_2,
-                    );
-                }
+                ffi::shaders_set_uniform_vec4(shaders, c"detail_color_indices", temp_2);
                 {
                     let mut i_2: u32 = 0i32 as u32;
                     while (i_2 as u64)
@@ -1342,16 +1141,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                         i_2 = i_2.wrapping_add(1u32);
                     }
                 }
-                {
-                    let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_set_uniform_vec4(
-                        shaders,
-                        tmp_15.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"detail_normal_indices"));
-                        }),
-                        temp_2,
-                    );
-                }
+                ffi::shaders_set_uniform_vec4(shaders, c"detail_normal_indices", temp_2);
                 {
                     let mut i_3: u32 = 0i32 as u32;
                     while (i_3 as u64)
@@ -1363,18 +1153,11 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                             let buf_2 = buf_2_storage.zeroed();
                             ffi::format_string_3(buf_2, k_buf_size, c_text(c"avg_color%d"), i_3);
                             {
-                                let tmp_16 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
                                 ffi::shaders_set_uniform_vec4(
                                     shaders,
-                                    tmp_16.create(|dst| {
-                                        ffi::init_basic_string(dst, buf_2);
-                                    }),
-                                    view::elements::<16>(
-                                        this.add(ENV_OBJECT_DETAIL_TEXTURE_COLOR_SRGB),
-                                    )
-                                    .get(i_3 as u64),
+                                    std::ffi::CStr::from_ptr(buf_2.cast()),
+                                    view::elements::<16>(this.add(ENV_OBJECT_DETAIL_TEXTURE_COLOR_SRGB))
+                                        .get(i_3 as u64),
                                 );
                             }
                         }
@@ -1398,8 +1181,8 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                         2i32,
                     );
                 }
-                if *ffi::global_g_simple_shadows().cast::<bool>()
-                    || !(*ffi::global_g_level_shadows().cast::<bool>())
+                if crate::globals::SIMPLE_SHADOWS.get()
+                    || !(crate::globals::LEVEL_SHADOWS.get())
                 {
                     ffi::textures_bind_texture_2(
                         textures,
@@ -1461,30 +1244,22 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
         {
             let _p516 = crate::graphics::frame_timers::zone(c"kFullDraw uniforms");
             {
-                let tmp_20 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_float(
                     shaders,
-                    tmp_20.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"haze_mult"));
-                    }),
-                    (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_HAZE_MULT),
+                    c"haze_mult",
+                    ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_HAZE_MULT))
+                        .cast::<f32>()
+                        .read_unaligned(),
                 );
             }
             {
-                let tmp_21 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_22 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_int(
                     shaders,
-                    tmp_21.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"reflection_capture_num"));
-                    }),
-                    tmp_22.put(
-                        view::elements::<64>(
-                            (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                                .add(SCENE_GRAPH_REF_CAP_MATRIX),
-                        )
-                        .len() as i32,
-                    ),
+                    c"reflection_capture_num",
+                    view::elements::<64>(
+                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
+                    )
+                    .len() as i32,
                 );
             }
             if !(view::elements::<64>(
@@ -1494,26 +1269,16 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
             {
                 {};
                 {
-                    let tmp_23 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_mat4_array(
                         shaders,
-                        tmp_23.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"reflection_capture_matrix"));
-                        }),
-                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                            .add(SCENE_GRAPH_REF_CAP_MATRIX),
+                        c"reflection_capture_matrix",
+                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
                     );
                 }
                 {
-                    let tmp_24 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_mat4_array(
                         shaders,
-                        tmp_24.create(|dst| {
-                            ffi::init_basic_string(
-                                dst,
-                                c_text(c"reflection_capture_matrix_inverse"),
-                            );
-                        }),
+                        c"reflection_capture_matrix_inverse",
                         (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                             .add(SCENE_GRAPH_REF_CAP_MATRIX_INVERSE),
                     );
@@ -1524,39 +1289,9 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                     .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
             ) == 0i32
             {
-                {
-                    let tmp_25 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_26 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_int(
-                        shaders,
-                        tmp_25.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"light_volume_num"));
-                        }),
-                        tmp_26.put(0i32),
-                    );
-                }
-                {
-                    let tmp_27 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_28 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_int(
-                        shaders,
-                        tmp_27.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"num_tetrahedra"));
-                        }),
-                        tmp_28.put(0i32),
-                    );
-                }
-                {
-                    let tmp_29 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_30 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_int(
-                        shaders,
-                        tmp_29.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"num_light_probes"));
-                        }),
-                        tmp_30.put(0i32),
-                    );
-                }
+                ffi::shaders_set_uniform_int(shaders, c"light_volume_num", 0i32);
+                ffi::shaders_set_uniform_int(shaders, c"num_tetrahedra", 0i32);
+                ffi::shaders_set_uniform_int(shaders, c"num_light_probes", 0i32);
             } else {
                 let light_volume_matrix_storage =
                     std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
@@ -1601,76 +1336,53 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                     }
                 }
                 {
-                    let tmp_32 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_33 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_32.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"light_volume_num"));
-                        }),
-                        tmp_33.put(view::elements::<64>(light_volume_matrix).len() as i32),
+                        c"light_volume_num",
+                        view::elements::<64>(light_volume_matrix).len() as i32,
                     );
                 }
                 if !(view::elements::<64>(light_volume_matrix).is_empty()) {
                     {};
                     {
-                        let tmp_34 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_34.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"light_volume_matrix"));
-                            }),
+                            c"light_volume_matrix",
                             light_volume_matrix,
                         );
                     }
                     {
-                        let tmp_35 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_35.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"light_volume_matrix_inverse"));
-                            }),
+                            c"light_volume_matrix_inverse",
                             light_volume_matrix_inverse,
                         );
                     }
                 }
                 {
-                    let tmp_36 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_37 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_36.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"num_tetrahedra"));
-                        }),
-                        tmp_37.put(ffi::light_probe_collection_shader_num_tetrahedra(
+                        c"num_tetrahedra",
+                        ffi::light_probe_collection_shader_num_tetrahedra(
                             (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                 .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
-                        )),
+                        ),
                     );
                 }
                 {
-                    let tmp_38 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_39 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_38.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"num_light_probes"));
-                        }),
-                        tmp_39.put(ffi::light_probe_collection_shader_num_light_probes(
+                        c"num_light_probes",
+                        ffi::light_probe_collection_shader_num_light_probes(
                             (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                 .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
-                        )),
+                        ),
                     );
                 }
                 {
-                    let tmp_40 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_40.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"grid_bounds_min"));
-                        }),
+                        c"grid_bounds_min",
                         (((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                             .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                         .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
@@ -1678,12 +1390,9 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                     );
                 }
                 {
-                    let tmp_41 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_41.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"grid_bounds_max"));
-                        }),
+                        c"grid_bounds_max",
                         ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                             .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                         .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
@@ -1692,64 +1401,59 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
                     );
                 }
                 {
-                    let tmp_42 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_42.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"subdivisions_x"));
-                        }),
-                        (((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                            .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
-                        .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
-                        .add(GRID_LOOKUP_SUBDIVISIONS),
-                    );
-                }
-                {
-                    let tmp_43 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_set_uniform_int(
-                        shaders,
-                        tmp_43.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"subdivisions_y"));
-                        }),
+                        c"subdivisions_x",
                         ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                             .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                         .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
                         .add(GRID_LOOKUP_SUBDIVISIONS))
-                        .wrapping_add(4),
+                        .cast::<i32>()
+                        .read_unaligned(),
                     );
                 }
                 {
-                    let tmp_44 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_44.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"subdivisions_z"));
-                        }),
-                        ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                        c"subdivisions_y",
+                        (((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                             .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                         .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
                         .add(GRID_LOOKUP_SUBDIVISIONS))
-                        .wrapping_add(8),
+                        .wrapping_add(4))
+                        .cast::<i32>()
+                        .read_unaligned(),
                     );
                 }
                 {
-                    let tmp_45 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_int_2(
+                    ffi::shaders_set_uniform_int(
+                        shaders,
+                        c"subdivisions_z",
+                        (((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                            .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
+                        .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
+                        .add(GRID_LOOKUP_SUBDIVISIONS))
+                        .wrapping_add(8))
+                        .cast::<i32>()
+                        .read_unaligned(),
+                    );
+                }
+                {
+                    ffi::shaders_set_uniform_int(
                         shaders,
                         ffi::shaders_get_tex_uniform(shaders, 12i32),
-                        tmp_45.put(12i32),
+                        12i32,
                     );
                 }
                 {
-                    let tmp_46 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_int_2(
+                    ffi::shaders_set_uniform_int(
                         shaders,
                         ffi::shaders_get_tex_uniform(shaders, 11i32),
-                        tmp_46.put(11i32),
+                        11i32,
                     );
                 }
             }
-            if (*ffi::global_g_no_reflection_capture().cast::<bool>() as i32) == (false as i32) {
+            if (crate::globals::NO_REFLECTION_CAPTURE.get() as i32) == (false as i32) {
                 ffi::textures_bind_texture_2(
                     textures,
                     (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_CUBEMAPS),
@@ -1779,678 +1483,19 @@ pub(crate) unsafe extern "C" fn env_object_draw_instances(
         if !(*model.add(MODEL_VBO_LOADED).cast::<bool>()) {
             ffi::model_create_vbo(model);
         }
-        let mut vertex_version_major: i32 = 0i32;
-        let mut vertex_version_minor: i32 = 0i32;
-        let mut fragment_version_major: i32 = 0i32;
-        let mut fragment_version_minor: i32 = 0i32;
-        ffi::shaders_get_program_overgrowth_version(
-            shaders,
-            the_shader,
-            (&raw mut vertex_version_major).cast::<u8>(),
-            (&raw mut vertex_version_minor).cast::<u8>(),
-            (&raw mut fragment_version_major).cast::<u8>(),
-            (&raw mut fragment_version_minor).cast::<u8>(),
-        );
-        let shader_is_v1_5_or_greater: bool = (((vertex_version_major >= 1i32)
-            && (vertex_version_minor >= 5i32))
-            && (fragment_version_major >= 1i32))
-            && (fragment_version_minor >= 5i32);
-        let mut k_batch_size: i32 = if shader_is_v1_5_or_greater {
-            256i32.wrapping_mul(
-                if !(*ffi::global_g_ubo_batch_multiplier_force_1x().cast::<bool>()) {
-                    ubo_batch_size_multiplier
-                } else {
-                    1i32
-                },
-            )
+        let modern = ffi::shaders_use_large_batches(shaders, the_shader);
+        let limit = if !modern {
+            100
+        } else if crate::globals::UBO_BATCH_MULTIPLIER_FORCE_1X.get() {
+            256
         } else {
-            100i32
+            256 * ubo_batch_size_multiplier as usize
         };
-        let ignore_multiplier: bool = true;
-        static ONCE_ENV_OBJECT_MODEL_TRANSLATION_INSTANCE_VBO: OnceValue<64> =
-            OnceValue::new(Some(ffi::drop_vbo_ring_container));
-        let env_object_model_translation_instance_vbo =
-            ONCE_ENV_OBJECT_MODEL_TRANSLATION_INSTANCE_VBO.get(|dst| {
-                ffi::init_vbo_ring_container(
-                    dst,
-                    (12u64.wrapping_mul(k_batch_size as u64)).wrapping_mul(16i32 as u64) as u32,
-                    (((K_VBO_FLOAT as i32) | (K_VBO_STREAM as i32)) | (K_VBO_FRAME as i32)) as i8,
-                    ignore_multiplier,
-                );
-            });
-        static ONCE_ENV_OBJECT_MODEL_SCALE_INSTANCE_VBO: OnceValue<64> =
-            OnceValue::new(Some(ffi::drop_vbo_ring_container));
-        let env_object_model_scale_instance_vbo =
-            ONCE_ENV_OBJECT_MODEL_SCALE_INSTANCE_VBO.get(|dst| {
-                ffi::init_vbo_ring_container(
-                    dst,
-                    (12u64.wrapping_mul(k_batch_size as u64)).wrapping_mul(15i32 as u64) as u32,
-                    (((K_VBO_FLOAT as i32) | (K_VBO_STREAM as i32)) | (K_VBO_FRAME as i32)) as i8,
-                    ignore_multiplier,
-                );
-            });
-        static ONCE_ENV_OBJECT_MODEL_ROTATION_QUAT_INSTANCE_VBO: OnceValue<64> =
-            OnceValue::new(Some(ffi::drop_vbo_ring_container));
-        let env_object_model_rotation_quat_instance_vbo =
-            ONCE_ENV_OBJECT_MODEL_ROTATION_QUAT_INSTANCE_VBO.get(|dst| {
-                ffi::init_vbo_ring_container(
-                    dst,
-                    (16u64.wrapping_mul(k_batch_size as u64)).wrapping_mul(17i32 as u64) as u32,
-                    (((K_VBO_FLOAT as i32) | (K_VBO_STREAM as i32)) | (K_VBO_FRAME as i32)) as i8,
-                    ignore_multiplier,
-                );
-            });
-        static ONCE_ENV_OBJECT_COLOR_TINT_INSTANCE_VBO: OnceValue<64> =
-            OnceValue::new(Some(ffi::drop_vbo_ring_container));
-        let env_object_color_tint_instance_vbo =
-            ONCE_ENV_OBJECT_COLOR_TINT_INSTANCE_VBO.get(|dst| {
-                ffi::init_vbo_ring_container(
-                    dst,
-                    (16u64.wrapping_mul(k_batch_size as u64)).wrapping_mul(14i32 as u64) as u32,
-                    (((K_VBO_FLOAT as i32) | (K_VBO_STREAM as i32)) | (K_VBO_FRAME as i32)) as i8,
-                    ignore_multiplier,
-                );
-            });
-        static ONCE_ENV_OBJECT_DETAIL_SCALE_INSTANCE_VBO: OnceValue<64> =
-            OnceValue::new(Some(ffi::drop_vbo_ring_container));
-        let env_object_detail_scale_instance_vbo =
-            ONCE_ENV_OBJECT_DETAIL_SCALE_INSTANCE_VBO.get(|dst| {
-                ffi::init_vbo_ring_container(
-                    dst,
-                    (16u64.wrapping_mul(k_batch_size as u64)).wrapping_mul(18i32 as u64) as u32,
-                    (((K_VBO_FLOAT as i32) | (K_VBO_STREAM as i32)) | (K_VBO_FRAME as i32)) as i8,
-                    ignore_multiplier,
-                );
-            });
-        let attrib_envobj_instancing: bool = (shader_is_v1_5_or_greater
-            && *ffi::global_g_attrib_envobj_instancing_support().cast::<bool>())
-            && *ffi::global_g_attrib_envobj_instancing_enabled().cast::<bool>();
-        let instance_block_index: i32 =
-            ffi::shaders_get_ubo_bind_index(shaders, the_shader, c_text(c"InstanceInfo"));
-        if attrib_envobj_instancing || ((instance_block_index as u32) != 4294967295u32) {
-            let block_size: i32 = if !attrib_envobj_instancing {
-                ffi::shaders_return_shader_block_size(shaders, instance_block_index, the_shader)
-            } else {
-                1i32.wrapping_neg()
-            };
-            static ONCE_ENV_OBJECT_INSTANCE_BUFFER: OnceValue<24> = OnceValue::new(None);
-            let env_object_instance_buffer = ONCE_ENV_OBJECT_INSTANCE_BUFFER.get(|dst| {
-                ffi::init_uniform_ring_buffer(dst);
-            });
-            if !attrib_envobj_instancing
-                && (*env_object_instance_buffer
-                    .add(UNIFORM_RING_BUFFER_GL_ID)
-                    .cast::<i32>()
-                    == 1i32.wrapping_neg())
-            {
-                ffi::uniform_ring_buffer_create(
-                    env_object_instance_buffer,
-                    2i32.wrapping_mul(1024i32).wrapping_mul(1024i32),
-                );
-            }
-            if *ffi::global_g_draw_collision().cast::<bool>() {
-                k_batch_size = 1i32;
-            }
-            static ONCE_BLOCK_BUFFER: OnceValue<131072> = OnceValue::new(None);
-            let block_buffer = ONCE_BLOCK_BUFFER.get(|_dst| {});
-            // For shaders v1.5 or greater
-            static ONCE_MODEL_TRANSLATION_BUFFER: OnceValue<24> =
-                OnceValue::new(Some(ffi::drop_vector_2));
-            let model_translation_buffer = ONCE_MODEL_TRANSLATION_BUFFER.get(|dst| {
-                ffi::init_vector_3(dst);
-            });
-            if shader_is_v1_5_or_greater {
-                ffi::vector_resize_3(model_translation_buffer, k_batch_size as u64);
-            }
-            static ONCE_MODEL_SCALE_BUFFER: OnceValue<24> =
-                OnceValue::new(Some(ffi::drop_vector_2));
-            let model_scale_buffer = ONCE_MODEL_SCALE_BUFFER.get(|dst| {
-                ffi::init_vector_3(dst);
-            });
-            static ONCE_MODEL_ROTATION_QUAT_BUFFER: OnceValue<24> =
-                OnceValue::new(Some(ffi::drop_vector_3));
-            let model_rotation_quat_buffer = ONCE_MODEL_ROTATION_QUAT_BUFFER.get(|dst| {
-                ffi::init_vector_4(dst);
-            });
-            static ONCE_COLOR_TINT_BUFFER: OnceValue<24> = OnceValue::new(Some(ffi::drop_vector_3));
-            let color_tint_buffer = ONCE_COLOR_TINT_BUFFER.get(|dst| {
-                ffi::init_vector_4(dst);
-            });
-            static ONCE_DETAIL_SCALE_BUFFER: OnceValue<24> =
-                OnceValue::new(Some(ffi::drop_vector_3));
-            let detail_scale_buffer = ONCE_DETAIL_SCALE_BUFFER.get(|dst| {
-                ffi::init_vector_4(dst);
-            });
-            if attrib_envobj_instancing {
-                ffi::vector_resize_3(model_scale_buffer, k_batch_size as u64);
-                ffi::vector_resize_5(model_rotation_quat_buffer, k_batch_size as u64);
-                ffi::vector_resize_5(color_tint_buffer, k_batch_size as u64);
-                ffi::vector_resize_5(detail_scale_buffer, k_batch_size as u64);
-            }
-            // For legacy shaders
-            static ONCE_MODEL_MAT_BUFFER: OnceValue<24> = OnceValue::new(Some(ffi::drop_vector));
-            let _model_mat_buffer = ONCE_MODEL_MAT_BUFFER.get(|dst| {
-                ffi::init_vector(dst);
-            });
-            static ONCE_MODEL_ROTATION_MAT_BUFFER: OnceValue<24> =
-                OnceValue::new(Some(ffi::drop_vector_3));
-            let _model_rotation_mat_buffer = ONCE_MODEL_ROTATION_MAT_BUFFER.get(|dst| {
-                ffi::init_vector_4(dst);
-            });
-            {
-                let mut i_4: i32 = 0i32;
-                while i_4 < num_instances {
-                    {
-                        // For shaders v1.5 or greater
-                        let mut model_translation_attrib: Ptr = NULL;
-                        let mut model_scale: Ptr = NULL;
-                        let mut model_rotation_quat: Ptr = NULL;
-                        let mut color_tint: Ptr = NULL;
-                        let mut detail_scale: Ptr = NULL;
-                        // For legacy shaders
-                        let mut model_mat: Ptr = NULL;
-                        let mut model_rotation_mat: Ptr = NULL;
-                        if shader_is_v1_5_or_greater {
-                            // For shaders v1.5 or greater
-                            model_translation_attrib =
-                                view::elements::<12>(model_translation_buffer).get(0i32 as u64);
-                            model_scale = if attrib_envobj_instancing {
-                                view::elements::<12>(model_scale_buffer).get(0i32 as u64)
-                            } else {
-                                (block_buffer as u64).wrapping_add(
-                                    ((0i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                                ) as Ptr
-                            };
-                            model_rotation_quat = if attrib_envobj_instancing {
-                                view::elements::<16>(model_rotation_quat_buffer).get(0i32 as u64)
-                            } else {
-                                (block_buffer as u64).wrapping_add(
-                                    ((1i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                                ) as Ptr
-                            };
-                            color_tint = if attrib_envobj_instancing {
-                                view::elements::<16>(color_tint_buffer).get(0i32 as u64)
-                            } else {
-                                (block_buffer as u64).wrapping_add(
-                                    ((2i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                                ) as Ptr
-                            };
-                            detail_scale = if attrib_envobj_instancing {
-                                view::elements::<16>(detail_scale_buffer).get(0i32 as u64)
-                            } else {
-                                (block_buffer as u64).wrapping_add(
-                                    ((3i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                                ) as Ptr
-                            };
-                        } else {
-                            // For legacy shaders
-                            model_mat = (block_buffer as u64).wrapping_add(
-                                ((0i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                            ) as Ptr;
-                            model_rotation_mat = (block_buffer as u64).wrapping_add(
-                                ((4i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                            ) as Ptr;
-                            color_tint = (block_buffer as u64).wrapping_add(
-                                ((7i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                            ) as Ptr;
-                            detail_scale = (block_buffer as u64).wrapping_add(
-                                ((8i32 as u64).wrapping_mul(4u64)).wrapping_mul(4i32 as u64),
-                            ) as Ptr;
-                        }
-                        let to_draw: i32 = {
-                            crate::math::scalar::minimum::<i32>(
-                                k_batch_size,
-                                num_instances.wrapping_sub(i_4),
-                            )
-                        };
-                        {
-                            let mut j: i32 = 0i32;
-                            while j < to_draw {
-                                {
-                                    let obj_2: Ptr = *(array_element::<8>(
-                                        instance_array,
-                                        i_4.wrapping_add(j) as isize,
-                                    ))
-                                    .cast::<Ptr>();
-                                    let plant_component: Ptr =
-                                        ffi::unique_ptr_get(obj_2.add(ENV_OBJECT_PLANT_COMPONENT));
-                                    {
-                                        if shader_is_v1_5_or_greater {
-                                            // For shaders v1.5 or greater
-                                            view::Components::<3>::load(obj_2.add(OBJECT_SCALE))
-                                                .store(model_scale);
-                                            view::Components::<4>::load(ffi::object_get_rotation(
-                                                obj_2,
-                                            ))
-                                            .store(model_rotation_quat);
-                                            view::Components::<3>::load(
-                                                obj_2.add(OBJECT_TRANSLATION),
-                                            )
-                                            .store(model_translation_attrib);
-                                            if !plant_component.is_null()
-                                                && ffi::plant_component_is_active(plant_component)
-                                            {
-                                                let plant_rotation_storage =
-                                                    std::pin::pin!(Storage::<16>::new(None));
-                                                let plant_rotation = {
-                                                    let tmp_48 =
-                                                        std::pin::pin!(Storage::<16>::new(None));
-                                                    plant_rotation_storage.create(|dst|{
-                                                        ffi::star(
-                                                            dst,
-                                                             tmp_48.create(|dst|{
-                                                                ffi::plant_component_get_quaternion(
-                                                                    dst,
-                                                                     plant_component,
-                                                                     *obj_2.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>()
-                                                                );
-                                                            }),
-                                                             ffi::object_get_rotation(obj_2)
-                                                        );
-                                                    })
-                                                };
-                                                view::Components::<4>::load(plant_rotation)
-                                                    .store(model_rotation_quat);
-                                            }
-                                        } else {
-                                            // For legacy shaders
-                                            ffi::mat4_assign(
-                                                model_mat,
-                                                obj_2.add(OBJECT_TRANSFORM),
-                                            );
-                                            if !plant_component.is_null()
-                                                && ffi::plant_component_is_active(plant_component)
-                                            {
-                                                if !ffi::plant_component_is_pivot_calculated(
-                                                    plant_component,
-                                                ) {
-                                                    ffi::plant_component_set_pivot(
-                                                        plant_component,
-                                                        *((*this
-                                                            .add(OBJECT_SCENEGRAPH)
-                                                            .cast::<Ptr>())
-                                                        .add(SCENE_GRAPH_BULLET_WORLD))
-                                                        .cast::<Ptr>(),
-                                                        obj_2.add(ENV_OBJECT_SPHERE_CENTER),
-                                                        *obj_2
-                                                            .add(ENV_OBJECT_SPHERE_RADIUS)
-                                                            .cast::<f32>(),
-                                                    );
-                                                }
-                                                let tmp_49 =
-                                                    std::pin::pin!(Storage::<12>::new(None));
-                                                let pivot: Ptr = tmp_49.create(|dst| {
-                                                    ffi::plant_component_get_pivot(plant_component)
-                                                        .store(dst);
-                                                });
-                                                let base_mat_storage =
-                                                    std::pin::pin!(Storage::<64>::new(None));
-                                                let base_mat = base_mat_storage.create(|dst| {
-                                                    ffi::init_mat4(
-                                                        dst,
-                                                        obj_2.add(OBJECT_TRANSFORM),
-                                                    );
-                                                });
-                                                let base_trans_storage =
-                                                    std::pin::pin!(Storage::<12>::new(None));
-                                                let base_trans = base_trans_storage.create(|dst| {
-                                                    ffi::mat4_get_translation_part(base_mat)
-                                                        .store(dst);
-                                                });
-                                                {
-                                                    let tmp_50 =
-                                                        std::pin::pin!(Storage::<12>::new(None));
-                                                    ffi::mat4_set_translation_part(
-                                                        base_mat,
-                                                        tmp_50.create(|dst| {
-                                                            view::Components::<3>::load(base_trans)
-                                                                .sub(view::Components::<3>::load(
-                                                                    pivot,
-                                                                ))
-                                                                .store(dst);
-                                                        }),
-                                                    );
-                                                }
-                                                let transform_storage =
-                                                    std::pin::pin!(Storage::<64>::new(None));
-                                                let transform = {
-                                                    let tmp_51 =
-                                                        std::pin::pin!(Storage::<64>::new(None));
-                                                    transform_storage.create(|dst|{
-                                                        ffi::mat4_star(
-                                                            dst,
-                                                             tmp_51.create(|dst|{
-                                                                ffi::plant_component_get_transform(
-                                                                    dst,
-                                                                     plant_component,
-                                                                     *obj_2.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>()
-                                                                );
-                                                            }),
-                                                             base_mat
-                                                        );
-                                                    })
-                                                };
-                                                {
-                                                    let tmp_52 =
-                                                        std::pin::pin!(Storage::<12>::new(None));
-                                                    ffi::mat4_add_translation(
-                                                        transform,
-                                                        tmp_52.create(|dst| {
-                                                            view::Components::<3>::load(pivot)
-                                                                .sub(view::Components::<3>::load(
-                                                                    base_trans,
-                                                                ))
-                                                                .store(dst);
-                                                        }),
-                                                    );
-                                                }
-                                                ffi::mat4_add_translation(transform, base_trans);
-                                                ffi::mat4_assign(model_mat, transform);
-                                            }
-                                        }
-                                    }
-                                    {
-                                        {
-                                            let tmp_53 = std::pin::pin!(Storage::<12>::new(None));
-                                            ffi::vec4_assign(
-                                                color_tint,
-                                                tmp_53.create(|dst| {
-                                                    ffi::env_object_get_display_tint(obj_2)
-                                                        .store(dst);
-                                                }),
-                                            );
-                                        }
-                                        if !plant_component.is_null() {
-                                            *(color_tint.wrapping_offset(
-                                                (3i32 as isize).wrapping_mul(4),
-                                            ))
-                                            .cast::<f32>() = ffi::plant_component_get_plant_shake(
-                                                plant_component,
-                                                *obj_2.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>(),
-                                            );
-                                        } else {
-                                            *(color_tint.wrapping_offset(
-                                                (3i32 as isize).wrapping_mul(4),
-                                            ))
-                                            .cast::<f32>() = 0.0f32;
-                                        }
-                                        if *this.add(ENV_OBJECT_ATTACHED).cast::<Ptr>() != NULL {
-                                            *(color_tint.wrapping_offset(
-                                                (3i32 as isize).wrapping_mul(4),
-                                            ))
-                                            .cast::<f32>() = -1.0f32;
-                                        }
-                                    }
-                                    {
-                                        let scale_storage =
-                                            std::pin::pin!(Storage::<16>::new(None));
-                                        let scale = scale_storage.create(|dst| {
-                                            ({
-                                                let v = view::Components::<3>::load(
-                                                    ffi::object_get_scale(obj_2),
-                                                )
-                                                .0;
-                                                view::Components::<4>([v[0], v[1], v[2], 1.0])
-                                            })
-                                            .store(dst);
-                                        });
-                                        let scaled_up: f32 = crate::math::scalar::maximum::<f32>(
-                                            (scale
-                                                .wrapping_offset((0i32 as isize).wrapping_mul(4)))
-                                            .cast::<f32>()
-                                            .read(),
-                                            crate::math::scalar::maximum::<f32>(
-                                                (scale.wrapping_offset(
-                                                    (1i32 as isize).wrapping_mul(4),
-                                                ))
-                                                .cast::<f32>()
-                                                .read(),
-                                                (scale.wrapping_offset(
-                                                    (2i32 as isize).wrapping_mul(4),
-                                                ))
-                                                .cast::<f32>()
-                                                .read(),
-                                            ),
-                                        );
-                                        let texel_scale: f32 = (scaled_up
-                                            / *model.add(MODEL_TEXEL_DENSITY).cast::<f32>())
-                                            * 0.15_f32;
-                                        let scale_vec_storage =
-                                            std::pin::pin!(Storage::<16>::new(None));
-                                        let scale_vec = scale_vec_storage.create(|dst| {
-                                            (view::Components::<4>::splat(1.0f32)).store(dst);
-                                        });
-                                        {
-                                            let mut k: i32 = 0i32;
-                                            while k
-                                                < (view::elements::<4>(
-                                                    (ffi::asset_ref_get(this.add(ENV_OBJECT_OFR)))
-                                                        .add(OBJECT_FILE_M_DETAIL_MAP_SCALE),
-                                                )
-                                                .len()
-                                                    as i32)
-                                            {
-                                                {
-                                                    *(scale_vec.wrapping_offset(
-                                                        (k as isize).wrapping_mul(4),
-                                                    ))
-                                                    .cast::<f32>() = texel_scale
-                                                        * *(view::elements::<4>(
-                                                            (ffi::asset_ref_get(
-                                                                this.add(ENV_OBJECT_OFR),
-                                                            ))
-                                                            .add(OBJECT_FILE_M_DETAIL_MAP_SCALE),
-                                                        )
-                                                        .get(k as u64))
-                                                        .cast::<f32>();
-                                                }
-                                                k = k.wrapping_add(1i32);
-                                            }
-                                        }
-                                        view::Components::<4>::load(scale_vec).store(detail_scale);
-                                    }
-                                    if shader_is_v1_5_or_greater {
-                                        // For shaders v1.5 or greater
-                                        model_translation_attrib = model_translation_attrib
-                                            .wrapping_offset((1i32 as isize) * 12);
-                                        if attrib_envobj_instancing {
-                                            model_scale =
-                                                model_scale.wrapping_offset((1i32 as isize) * 12);
-                                            model_rotation_quat = model_rotation_quat
-                                                .wrapping_offset((1i32 as isize) * 16);
-                                            color_tint =
-                                                color_tint.wrapping_offset((1i32 as isize) * 16);
-                                            detail_scale =
-                                                detail_scale.wrapping_offset((1i32 as isize) * 16);
-                                        } else {
-                                            model_scale = (model_scale as u64)
-                                                .wrapping_add(64i32 as u64)
-                                                as Ptr;
-                                            model_rotation_quat = (model_rotation_quat as u64)
-                                                .wrapping_add(64i32 as u64)
-                                                as Ptr;
-                                            color_tint = (color_tint as u64)
-                                                .wrapping_add(64i32 as u64)
-                                                as Ptr;
-                                            detail_scale = (detail_scale as u64)
-                                                .wrapping_add(64i32 as u64)
-                                                as Ptr;
-                                        }
-                                    } else {
-                                        // For legacy shaders
-                                        ffi::memcpy(
-                                            model_rotation_mat,
-                                            obj_2.add(OBJECT_ROTATION_MAT),
-                                            16u64.wrapping_mul(3i32 as u64),
-                                        );
-                                        model_mat =
-                                            (model_mat as u64).wrapping_add(144i32 as u64) as Ptr;
-                                        model_rotation_mat = (model_rotation_mat as u64)
-                                            .wrapping_add(144i32 as u64)
-                                            as Ptr;
-                                        color_tint =
-                                            (color_tint as u64).wrapping_add(144i32 as u64) as Ptr;
-                                        detail_scale = (detail_scale as u64)
-                                            .wrapping_add(144i32 as u64)
-                                            as Ptr;
-                                    }
-                                    if *ffi::global_g_draw_collision().cast::<bool>() {
-                                        if *obj_2
-                                            .add(ENV_OBJECT_NORMAL_OVERRIDE_BUFFER_DIRTY)
-                                            .cast::<bool>()
-                                        {
-                                            if !(ffi::texture_ref_valid(
-                                                obj_2.add(ENV_OBJECT_NORMAL_OVERRIDE_BUFFER),
-                                            )) {
-                                                {
-                                                    let tmp_54 = std::pin::pin!(Storage::<4>::new(
-                                                        Some(ffi::drop_texture_ref,)
-                                                    ));
-                                                    ffi::texture_ref_assign(
-                                                        obj_2
-                                                            .add(ENV_OBJECT_NORMAL_OVERRIDE_BUFFER),
-                                                        tmp_54.create(|dst| {
-                                                            ffi::textures_make_buffer_texture(
-                                                                dst,
-                                                                ffi::textures_instance(),
-                                                                ((view::elements::<12>(
-                                                                    obj_2.add(
-                                                                        ENV_OBJECT_NORMAL_OVERRIDE,
-                                                                    ),
-                                                                )
-                                                                .len())
-                                                                .wrapping_mul(4i32 as u64))
-                                                                .wrapping_mul(3i32 as u64),
-                                                                34837i32,
-                                                            );
-                                                        }),
-                                                    );
-                                                }
-                                            }
-                                            ffi::update_normal_override(obj_2, model);
-                                            let _p753 = crate::graphics::frame_timers::zone(
-                                                c"UpdateNormalOverride buffer texture",
-                                            );
-                                            ffi::textures_update_buffer_texture(
-                                                ffi::textures_instance(),
-                                                obj_2.add(ENV_OBJECT_NORMAL_OVERRIDE_BUFFER),
-                                                ((view::elements::<12>(
-                                                    obj_2.add(ENV_OBJECT_NORMAL_OVERRIDE),
-                                                )
-                                                .len())
-                                                .wrapping_mul(4i32 as u64))
-                                                .wrapping_mul(3i32 as u64),
-                                                view::elements::<12>(
-                                                    obj_2.add(ENV_OBJECT_NORMAL_OVERRIDE),
-                                                )
-                                                .get(0i32 as u64),
-                                            );
-                                            *obj_2
-                                                .add(ENV_OBJECT_NORMAL_OVERRIDE_BUFFER_DIRTY)
-                                                .cast::<bool>() = false;
-                                        }
-                                        ffi::textures_bind_texture_2(
-                                            textures,
-                                            obj_2.add(ENV_OBJECT_NORMAL_OVERRIDE_BUFFER),
-                                            15i32,
-                                        );
-                                    }
-                                }
-                                j = j.wrapping_add(1i32);
-                            }
-                        }
-                        {
-                            if shader_is_v1_5_or_greater {
-                                ffi::vbo_ring_container_fill(
-                                    env_object_model_translation_instance_vbo,
-                                    12u64.wrapping_mul(to_draw as u64) as u32,
-                                    view::elements::<12>(model_translation_buffer).get(0i32 as u64),
-                                );
-                            }
-                            if attrib_envobj_instancing {
-                                ffi::vbo_ring_container_fill(
-                                    env_object_model_scale_instance_vbo,
-                                    12u64.wrapping_mul(to_draw as u64) as u32,
-                                    view::elements::<12>(model_scale_buffer).get(0i32 as u64),
-                                );
-                                ffi::vbo_ring_container_fill(
-                                    env_object_model_rotation_quat_instance_vbo,
-                                    16u64.wrapping_mul(to_draw as u64) as u32,
-                                    view::elements::<16>(model_rotation_quat_buffer)
-                                        .get(0i32 as u64),
-                                );
-                                ffi::vbo_ring_container_fill(
-                                    env_object_color_tint_instance_vbo,
-                                    16u64.wrapping_mul(to_draw as u64) as u32,
-                                    view::elements::<16>(color_tint_buffer).get(0i32 as u64),
-                                );
-                                ffi::vbo_ring_container_fill(
-                                    env_object_detail_scale_instance_vbo,
-                                    16u64.wrapping_mul(to_draw as u64) as u32,
-                                    view::elements::<16>(detail_scale_buffer).get(0i32 as u64),
-                                );
-                            }
-                            let instance_vbos_storage = std::pin::pin!(Storage::<40>::new(None));
-                            let instance_vbos = instance_vbos_storage.create(|dst| {
-                                {
-                                    zero_bytes(dst, 40);
-                                    *dst.add(0).cast::<Ptr>() =
-                                        env_object_model_translation_instance_vbo;
-                                    *dst.add(8).cast::<Ptr>() = env_object_model_scale_instance_vbo;
-                                    *dst.add(16).cast::<Ptr>() =
-                                        env_object_model_rotation_quat_instance_vbo;
-                                    *dst.add(24).cast::<Ptr>() = env_object_color_tint_instance_vbo;
-                                    *dst.add(32).cast::<Ptr>() =
-                                        env_object_detail_scale_instance_vbo;
-                                };
-                            });
-                            ffi::begin_env_object_layout(
-                                shader_is_v1_5_or_greater,
-                                model,
-                                instance_vbos,
-                                the_shader,
-                                graphics,
-                            );
-                            shader_changed = false;
-                            if !attrib_envobj_instancing {
-                                ffi::uniform_ring_buffer_fill(
-                                    env_object_instance_buffer,
-                                    block_size.wrapping_div(k_batch_size).wrapping_mul(to_draw),
-                                    block_buffer,
-                                );
-                                // (Overgrowth Online stage 5.0: InstanceInfo gets UBO_INSTANCE_INFO at link)
-                                ffi::graphics_bind_uniform_ring(
-                                    graphics,
-                                    0i32,
-                                    env_object_instance_buffer,
-                                );
-                            }
-                        }
-                        {
-                            let _p786 =
-                                crate::graphics::frame_timers::zone(c"glDrawElementsInstanced");
-                            ffi::graphics_draw_elements_instanced(
-                                graphics,
-                                (if use_tesselation { 14i32 } else { 4i32 }) as u32,
-                                view::elements::<4>(model.add(MODEL_FACES)).len() as u32,
-                                5125i32 as u32,
-                                NULL,
-                                to_draw as u32,
-                            );
-                            ffi::graphics_end_vertex_layout(graphics);
-                        }
-                    }
-                    i_4 = i_4.wrapping_add(k_batch_size);
-                }
-            }
-        }
-        *ffi::global_last_ofr_is_valid().cast::<bool>() =
-            ffi::asset_ref_valid_2(this.add(ENV_OBJECT_OFR));
-        if *ffi::global_last_ofr_is_valid().cast::<bool>() {
-            ffi::basic_string_assign(
-                ffi::global_last_ofr_shader_name(),
-                (ffi::asset_ref_get(this.add(ENV_OBJECT_OFR))).add(OBJECT_FILE_SHADER_NAME),
-            );
+        batches::submit(
+            pass, objects, model, graphics, textures, shaders, the_shader, limit, modern, use_tesselation,
+        );
+        if shader_changed {
+            pass.remember(crate::text::bytes(key), the_shader);
         }
     }
 }
@@ -2466,12 +1511,8 @@ pub(crate) unsafe extern "C" fn env_object_after_draw_instances() {
 pub(crate) unsafe extern "C" fn after_draw_instances_impl() {
     unsafe {
         let graphics: Ptr = ffi::graphics_instance();
-        let _attrib_envobj_instancing: bool = *ffi::global_g_attrib_envobj_instancing_support()
-            .cast::<bool>()
-            && *ffi::global_g_attrib_envobj_instancing_enabled().cast::<bool>();
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
-        ffi::graphics_bind_element_vbo(graphics, 0i32);
+        let _attrib_envobj_instancing: bool = crate::globals::ATTRIB_ENVOBJ_INSTANCING_SUPPORT.get()
+            && crate::globals::ATTRIB_ENVOBJ_INSTANCING_ENABLED.get();
         if *graphics
             .add(GRAPHICS_USE_SAMPLE_ALPHA_TO_COVERAGE)
             .cast::<bool>()
@@ -2489,8 +1530,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_detail_object_instances(
     type_value: u32,
 ) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_env_object_draw_detail_object_instances()
-            .cast::<bool>()
+        if crate::graphics::passes::Pass::EnvObjectDrawDetailObjectInstances.disabled()
         {
             return;
         }
@@ -2573,7 +1613,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_detail_object_instances(
 // EnvObject::PreDrawCamera
 pub(crate) unsafe extern "C" fn env_object_pre_draw_camera(this: Ptr, _curr_game_time: f32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_env_object_pre_draw_camera().cast::<bool>() {
+        if crate::graphics::passes::Pass::EnvObjectPreDrawCamera.disabled() {
             return;
         }
         {
@@ -2672,12 +1712,9 @@ pub(crate) unsafe extern "C" fn env_object_draw_depth_map(
     draw_type: u32,
 ) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_env_object_draw_depth_map().cast::<bool>() {
+        if crate::graphics::passes::Pass::EnvObjectDrawDepthMap.disabled() {
             return;
         }
-        let instances_storage = std::pin::pin!(Storage::<8>::new(None));
-        let instances = instances_storage.zeroed();
-        *instances.cast::<Ptr>() = this;
         let camera: Ptr = ffi::active_cameras_get();
         let graphics: Ptr = ffi::graphics_instance();
         let cam_pos_storage = std::pin::pin!(Storage::<12>::new(None));
@@ -2713,11 +1750,9 @@ pub(crate) unsafe extern "C" fn env_object_draw_depth_map(
                 i = i.wrapping_add(1i32);
             }
         }
-        *ffi::global_last_ofr_is_valid().cast::<bool>() = false;
         ffi::env_object_draw_instances(
-            this,
-            instances,
-            1i32,
+            &mut instances::Pass::default(),
+            &[this],
             proj_view_matrix,
             proj_view_matrix,
             shadow_matrix,
@@ -2741,7 +1776,7 @@ pub(crate) unsafe extern "C" fn env_object_set_enabled(this: Ptr, val: bool) {
                     ffi::env_object_create_physics_shape(this);
                 }
             }
-            *ffi::global_shadow_cache_dirty().cast::<bool>() = true;
+            crate::globals::SHADOW_CACHE_DIRTY.set(true);
         }
     }
 }
@@ -3704,7 +2739,7 @@ pub(crate) unsafe extern "C" fn env_object_moved(this: Ptr, type_value: u32) {
                 && (*this.add(ENV_OBJECT_ATTACHED).cast::<Ptr>()).is_null())
                 && !(*this.add(ENV_OBJECT_PLACEHOLDER).cast::<bool>())
             {
-                *ffi::global_shadow_cache_dirty().cast::<bool>() = true;
+                crate::globals::SHADOW_CACHE_DIRTY.set(true);
                 if !(*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).is_null() {
                     let it_storage = std::pin::pin!(Storage::<8>::new(None));
                     let it = {

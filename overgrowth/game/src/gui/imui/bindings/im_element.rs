@@ -54,7 +54,6 @@ pub(super) use crate::math::values::sub2 as vec2_sub;
 pub(super) use crate::globals::global_deletion_schedule;
 pub(super) use crate::globals::global_imevents;
 pub(super) use crate::globals::global_screen_metrics;
-pub(super) use crate::globals::global_undefinedsize;
 pub(super) use crate::sdk::write_integer as basic_ostream_append;
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::different as std_different;

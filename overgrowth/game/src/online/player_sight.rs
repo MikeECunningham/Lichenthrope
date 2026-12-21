@@ -23,7 +23,6 @@ const MOVEMENT_OBJECT_AS_CONTEXT: usize = 1056;
 const PEER_CONN_ID: usize = 1;
 const MOVEMENT_OBJECT_POSITION: usize = 1492;
 const SCENE_GRAPH_BULLET_WORLD: usize = 33400;
-const TIMER_GAME_TIME: usize = 16;
 const PLAYER_STATE_IS_BOT: usize = 21;
 const PLAYER_STATE_CONNECTED: usize = 20;
 const PLAYER_STATE_OBJECT_ID: usize = 56;

@@ -36,7 +36,6 @@ pub(super) use crate::graphics::bonetransform::invert as invert;
 pub(super) use crate::graphics::bonetransform::star as star;
 pub(super) use crate::asset::asset::animation::extension as extension;
 pub(super) use crate::asset::asset::animation::return_animation_asset_ref as return_animation_asset_ref;
-pub(super) use crate::globals::global_animation_config;
 pub(super) use crate::services::animation_retargeter_instance;
 unsafe extern "C" {
     #[link_name = "ftell"] pub(super) fn ftell(a0: Ptr) -> i64;

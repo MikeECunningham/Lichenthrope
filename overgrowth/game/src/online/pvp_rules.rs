@@ -5,7 +5,6 @@
 #[rustfmt::skip]
 #[path = "bindings/pvp_rules.rs"]
 mod ffi;
-const TIMER_GAME_TIME: usize = 16;
 const PLAYER_STATE_OBJECT_ID: usize = 56;
 const PLAYER_STATE_PLAYER_ID: usize = 0;
 const LOBBY_SLOT_UID: usize = 8;
@@ -34,12 +33,8 @@ unsafe fn net() -> Ptr {
 unsafe fn common(actor: i32) -> i32 {
     unsafe { ffi::online_get_original_id(net(), actor) }
 }
-unsafe fn now() -> f32 {
-    unsafe {
-        *crate::globals::global_game_timer()
-            .add(TIMER_GAME_TIME)
-            .cast::<f32>()
-    }
+fn now() -> f32 {
+    crate::internal::timer::GAME.time.get()
 }
 unsafe fn name<'a>(s: Ptr) -> &'a str {
     unsafe { std::str::from_utf8(text::bytes(s)).unwrap_or_default() }

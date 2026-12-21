@@ -43,8 +43,6 @@ const PAIR_SECOND: usize = 32;
 const ANIM_OUTPUT_CENTER_OFFSET: usize = 272;
 const ANIM_INPUT_BLENDMAP: usize = 0;
 const PHYSICS_GRAVITY: usize = 0;
-const ANIMATION_CONFIG_K_DISABLE_MODIFIERS: usize = 1;
-const ANIMATION_CONFIG_K_DISABLE_ANIMATION_MIX: usize = 5;
 const ANIM_OUTPUT_OLD_PATH: usize = 240;
 const SYNCED_ANIMATION_GROUP_OVERSHOOT: usize = 113;
 const SYNCED_ANIMATION_GROUP_IN_AIR: usize = 114;
@@ -222,9 +220,7 @@ unsafe fn sample_clip(clip: Ptr, time: f32, output: Ptr, input: Ptr) {
             pose::Playback {
                 time,
                 override_time: phase,
-                disable_modifiers: *ffi::global_animation_config()
-                    .add(ANIMATION_CONFIG_K_DISABLE_MODIFIERS)
-                    .cast::<bool>(),
+                disable_modifiers: crate::blend::settings::DISABLE_MODIFIERS.get(),
             },
             |at| {
                 ffi::animation_asset_get_matrices(asset(clip), at, output, input);
@@ -274,9 +270,7 @@ pub(crate) unsafe extern "C" fn synced_animation_group_get_matrices(
         );
         let mode = pose::merge(
             weight,
-            *ffi::global_animation_config()
-                .add(ANIMATION_CONFIG_K_DISABLE_ANIMATION_MIX)
-                .cast::<bool>(),
+            crate::blend::settings::DISABLE_ANIMATION_MIX.get(),
             ffi::std_equal_2(a.add(ANIM_OUTPUT_OLD_PATH), b.add(ANIM_OUTPUT_OLD_PATH)),
             ffi::std_equal_3(a.add(ANIM_OUTPUT_OLD_PATH), c_text(c"retargeted")),
             ffi::std_equal_3(b.add(ANIM_OUTPUT_OLD_PATH), c_text(c"retargeted")),

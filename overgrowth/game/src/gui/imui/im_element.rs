@@ -2176,16 +2176,16 @@ pub(crate) unsafe extern "C" fn im_element_get_name(output: Ptr, this: Ptr) -> P
 // IMElement::setPadding
 pub(crate) unsafe extern "C" fn im_element_set_padding(this: Ptr, u: f32, d: f32, l: f32, r: f32) {
     unsafe {
-        if u != *ffi::global_undefinedsize().cast::<f32>() {
+        if u != crate::gui::imui::UNDEFINED_SIZE {
             *this.add(IM_ELEMENT_PADDING_U).cast::<f32>() = u;
         }
-        if d != *ffi::global_undefinedsize().cast::<f32>() {
+        if d != crate::gui::imui::UNDEFINED_SIZE {
             *this.add(IM_ELEMENT_PADDING_D).cast::<f32>() = d;
         }
-        if l != *ffi::global_undefinedsize().cast::<f32>() {
+        if l != crate::gui::imui::UNDEFINED_SIZE {
             *this.add(IM_ELEMENT_PADDING_L).cast::<f32>() = l;
         }
-        if r != *ffi::global_undefinedsize().cast::<f32>() {
+        if r != crate::gui::imui::UNDEFINED_SIZE {
             *this.add(IM_ELEMENT_PADDING_R).cast::<f32>() = r;
         }
         ffi::im_element_on_relayout(this);

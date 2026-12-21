@@ -4,7 +4,6 @@ use crate::Ptr;
 use crate::{
     asset::{assetmanager::sync, assetref},
     graphics::textureref,
-    online::time_interpolator as time,
     view::nodes::{Array, Field, Ordered},
 };
 crate::objects::prototype::default_object!("9EnvObject", 1328, 20;
@@ -48,14 +47,15 @@ unsafe fn setup(this: Ptr) {
         this.add(1176).cast::<[f32; 3]>().write([1.; 3]);
         Ordered::<assetref::AverageColor>::init(this.add(1216));
         sync::material::init(this.add(1264));
-        time::initialize_timestamps_timestamps(this.add(1280));
+        // Static props have no pose stream. Keep the old timestamp
+        // interpolator's ABI storage empty without allocating per mesh.
+        this.add(1280).write_bytes(0, 48);
         super::initialize_env_object_env_object(this);
     }
 }
 unsafe fn cleanup(this: Ptr) {
     unsafe {
         super::destroy_env_object_env_object(this);
-        time::destroy_timestamps_timestamps(this.add(1280));
         assetref::release(this.add(1264));
         Ordered::<assetref::AverageColor>::release(this.add(1216));
         Array::<8>::release(this.add(1120));

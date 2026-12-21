@@ -7,6 +7,10 @@
 extern "C" void verify_xml(TiXmlDocument *, const char *, const char *, const char *, int, std::string *, std::string *, TiXmlDocument *);
 extern "C" void verify_tree(TiXmlDocument *, const char *, std::string *, std::string *, std::string *);
 extern "C" void init_xml_text(void*, const void*, bool);
+extern "C" void verify_declaration(TiXmlNode* node) {
+    auto* declaration = node->ToDeclaration();
+    assert(declaration && std::string(declaration->Version()) == "1.0");
+}
 
 static void text_nodes() {
     for (const auto& value : {std::string(), std::string("a\0b", 3), std::string(77, '&')}) {

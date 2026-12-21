@@ -16,8 +16,6 @@ pub(super) use crate::scripting::angelscript::ascontext::as_context_docs_close_b
 pub(super) use crate::text::copy as init_basic_string;
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::gui::imui::im_container::im_container_get_floating_contents as im_container_get_floating_contents;
-pub(super) use crate::globals::global_asundefinedsize;
-pub(super) use crate::globals::global_asundefinedsizei;
 pub(super) use crate::globals::global_screen_metrics;
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::{
     create as c_script_array_create,

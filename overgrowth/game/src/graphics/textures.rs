@@ -24,11 +24,23 @@
 //
 //-----------------------------------------------------------------------------
 
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::graphics::{drivers::gl, resources};
 #[rustfmt::skip]
 #[path = "bindings/textures.rs"]
 mod ffi;
+mod cube_cache;
+
+// Claim the temporary name before submitting work. Background conversions
+// and in-process fallback can overlap even if they share a destination.
+fn next_conversion() -> i32 {
+    static ID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 pub(crate) mod lifetime;
+mod sampler;
+mod streaming;
+pub(super) use streaming::VideoTexture;
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const TEXTURE_TEX_TARGET: usize = 176;
@@ -63,7 +75,6 @@ const TEXTURES_MIN_FILTER: usize = 104;
 const TEXTURES_MAG_FILTER: usize = 108;
 const TEXTURES_ACTIVE_TEXTURE: usize = 1368;
 const TEXTURES_CONVERT_FILE_TYPE: usize = 1376;
-const ALLOCATION_STACK: usize = 0;
 const TEXTURE_GL_SAMPLER_SCENE: usize = 152;
 const TEXTURE_NO_REDUCE: usize = 161;
 const TEXTURE_NO_LIVE_UPDATE: usize = 163;
@@ -75,8 +86,6 @@ const TEXTURES_BLANK_TEXTURE_REF: usize = 1304;
 const TEXTURES_BLANK_NORMAL_TEXTURE_REF: usize = 1320;
 const TEXTURES_DETAIL_COLOR_TEXTURE_REF: usize = 1336;
 const TEXTURES_DETAIL_NORMAL_TEXTURE_REF: usize = 1340;
-const TEXTURES_SAMPLER_CACHE: usize = 1408;
-const PAIR_SECOND: usize = 36;
 const SUB_TEXTURE_LOAD_NAME: usize = 40;
 const SUB_TEXTURE_ORIG_MODIFIED: usize = 80;
 const TEXTURE_REF_ID: usize = 0;
@@ -90,7 +99,6 @@ const SAMPLER_STATE_COMPARE_FUNC: usize = 24;
 const SAMPLER_STATE_LOD_BIAS: usize = 28;
 const SAMPLER_STATE_MAX_ANISOTROPY: usize = 32;
 const TEXTURES_UNIT_SAMPLER: usize = 1168;
-const PAIR_FIRST: usize = 0;
 const TEXTURES_SCENE_LOD_BIAS: usize = 1296;
 const TEXTURES_MIP_VIEWS: usize = 1432;
 const MIP_VIEW_PARENT: usize = 0;
@@ -288,11 +296,7 @@ fn mip_chain_includes_the_single_texel_level() {
 
 // CreateGLTexture
 pub(crate) unsafe extern "C" fn create_gl_texture(target: u32) -> u32 {
-    unsafe {
-        let mut id: u32 = 0i32 as u32;
-        resources::create_textures(target, 1i32, (&raw mut id).cast::<u8>());
-        id
-    }
+    resources::create_texture(target)
 }
 
 // CreateGLTexture
@@ -725,91 +729,28 @@ pub(crate) unsafe extern "C" fn initialize_textures_textures(this: Ptr) {
 pub(crate) unsafe extern "C" fn textures_save_cube_map_mipmaps_hdr(
     which: Ptr,
     filename: Ptr,
-    mut width: i32,
+    width: i32,
 ) {
+    use lichenthrope_storage::OsStrExt;
+    let Ok(layout) = cube_cache::Layout::new(width) else { return };
+    // SAFETY: the caller holds the texture and a terminated filename
+    // throughout synchronous readback. Each slice fits one whole face.
     unsafe {
-        let gl_id: u32 = ffi::textures_return_texture(ffi::textures_instance(), which);
-        let mut mip_level: i32 = 0i32;
-        let mut old_width: i32 = width;
-        let data_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-        let data = data_storage.create(|dst| {
-            ffi::init_vector_2(dst);
-        });
-        while width > 1i32 {
-            {
-                let mut i: i32 = 0i32;
-                while i < 6i32 {
-                    {
-                        let start_size: i32 = view::elements::<4>(data).len() as i32;
-                        ffi::vector_resize_2(
-                            data,
-                            (view::elements::<4>(data).len())
-                                .wrapping_add(width.wrapping_mul(width).wrapping_mul(4i32) as u64),
-                        );
-                        resources::get_texture_sub_image(
-                            gl_id,
-                            mip_level,
-                            0i32,
-                            0i32,
-                            i,
-                            width,
-                            width,
-                            1i32,
-                            32993i32 as u32,
-                            5126i32 as u32,
-                            (width.wrapping_mul(width).wrapping_mul(4i32) as u64).wrapping_mul(4u64)
-                                as i32,
-                            view::elements::<4>(data).get(start_size as u64),
-                        );
-                    }
-                    i = i.wrapping_add(1i32);
-                }
-            }
-            mip_level = mip_level.wrapping_add(1i32);
-            width = width.wrapping_div(2i32);
-        }
-        let path_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let path = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            path_storage.create(|dst| {
-                ffi::std_add(
-                    dst,
-                    tmp.create(|dst| {
-                        ffi::init_basic_string(dst, filename);
-                    }),
-                    c_text(c".hdrcube"),
-                );
-            })
-        };
-        ffi::create_parent_dirs(view::characters(path).first);
-        let cache_file: Ptr = ffi::my_fopen(view::characters(path).first, c_text(c"wb"));
-        if !cache_file.is_null() {
-            ffi::fwrite(
-                {
-                    static CONSTANT: i32 = 2i32;
-                    (&raw const CONSTANT).cast_mut().cast::<u8>()
-                },
-                4u64,
-                1i32 as u64,
-                cache_file,
+        let bytes = std::ffi::CStr::from_ptr(filename.cast()).to_bytes();
+        let path = std::path::Path::new(std::ffi::OsStr::from_bytes(bytes));
+        let id = ffi::textures_return_texture(ffi::textures_instance(), which);
+        if let Err(err) = layout.save(path, |mip, face, side, data| {
+            resources::get_texture_sub_image(
+                id, mip, 0, 0, face, side, side, 1, 32993, 5126,
+                size_of_val(data) as i32, data.as_mut_ptr().cast(),
             );
-            {
-                let mut size: i32 = view::elements::<4>(data).len() as i32;
-                ffi::fwrite((&raw mut size).cast::<u8>(), 4u64, 1i32 as u64, cache_file);
-            }
-            ffi::fwrite(
-                (&raw mut old_width).cast::<u8>(),
-                4u64,
-                1i32 as u64,
-                cache_file,
-            );
-            ffi::fwrite(
-                view::elements::<4>(data).get(0i32 as u64),
-                4u64,
-                view::elements::<4>(data).len(),
-                cache_file,
-            );
-            ffi::fclose(cache_file);
+        }) {
+            crate::logging::Line::new(8, b"__", b"textures.cpp", 494)
+                .bytes(b"Could not write reflection cache for ")
+                .bytes(bytes)
+                .bytes(b": ")
+                .bytes(err.to_string().as_bytes())
+                .newline();
         }
     }
 }
@@ -819,83 +760,31 @@ pub(crate) unsafe extern "C" fn textures_load_cube_map_mipmaps_hdr(
     output: Ptr,
     filename: Ptr,
 ) -> Ptr {
+    use lichenthrope_storage::OsStrExt;
+    // SAFETY: the ABI supplies uninitialized texture-ref storage, a valid
+    // path and the renderer owner. A failed read leaves an empty handle.
     unsafe {
-        let tex_storage = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-        let tex = tex_storage.create(|dst| {
-            ffi::init_texture_ref(dst);
-        });
-        let cache_file: Ptr = ffi::my_fopen(filename, c_text(c"rb"));
-        if !cache_file.is_null() {
-            let mut version: i32 = 0i32;
-            ffi::fread(
-                (&raw mut version).cast::<u8>(),
-                4u64,
-                1i32 as u64,
-                cache_file,
-            );
-            if version == 2i32 {
-                let mut size: i32 = 0i32;
-                let mut width: i32 = 0i32;
-                ffi::fread((&raw mut size).cast::<u8>(), 4u64, 1i32 as u64, cache_file);
-                ffi::fread((&raw mut width).cast::<u8>(), 4u64, 1i32 as u64, cache_file);
-                let data: Ptr = ffi::stack_allocator_alloc(
-                    ffi::global_alloc().add(ALLOCATION_STACK),
-                    4u64.wrapping_mul(size as u64),
-                );
-                ffi::fread(data, 4u64, size as u64, cache_file);
-                ffi::fclose(cache_file);
-                {
-                    let tmp = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-                    ffi::texture_ref_assign(
-                        tex,
-                        tmp.create(|dst| {
-                            ffi::textures_make_cubemap_texture(
-                                dst,
-                                ffi::textures_instance(),
-                                128i32,
-                                128i32,
-                                34842i32,
-                                6408i32,
-                                MIPMAPS,
-                            );
-                        }),
-                    );
-                }
-                ffi::textures_set_texture_name(ffi::textures_instance(), tex, filename);
-                let gl_id: u32 = ffi::textures_return_texture(ffi::textures_instance(), tex);
-                let mut mip_level: i32 = 0i32;
-                let mut index: i32 = 0i32;
-                while width > 1i32 {
-                    {
-                        let mut i: i32 = 0i32;
-                        while i < 6i32 {
-                            {
-                                resources::texture_sub_image3_d(
-                                    gl_id,
-                                    mip_level,
-                                    0i32,
-                                    0i32,
-                                    i,
-                                    width,
-                                    width,
-                                    1i32,
-                                    32993i32 as u32,
-                                    5126i32 as u32,
-                                    array_element::<4>(data, index as isize),
-                                );
-                                index = index
-                                    .wrapping_add(width.wrapping_mul(width).wrapping_mul(4i32));
-                            }
-                            i = i.wrapping_add(1i32);
-                        }
-                    }
-                    mip_level = mip_level.wrapping_add(1i32);
-                    width = width.wrapping_div(2i32);
-                }
-                ffi::stack_allocator_free(ffi::global_alloc().add(ALLOCATION_STACK), data);
+        let bytes = std::ffi::CStr::from_ptr(filename.cast()).to_bytes();
+        let path = std::path::Path::new(std::ffi::OsStr::from_bytes(bytes));
+        if let Ok(cache) = cube_cache::Cache::open(path) {
+            let textures = ffi::textures_instance();
+            let width = cache.layout.width;
+            ffi::textures_make_cubemap_texture(output, textures, width, width, 34842, 6408, MIPMAPS);
+            if !ffi::texture_ref_valid(output) {
+                return output;
             }
+            ffi::textures_set_texture_name(textures, output, filename);
+            let id = ffi::textures_return_texture(textures, output);
+            if cache.upload(|mip, face, side, data| {
+                resources::texture_sub_image3_d(
+                    id, mip, 0, 0, face, side, side, 1, 32993, 5126, data.as_mut_ptr().cast(),
+                );
+            }).is_ok() {
+                return output;
+            }
+            ffi::drop_texture_ref(output);
         }
-        ffi::init_texture_ref_2(output, tex);
+        ffi::init_texture_ref(output);
         output
     }
 }
@@ -1014,27 +903,7 @@ pub(crate) unsafe extern "C" fn textures_dispose(this: Ptr) {
             }
         }
         ffi::vector_clear_2(this.add(TEXTURES_TEXTURES));
-        {
-            let range1: Ptr = this.add(TEXTURES_SAMPLER_CACHE);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<40>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<40>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let entry: Ptr = view::cursor(begin1);
-                    {
-                        resources::delete_samplers(1i32, entry.add(PAIR_SECOND));
-                    }
-                }
-                view::advance_cursor(begin1, 40);
-            }
-        }
-        ffi::vector_clear_3(this.add(TEXTURES_SAMPLER_CACHE));
+        sampler::clear();
         ffi::mutex_unlock(this.add(TEXTURES_TEXTURE_MUTEX));
     }
 }
@@ -1356,8 +1225,7 @@ pub(crate) unsafe extern "C" fn textures_reload_internal(this: Ptr) {
                                                                 );
                                                             }),
                                                             true,
-                                                            *ffi::global_conversion_num()
-                                                                .cast::<i32>(),
+                                                            next_conversion(),
                                                         );
                                                     }),
                                                     FAST,
@@ -1637,135 +1505,30 @@ pub(crate) unsafe extern "C" fn textures_sampling_changed(this: Ptr, tex: Ptr) {
     }
 }
 
-// Textures::GetSampler
-pub(crate) unsafe extern "C" fn textures_get_sampler(this: Ptr, state: Ptr) -> u32 {
-    unsafe {
-        {
-            let range1: Ptr = this.add(TEXTURES_SAMPLER_CACHE);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<40>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<40>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let entry: Ptr = view::cursor(begin1);
-                    {
-                        if sampler_state_equal(entry.add(PAIR_FIRST), state) {
-                            return *entry.add(PAIR_SECOND).cast::<u32>();
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 40);
-            }
-        }
-        let mut id: u32 = 0i32 as u32;
-        resources::create_samplers(1i32, (&raw mut id).cast::<u8>());
-        resources::sampler_parameteri(
-            id,
-            10241i32 as u32,
-            *state.add(SAMPLER_STATE_MIN_FILTER).cast::<i32>(),
-        );
-        resources::sampler_parameteri(
-            id,
-            10240i32 as u32,
-            *state.add(SAMPLER_STATE_MAG_FILTER).cast::<i32>(),
-        );
-        resources::sampler_parameteri(
-            id,
-            10242i32 as u32,
-            *state.add(SAMPLER_STATE_WRAP_S).cast::<i32>(),
-        );
-        resources::sampler_parameteri(
-            id,
-            10243i32 as u32,
-            *state.add(SAMPLER_STATE_WRAP_T).cast::<i32>(),
-        );
-        resources::sampler_parameteri(
-            id,
-            32882i32 as u32,
-            *state.add(SAMPLER_STATE_WRAP_R).cast::<i32>(),
-        );
-        resources::sampler_parameteri(
-            id,
-            34892i32 as u32,
-            *state.add(SAMPLER_STATE_COMPARE_MODE).cast::<i32>(),
-        );
-        static ONCE_DEBUG_COMPARE: OnceValue<4> = OnceValue::new(None);
-        let debug_compare = ONCE_DEBUG_COMPARE.get(|dst| {
-            {
-                *dst.cast::<i32>() =
-                    crate::internal::config::lookup::integer("debug_shadow_compare")
-            };
-        });
-        resources::sampler_parameteri(
-            id,
-            34893i32 as u32,
-            if *debug_compare.cast::<i32>() == 1i32 {
-                519i32
-            } else {
-                if *debug_compare.cast::<i32>() == 2i32 {
-                    512i32
-                } else {
-                    *state.add(SAMPLER_STATE_COMPARE_FUNC).cast::<i32>()
-                }
-            },
-        );
-        resources::sampler_parameterf(
-            id,
-            34049i32 as u32,
-            *state.add(SAMPLER_STATE_LOD_BIAS).cast::<f32>(),
-        );
-        resources::sampler_parameterf(
-            id,
-            34046i32 as u32,
-            *state.add(SAMPLER_STATE_MAX_ANISOTROPY).cast::<f32>(),
-        );
-        ffi::vector_emplace_back(
-            this.add(TEXTURES_SAMPLER_CACHE),
-            state,
-            (&raw mut id).cast::<u8>(),
-        );
-        id
-    }
+// Read once on the render thread, after the configuration is loaded.
+unsafe fn sampler_id(state: sampler::State) -> u32 {
+    static DEBUG: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+    state.sampler(*DEBUG.get_or_init(|| unsafe {
+        crate::internal::config::lookup::integer("debug_shadow_compare")
+    }))
 }
 
-// Textures::SamplerFor
+// Only mipmapped file textures use the upscaler's scene bias. Keep a
+// separate handle for UI rendering and hits that use the normal bias.
 pub(crate) unsafe extern "C" fn textures_sampler_for(this: Ptr, tex: Ptr) -> u32 {
     unsafe {
-        // Overgrowth Online (DLSS): a file's mipmapped texture, the scene's bias added
-        let min: i32 = *tex
-            .add(TEXTURE_SAMPLER)
-            .add(SAMPLER_STATE_MIN_FILTER)
-            .cast::<i32>();
-        let mipmapped: bool =
-            (((min == 9984i32) || (min == 9985i32)) || (min == 9986i32)) || (min == 9987i32);
-        if ((*this.add(TEXTURES_SCENE_LOD_BIAS).cast::<f32>() != 0.0f32) && mipmapped)
-            && !(view::elements::<96>(tex.add(TEXTURE_SUB_TEXTURES)).is_empty())
-        {
-            if *tex.add(TEXTURE_GL_SAMPLER_SCENE).cast::<u32>() == (0i32 as u32) {
-                let biased_storage = std::pin::pin!(Storage::<36>::new(None));
-                let biased = biased_storage.create(|dst| {
-                    copy_bytes(tex.add(TEXTURE_SAMPLER), dst, 36);
-                });
-                {
-                    let place = biased.add(SAMPLER_STATE_LOD_BIAS);
-                    *place.cast::<f32>() =
-                        *place.cast::<f32>() + *this.add(TEXTURES_SCENE_LOD_BIAS).cast::<f32>();
-                };
-                *tex.add(TEXTURE_GL_SAMPLER_SCENE).cast::<u32>() =
-                    ffi::textures_get_sampler(this, biased);
-            }
-            return *tex.add(TEXTURE_GL_SAMPLER_SCENE).cast::<u32>();
+        let state = tex.add(TEXTURE_SAMPLER);
+        let bias = *this.add(TEXTURES_SCENE_LOD_BIAS).cast::<f32>();
+        let scene = bias != 0.0
+            && matches!(*state.add(SAMPLER_STATE_MIN_FILTER).cast::<i32>(), 9984..=9987)
+            && !view::elements::<96>(tex.add(TEXTURE_SUB_TEXTURES)).is_empty();
+        let offset = if scene { TEXTURE_GL_SAMPLER_SCENE } else { TEXTURE_GL_SAMPLER };
+        let name = tex.add(offset).cast::<u32>();
+        if *name == 0 {
+            let state = state.cast::<sampler::State>().read_unaligned();
+            *name = sampler_id(if scene { state.with_bias(bias) } else { state });
         }
-        if *tex.add(TEXTURE_GL_SAMPLER).cast::<u32>() == (0i32 as u32) {
-            *tex.add(TEXTURE_GL_SAMPLER).cast::<u32>() =
-                ffi::textures_get_sampler(this, tex.add(TEXTURE_SAMPLER));
-        }
-        *tex.add(TEXTURE_GL_SAMPLER).cast::<u32>()
+        *name
     }
 }
 
@@ -1810,7 +1573,7 @@ pub(crate) unsafe extern "C" fn textures_get_sampler_state(
 // Textures::BindSampler
 pub(crate) unsafe extern "C" fn textures_bind_sampler(this: Ptr, which_unit: i32, state: Ptr) {
     unsafe {
-        let sampler: u32 = ffi::textures_get_sampler(this, state);
+        let sampler = sampler_id(state.cast::<sampler::State>().read_unaligned());
         *(array_element::<4>(this.add(TEXTURES_UNIT_SAMPLER), which_unit as isize)).cast::<u32>() =
             sampler;
         if !ffi::use_vulkan() {
@@ -1929,14 +1692,13 @@ pub(crate) unsafe extern "C" fn textures_get_mip_view(
         *view.add(TEXTURE_TEX_TARGET).cast::<u32>() = *parent.add(TEXTURE_TEX_TARGET).cast::<u32>();
         *view.add(TEXTURE_NO_MIPMAP).cast::<bool>() = num_levels == 1i32;
         let mut storage_format: i32 = 0i32;
-        let mut id: u32 = 0i32 as u32;
         resources::get_texture_level_parameteriv(
             parent_gl,
             0i32,
             4099i32 as u32,
             (&raw mut storage_format).cast::<u8>(),
         );
-        resources::gen_textures(1i32, (&raw mut id).cast::<u8>());
+        let id = resources::texture_view_name();
         resources::texture_view(
             id,
             *parent.add(TEXTURE_TEX_TARGET).cast::<u32>(),
@@ -2164,7 +1926,7 @@ pub(crate) unsafe extern "C" fn textures_texture_to_vram(this: Ptr, which: u32) 
                 });
                 while ffi::std_different(begin2, end2) {
                     {
-                        let mut tex_id: u32 = *ffi::list_iterator_star(begin2).cast::<u32>();
+                        let tex_id: u32 = *ffi::list_iterator_star(begin2).cast::<u32>();
                         {
                             {
                                 crate::logging::Line::new(INFO, b"__", b"textures.cpp", 1090)
@@ -2173,7 +1935,7 @@ pub(crate) unsafe extern "C" fn textures_texture_to_vram(this: Ptr, which: u32) 
                                     .newline();
                             }
                             ffi::graphics_forget_render_targets(ffi::graphics_instance(), tex_id);
-                            resources::delete_textures(1i32, (&raw mut tex_id).cast::<u8>());
+                            resources::delete_texture(tex_id);
                         }
                     }
                     ffi::list_iterator_next(begin2);
@@ -3094,24 +2856,10 @@ pub(crate) unsafe extern "C" fn textures_draw_texture(
         };
         ffi::shaders_create_program(shaders, shader_id);
         let uniform_mvp_mat: i32 = {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_return_shader_variable(
-                shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                }),
-                shader_id,
-            )
+            ffi::shaders_return_shader_variable(shaders, c"mvp_mat", shader_id)
         };
         let uniform_color: i32 = {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_return_shader_variable(
-                shaders,
-                tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
-                shader_id,
-            )
+            ffi::shaders_return_shader_variable(shaders, c"color", shader_id)
         };
         ffi::shaders_set_program(shaders, shader_id);
         let gl_state_storage = std::pin::pin!(Storage::<20>::new(None));
@@ -3337,8 +3085,9 @@ pub(crate) unsafe extern "C" fn textures_draw_texture(
         let index_vbo = ONCE_INDEX_VBO.get(|dst| {
             ffi::init_vbo_container(dst);
         });
-        static mut vbo_filled: bool = false;
-        if !vbo_filled {
+        if !crate::graphics::vbocontainer::vbo_container_valid(vert_vbo)
+            || !crate::graphics::vbocontainer::vbo_container_valid(index_vbo)
+        {
             ffi::vbo_container_fill(
                 vert_vbo,
                 ((K_VBO_FLOAT as i32) | (K_VBO_STATIC as i32)) as i8,
@@ -3351,59 +3100,19 @@ pub(crate) unsafe extern "C" fn textures_draw_texture(
                 24u64 as u32,
                 indices,
             );
-            vbo_filled = true;
         }
         // Overgrowth Online (GL 4.6 stage 2.4): the textured quad, interleaved
         // (vertex 2, tex coord 2)
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_coord", 0, 2);
+            layout.float_at(c"tex_coord", 0, 2, 8);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 2i32);
-            ffi::vertex_layout_add_2(
-                layout,
-                c_text(c"tex_coord"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                (2i32 as u64).wrapping_mul(4u64) as u32,
-            );
-        }
         {
-            let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-            let buffers = buffers_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<u32>() = ffi::vbo_container_id(vert_vbo);
-                    *dst.add(4).cast::<u32>() = ffi::vbo_container_id(vert_vbo);
-                };
-            });
-            let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-            let offsets = offsets_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 16);
-                    *dst.add(0).cast::<i64>() = 0i32 as i64;
-                    *dst.add(8).cast::<i64>() = 0i32 as i64;
-                };
-            });
-            let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-            let strides = strides_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                    *dst.add(4).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 shader_id,
-                3i32 as u32,
-                buffers,
-                offsets,
-                strides,
+                &[VertexSource::model(vert_vbo).interleaved(16)],
                 ffi::vbo_container_id(index_vbo),
             );
         }
@@ -3427,9 +3136,6 @@ pub(crate) unsafe extern "C" fn textures_draw_texture(
             NULL,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_bind_element_vbo(graphics, 0i32);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
@@ -4444,7 +4150,7 @@ pub(crate) unsafe extern "C" fn textures_load_texture(
     flags: u8,
 ) -> i32 {
     unsafe {
-        static mut k_buf_size: i32 = 256i32;
+        let k_buf_size: i32 = 256i32;
         let buf_storage = std::pin::pin!(Storage::<256>::new(None));
         let buf = buf_storage.zeroed();
         ffi::format_string_5(
@@ -4557,7 +4263,7 @@ pub(crate) unsafe extern "C" fn textures_load_texture(
                                 ffi::init_basic_string_2(dst, dst_path);
                             }),
                             true,
-                            *ffi::global_conversion_num().cast::<i32>(),
+                            next_conversion(),
                         );
                     })
                 };
@@ -4581,10 +4287,6 @@ pub(crate) unsafe extern "C" fn textures_load_texture(
                     ),
                     c_text(c"\x22"),
                 );
-                {
-                    let place = ffi::global_conversion_num();
-                    *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-                };
                 {
                     let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::process_pool_schedule(
@@ -4615,7 +4317,7 @@ pub(crate) unsafe extern "C" fn textures_load_texture(
                                     ffi::init_basic_string_2(dst, dst_path);
                                 }),
                                 true,
-                                *ffi::global_conversion_num().cast::<i32>(),
+                                next_conversion(),
                             );
                         }),
                         FAST,
@@ -4920,7 +4622,7 @@ pub(crate) unsafe extern "C" fn textures_load_array_slice(
                                 ffi::init_basic_string_2(dst, dst_path);
                             }),
                             true,
-                            *ffi::global_conversion_num().cast::<i32>(),
+                            next_conversion(),
                         );
                     })
                 };
@@ -4944,10 +4646,6 @@ pub(crate) unsafe extern "C" fn textures_load_array_slice(
                     ),
                     c_text(c"\x22"),
                 );
-                {
-                    let place = ffi::global_conversion_num();
-                    *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-                };
                 {
                     let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::process_pool_schedule(
@@ -4978,7 +4676,7 @@ pub(crate) unsafe extern "C" fn textures_load_array_slice(
                                     ffi::init_basic_string_2(dst, dst_path);
                                 }),
                                 true,
-                                *ffi::global_conversion_num().cast::<i32>(),
+                                next_conversion(),
                             );
                         }),
                         FAST,
@@ -5417,71 +5115,14 @@ pub(crate) unsafe extern "C" fn textures_set_texture_name(this: Ptr, texture_ref
     }
 }
 
-// Textures::makeBufferTextureInternal
-pub(crate) unsafe extern "C" fn textures_make_buffer_texture_internal(
-    this: Ptr,
-    size: u64,
-    internal_format: i32,
-    data: Ptr,
-) -> u32 {
-    unsafe {
-        let which: u32 = ffi::textures_allocate_free_slot(this) as u32;
-        let texture: Ptr = view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64);
-        ffi::texture_init(texture);
-        *texture.add(TEXTURE_WIDTH).cast::<i32>() = 0i32;
-        *texture.add(TEXTURE_HEIGHT).cast::<i32>() = 0i32;
-        *texture.add(TEXTURE_SIZE).cast::<u32>() = size as u32;
-        *texture.add(TEXTURE_INTERNAL_FORMAT).cast::<u32>() = internal_format as u32;
-        *texture.add(TEXTURE_TEX_TARGET).cast::<u32>() = 35882i32 as u32;
-        resources::gen_buffers(1i32, texture.add(TEXTURE_GL_BUFFER_ID));
-        if ffi::use_vulkan() {
-            ffi::vkgl_named_buffer_data(
-                *texture.add(TEXTURE_GL_BUFFER_ID).cast::<u32>(),
-                size as i64,
-                data,
-                35048i32 as u32,
-            );
-        } else {
-            gl(|gl| {
-                gl.BindBuffer(
-                    35882i32 as u32,
-                    *texture.add(TEXTURE_GL_BUFFER_ID).cast::<u32>(),
-                )
-            });
-            gl(|gl| {
-                gl.BufferData(
-                    35882i32 as u32,
-                    (size as i64) as isize,
-                    data.cast(),
-                    35048i32 as u32,
-                )
-            });
-        }
-        ffi::create_gl_texture_2(texture);
-        if !(*texture.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>() != 4294967295u32) {
-            {
-                crate::logging::Line::new(FATAL, b"__", b"textures.cpp", 2491)
-                    .bytes(b"Failed assert \x22texture.gl_texture_id != INVALID_ID\x22")
-                    .newline();
-            }
-        }
-        if !(*texture.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>() != 4294967294u32) {
-            {
-                crate::logging::Line::new(FATAL, b"__", b"textures.cpp", 2492)
-                    .bytes(b"Failed assert \x22texture.gl_texture_id != UNLOADED_ID\x22")
-                    .newline();
-            }
-        }
-        resources::texture_buffer(
-            *texture.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>(),
-            internal_format as u32,
-            *texture.add(TEXTURE_GL_BUFFER_ID).cast::<u32>(),
-        );
-        which
-    }
+// Zero is the API default, the top two are the legacy texture table's
+// invalid and unloaded sentinels. Never pass any of them as live names.
+fn valid_gpu_name(id: u32) -> bool {
+    id != 0 && id < u32::MAX - 1
 }
 
-// Textures::makeBufferTexture
+// Texture buffers hold the clustered lights, probes and normal overrides.
+// Construct both resources before publishing a slot to the texture manager.
 pub(crate) unsafe extern "C" fn textures_make_buffer_texture(
     output: Ptr,
     this: Ptr,
@@ -5489,18 +5130,45 @@ pub(crate) unsafe extern "C" fn textures_make_buffer_texture(
     internal_format: i32,
     data: Ptr,
 ) -> Ptr {
+    use super::drivers::api::{DYNAMIC_DRAW, TEXTURE_BUFFER};
+
+    // SAFETY: the caller provides fresh TextureRef storage, an exclusively
+    // locked manager during insertion, and either null or size source bytes.
     unsafe {
+        ffi::init_texture_ref(output);
+        if size == 0 || size > i32::MAX as u64 {
+            return output;
+        }
+
+        let buffer = resources::create_buffer();
+        if !valid_gpu_name(buffer) {
+            resources::delete_buffer(buffer);
+            return output;
+        }
+        let id = resources::create_texture(TEXTURE_BUFFER);
+        if !valid_gpu_name(id) {
+            resources::delete_texture(id);
+            resources::delete_buffer(buffer);
+            return output;
+        }
+        resources::named_buffer_data(buffer, size as i64, data, DYNAMIC_DRAW);
+        resources::texture_buffer(id, internal_format as u32, buffer);
+
         ffi::mutex_lock(this.add(TEXTURES_TEXTURE_MUTEX));
-        let t: u32 = ffi::textures_make_buffer_texture_internal(this, size, internal_format, data);
+        let slot = ffi::textures_allocate_free_slot(this);
+        let texture = view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(slot as u64);
+        ffi::texture_init(texture);
+        *texture.add(TEXTURE_SIZE).cast::<u32>() = size as u32;
+        *texture.add(TEXTURE_INTERNAL_FORMAT).cast::<u32>() = internal_format as u32;
+        *texture.add(TEXTURE_TEX_TARGET).cast::<u32>() = TEXTURE_BUFFER;
+        *texture.add(TEXTURE_GL_BUFFER_ID).cast::<u32>() = buffer;
+        *texture.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>() = id;
+        // texture_init gives the slot one reference. Transfer it directly
+        // to the output handle, without copying through a temporary handle.
+        *output.add(TEXTURE_REF_ID).cast::<i32>() = slot;
         ffi::mutex_unlock(this.add(TEXTURES_TEXTURE_MUTEX));
-        let tex_ref_storage = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-        let tex_ref = tex_ref_storage.create(|dst| {
-            ffi::init_texture_ref_3(dst, t as i32);
-        });
-        ffi::textures_decrement_ref_count(this, t);
-        ffi::init_texture_ref_2(output, tex_ref);
-        output
     }
+    output
 }
 
 // Textures::returnTexture
@@ -5819,7 +5487,7 @@ pub(crate) unsafe extern "C" fn textures_bind_texture_3(
         if *which_texture.cast::<u32>() == 4294967295u32 {
             {
                 crate::logging::Line::new(ERROR, b"__", b"textures.cpp", 2634)
-                    .bytes(b"Binding invalid teture ID")
+                    .bytes(format!("Binding invalid texture ID at unit {which_unit}").as_bytes())
                     .newline();
             }
             return;
@@ -6500,85 +6168,36 @@ pub(crate) unsafe extern "C" fn textures_update_region(
 }
 
 // Textures::ClearUnits
-pub(crate) unsafe extern "C" fn textures_clear_units(this: Ptr, units: Ptr) {
+pub(crate) unsafe fn textures_clear_units(this: Ptr, units: &[i32]) {
     unsafe {
         ffi::mutex_lock(this.add(TEXTURES_TEXTURE_MUTEX));
-        {
-            let range1: Ptr = units;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let unit: i32 = *view::cursor(begin1).cast::<i32>();
-                    {
-                        if (((unit >= 0i32) && (unit < (32u32 as i32)))
-                            && (*(array_element::<4>(
-                                this.add(TEXTURES_BOUND_TEXTURE),
-                                unit as isize,
-                            ))
-                            .cast::<u32>()
-                                != 4294967295u32))
-                            && !(*(array_element::<1>(
-                                this.add(TEXTURES_PINNED_UNIT),
-                                unit as isize,
-                            ))
-                            .cast::<bool>())
-                        {
-                            // As the GL 3.2 code did (InvalidateBindCache): only a 2D or cube
-                            // texture leaves its unit. Array and 3D textures stay bound across
-                            // programs and some draws sample them there: grass (detail objects)
-                            // runs inside its object's draw and reads the light probe volume
-                            // (tex16), reflection captures (tex19) and detail arrays (tex6/7)
-                            // that the object bound. glBindTextureUnit(unit, 0) emptied every
-                            // target: the distant grass band went dark (render_compare)
-                            let t: Ptr = view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(
-                                *(array_element::<4>(
-                                    this.add(TEXTURES_BOUND_TEXTURE),
-                                    unit as isize,
-                                ))
-                                .cast::<u32>() as u64,
-                            );
-                            let target: u32 = if *t.add(TEXTURE_CUBE_MAP).cast::<bool>() {
-                                34067i32 as u32
-                            } else {
-                                *t.add(TEXTURE_TEX_TARGET).cast::<u32>()
-                            };
-                            if (target == (3553i32 as u32)) || (target == (34067i32 as u32)) {
-                                *(array_element::<4>(
-                                    array_element::<28>(
-                                        this.add(TEXTURES_UNIT_TEXTURE),
-                                        unit as isize,
-                                    ),
-                                    ffi::textures_kind_of(target) as isize,
-                                ))
-                                .cast::<u32>() = 0i32 as u32;
-                            }
-                            if ((target == (3553i32 as u32)) || (target == (34067i32 as u32)))
-                                && !ffi::use_vulkan()
-                            {
-                                gl(|gl| gl.ActiveTexture(33984i32.wrapping_add(unit) as u32));
-                                gl(|gl| gl.BindTexture(target, 0i32 as u32));
-                                gl(|gl| {
-                                    gl.ActiveTexture(33984i32.wrapping_add(
-                                        *this.add(TEXTURES_ACTIVE_TEXTURE).cast::<i32>(),
-                                    ) as u32)
-                                });
-                            }
-                            *(array_element::<4>(
-                                this.add(TEXTURES_BOUND_TEXTURE),
-                                unit as isize,
-                            ))
-                            .cast::<u32>() = 4294967295u32;
-                        }
-                    }
+        let textures = view::elements::<184>(this.add(TEXTURES_TEXTURES));
+        for &unit in units {
+            if !(0..32).contains(&unit) || *this.add(TEXTURES_PINNED_UNIT + unit as usize).cast::<bool>() {
+                continue;
+            }
+            let bound = this.add(TEXTURES_BOUND_TEXTURE).cast::<u32>().add(unit as usize);
+            let index = bound.read();
+            if index == u32::MAX { continue; }
+            bound.write(u32::MAX);
+            if index as u64 >= textures.len() { continue; }
+            let t = textures.get(index as u64);
+            let target = if *t.add(TEXTURE_CUBE_MAP).cast::<bool>() {
+                34067
+            } else {
+                *t.add(TEXTURE_TEX_TARGET).cast::<u32>()
+            };
+            // Leave array and volume textures available for detail object draws.
+            if matches!(target, 3553 | 34067) {
+                this.add(TEXTURES_UNIT_TEXTURE + unit as usize * 28)
+                    .cast::<u32>().add(ffi::textures_kind_of(target) as usize).write(0);
+                if !ffi::use_vulkan() {
+                    gl(|gl| {
+                        gl.ActiveTexture(33984 + unit as u32);
+                        gl.BindTexture(target, 0);
+                        gl.ActiveTexture(33984 + *this.add(TEXTURES_ACTIVE_TEXTURE).cast::<u32>());
+                    });
                 }
-                view::advance_cursor(begin1, 4);
             }
         }
         ffi::mutex_unlock(this.add(TEXTURES_TEXTURE_MUTEX));
@@ -7002,61 +6621,18 @@ pub(crate) unsafe extern "C" fn textures_remove_texture_from_vram(this: Ptr, whi
                 view::advance_cursor(begin1, 20);
             }
         }
-        if (*((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-            .add(TEXTURE_GL_TEXTURE_ID))
-        .cast::<u32>()
-            != 4294967294u32)
-            && (*((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                .add(TEXTURE_GL_TEXTURE_ID))
-            .cast::<u32>()
-                != 4294967295u32)
-        {
-            ffi::graphics_forget_render_targets(
-                ffi::graphics_instance(),
-                *((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                    .add(TEXTURE_GL_TEXTURE_ID))
-                .cast::<u32>(),
-            );
-            if resources::is_texture(
-                *((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                    .add(TEXTURE_GL_TEXTURE_ID))
-                .cast::<u32>(),
-            ) != 0u8
-            {
-                resources::delete_textures(
-                    1i32,
-                    (view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                        .add(TEXTURE_GL_TEXTURE_ID),
-                );
+        let tex = view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64);
+        let id = tex.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>().replace(u32::MAX - 1);
+        if valid_gpu_name(id) {
+            ffi::graphics_forget_render_targets(ffi::graphics_instance(), id);
+            if resources::is_texture(id) != 0 {
+                resources::delete_texture(id);
             }
-            *((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                .add(TEXTURE_GL_TEXTURE_ID))
-            .cast::<u32>() = 4294967294u32;
         }
-        if (*((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-            .add(TEXTURE_GL_BUFFER_ID))
-        .cast::<u32>()
-            != 4294967294u32)
-            && (*((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                .add(TEXTURE_GL_BUFFER_ID))
-            .cast::<u32>()
-                != 4294967295u32)
-        {
-            if resources::is_buffer(
-                *((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                    .add(TEXTURE_GL_BUFFER_ID))
-                .cast::<u32>(),
-            ) != 0u8
-            {
-                resources::delete_buffers(
-                    1i32,
-                    (view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                        .add(TEXTURE_GL_BUFFER_ID),
-                );
-            }
-            *((view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64))
-                .add(TEXTURE_GL_BUFFER_ID))
-            .cast::<u32>() = 4294967294u32;
+        let tex = view::elements::<184>(this.add(TEXTURES_TEXTURES)).get(which as u64);
+        let buffer = tex.add(TEXTURE_GL_BUFFER_ID).cast::<u32>().replace(u32::MAX - 1);
+        if valid_gpu_name(buffer) {
+            resources::delete_buffer(buffer);
         }
     }
 }
@@ -7252,12 +6828,9 @@ pub(crate) unsafe fn textures_update_buffer_texture(
             return;
         }
         let texture = entries.get(id as u64);
-        let Some(buffer) =
-            std::num::NonZeroU32::new(*texture.add(TEXTURE_GL_BUFFER_ID).cast::<u32>())
-        else {
-            return;
-        };
-        if *texture.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>() == 0
+        let buffer = *texture.add(TEXTURE_GL_BUFFER_ID).cast::<u32>();
+        if !valid_gpu_name(buffer)
+            || !valid_gpu_name(*texture.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>())
             || *texture.add(TEXTURE_TEX_TARGET).cast::<u32>() != super::drivers::api::TEXTURE_BUFFER
         {
             crate::logging::Line::new(FATAL, b"__", b"textures.rs", line!() as i32)
@@ -7265,58 +6838,12 @@ pub(crate) unsafe fn textures_update_buffer_texture(
                 .newline();
             return;
         }
-        if ffi::use_vulkan() {
-            ffi::vkgl_named_buffer_data(
-                buffer.get(),
-                size as i64,
-                data,
-                super::drivers::api::DYNAMIC_DRAW,
-            );
-        } else {
-            gl(|gl| {
-                gl.BindBuffer(super::drivers::api::TEXTURE_BUFFER, buffer.get());
-                gl.BufferData(
-                    super::drivers::api::TEXTURE_BUFFER,
-                    size as isize,
-                    data.cast(),
-                    super::drivers::api::DYNAMIC_DRAW,
-                );
-            });
-        }
+        resources::named_buffer_data(
+            buffer,
+            size as i64,
+            data,
+            super::drivers::api::DYNAMIC_DRAW,
+        );
         *texture.add(TEXTURE_SIZE).cast::<u32>() = size as u32;
-    }
-}
-
-// Floating-point equality matters here. Signed zero does not change a
-// sampler and a NaN must never match an existing cache entry.
-unsafe fn sampler_state_equal(a: Ptr, b: Ptr) -> bool {
-    unsafe {
-        a.cast::<[i32; 7]>().read() == b.cast::<[i32; 7]>().read()
-            && [SAMPLER_STATE_LOD_BIAS, SAMPLER_STATE_MAX_ANISOTROPY]
-                .into_iter()
-                .all(|offset| {
-                    a.add(offset).cast::<f32>().read() == b.add(offset).cast::<f32>().read()
-                })
-    }
-}
-
-#[cfg(test)]
-mod sampler_tests {
-    #[test]
-    fn every_sampler_field_participates_in_the_cache_key() {
-        let mut a = [0u32; 9];
-        let mut b = a;
-        let same = |a: &[u32; 9], b: &[u32; 9]| unsafe {
-            super::sampler_state_equal(a.as_ptr().cast_mut().cast(), b.as_ptr().cast_mut().cast())
-        };
-        for i in 0..b.len() {
-            b[i] = 1;
-            assert!(!same(&a, &b));
-            b[i] = 0;
-        }
-        b[7] = (-0.0f32).to_bits();
-        assert!(same(&a, &b));
-        a[8] = f32::NAN.to_bits();
-        assert!(!same(&a, &a));
     }
 }

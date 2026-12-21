@@ -188,7 +188,7 @@ unsafe fn options(camera: Ptr, scene: Ptr, frame: u32) -> LightingPass<'static> 
                 0
             },
             ao_range: float("rt_ao_range").clamp(0.05, 20.),
-            time: ffi::timer_get_render_time(ffi::global_game_timer()),
+            time: crate::internal::timer::GAME.render_time(),
             bias: float("rt_shadow_bias").max(0.),
             light_rays: if boolean("rt_light_shadows") {
                 integer("rt_light_rays").clamp(1, 16)
@@ -313,7 +313,7 @@ pub(crate) unsafe fn raytrace_trace_lighting(
         });
         let _zone = crate::graphics::frame_timers::gpu_zone(c"RT lighting");
         state.scene.gather(scene, camera, p.camera, p.time);
-        let now = ffi::timer_get_wall_time(ffi::global_game_timer());
+        let now = crate::internal::timer::GAME.wall_time.get();
         if state.last_log.is_none_or(|last| now - last > 30.) {
             state.last_log = Some(now);
             let [x, y, z] = p.camera;

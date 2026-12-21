@@ -66,7 +66,7 @@ impl AssetPath {
     pub fn valid(&self) -> bool {
         self.valid != 0
     }
-    pub(super) fn requested(&self) -> &[u8] {
+    pub(crate) fn requested(&self) -> &[u8] {
         terminated(&self.original)
     }
 }

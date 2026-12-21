@@ -65,7 +65,6 @@ pub(super) use crate::internal::modloading::mod_loading_get_mods_sid as mod_load
 pub(super) use crate::internal::filesystem::sanitize_path_2 as sanitize_path_2;
 pub(super) use crate::internal::filesystem::application_path_separators as application_path_separators;
 pub(super) use crate::globals::global_core_game_mod_id;
-pub(super) use crate::globals::global_overgrowth_dds_cache_intro;
 pub(super) use crate::globals::global_write_path;
 pub(super) use crate::internal::path::{
     full as path_get_full_path,

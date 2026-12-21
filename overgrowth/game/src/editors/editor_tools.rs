@@ -27,6 +27,7 @@
 #[rustfmt::skip]
 #[path = "bindings/editor_tools.rs"]
 mod ffi;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, c_text, view, zero_bytes};
 
 const BOX_SELECTOR_ACTING: usize = 0;
@@ -444,78 +445,32 @@ pub(crate) unsafe extern "C" fn box_selector_draw(this: Ptr) {
             }
         }
         ffi::shaders_set_program(shaders, *this.add(BOX_SELECTOR_SHADER_ID).cast::<i32>());
-        {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4(
-                shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                }),
-                proj_matrix.add(MAT4_ENTRIES),
-            );
-        }
+        ffi::shaders_set_uniform_mat4(shaders, c"mvp_mat", proj_matrix.add(MAT4_ENTRIES));
         // Overgrowth Online (GL 4.6 stage 2.4): 2D corners
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_coord", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 2i32);
-        }
         // Draw fill
-        {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_vec4(
-                shaders,
-                tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
-                fill_color,
-            );
-        }
-        let fill_vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let fill_vbos = fill_vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = this.add(BOX_SELECTOR_FILL_VBO);
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        ffi::shaders_set_uniform_vec4(shaders, c"color", fill_color);
+        vertex_layout::begin(
             graphics,
             layout,
             *this.add(BOX_SELECTOR_SHADER_ID).cast::<i32>(),
-            fill_vbos,
+            &[VertexSource::model(this.add(BOX_SELECTOR_FILL_VBO))],
             ffi::vbo_container_id(this.add(BOX_SELECTOR_FILL_INDEX_VBO)),
         );
         ffi::graphics_draw_elements(graphics, 4i32 as u32, 6i32 as u32, 5125i32 as u32, NULL);
         // Draw edge
-        {
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_vec4(
-                shaders,
-                tmp_4.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
-                edge_color,
-            );
-        }
-        let edge_vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let edge_vbos = edge_vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = this.add(BOX_SELECTOR_EDGE_VBO);
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        ffi::shaders_set_uniform_vec4(shaders, c"color", edge_color);
+        vertex_layout::begin(
             graphics,
             layout,
             *this.add(BOX_SELECTOR_SHADER_ID).cast::<i32>(),
-            edge_vbos,
+            &[VertexSource::model(this.add(BOX_SELECTOR_EDGE_VBO))],
             ffi::vbo_container_id(this.add(BOX_SELECTOR_EDGE_INDEX_VBO)),
         );
         ffi::graphics_draw_elements(graphics, 4i32 as u32, 24i32 as u32, 5125i32 as u32, NULL);
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 

@@ -606,7 +606,7 @@ pub(crate) unsafe extern "C" fn as_module_compile_script(this: Ptr, path: Ptr) -
                     ffi::fclose(debug_script_file);
                 }
             }
-            static mut k_buf_size: i32 = 512i32;
+            let k_buf_size: i32 = 512i32;
             let buf_storage = std::pin::pin!(Storage::<512>::new(None));
             let buf = buf_storage.zeroed();
             {
@@ -676,7 +676,7 @@ pub(crate) unsafe extern "C" fn as_module_compile_script(this: Ptr, path: Ptr) -
                     view::characters(script).len(),
                 );
                 if r < 0i32 {
-                    static mut k_buf_size_2: i32 = 512i32;
+                    let k_buf_size_2: i32 = 512i32;
                     let buf_2_storage = std::pin::pin!(Storage::<512>::new(None));
                     let buf_2 = buf_2_storage.zeroed();
                     ffi::format_string(

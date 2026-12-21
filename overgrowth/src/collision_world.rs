@@ -237,7 +237,7 @@ unsafe extern "C" fn update_aabb(w: W, b: Body) {
             &a.0,
             &z.0,
             continuous,
-            contacts::BREAKING,
+            contacts::BREAKING.get(),
             (*b).flags & 1 != 0,
         ) {
             let bp = (*w).broadphase;

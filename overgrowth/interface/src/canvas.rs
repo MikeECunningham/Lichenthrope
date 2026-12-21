@@ -25,7 +25,7 @@ fn layer(id: Layer) -> LayerId {
     )
 }
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, bytemuck::NoUninit)]
 pub struct Vertex {
     pub position: [f32; 2],
     pub uv: [f32; 2],

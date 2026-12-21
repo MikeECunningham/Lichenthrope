@@ -26,18 +26,11 @@
 #[path = "bindings/os_dialogs_linux.rs"]
 mod ffi;
 
-use crate::Ptr;
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult as Response, MessageLevel};
-use std::ffi::CStr;
 
-pub(crate) unsafe extern "C" fn os_display_error(title: Ptr, contents: Ptr, kind: u32) -> u32 {
-    let text = |ptr: Ptr| {
-        unsafe { CStr::from_ptr(ptr.cast()) }
-            .to_string_lossy()
-            .into_owned()
-    };
-    let title = text(title);
-    let description = text(contents);
+/// # Safety
+/// Only the window thread may release and restore the mouse capture.
+pub(crate) unsafe fn os_display_error(title: &str, description: &str, kind: u32) -> u32 {
     let mut message = description.lines().take(20).collect::<Vec<_>>().join("\n");
     if description.lines().nth(20).is_some() {
         message.push_str("\n… See the log for the complete message.")

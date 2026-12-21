@@ -1,8 +1,19 @@
 //! Link the same terrain reducer and OBJ exporter as the playable client.
-type Ptr = *mut std::ffi::c_void;
-#[allow(dead_code)]
-#[path = "../src/job.rs"]
-mod job;
+// This isolated rustc fixture has no Bevy runtime. Exercise the production
+// reducer with the same disjoint and short-tail slices used by the game.
+mod job {
+    pub fn chunks<T: Send>(items: &mut [T], size: usize, run: impl Fn(&mut [T]) + Sync) {
+        if std::env::var_os("TERRAIN_WORKERS").is_none() || items.len() <= size {
+            return items.chunks_mut(size).for_each(run);
+        }
+        let group = items.len().div_ceil(size).div_ceil(4) * size;
+        std::thread::scope(|scope| {
+            for batch in items.chunks_mut(group) {
+                scope.spawn(|| batch.chunks_mut(size).for_each(&run));
+            }
+        });
+    }
+}
 #[path = "../src/graphics/models/simplify.rs"]
 mod simplify;
 use std::io::BufWriter;
@@ -18,25 +29,6 @@ unsafe extern "C" fn reduce(
     counts: *mut usize,
 ) {
     unsafe {
-        static INIT: std::sync::Once = std::sync::Once::new();
-        INIT.call_once(|| {
-            if std::env::var_os("TERRAIN_WORKERS").is_some() {
-                job::install(
-                    |n, run| {
-                        std::thread::scope(|scope| {
-                            for worker in 0..4 {
-                                scope.spawn(move || {
-                                    for i in (0..n).rev().skip(worker).step_by(4) {
-                                        run(i);
-                                    }
-                                });
-                            }
-                        });
-                    },
-                    || Box::new(|| ()),
-                );
-            }
-        });
         let mesh = simplify::simplify(
             std::slice::from_raw_parts(points, np),
             std::slice::from_raw_parts(faces, nf),

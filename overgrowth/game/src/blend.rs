@@ -4,4 +4,5 @@
 pub(crate) mod channels;
 pub(crate) mod output;
 mod sampling;
+pub(crate) mod settings;
 pub use sampling::*;

@@ -1,5 +1,4 @@
 pub(super) use crate::dispatch::object::get_type as group_get_type;
-pub(super) use crate::dispatch::values::read_sanity as object_get_sanity;
 pub(super) use crate::dispatch::world::group_init_shape as group_init_shape;
 pub(super) use crate::dispatch::world::group_init_rel_mats as group_init_rel_mats;
 pub(super) use crate::dispatch::world::group_propagate_transforms_down as group_propagate_transforms_down;
@@ -13,7 +12,6 @@ pub(super) use crate::game::entity_description::entity_description_get_field as 
 pub(super) use crate::game::entity_description::entity_description_add_int as entity_description_add_int;
 pub(super) use crate::math::quaternions::initialize_quaternion_quaternion as init_quaternion;
 pub(super) use crate::objects::group::group_propagate_transforms_down_fast as group_propagate_transforms_down_fast;
-pub(super) use crate::editors::object_sanity_state::object_sanity_state_ok as object_sanity_state_ok;
 
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::math::quaternions::invert as invert;
@@ -23,8 +21,6 @@ pub(super) use crate::math::overgrowth_geometry::box_get_point as box_get_point;
 pub(super) use crate::math::mat4::mat4_star_4 as mat4_star;
 pub(super) use crate::math::values::assign_rotation as quaternion_assign;
 pub(super) use crate::math::values::scale as star_3;
-pub(super) use crate::globals::global_g_debug_runtime_disable_group_pre_draw_camera;
-pub(super) use crate::globals::global_g_debug_runtime_disable_group_pre_draw_frame;
 pub(super) use crate::objects::object::copy_name as object_get_name;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::rotation as object_get_rotation;

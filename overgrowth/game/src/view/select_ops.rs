@@ -555,18 +555,6 @@ pub(crate) unsafe extern "C" fn online_online_std_next_2(out: Ptr, first: Ptr) {
     }
 }
 
-pub(crate) unsafe extern "C" fn graphics_frame_timers_std_nth_element(
-    first: Ptr,
-    middle: Ptr,
-    last: Ptr,
-) {
-    unsafe {
-        crate::view::records::WORD.rank(cursor(first), cursor(middle), cursor(last), |a, b| {
-            a.cast::<f32>().read() < b.cast::<f32>().read()
-        });
-    }
-}
-
 pub(crate) unsafe extern "C" fn graphics_graphics_std_nth_element(
     first: Ptr,
     middle: Ptr,

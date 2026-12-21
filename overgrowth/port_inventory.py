@@ -43,6 +43,10 @@ def sources():
     bindings = rows(GAME / 'units.tsv')
     for key, entry in bindings.items():
         require(key not in units, f'Two implementations for {key}')
+        if entry['rust'].startswith('fixture:'):
+            require(entry['bindings'] == '-', f'Unexpected runtime binding for fixture {key}')
+            units[key] = dict(implementation='fixture', unit=entry['rust'].removeprefix('fixture:'))
+            continue
         kind = 'rust' if entry['bindings'] == '-' else 'rust+abi'
         units[key] = dict(implementation=kind, unit='game/src/' + entry['rust'])
     order = [line for line in (NATIVE / 'sdk/order.txt').read_text().splitlines()
@@ -51,7 +55,7 @@ def sources():
     require(collections.Counter(order) == collections.Counter([*units, *libraries])
             and len(set(libraries)) == len(libraries), 'SDK order differs from source manifests')
     expected = {key: {'implementation': row['implementation'],
-                      'unit': ('src/' if row['implementation'] == 'rust' and key not in bindings else '') + row['unit']}
+                      'unit': ('src/' if row['implementation'] in ('rust', 'fixture') and key not in bindings else '') + row['unit']}
                 for key, row in units.items()}
     return expected, bindings, libraries
 
@@ -65,11 +69,12 @@ def inspect_sources(units, bindings):
     for key, entry in units.items():
         kind, name = entry['implementation'], entry['unit']
         kinds[kind] += 1
-        if kind in ('rust', 'rust+abi'):
+        if kind in ('rust', 'rust+abi', 'fixture'):
             path = (HERE / name).resolve()
             require(path.is_relative_to(HERE) and path.suffix == '.rs' and path.is_file(),
                     f'Missing Rust implementation {path} for {key}')
-            rust_files.add(path)
+            if kind != 'fixture':
+                rust_files.add(path)
         elif kind == 'reference':
             require(key.startswith('UnitTests/'), f'Non-test reference source {key}')
         else:

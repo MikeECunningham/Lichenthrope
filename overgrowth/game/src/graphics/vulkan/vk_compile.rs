@@ -72,7 +72,7 @@ fn cache_key(version: &str, sources: &[Option<&CStr>; 5]) -> String {
     format!("{h:016x}")
 }
 
-fn program(name: &[u8], sources: &[Option<&CStr>; 5]) -> Option<PathBuf> {
+pub(crate) fn program(name: &[u8], sources: &[Option<&CStr>; 5]) -> Option<PathBuf> {
     sources[0]?;
     sources[4]?;
     let driver = compiler::load()?;
@@ -142,20 +142,6 @@ unsafe fn return_path(output: Ptr, dir: Option<&Path>) -> Ptr {
 
 pub(crate) unsafe extern "C" fn vk_compile_shipped_dir(output: Ptr) -> Ptr {
     unsafe { return_path(output, shipped()) }
-}
-
-pub(crate) unsafe extern "C" fn vk_compile_program_dir(
-    output: Ptr,
-    name: Ptr,
-    sources: Ptr,
-) -> Ptr {
-    unsafe {
-        let stages = std::array::from_fn(|i| {
-            let ptr = sources.cast::<Ptr>().add(i).read();
-            (!ptr.is_null()).then(|| CStr::from_ptr(ptr.cast()))
-        });
-        return_path(output, program(text::bytes(name), &stages).as_deref())
-    }
 }
 
 pub(super) fn compile_compute(code: &CStr) -> Result<Vec<u32>, String> {

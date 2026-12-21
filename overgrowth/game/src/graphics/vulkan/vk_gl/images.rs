@@ -454,29 +454,20 @@ pub(in crate::graphics::vulkan) fn image(id: u32) -> Option<ImageInfo> {
 pub(in crate::graphics::vulkan) fn texel_buffer(id: u32) -> Option<vk::BufferView> {
     TEXTURES.with_borrow(|table| table.get(&id)?.texels())
 }
-pub(crate) unsafe fn vkgl_create_textures(target: u32, n: i32, out: Ptr) {
-    unsafe {
-        create(&TEXTURES, n, out, || Texture {
+pub(crate) fn vkgl_create_texture(target: u32) -> u32 {
+    create(
+        &TEXTURES,
+        Texture {
             target,
             ..Default::default()
-        })
-    };
+        },
+    )
 }
-pub(crate) unsafe fn vkgl_gen_textures(n: i32, out: Ptr) {
-    unsafe { vkgl_create_textures(0, n, out) }
-}
-pub(crate) unsafe fn vkgl_delete_textures(n: i32, names: Ptr) {
-    if !backend::ready() {
-        return;
-    }
-    if n > 0
-        && !names.is_null()
-        && (0..n as usize)
-            .any(|i| vk_draw::attached(unsafe { names.cast::<u32>().add(i).read_unaligned() }))
-    {
+pub(crate) fn vkgl_delete_texture(id: u32) {
+    if id != 0 && backend::ready() && vk_draw::attached(id) {
         vk_draw::end_pass();
     }
-    unsafe { delete(&TEXTURES, n, names) };
+    delete(&TEXTURES, id);
 }
 pub(crate) fn vkgl_is_texture(texture: u32) -> u8 {
     u8::from(TEXTURES.with_borrow(|t| t.contains_key(&texture)))

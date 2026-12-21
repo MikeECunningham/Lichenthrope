@@ -61,7 +61,7 @@ pub(super) unsafe fn build(surface: Ptr, transform: Ptr, model: Ptr, missing: &[
                 scalar(DETAIL_OBJECT_SURFACE_MIN_EMBED),
                 scalar(DETAIL_OBJECT_SURFACE_MAX_EMBED),
             ],
-            reduced: ffi::global_g_detail_objects_reduced().cast::<bool>().read(),
+            reduced: crate::globals::DETAIL_OBJECTS_REDUCED.get(),
         };
         let area = values(surface.add(DETAIL_OBJECT_SURFACE_TRIANGLE_AREA));
         let sampler = ffi::asset_ref_get_3(surface.add(DETAIL_OBJECT_SURFACE_WEIGHT_MAP));
@@ -122,10 +122,7 @@ pub(super) unsafe fn build(surface: Ptr, transform: Ptr, model: Ptr, missing: &[
                 // original frame timestamp, independent of completion time.
                 let mut record = Calculated {
                     cell: tile,
-                    time: ffi::global_game_timer()
-                        .add(TIMER_GAME_TIME)
-                        .cast::<f32>()
-                        .read(),
+                    time: crate::internal::timer::GAME.time.get(),
                 };
                 let mut result: [usize; 2] = [0; 2];
                 ffi::sherwood_v3_table_insert(
@@ -149,9 +146,7 @@ pub(super) unsafe fn draw(
     let mut visible = SCRATCH.take();
     unsafe {
         let [x0, x1, y0, y1, z0, z1] = view.add(DETAIL_VIEW_BOUNDS).cast::<[i32; 6]>().read();
-        let dirty = ffi::global_g_detail_objects_reduced_dirty()
-            .cast::<bool>()
-            .read();
+        let dirty = crate::globals::DETAIL_OBJECTS_REDUCED_DIRTY.get();
         let table = surface.add(DETAIL_OBJECT_SURFACE_PATCHES);
         for x in x0..=x1 {
             for y in y0..=y1 {

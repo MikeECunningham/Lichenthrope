@@ -328,9 +328,11 @@ pub(in super::super) mod rigid {
     bt_class!("11btRigidBody","17btCollisionObject";7,object::SLOTS;
         0=>destroy,1=>dispose,4=>bytes,5=>serialize,6=>single);
     #[unsafe(export_name = "gDeactivationTime")]
-    pub(in super::super::super) static mut DEACTIVATION_TIME: f32 = 2.;
+    pub(in super::super::super) static DEACTIVATION_TIME: crate::physics::tuning::Float =
+        crate::physics::tuning::Float::new(2.);
     #[unsafe(export_name = "gDisableDeactivation")]
-    pub(in super::super::super) static mut DISABLE_DEACTIVATION: bool = false;
+    pub(in super::super::super) static DISABLE_DEACTIVATION: crate::physics::tuning::AtomicBool =
+        crate::physics::tuning::AtomicBool::new(false);
 
     unsafe extern "C" fn destroy(b: &mut Rigid) {
         unsafe {

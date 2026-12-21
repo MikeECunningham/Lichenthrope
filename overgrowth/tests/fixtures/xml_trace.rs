@@ -11,6 +11,9 @@ mod xml;
 use std::ffi::CStr;
 use xml::*;
 
+unsafe extern "C" {
+    fn verify_declaration(node: Ptr);
+}
 #[unsafe(no_mangle)]
 unsafe extern "C" fn init_xml_text(node: Ptr, value: Ptr, counted: bool) {
     unsafe {
@@ -63,8 +66,7 @@ unsafe extern "C" fn verify_tree(doc: Ptr, source: Ptr, value: Ptr, key: Ptr, pa
         let (a, b, c, d) = (h.cast(), h.add(1).cast(), h.add(2).cast(), h.add(3).cast());
         init_ti_xml_handle(a, doc);
         ti_xml_handle_first_child_v2(b, a);
-        let decl = ti_xml_node_to_declaration(ti_xml_handle_to_node(b));
-        assert_eq!(bytes(ti_xml_declaration_version(decl)), b"1.0");
+        verify_declaration(ti_xml_handle_to_node(b));
         assert!(ti_xml_handle_element(b).is_null());
         ti_xml_handle_first_child_element(b, a);
         let root = ti_xml_handle_to_element(b);

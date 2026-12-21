@@ -38,14 +38,14 @@ pub(crate) unsafe extern "C" fn detect_and_set_open_gl_feature_restrictions() {
                     .bytes(b"Verified support for S3TC DXT5 compressed textures")
                     .newline();
             }
-            *ffi::global_g_s3tc_dxt5_support().cast::<bool>() = true;
+            crate::globals::S3TC_DXT5_SUPPORT.set(true);
         } else {
             {
                 crate::logging::Line::new(INFO, b"__", b"detect_settings.cpp", 40)
                     .bytes(b"Could not Verify support for S3TC DXT5 compressed textures, disabling compressed texture loads.")
                     .newline();
             }
-            *ffi::global_g_s3tc_dxt5_support().cast::<bool>() = false;
+            crate::globals::S3TC_DXT5_SUPPORT.set(false);
         }
     }
 }
@@ -74,7 +74,7 @@ pub(crate) unsafe extern "C" fn detect_and_set_settings() {
             .cast::<i32>()
                 <= 16i32
         } {
-            *ffi::global_g_no_reflection_capture().cast::<bool>() = true;
+            crate::globals::NO_REFLECTION_CAPTURE.set(true);
             ffi::string_variant_assign(
                 ffi::config_get_ref(ffi::global_config(), c_text(c"no_reflection_capture")),
                 true,

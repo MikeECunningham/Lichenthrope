@@ -81,13 +81,8 @@ pub(super) unsafe fn in_view(graph: Ptr, viewer: Ptr, target: Ptr) -> bool {
     }
 }
 
-pub(super) unsafe fn now() -> f32 {
-    unsafe {
-        ffi::global_game_timer()
-            .add(TIMER_GAME_TIME)
-            .cast::<f32>()
-            .read()
-    }
+pub(super) fn now() -> f32 {
+    crate::internal::timer::GAME.time.get()
 }
 
 // Values are read only during the simulation phase, never from the I/O thread.

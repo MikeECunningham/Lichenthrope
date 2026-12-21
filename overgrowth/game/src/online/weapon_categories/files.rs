@@ -14,7 +14,7 @@ use crate::{
 use lichenthrope_storage::OsStrExt;
 use std::{
     collections::BTreeMap,
-    ffi::{CStr, CString, OsStr},
+    ffi::{CStr, OsStr},
     path::{Path, PathBuf},
 };
 
@@ -23,12 +23,7 @@ const MOD_INSTANCE_PATH: usize = 264;
 const DATA_PATHS: i32 = 1;
 const ANY_PATH: i32 = 31;
 
-fn find(path: &[u8], mask: i32) -> Option<PathBuf> {
-    let name = CString::new(path).ok()?;
-    let file = filesystem::locate(&name, mask, false);
-    file.valid()
-        .then(|| PathBuf::from(OsStr::from_bytes(file.resolved())))
-}
+use filesystem::resolve_file as find;
 
 struct Assets;
 impl Source for Assets {

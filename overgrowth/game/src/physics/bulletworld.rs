@@ -33,7 +33,7 @@ unsafe fn slide(pos: Ptr, radius: f32, scale: Option<&Vec3>, info: Ptr) -> view:
     }
 }
 
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, view, zero_bytes};
+use crate::{NULL, Ptr, Storage, array_element, c_text, view, zero_bytes};
 
 const VEC3_ENTRIES: usize = 0;
 const BT_MANIFOLD_POINT_M_NORMAL_WORLD_ON_B: usize = 64;
@@ -168,7 +168,10 @@ pub(crate) unsafe fn ray_contact_point(
 }
 
 // CustomMaterialCombinerCallback
-#[unsafe(export_name = "lich_physics_bulletworld_rust_custom_material_combiner_callback")]
+#[cfg_attr(
+    lich_reference,
+    unsafe(export_name = "lich_physics_bulletworld_rust_custom_material_combiner_callback")
+)]
 pub(crate) unsafe extern "C" fn custom_material_combiner_callback(
     cp: Ptr,
     col_obj0_wrap: Ptr,
@@ -213,21 +216,7 @@ pub(crate) unsafe extern "C" fn custom_material_combiner_callback(
 pub(crate) unsafe extern "C" fn bullet_world_init(this: Ptr, mut parallel: bool) {
     unsafe {
         ffi::bullet_world_dispose(this);
-        // (runs on the workers when parallel: it only reads the two objects and writes the contact)
-        static ONCE_INSTALLED: OnceValue<1> = OnceValue::new(None);
-        let installed = ONCE_INSTALLED.get(|dst| {
-            {
-                let tmp = std::pin::pin!(Storage::<1>::new(None));
-                *dst.cast::<bool>() = bullet_world_init_callback(tmp.create(|dst| {
-                    {
-                        zero_bytes(dst, 1);
-                    };
-                }))
-            };
-        });
-        {
-            *installed.cast::<bool>();
-        };
+        body::install_contact_callback(custom_material_combiner_callback);
         *this.add(BULLET_WORLD_COLLISION_CONFIGURATION).cast::<Ptr>() =
             ffi::new_bt_default_collision_configuration();
         // Overgrowth Online (perf B3): the level's world on all cores. The collision tests
@@ -310,16 +299,6 @@ pub(crate) unsafe extern "C" fn bullet_world_init(this: Ptr, mut parallel: bool)
         );
     }
 }
-pub(crate) unsafe extern "C" fn bullet_world_init_callback(_environment: Ptr) -> bool {
-    unsafe {
-        {
-            *ffi::global_g_contact_added_callback().cast::<Ptr>() =
-                crate::physics::bulletworld::custom_material_combiner_callback as *const () as Ptr;
-            true
-        }
-    }
-}
-
 // BulletWorld::SetGravity
 pub(crate) unsafe extern "C" fn bullet_world_set_gravity(this: Ptr, gravity: Ptr) {
     unsafe {
@@ -808,14 +787,13 @@ pub(crate) unsafe extern "C" fn bullet_world_get_swept_shape_collisions(
         } else {
             loop {
                 {
-                    static mut once: bool = true;
-                    if once {
+                    static WARNED: crate::switch::Switch = crate::switch::Switch::new(false);
+                    if !WARNED.get() && !WARNED.replace(true) {
                         {
                             crate::logging::Line::new(WARNING, b"__", b"contacts.cpp", 521)
                                 .bytes(b"Tried to do an invalid sweep collision check with a zero distance between start and end")
                                 .newline();
                         }
-                        once = false;
                     }
                 }
                 if !false {
@@ -906,13 +884,10 @@ pub(crate) unsafe extern "C" fn draw_bullet_object(object: Ptr) {
         let debug_draw: Ptr = ffi::debug_draw_instance();
         let shaders: Ptr = ffi::shaders_instance();
         {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color_tint"));
-                }),
+                c"color_tint",
                 tmp_2.create(|dst| {
                     ({
                         let v = view::Components::<3>::load(object.add(BULLET_OBJECT_COLOR)).0;
@@ -937,7 +912,7 @@ pub(crate) unsafe extern "C" fn draw_bullet_object(object: Ptr) {
                     tmp_4.create(|dst| {
                         ffi::init_mat4(dst, new_transform);
                     }),
-                    ffi::timer_get_interp_weight(ffi::global_game_timer()),
+                    crate::internal::timer::GAME.error.get(),
                 );
             })
         };
@@ -1089,23 +1064,17 @@ pub(crate) unsafe extern "C" fn draw_bullet_object(object: Ptr) {
             );
         }
         {
-            let tmp_27 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_27.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"model_mat"));
-                }),
+                c"model_mat",
                 ffi::mat4_as_const_float(interp),
             );
         }
         {
-            let tmp_28 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_29 = std::pin::pin!(Storage::<64>::new(None));
             ffi::shaders_set_uniform_mat3(
                 shaders,
-                tmp_28.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"model_rotation_mat"));
-                }),
+                c"model_rotation_mat",
                 ffi::mat4_as_const_float(tmp_29.create(|dst| {
                     ffi::mat4_get_rotation_part(dst, interp);
                 })),
@@ -1144,28 +1113,22 @@ pub(crate) unsafe extern "C" fn bullet_world_draw(this: Ptr, light_cube: Ptr) {
         }
         ffi::textures_bind_texture(textures, light_cube, 2i32);
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_3 = std::pin::pin!(Storage::<12>::new(None));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                }),
+                c"cam_pos",
                 tmp_3.create(|dst| {
                     ffi::camera_get_pos(cam).store(dst);
                 }),
             );
         }
         {
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
             let tmp_7 = std::pin::pin!(Storage::<64>::new(None));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_4.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"projection_view_mat"));
-                }),
+                c"projection_view_mat",
                 ffi::mat4_as_const_float(tmp_7.create(|dst| {
                     ffi::mat4_star_2(
                         dst,
@@ -1208,8 +1171,8 @@ pub(crate) unsafe extern "C" fn bullet_world_draw(this: Ptr, light_cube: Ptr) {
                 i = i.wrapping_add(1i32);
             }
         }
-        if *ffi::global_g_simple_shadows().cast::<bool>()
-            || !(*ffi::global_g_level_shadows().cast::<bool>())
+        if crate::globals::SIMPLE_SHADOWS.get()
+            || !(crate::globals::LEVEL_SHADOWS.get())
         {
             {
                 let tmp_9 = std::pin::pin!(Storage::<64>::new(None));
@@ -1225,16 +1188,7 @@ pub(crate) unsafe extern "C" fn bullet_world_draw(this: Ptr, light_cube: Ptr) {
                 );
             }
         }
-        {
-            let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4_array(
-                shaders,
-                tmp_10.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"shadow_matrix"));
-                }),
-                shadow_matrix,
-            );
-        }
+        ffi::shaders_set_uniform_mat4_array(shaders, c"shadow_matrix", shadow_matrix);
         let iter_storage = std::pin::pin!(Storage::<8>::new(None));
         let iter = iter_storage.create(|dst| {
             ffi::init_list_iterator(dst);
@@ -2315,14 +2269,13 @@ pub(crate) unsafe extern "C" fn bullet_world_check_ray_collision(
         } else {
             loop {
                 {
-                    static mut once: bool = true;
-                    if once {
+                    static WARNED: crate::switch::Switch = crate::switch::Switch::new(false);
+                    if !WARNED.get() && !WARNED.replace(true) {
                         {
                             crate::logging::Line::new(WARNING, b"__", b"contacts.cpp", 1001)
                                 .bytes(b"Tried to do a ray-cast with a zero-length ray, skipping test and returning null")
                                 .newline();
                         }
-                        once = false;
                     }
                 }
                 if !false {

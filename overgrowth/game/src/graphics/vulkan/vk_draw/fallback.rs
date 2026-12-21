@@ -35,8 +35,7 @@ thread_local! {
 }
 
 fn name(target: u32) -> u32 {
-    let mut id = 0u32;
-    unsafe { gpu::vkgl_create_textures(target, 1, (&raw mut id).cast()) };
+    let id = gpu::vkgl_create_texture(target);
     id
 }
 
@@ -70,8 +69,7 @@ fn black(target: u32, layers: i32) -> u32 {
     id
 }
 fn sampler(compare: bool) -> u32 {
-    let mut id = 0u32;
-    unsafe { gpu::vkgl_create_samplers(1, (&raw mut id).cast()) };
+    let id = gpu::vkgl_create_sampler();
     for key in [gl::TEXTURE_MIN_FILTER, gl::TEXTURE_MAG_FILTER] {
         gpu::vkgl_sampler_parameteri(id, key, gl::NEAREST as i32);
     }
@@ -85,9 +83,8 @@ fn sampler(compare: bool) -> u32 {
     id
 }
 fn buffer(data: &[u8]) -> u32 {
-    let mut id = 0u32;
+    let id = gpu::vkgl_create_buffer();
     unsafe {
-        gpu::vkgl_create_buffers(1, (&raw mut id).cast());
         gpu::vkgl_named_buffer_storage(id, data.len() as i64, data.as_ptr().cast_mut(), 0);
     }
     id

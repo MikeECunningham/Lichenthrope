@@ -17,13 +17,11 @@ impl Pass {
     unsafe fn issue(&self, list: &DrawList, details: bool, color: bool) {
         unsafe {
             let _static = color.then(|| crate::graphics::frame_timers::gpu_zone(c"Static meshes"));
-            ffi::global_last_ofr_is_valid().cast::<bool>().write(false);
+            let mut materials = crate::objects::envobject::instances::Pass::default();
             for batch in list.batches() {
-                let owner = *batch.last().unwrap();
                 ffi::env_object_draw_instances(
-                    owner,
-                    batch.as_ptr().cast_mut().cast(),
-                    batch.len() as i32,
+                    &mut materials,
+                    batch,
                     self.matrix,
                     self.previous,
                     self.shadows,
@@ -53,7 +51,7 @@ impl Pass {
 
     unsafe fn collision(&self, graphics: Ptr, list: &DrawList) {
         unsafe {
-            ffi::global_last_ofr_is_valid().cast::<bool>().write(false);
+            let mut materials = crate::objects::envobject::instances::Pass::default();
             for batch in list.batches() {
                 let owner = *batch.last().unwrap();
                 let file = ffi::asset_ref_get(owner.add(ENV_OBJECT_OFR));
@@ -63,14 +61,14 @@ impl Pass {
                         let hull = ffi::plant_component_get_hull_cache(plant);
                         if !hull.is_null() {
                             draw_hulls(hull, batch);
+                            materials.invalidate();
                         }
                     }
                 } else {
                     ffi::graphics_set_wireframe(graphics, true);
                     ffi::env_object_draw_instances(
-                        owner,
-                        batch.as_ptr().cast_mut().cast(),
-                        batch.len() as i32,
+                        &mut materials,
+                        batch,
                         self.matrix,
                         self.previous,
                         self.shadows,
@@ -144,7 +142,7 @@ pub(in crate::main::scenegraph) unsafe fn color(
             gather::visible(scene, &planes)
         };
         pass.issue(&list, true, true);
-        if ffi::global_g_draw_collision().cast::<bool>().read() {
+        if crate::globals::DRAW_COLLISION.get() {
             pass.collision(graphics, &list);
         }
         list.recycle();

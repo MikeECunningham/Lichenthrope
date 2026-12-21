@@ -26,6 +26,10 @@
 #[rustfmt::skip]
 #[path = "bindings/flares.rs"]
 mod ffi;
+const SLOW_VISIBLE_INERTIA: f32 = 0.8;
+const FLICKER_SPEED: f32 = 1.0;
+const FLARE_GROW: f32 = 0.1;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const FLARES_FLARES: usize = 8;
@@ -351,7 +355,7 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                     tmp_4.create(|dst| {
                         copy_bytes(flare.add(FLARE_POSITION), dst, 12);
                     }),
-                    ffi::timer_get_interp_weight(ffi::global_game_timer()),
+                    crate::internal::timer::GAME.error.get(),
                 );
             })
         };
@@ -417,16 +421,7 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                 );
             })
         };
-        {
-            let tmp_13 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4(
-                shaders,
-                tmp_13.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"modelview_mat"));
-                }),
-                model_view2,
-            );
-        }
+        ffi::shaders_set_uniform_mat4(shaders, c"modelview_mat", model_view2);
         let mut color_alpha: f32 = 0.0f32;
         let mut total_opac: f32 = *flare.add(FLARE_TEX_OPAC).cast::<f32>()
             + *flare.add(FLARE_TEX_OPAC).wrapping_add(4).cast::<f32>();
@@ -453,13 +448,10 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
             };
             color_alpha = (base_alpha * *flare.add(FLARE_BRIGHTNESS).cast::<f32>()) * total_opac;
             {
-                let tmp_18 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_19 = std::pin::pin!(Storage::<16>::new(None));
                 ffi::shaders_set_uniform_vec4(
                     shaders,
-                    tmp_18.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"color"));
-                    }),
+                    c"color",
                     tmp_19.create(|dst| {
                         ({
                             let v = view::Components::<3>::load(flare.add(FLARE_COLOR)).0;
@@ -532,23 +524,14 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                         * *flare.add(FLARE_BRIGHTNESS).cast::<f32>())
                         * opac_mult;
                     {
-                        let tmp_22 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         let tmp_23 = std::pin::pin!(Storage::<16>::new(None));
                         ffi::shaders_set_uniform_vec4(
                             shaders,
-                            tmp_22.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"color"));
-                            }),
+                            c"color",
                             tmp_23.create(|dst| {
                                 ({
                                     let v = view::Components::<3>::load(flare.add(FLARE_COLOR)).0;
-                                    view::Components::<4>([
-                                        v[0],
-                                        v[1],
-                                        v[2],
-                                        (color_alpha_2 * mult),
-                                    ])
+                                    view::Components::<4>([v[0], v[1], v[2], (color_alpha_2 * mult)])
                                 })
                                 .store(dst);
                             }),
@@ -570,12 +553,12 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                                         tmp_24.put(
                                             1.0f32
                                                 + (*this.add(FLARES_ANIMATION).cast::<f32>()
-                                                    * *ffi::global_flare_grow().cast::<f32>()),
+                                                    * FLARE_GROW),
                                         ),
                                         tmp_25.put(
                                             1.0f32
                                                 + (*this.add(FLARES_ANIMATION).cast::<f32>()
-                                                    * *ffi::global_flare_grow().cast::<f32>()),
+                                                    * FLARE_GROW),
                                         ),
                                         tmp_26.put(1.0f32),
                                     );
@@ -608,40 +591,21 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                             }),
                         );
                     }
-                    {
-                        let tmp_33 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_mat4(
-                            shaders,
-                            tmp_33.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"modelview_mat"));
-                            }),
-                            scaled_model_view,
-                        );
-                    }
+                    ffi::shaders_set_uniform_mat4(shaders, c"modelview_mat", scaled_model_view);
                     ffi::draw_quad();
                     color_alpha_2 = ((*this.add(FLARES_ANIMATION).cast::<f32>()
                         * *flare.add(FLARE_VISIBLE).cast::<f32>())
                         * *flare.add(FLARE_BRIGHTNESS).cast::<f32>())
                         * opac_mult;
                     {
-                        let tmp_34 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         let tmp_35 = std::pin::pin!(Storage::<16>::new(None));
                         ffi::shaders_set_uniform_vec4(
                             shaders,
-                            tmp_34.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"color"));
-                            }),
+                            c"color",
                             tmp_35.create(|dst| {
                                 ({
                                     let v = view::Components::<3>::load(flare.add(FLARE_COLOR)).0;
-                                    view::Components::<4>([
-                                        v[0],
-                                        v[1],
-                                        v[2],
-                                        (color_alpha_2 * mult),
-                                    ])
+                                    view::Components::<4>([v[0], v[1], v[2], (color_alpha_2 * mult)])
                                 })
                                 .store(dst);
                             }),
@@ -663,14 +627,14 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                                         ffi::init_tvec3(
                                             dst,
                                             tmp_36.put(
-                                                (1.0f32 - *ffi::global_flare_grow().cast::<f32>())
+                                                (1.0f32 - FLARE_GROW)
                                                     + (*this.add(FLARES_ANIMATION).cast::<f32>()
-                                                        * *ffi::global_flare_grow().cast::<f32>()),
+                                                        * FLARE_GROW),
                                             ),
                                             tmp_37.put(
-                                                (1.0f32 - *ffi::global_flare_grow().cast::<f32>())
+                                                (1.0f32 - FLARE_GROW)
                                                     + (*this.add(FLARES_ANIMATION).cast::<f32>()
-                                                        * *ffi::global_flare_grow().cast::<f32>()),
+                                                        * FLARE_GROW),
                                             ),
                                             tmp_38.put(1.0f32),
                                         );
@@ -704,17 +668,7 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                             }),
                         );
                     }
-                    {
-                        let tmp_46 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_mat4(
-                            shaders,
-                            tmp_46.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"modelview_mat"));
-                            }),
-                            scaled_model_view,
-                        );
-                    }
+                    ffi::shaders_set_uniform_mat4(shaders, c"modelview_mat", scaled_model_view);
                     ffi::draw_quad();
                 }
                 i = i.wrapping_add(1i32);
@@ -739,13 +693,10 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                 * 0.1_f32)
                 * *flare.add(FLARE_TEX_OPAC).cast::<f32>();
             {
-                let tmp_48 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_49 = std::pin::pin!(Storage::<16>::new(None));
                 ffi::shaders_set_uniform_vec4(
                     shaders,
-                    tmp_48.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"color"));
-                    }),
+                    c"color",
                     tmp_49.create(|dst| {
                         ({
                             let v = view::Components::<3>::load(flare.add(FLARE_COLOR)).0;
@@ -825,25 +776,13 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                     }),
                 );
             }
-            {
-                let tmp_59 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_mat4(
-                    shaders,
-                    tmp_59.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"modelview_mat"));
-                    }),
-                    inner_model_view,
-                );
-            }
+            ffi::shaders_set_uniform_mat4(shaders, c"modelview_mat", inner_model_view);
             ffi::draw_quad();
             {
-                let tmp_60 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_61 = std::pin::pin!(Storage::<16>::new(None));
                 ffi::shaders_set_uniform_vec4(
                     shaders,
-                    tmp_60.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"color"));
-                    }),
+                    c"color",
                     tmp_61.create(|dst| {
                         ({
                             let v = view::Components::<3>::load(flare.add(FLARE_COLOR)).0;
@@ -921,16 +860,7 @@ pub(crate) unsafe extern "C" fn flares_draw_flare(this: Ptr, which: i32) {
                     }),
                 );
             }
-            {
-                let tmp_72 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_mat4(
-                    shaders,
-                    tmp_72.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"modelview_mat"));
-                    }),
-                    inner_model_view,
-                );
-            }
+            ffi::shaders_set_uniform_mat4(shaders, c"modelview_mat", inner_model_view);
             ffi::draw_quad();
         }
     }
@@ -953,7 +883,7 @@ pub(crate) unsafe extern "C" fn flares_occlusion_query(this: Ptr, which: i32) {
             );
         }
         let query: Ptr = view::elements::<8>(flare.add(FLARE_QUERY)).get(active_cam_id as u64);
-        if *ffi::global_g_perform_occlusion_query().cast::<bool>() {
+        if crate::globals::PERFORM_OCCLUSION_QUERY.get() {
             // (Overgrowth Online stage 5.0: the queries through Graphics)
             if !(*query.add(OCC_QUERY_CREATED).cast::<bool>()) {
                 *query.add(OCC_QUERY_ID).cast::<u32>() =
@@ -1167,29 +1097,14 @@ pub(crate) unsafe extern "C" fn flares_occlusion_query(this: Ptr, which: i32) {
                                 }),
                             );
                         }
+                        ffi::shaders_set_uniform_mat4(shaders, c"modelview_mat", modelview);
                         {
-                            let tmp_22 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_mat4(
-                                shaders,
-                                tmp_22.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"modelview_mat"));
-                                }),
-                                modelview,
-                            );
-                        }
-                        {
-                            let tmp_23 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             let tmp_24 = std::pin::pin!(Storage::<16>::new(None));
                             ffi::shaders_set_uniform_vec4(
                                 shaders,
-                                tmp_23.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"color"));
-                                }),
+                                c"color",
                                 tmp_24.create(|dst| {
-                                    (view::Components::<4>([1.0f32, 0.0f32, 0.0f32, 0.01_f32]))
-                                        .store(dst);
+                                    (view::Components::<4>([1.0f32, 0.0f32, 0.0f32, 0.01_f32])).store(dst);
                                 }),
                             );
                         }
@@ -1216,7 +1131,7 @@ pub(crate) unsafe extern "C" fn flares_draw(this: Ptr, flare_type: u32) {
         // Lens flares belong to a player's view, not the environment captured by
         // light probes/reflections. The dedicated preview camera also has a
         // negative ID, which cannot index the per-player occlusion query array.
-        if *ffi::global_g_debug_runtime_disable_flares_draw().cast::<bool>()
+        if crate::graphics::passes::Pass::FlaresDraw.disabled()
             || (ffi::active_cameras_get_id() == -2i32)
         {
             return;
@@ -1275,16 +1190,7 @@ pub(crate) unsafe extern "C" fn flares_draw(this: Ptr, flare_type: u32) {
                 }),
             );
         }
-        {
-            let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4(
-                shaders,
-                tmp_9.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"proj_mat"));
-                }),
-                proj,
-            );
-        }
+        ffi::shaders_set_uniform_mat4(shaders, c"proj_mat", proj);
         // Make sure quad-drawing VBOs are filled
         static ONCE_DATA: OnceValue<64> = OnceValue::new(None);
         let data = ONCE_DATA.get(|dst| {
@@ -1335,55 +1241,16 @@ pub(crate) unsafe extern "C" fn flares_draw(this: Ptr, flare_type: u32) {
                 index,
             );
         }
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float_at(c"vert_attrib", 0, 2, 8);
+            layout.float(c"tex_attrib", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(
-                layout,
-                c_text(c"vert_attrib"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                (2i32 as u64).wrapping_mul(4u64) as u32,
-            );
-            ffi::vertex_layout_add_2(layout, c_text(c"tex_attrib"), 0i32 as u32, 2i32);
-        }
         {
-            let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-            let buffers = buffers_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<u32>() = ffi::vbo_container_id(this.add(FLARES_VERT_VBO));
-                    *dst.add(4).cast::<u32>() = ffi::vbo_container_id(this.add(FLARES_VERT_VBO));
-                };
-            });
-            let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-            let offsets = offsets_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 16);
-                    *dst.add(0).cast::<i64>() = 0i32 as i64;
-                    *dst.add(8).cast::<i64>() = 0i32 as i64;
-                };
-            });
-            let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-            let strides = strides_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                    *dst.add(4).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 *shaders.add(SHADERS_BOUND_PROGRAM).cast::<i32>(),
-                3i32 as u32,
-                buffers,
-                offsets,
-                strides,
+                &[VertexSource::model(this.add(FLARES_VERT_VBO)).interleaved(16)],
                 ffi::vbo_container_id(this.add(FLARES_INDEX_VBO)),
             );
         }
@@ -1422,9 +1289,6 @@ pub(crate) unsafe extern "C" fn flares_draw(this: Ptr, flare_type: u32) {
             }
         }
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
-        ffi::graphics_bind_element_vbo(graphics, 0i32);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
     }
 }
 
@@ -1434,7 +1298,7 @@ pub(crate) unsafe extern "C" fn flares_update(this: Ptr, timestep: f32) {
         {
             let place = this.add(FLARES_ANIMATION);
             *place.cast::<f32>() =
-                *place.cast::<f32>() + (timestep * *ffi::global_flicker_speed().cast::<f32>());
+                *place.cast::<f32>() + (timestep * FLICKER_SPEED);
         };
         if *this.add(FLARES_ANIMATION).cast::<f32>() > 1.0f32 {
             {
@@ -1463,7 +1327,7 @@ pub(crate) unsafe extern "C" fn flares_update(this: Ptr, timestep: f32) {
                         *flare.add(FLARE_SLOW_VISIBLE).cast::<f32>() = ffi::mix_2(
                             *flare.add(FLARE_VISIBLE).cast::<f32>(),
                             *flare.add(FLARE_SLOW_VISIBLE).cast::<f32>(),
-                            *ffi::global_slow_visible_inertia().cast::<f32>(),
+                            SLOW_VISIBLE_INERTIA,
                         );
                         if (*flare.add(FLARE_VISIBLE).cast::<f32>() == 0.0f32)
                             && (*flare.add(FLARE_SLOW_VISIBLE).cast::<f32>() < 0.01_f32)

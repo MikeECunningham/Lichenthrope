@@ -104,16 +104,28 @@ fn terrain(level: &[u8], names: &mut BTreeSet<PathBuf>) -> io::Result<()> {
 pub(super) fn level(roots: &[PathBuf], name: &str, xml: &[u8]) -> io::Result<[u8; 32]> {
     let mut names = BTreeSet::new();
     terrain(xml, &mut names)?;
-    let relative = name
-        .strip_prefix("Data/Levels/")
-        .ok_or_else(|| io::Error::other("Invalid level name"))?;
+    // Directory walks can introduce native separators immediately after
+    // Data/Levels. Compare path components here. Tape headers still require
+    // portable names, and entry() canonicalizes the bytes used for hashing.
+    let map = Path::new(name);
+    let relative = map
+        .strip_prefix("Data/Levels")
+        .map_err(|_| io::Error::other("Invalid level name"))?;
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+        || name.contains(':')
+    {
+        return Err(io::Error::other("Invalid level name"));
+    }
     let nav = Path::new("Data/LevelNavmeshes").join(relative);
     for suffix in ["nav", "nav.xml", "nav.zip"] {
         names.insert(nav.with_extension(suffix));
     }
     names.insert(PathBuf::from(format!("{name}.col_norm.zip")));
     let mut hash = blake3::Hasher::new_derive_key("Lichenthrope map data revision 2");
-    entry(&mut hash, Path::new(name), blake3::hash(xml).as_bytes());
+    entry(&mut hash, map, blake3::hash(xml).as_bytes());
     for key in names {
         for root in roots {
             let path = root.join(&key);
@@ -157,6 +169,18 @@ mod tests {
     }
 
     #[test]
+    fn local_level_lookup_stays_under_the_mount() {
+        for name in [
+            "Data/Levels",
+            "Data/LevelsOther/level.xml",
+            "Data/Levels/../outside.xml",
+            "Data/Levels/C:/outside.xml",
+        ] {
+            assert!(level(&[], name, b"").is_err(), "{name}");
+        }
+    }
+
+    #[test]
     fn compare_visible_models_and_map_inputs_only() {
         let temp = std::env::temp_dir().join(format!("lich-geometry-{}", std::process::id()));
         let roots = [temp.join("mod"), temp.join("game")];
@@ -166,6 +190,7 @@ mod tests {
             <ModelOverride>Data/Levels/alt.obj</ModelOverride>
             <ColorMap>Data/Textures/paint.tga</ColorMap></Terrain>"#;
         let map = "Data/Levels/story/test.01.xml";
+        let native = Path::new("Data/Levels").join("story").join("test.01.xml");
         let fingerprint = || level(&roots, map, xml).unwrap();
         let mut expected = fingerprint();
         for key in [
@@ -188,6 +213,10 @@ mod tests {
             expected = fingerprint();
         }
         write(&roots[0], "Data/Textures/paint.tga", b"color");
+        assert_eq!(
+            level(&roots, native.to_str().unwrap(), xml).unwrap(),
+            expected
+        );
         write(&roots[1], "Data/LevelNavmeshes/elsewhere.nav", b"other");
         assert_eq!(fingerprint(), expected);
         let mut before = content(&roots).unwrap();

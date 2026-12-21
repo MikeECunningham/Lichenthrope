@@ -129,11 +129,11 @@ impl Sampler {
     }
 }
 
-pub(crate) unsafe fn vkgl_create_samplers(count: i32, out: Ptr) {
-    unsafe { create(&SAMPLERS, count, out, Sampler::default) }
+pub(crate) fn vkgl_create_sampler() -> u32 {
+    create(&SAMPLERS, Sampler::default())
 }
-pub(crate) unsafe fn vkgl_delete_samplers(count: i32, names: Ptr) {
-    unsafe { delete(&SAMPLERS, count, names) }
+pub(crate) fn vkgl_delete_sampler(id: u32) {
+    delete(&SAMPLERS, id);
 }
 pub(crate) fn vkgl_sampler_parameteri(id: u32, key: u32, value: i32) {
     vkgl_sampler_parameterf(id, key, value as f32);

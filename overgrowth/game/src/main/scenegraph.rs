@@ -26,6 +26,7 @@
 #[path = "bindings/scenegraph.rs"]
 mod ffi;
 pub(crate) mod lighting;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const SCENE_GRAPH_PRIMARY_LIGHT: usize = 0;
@@ -71,6 +72,16 @@ const SCENE_GRAPH_HOTSPOTS_MODIFIED: usize = 13576;
 const SCENE_GRAPH_DESTRUCTION_SANITY_INSERT_POSITION: usize = 13584;
 const SCENE_GRAPH_DESTRUCTION_MEMORY_INSERT_POSITION: usize = 15640;
 const SCENE_GRAPH_SANITY_LIST: usize = 32544;
+use crate::editors::object_sanity_state::Warnings;
+
+// Field in the scene ABI. Initialization, updates and editor snapshots
+// are serialized on the scene owner thread. No borrow crosses a callback.
+unsafe fn warnings(scene: Ptr) -> *mut Warnings {
+    unsafe { scene.add(SCENE_GRAPH_SANITY_LIST).cast() }
+}
+pub(crate) unsafe fn warning_snapshot(scene: Ptr) -> Warnings {
+    unsafe { warnings(scene).read() }
+}
 const SCENE_GRAPH_PARTIAL_OBJECT_LOOP_COUNTER: usize = 33312;
 const SCENE_GRAPH_DYNAMIC_DECALS: usize = 33320;
 const SCENE_GRAPH_BULLET_WORLD: usize = 33400;
@@ -191,7 +202,6 @@ const DECAL_TEXTURE_COLOR_TEXTURE_REF: usize = 32;
 const TEXTURE_ATLAS_REF_UV_START: usize = 16;
 const DECAL_TEXTURE_NORMAL_TEXTURE_REF: usize = 72;
 const DYNAMIC_LIGHT_COLLECTION_DYNAMIC_LIGHTS: usize = 0;
-const UNIFORM_RING_BUFFER_GL_ID: usize = 4;
 const DECAL_TEXTURES_COLORATLAS: usize = 16;
 const TEXTURE_ATLAS_ATLAS_TEXTURE: usize = 84;
 const DECAL_TEXTURES_NORMALATLAS: usize = 24;
@@ -331,7 +341,7 @@ pub(crate) unsafe fn initialize_scene_graph_scene_graph(this: Ptr) {
         *this
             .add(SCENE_GRAPH_DESTRUCTION_MEMORY_INSERT_POSITION)
             .cast::<u64>() = 0i32 as u64;
-        ffi::init_array_object_sanity_state(this.add(SCENE_GRAPH_SANITY_LIST));
+        warnings(this).write(Warnings::NEW);
         *this
             .add(SCENE_GRAPH_PARTIAL_OBJECT_LOOP_COUNTER)
             .cast::<u32>() = 0i32 as u32;
@@ -840,6 +850,19 @@ pub(crate) unsafe extern "C" fn get_id_to_object_map_value(
     }
 }
 
+/// Resolve at delivery time. An earlier callback may have removed the actor
+/// or reused this ID for a different kind of scene object.
+///
+/// # Safety
+/// The caller owns the live scene. Do not hold the result across callbacks.
+pub(crate) unsafe fn actor_by_id(scene: Ptr, id: i32) -> Option<Ptr> {
+    unsafe {
+        let object = get_id_to_object_map_value(scene.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), id);
+        (!object.is_null() && ffi::object_get_type(object) as u32 == MOVEMENT_OBJECT)
+            .then_some(object)
+    }
+}
+
 // SceneGraph::AssignID
 pub(crate) unsafe extern "C" fn scene_graph_assign_id(this: Ptr, obj: Ptr) {
     unsafe {
@@ -1261,434 +1284,123 @@ pub(crate) unsafe extern "C" fn draw_quad(shader_id: i32, vert_vbo: Ptr, index_v
     unsafe {
         let graphics: Ptr = ffi::graphics_instance();
         // Overgrowth Online (GL 4.6 stage 2.4): the screen quad's 2D corners
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_attrib", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 2i32);
-        }
-        let buffers_storage = std::pin::pin!(Storage::<4>::new(None));
-        let buffers = buffers_storage.create(|dst| {
-            {
-                zero_bytes(dst, 4);
-                *dst.add(0).cast::<u32>() = ffi::vbo_container_id(vert_vbo);
-            };
-        });
-        let offsets_storage = std::pin::pin!(Storage::<8>::new(None));
-        let offsets = offsets_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<i64>() = 0i32 as i64;
-            };
-        });
-        let strides_storage = std::pin::pin!(Storage::<4>::new(None));
-        let strides = strides_storage.create(|dst| {
-            {
-                zero_bytes(dst, 4);
-                *dst.add(0).cast::<i32>() = (2i32 as u64).wrapping_mul(4u64) as i32;
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        vertex_layout::begin(
             graphics,
             layout,
             shader_id,
-            if ffi::vbo_container_valid(vert_vbo) {
-                1u32
-            } else {
-                0u32
-            },
-            buffers,
-            offsets,
-            strides,
+            &[VertexSource::model(vert_vbo).interleaved(8)],
             ffi::vbo_container_id(index_vbo),
         );
         ffi::graphics_draw_elements(graphics, 4i32 as u32, 6i32 as u32, 5125i32 as u32, NULL);
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
 // UpdateShaderSuffix
-pub(crate) unsafe extern "C" fn update_shader_suffix(scenegraph: Ptr, object_draw_type: u32) {
+pub(crate) unsafe fn update_shader_suffix(scenegraph: Ptr, object_draw_type: u32) {
+    use crate::{globals as flags, internal::config::lookup};
+    let mut key = crate::graphics::suffix::Defines::new();
     unsafe {
-        let k_shader_str_size: i32 = 1024i32;
-        let buf_storage = std::pin::pin!(Storage::<2048>::new(None));
-        let buf = buf_storage.zeroed();
-        let shader_str_storage = std::pin::pin!(Storage::<16>::new(None));
-        let shader_str = shader_str_storage.create(|dst| {
-            {
-                zero_bytes(dst, 16);
-                *dst.add(0).cast::<Ptr>() = buf;
-                *dst.add(8).cast::<Ptr>() = buf.wrapping_add(1024);
-            };
-        });
-        ffi::format_string(*shader_str.cast::<Ptr>(), k_shader_str_size, c_text(c""));
-        if (object_draw_type as i32) == (K_FULL_DRAW as i32) {
-            if *ffi::global_g_simple_shadows().cast::<bool>()
-                || !(*ffi::global_g_level_shadows().cast::<bool>())
-            {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #SIMPLE_SHADOW"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if (*scenegraph
-                .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION)
-                .add(LIGHT_PROBE_COLLECTION_PROBE_LIGHTING_ENABLED)
-                .cast::<bool>()
-                && ffi::texture_ref_valid(
-                    scenegraph
-                        .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION)
-                        .add(LIGHT_PROBE_COLLECTION_LIGHT_PROBE_TEXTURE_BUFFER),
-                ))
-                && !(view::elements::<164>(
-                    scenegraph
-                        .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION)
-                        .add(LIGHT_PROBE_COLLECTION_LIGHT_PROBES),
-                )
-                .is_empty())
-            {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #CAN_USE_LIGHT_PROBES"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if *ffi::global_g_albedo_only().cast::<bool>() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #ALBEDO_ONLY"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
+        let graphics = ffi::graphics_instance();
+        let config = graphics.add(GRAPHICS_CONFIG);
+        let probes = scenegraph.add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION);
+        let reconstruction = ffi::temporal_ray_reconstruction();
+        if object_draw_type == K_FULL_DRAW {
+            key.flag(
+                flags::SIMPLE_SHADOWS.get() || !flags::LEVEL_SHADOWS.get(),
+                b"#SIMPLE_SHADOW",
+            );
+            key.flag(
+                *probes
+                    .add(LIGHT_PROBE_COLLECTION_PROBE_LIGHTING_ENABLED)
+                    .cast::<bool>()
+                    && ffi::texture_ref_valid(
+                        probes.add(LIGHT_PROBE_COLLECTION_LIGHT_PROBE_TEXTURE_BUFFER),
+                    )
+                    && !view::elements::<164>(probes.add(LIGHT_PROBE_COLLECTION_LIGHT_PROBES))
+                        .is_empty(),
+                b"#CAN_USE_LIGHT_PROBES",
+            );
+            key.flag(flags::ALBEDO_ONLY.get(), b"#ALBEDO_ONLY");
             if ffi::raytrace_mask_ready() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #RT_LIGHTING"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-                if crate::internal::config::lookup::integer("rt_debug") > 0i32 {
-                    {
-                        ffi::format_string_2(
-                            *shader_str.wrapping_add(8).cast::<Ptr>(),
-                            k_shader_str_size,
-                            if crate::internal::config::lookup::integer("rt_debug") == 2i32 {
-                                c_text(c"%s #RT_AMBIENT_DEBUG")
-                            } else {
-                                c_text(c"%s #RT_LIGHTING_DEBUG")
-                            },
-                            *shader_str.cast::<Ptr>(),
-                        );
-                    }
-                    ffi::std_swap(shader_str, shader_str.wrapping_add(8));
+                key.add(b"#RT_LIGHTING");
+                match lookup::integer("rt_debug") {
+                    2 => key.add(b"#RT_AMBIENT_DEBUG"),
+                    1.. => key.add(b"#RT_LIGHTING_DEBUG"),
+                    _ => {}
                 }
-                if ffi::raytrace_reflections_ready() {
-                    ffi::format_string_2(
-                        *shader_str.wrapping_add(8).cast::<Ptr>(),
-                        k_shader_str_size,
-                        c_text(c"%s #RT_REFLECTIONS"),
-                        *shader_str.cast::<Ptr>(),
-                    );
-                    ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-                }
-                if ffi::raytrace_gi_ready() {
-                    ffi::format_string_2(
-                        *shader_str.wrapping_add(8).cast::<Ptr>(),
-                        k_shader_str_size,
-                        c_text(c"%s #RT_GI"),
-                        *shader_str.cast::<Ptr>(),
-                    );
-                    ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-                }
+                key.flag(ffi::raytrace_reflections_ready(), b"#RT_REFLECTIONS");
+                key.flag(ffi::raytrace_gi_ready(), b"#RT_GI");
             }
-            if ffi::temporal_ray_reconstruction() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #RR_GUIDES"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if *ffi::global_g_simple_water().cast::<bool>() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #SIMPLE_WATER"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if *ffi::global_g_disable_fog().cast::<bool>() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #DISABLE_FOG"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if *ffi::global_g_no_reflection_capture().cast::<bool>() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #NO_REFLECTION_CAPTURE"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if *ffi::global_g_no_detailmaps().cast::<bool>() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #NO_DETAILMAPS"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if *ffi::global_g_no_decals().cast::<bool>() {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #NO_DECALS"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if crate::internal::config::lookup::boolean("ssao") {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #SSAO_TEST"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-            if crate::internal::config::lookup::boolean("volume_shadows") {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #VOLUME_SHADOWS"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-        }
-        if ((((object_draw_type as i32) == (K_FULL_DRAW as i32))
-            || ((object_draw_type as i32) == (K_DRAW_DEPTH_ONLY as i32)))
-            || ((object_draw_type as i32) == (K_DRAW_DEPTH_NO_AA as i32)))
-            || (K_DRAW_ALL_SHADOW_CASCADES != 0u32)
-        {
-            static mut ubo_batch_size_multiplier: i32 = 1i32;
-            static ONCE_MAX_UBO_SIZE: OnceValue<4> = OnceValue::new(None);
-            let max_ubo_size = ONCE_MAX_UBO_SIZE.get(|dst| {
-                *dst.cast::<i32>() = 1i32.wrapping_neg();
-            });
-            if *max_ubo_size.cast::<i32>() == 1i32.wrapping_neg() {
-                *max_ubo_size.cast::<i32>() =
-                    ffi::graphics_max_uniform_block_size(ffi::graphics_instance());
-                if *max_ubo_size.cast::<i32>() >= 131072i32 {
-                    ubo_batch_size_multiplier = 8i32;
-                } else {
-                    if *max_ubo_size.cast::<i32>() >= 65536i32 {
-                        ubo_batch_size_multiplier = 4i32;
-                    } else {
-                        if *max_ubo_size.cast::<i32>() >= 32768i32 {
-                            ubo_batch_size_multiplier = 2i32;
-                        }
-                    }
-                }
-            }
-            if !(*ffi::global_g_ubo_batch_multiplier_force_1x().cast::<bool>())
-                && (ubo_batch_size_multiplier >= 8i32)
-            {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #UBO_BATCH_SIZE_8X"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            } else {
-                if !(*ffi::global_g_ubo_batch_multiplier_force_1x().cast::<bool>())
-                    && (ubo_batch_size_multiplier >= 4i32)
-                {
-                    ffi::format_string_2(
-                        *shader_str.wrapping_add(8).cast::<Ptr>(),
-                        k_shader_str_size,
-                        c_text(c"%s #UBO_BATCH_SIZE_4X"),
-                        *shader_str.cast::<Ptr>(),
-                    );
-                    ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-                } else {
-                    if !(*ffi::global_g_ubo_batch_multiplier_force_1x().cast::<bool>())
-                        && (ubo_batch_size_multiplier >= 2i32)
-                    {
-                        ffi::format_string_2(
-                            *shader_str.wrapping_add(8).cast::<Ptr>(),
-                            k_shader_str_size,
-                            c_text(c"%s #UBO_BATCH_SIZE_2X"),
-                            *shader_str.cast::<Ptr>(),
-                        );
-                        ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-                    }
-                }
-            }
-            if *ffi::global_g_attrib_envobj_instancing_support().cast::<bool>()
-                && *ffi::global_g_attrib_envobj_instancing_enabled().cast::<bool>()
-            {
-                ffi::format_string_2(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s #ATTRIB_ENVOBJ_INSTANCING"),
-                    *shader_str.cast::<Ptr>(),
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-        }
-        if (*ffi::graphics_instance()
-            .add(GRAPHICS_USE_SAMPLE_ALPHA_TO_COVERAGE)
-            .cast::<bool>()
-            && ((object_draw_type as i32) != (K_DRAW_DEPTH_NO_AA as i32)))
-            && ((object_draw_type as i32) != (K_DRAW_ALL_SHADOW_CASCADES as i32))
-        {
-            ffi::format_string_2(
-                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                k_shader_str_size,
-                c_text(c"%s #ALPHA_TO_COVERAGE"),
-                *shader_str.cast::<Ptr>(),
+            key.flag(reconstruction, b"#RR_GUIDES");
+            key.flag(flags::SIMPLE_WATER.get(), b"#SIMPLE_WATER");
+            key.flag(flags::DISABLE_FOG.get(), b"#DISABLE_FOG");
+            key.flag(
+                flags::NO_REFLECTION_CAPTURE.get(),
+                b"#NO_REFLECTION_CAPTURE",
             );
-            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
+            key.flag(flags::NO_DETAILMAPS.get(), b"#NO_DETAILMAPS");
+            key.flag(flags::NO_DECALS.get(), b"#NO_DECALS");
+            key.flag(lookup::boolean("ssao"), b"#SSAO_TEST");
+            key.flag(lookup::boolean("volume_shadows"), b"#VOLUME_SHADOWS");
         }
-        if (object_draw_type as i32) != (K_FULL_DRAW as i32) {
-            ffi::format_string_2(
-                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                k_shader_str_size,
-                c_text(c"%s #DEPTH_ONLY #NO_INSTANCE_ID"),
-                *shader_str.cast::<Ptr>(),
-            );
-            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
+        // Both depth and color passes use the same instance buffer layout.
+        if !flags::UBO_BATCH_MULTIPLIER_FORCE_1X.get() {
+            key.batch(crate::graphics::config::uniform_batch(
+                ffi::graphics_max_uniform_block_size(graphics),
+            ));
         }
-        if (object_draw_type as i32) == (K_DRAW_ALL_SHADOW_CASCADES as i32) {
-            ffi::format_string_2(
-                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                k_shader_str_size,
-                c_text(c"%s #SHADOW_CASCADE"),
-                *shader_str.cast::<Ptr>(),
-            );
-            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-        }
-        if *scenegraph
-            .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION)
-            .add(LIGHT_PROBE_COLLECTION_LIGHT_VOLUME_ENABLED)
-            .cast::<bool>()
-            && ffi::texture_ref_valid(
-                scenegraph
-                    .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION)
-                    .add(LIGHT_PROBE_COLLECTION_AMBIENT_3D_TEX),
-            )
-        {
-            ffi::format_string_2(
-                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                k_shader_str_size,
-                c_text(c"%s #CAN_USE_3D_TEX"),
-                *shader_str.cast::<Ptr>(),
-            );
-            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-        }
-        // (Overgrowth Online RT: with Ray Reconstruction's guides the opaque part writes every
-        // attachment, its velocity none for what doesn't move)
-        if !(*ffi::graphics_instance()
-            .add(GRAPHICS_CONFIG)
-            .add(GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT)
-            .cast::<f32>()
-            > 0.01_f32)
-            && !ffi::temporal_ray_reconstruction()
-        {
-            ffi::format_string_2(
-                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                k_shader_str_size,
-                c_text(c"%s #NO_VELOCITY_BUF"),
-                *shader_str.cast::<Ptr>(),
-            );
-            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-        }
-        if {
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::script_params_has_param(
-                ffi::level_script_params(*scenegraph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()),
-                tmp_5.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"Custom Shader"));
-                }),
-            ) && crate::internal::config::lookup::boolean("custom_level_shaders")
-        } {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let custom_shader: Ptr = ffi::script_params_get_string_val(
-                ffi::level_script_params(*scenegraph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()),
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"Custom Shader"));
-                }),
-            );
-            if !view::characters(custom_shader).is_empty() {
-                ffi::format_string_3(
-                    *shader_str.wrapping_add(8).cast::<Ptr>(),
-                    k_shader_str_size,
-                    c_text(c"%s %s"),
-                    *shader_str.cast::<Ptr>(),
-                    view::characters(custom_shader).first,
-                );
-                ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-            }
-        }
-        if ffi::graphics_config_simple_fog(ffi::graphics_instance().add(GRAPHICS_CONFIG)) {
-            ffi::format_string_3(
-                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                k_shader_str_size,
-                c_text(c"%s %s"),
-                *shader_str.cast::<Ptr>(),
-                c_text(c"#SIMPLE_FOG"),
-            );
-            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-        }
-        {
-            let length: i32 = ffi::strlen(*shader_str.cast::<Ptr>()) as i32;
-            let mut i: i32 = 0i32;
-            while (i < length)
-                && ((*(*shader_str.cast::<Ptr>()).cast::<i8>() as i32) == (32i8 as i32))
-            {
-                {}
-                {
-                    {
-                        i = i.wrapping_add(1i32);
-                        i
-                    };
-                    {
-                        let place = shader_str;
-                        let previous = *place.cast::<Ptr>();
-                        *place.cast::<Ptr>() =
-                            (*place.cast::<Ptr>()).wrapping_offset(1i32 as isize);
-                        previous
-                    }
-                };
-            }
-        }
-        ffi::format_string_2(
-            ffi::global_global_shader_suffix_storage(),
-            1024i32,
-            c_text(c"%s"),
-            *shader_str.cast::<Ptr>(),
+        key.flag(
+            flags::ATTRIB_ENVOBJ_INSTANCING_SUPPORT.get()
+                && flags::ATTRIB_ENVOBJ_INSTANCING_ENABLED.get(),
+            b"#ATTRIB_ENVOBJ_INSTANCING",
         );
+        key.flag(
+            *graphics
+                .add(GRAPHICS_USE_SAMPLE_ALPHA_TO_COVERAGE)
+                .cast::<bool>()
+                && !matches!(
+                    object_draw_type,
+                    K_DRAW_DEPTH_NO_AA | K_DRAW_ALL_SHADOW_CASCADES
+                ),
+            b"#ALPHA_TO_COVERAGE",
+        );
+        key.flag(
+            object_draw_type != K_FULL_DRAW,
+            b"#DEPTH_ONLY #NO_INSTANCE_ID",
+        );
+        key.flag(
+            object_draw_type == K_DRAW_ALL_SHADOW_CASCADES,
+            b"#SHADOW_CASCADE",
+        );
+        key.flag(
+            *probes
+                .add(LIGHT_PROBE_COLLECTION_LIGHT_VOLUME_ENABLED)
+                .cast::<bool>()
+                && ffi::texture_ref_valid(probes.add(LIGHT_PROBE_COLLECTION_AMBIENT_3D_TEX)),
+            b"#CAN_USE_3D_TEX",
+        );
+        let blur = *config.add(GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT).cast::<f32>();
+        key.flag(!(blur > 0.01) && !reconstruction, b"#NO_VELOCITY_BUF");
+        let level = *scenegraph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>();
+        if !level.is_null() && lookup::boolean("custom_level_shaders") {
+            let params = ffi::level_script_params(level);
+            let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let name = name.create(|dst| ffi::init_basic_string_2(dst, c_text(c"Custom Shader")));
+            if ffi::script_params_has_param(params, name) {
+                let custom = ffi::script_params_get_string_val(params, name);
+                let bytes = crate::text::bytes(custom);
+                if !bytes.is_empty() {
+                    key.add(bytes);
+                }
+            }
+        }
+        key.flag(ffi::graphics_config_simple_fog(config), b"#SIMPLE_FOG");
     }
+    key.publish();
 }
 
 // SceneGraph::Draw
@@ -1696,7 +1408,7 @@ pub(crate) unsafe extern "C" fn update_shader_suffix(scenegraph: Ptr, object_dra
 // Draw all objects
 pub(crate) unsafe extern "C" fn scene_graph_draw(this: Ptr, scene_draw_type: u32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_scene_graph_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::SceneGraphDraw.disabled() {
             return;
         }
         let graphics: Ptr = ffi::graphics_instance();
@@ -1858,7 +1570,7 @@ pub(crate) unsafe extern "C" fn scene_graph_draw(this: Ptr, scene_draw_type: u32
                             != u64::MAX;
                 }
             }
-            *ffi::global_g_character_decals_enabled().cast::<bool>() = character_decals_enabled;
+            crate::globals::CHARACTER_DECALS_ENABLED.set(character_decals_enabled);
         }
         {
             let _p777 = crate::graphics::frame_timers::zone(c"Draw objects");
@@ -1994,7 +1706,7 @@ pub(crate) unsafe extern "C" fn scene_graph_draw(this: Ptr, scene_draw_type: u32
                 }
             }
             if draw_transparent {
-                if !(*ffi::global_g_simple_water().cast::<bool>()) {
+                if !(crate::globals::SIMPLE_WATER.get()) {
                     let _p835 = crate::graphics::frame_timers::zone(c"Update depth/color textures");
                     if *graphics
                         .add(GRAPHICS_MULTISAMPLE_FRAMEBUFFER_EXISTS)
@@ -2048,25 +1760,21 @@ pub(crate) unsafe extern "C" fn scene_graph_draw(this: Ptr, scene_draw_type: u32
                         };
                         ffi::shaders_set_program(shaders, shader_id);
                         {
-                            let tmp_22 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_22.create(|dst| {
-                                    ffi::init_basic_string_2(dst, c_text(c"screen_width"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS),
+                                c"screen_width",
+                                (graphics.add(GRAPHICS_RENDER_DIMS))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_23 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_23.create(|dst| {
-                                    ffi::init_basic_string_2(dst, c_text(c"screen_height"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4),
+                                c"screen_height",
+                                (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
                         ffi::textures_bind_texture(
@@ -2128,11 +1836,10 @@ pub(crate) unsafe extern "C" fn scene_graph_draw(this: Ptr, scene_draw_type: u32
                                                 )
                                             });
                                         // Avoid calling EnvObject::Draw repeatedly, so matrices etc can be shared instead of reacquired for every draw call
-                                        // TODO: last_ofr_is_valid is set to false in EnvObject::Draw - is it important?
+                                        // Transparent draws can be interleaved with other materials.
                                         ffi::env_object_draw_instances(
-                                            obj_2,
-                                            visible_static_meshe,
-                                            1i32,
+                                            &mut crate::objects::envobject::instances::Pass::default(),
+                                            &[obj_2],
                                             proj_view_mat,
                                             prev_proj_view_mat,
                                             shadow_matrix,
@@ -2338,6 +2045,7 @@ pub(crate) unsafe extern "C" fn scene_graph_unselect_all(this: Ptr) {
 }
 
 pub(crate) mod removals;
+pub(crate) mod scavenge;
 pub(crate) mod tick;
 
 mod membership;
@@ -2480,30 +2188,7 @@ pub(crate) unsafe extern "C" fn scene_graph_unlink_object(this: Ptr, o: Ptr) {
                 }
             }
         }
-        {
-            let range1: Ptr = this.add(SCENE_GRAPH_SANITY_LIST);
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((64i64 as isize) * 12);
-            while begin1 != end1 {
-                {
-                    let i: Ptr = begin1;
-                    {
-                        if ffi::object_sanity_state_get_id(i) == id {
-                            {
-                                let tmp_6 = std::pin::pin!(Storage::<12>::new(None));
-                                ffi::object_sanity_state_assign(
-                                    i,
-                                    tmp_6.create(|dst| {
-                                        ffi::init_object_sanity_state(dst);
-                                    }),
-                                );
-                            }
-                        }
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 12);
-            }
-        }
+        (*warnings(this)).remove(id);
     }
 }
 
@@ -3534,7 +3219,7 @@ pub(crate) unsafe extern "C" fn scene_graph_draw_depth_map(
     scene_draw_type: u32,
 ) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_scene_graph_draw_depth_map().cast::<bool>() {
+        if crate::graphics::passes::Pass::SceneGraphDrawDepthMap.disabled() {
             return;
         }
         let mut object_draw_type: u32 = K_UNKNOWN;
@@ -3627,7 +3312,7 @@ pub(crate) unsafe extern "C" fn scene_graph_draw_depth_map(
                 }
             }
         }
-        if !*ffi::global_k_use_shadow_cache().cast::<bool>() {
+        if !crate::globals::K_USE_SHADOW_CACHE.get() {
             meshes::depth(
                 this,
                 cull_planes,
@@ -3761,6 +3446,7 @@ pub(crate) unsafe extern "C" fn scene_graph_unlink_update_object(this: Ptr, obj:
 
 // SceneGraph::Dispose
 pub(crate) unsafe extern "C" fn scene_graph_dispose(this: Ptr) {
+    lighting::clear();
     roster::clear(this);
     unsafe {
         {
@@ -4151,7 +3837,7 @@ pub(crate) unsafe extern "C" fn scene_graph_bind_decals(_this: Ptr, the_shader: 
         let textures: Ptr = ffi::textures_instance();
         let shaders: Ptr = ffi::shaders_instance();
         let cluster_block_index: i32 =
-            ffi::shaders_get_ubo_bind_index(shaders, the_shader, c_text(c"ClusterInfo"));
+            ffi::shaders_get_ubo_bind_index(shaders, the_shader, c"ClusterInfo");
         if cluster_block_index == (4294967295u32 as i32) {
             // no decals in this shader, skip the whole thing
             return;
@@ -4180,11 +3866,10 @@ pub(crate) unsafe extern "C" fn scene_graph_bind_decals(_this: Ptr, the_shader: 
         if ffi::texture_ref_valid(decal_color_texture_ref) {
             ffi::textures_bind_texture_2(textures, decal_color_texture_ref, 10i32);
             {
-                let tmp = std::pin::pin!(Storage::<4>::new(None));
-                ffi::shaders_set_uniform_int_2(
+                ffi::shaders_set_uniform_int(
                     shaders,
                     ffi::shaders_get_tex_uniform(shaders, 10i32),
-                    tmp.put(10i32),
+                    10i32,
                 );
             }
         }
@@ -4199,11 +3884,10 @@ pub(crate) unsafe extern "C" fn scene_graph_bind_decals(_this: Ptr, the_shader: 
             if ffi::texture_ref_valid(decal_normal_texture_ref) {
                 ffi::textures_bind_texture_2(textures, decal_normal_texture_ref, 9i32);
                 {
-                    let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_int_2(
+                    ffi::shaders_set_uniform_int(
                         shaders,
                         ffi::shaders_get_tex_uniform(shaders, 9i32),
-                        tmp_3.put(9i32),
+                        9i32,
                     );
                 }
             }
@@ -4222,13 +3906,10 @@ pub(crate) unsafe extern "C" fn scene_graph_bind_lights(this: Ptr, the_shader: i
             let lighting = lighting_storage.put(ffi::raytrace_lighting_size());
             let scene: Ptr = ffi::graphics_instance().add(GRAPHICS_SCENE_DIMS);
             {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::shaders_set_uniform_vec2(
                     shaders,
-                    tmp.create(|dst| {
-                        ffi::init_basic_string_2(dst, c_text(c"rt_lighting_scale"));
-                    }),
+                    c"rt_lighting_scale",
                     tmp_2.create(|dst| {
                         (view::Components::<2>([
                             ((*ffi::ivec2_at(lighting, 0i32).cast::<i32>() as f32)
@@ -4242,78 +3923,27 @@ pub(crate) unsafe extern "C" fn scene_graph_bind_lights(this: Ptr, the_shader: i
             }
         }
         let cluster_block_index: i32 =
-            ffi::shaders_get_ubo_bind_index(shaders, the_shader, c_text(c"ClusterInfo"));
+            ffi::shaders_get_ubo_bind_index(shaders, the_shader, c"ClusterInfo");
         if cluster_block_index == (4294967295u32 as i32) {
             // no decals in this shader, skip the whole thing
             return;
         }
-        // Set up cluster parameters UBO
+        lighting::bind(
+            this,
+            ffi::shaders_return_shader_block_size(shaders, cluster_block_index, the_shader),
+        );
         {
-            let block_size: i32 =
-                ffi::shaders_return_shader_block_size(shaders, cluster_block_index, the_shader);
-            if !(block_size < 16384i32) {
-                {
-                    crate::logging::Line::new(FATAL, b"__", b"scene.cpp", 2717)
-                        .bytes(b"Failed assert: \x22block_size(value: ")
-                        .number((block_size) as i32)
-                        .bytes(b")")
-                        .bytes(b" < ")
-                        .bytes(b"16384")
-                        .bytes(b"(value:")
-                        .number((16384i32) as i32)
-                        .bytes(b")\x22")
-                        .newline();
-                }
-            }
-            if !((block_size as u64) == 128u64) {
-                {
-                    crate::logging::Line::new(FATAL, b"__", b"scene.cpp", 2718)
-                        .bytes(b"Failed assert: \x22block_size(value: ")
-                        .number((block_size) as i32)
-                        .bytes(b")")
-                        .bytes(b" == ")
-                        .bytes(b"sizeof(ShaderClusterInfo)")
-                        .bytes(b"(value:")
-                        .number((128u64) as u64)
-                        .bytes(b")\x22")
-                        .newline();
-                }
-            }
-            if *ffi::global_uniform_ring_buffer()
-                .add(UNIFORM_RING_BUFFER_GL_ID)
-                .cast::<i32>()
-                != 1i32.wrapping_neg()
-            {
-                if !(ffi::uniform_ring_buffer_filled_this_frame(ffi::global_uniform_ring_buffer()))
-                {
-                    // frame ring keeps a write for its own frame only
-                    ffi::uniform_ring_buffer_fill(
-                        ffi::global_uniform_ring_buffer(),
-                        128u64 as i32,
-                        ffi::global_last_cluster_info(),
-                    );
-                }
-                ffi::graphics_bind_uniform_ring(
-                    ffi::graphics_instance(),
-                    1i32,
-                    ffi::global_uniform_ring_buffer(),
-                );
-            }
-        }
-        {
-            let tmp_7 = std::pin::pin!(Storage::<4>::new(None));
-            ffi::shaders_set_uniform_int_2(
+            ffi::shaders_set_uniform_int(
                 shaders,
                 ffi::shaders_get_tex_uniform(shaders, 15i32),
-                tmp_7.put(15i32),
+                15i32,
             );
         }
         {
-            let tmp_8 = std::pin::pin!(Storage::<4>::new(None));
-            ffi::shaders_set_uniform_int_2(
+            ffi::shaders_set_uniform_int(
                 shaders,
                 ffi::shaders_get_tex_uniform(shaders, 13i32),
-                tmp_8.put(13i32),
+                13i32,
             );
         }
         ffi::textures_bind_texture_2(textures, this.add(SCENE_GRAPH_DECAL_DATA_TEXTURE), 15i32);
@@ -4965,6 +4595,7 @@ pub(crate) unsafe extern "C" fn scene_graph_preload_for_draw_type(
             }
         }
         ffi::update_shader_suffix(this, draw_type);
+        let shader_options = crate::graphics::suffix::current();
         {
             let range1: Ptr = preload_shaders;
             let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -4990,7 +4621,7 @@ pub(crate) unsafe extern "C" fn scene_graph_preload_for_draw_type(
                                 k_shader_str_size,
                                 c_text(c"%s %s"),
                                 view::characters(preload_shader.add(PAIR_FIRST_2)).first,
-                                *ffi::global_global_shader_suffix().cast::<Ptr>(),
+                                shader_options.ptr(),
                             );
                             let mut optional: u32 = K_NONE;
                             if (*preload_shader.add(PAIR_SECOND_4).cast::<i32>()
@@ -5043,10 +4674,7 @@ pub(crate) unsafe extern "C" fn scene_graph_preload_for_draw_type(
                                         c_text(c"%s %s"),
                                         view::characters(preload_shader.add(PAIR_FIRST_2)).first,
                                         view::characters(tmp_2.create(|dst| {
-                                            ffi::temporal_motion_suffix(
-                                                dst,
-                                                *ffi::global_global_shader_suffix().cast::<Ptr>(),
-                                            );
+                                            ffi::temporal_motion_suffix(dst, shader_options.ptr());
                                         }))
                                         .first,
                                     );

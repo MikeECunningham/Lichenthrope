@@ -34,7 +34,6 @@ pub(super) use crate::text::equal as std_equal;
 pub(super) use crate::text::equal_c as std_equal_2;
 pub(super) use crate::math::values::add2 as vec2_add;
 pub(super) use crate::globals::global_i_mref_count_tracker;
-pub(super) use crate::globals::global_undefinedsize;
 pub(super) use crate::gui::imui::im_element::{
     im_element_clense,
     im_element_destroyed_im_element,

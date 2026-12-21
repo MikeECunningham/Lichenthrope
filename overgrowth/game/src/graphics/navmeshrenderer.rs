@@ -26,7 +26,8 @@
 #[rustfmt::skip]
 #[path = "bindings/navmeshrenderer.rs"]
 mod ffi;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, view, zero_bytes};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, Ptr, Storage, array_element, c_text, view};
 
 const NAV_MESH_RENDERER_UPDATED_NAV_MESH: usize = 0;
 const NAV_MESH_RENDERER_NAV_MESH: usize = 8;
@@ -190,15 +191,12 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_collision(this: Ptr) {
                 };
                 ffi::shaders_set_program(shaders, shader_id);
                 {
-                    let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_3 = std::pin::pin!(Storage::<64>::new(None));
                     let tmp_4 = std::pin::pin!(Storage::<64>::new(None));
                     let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
                     ffi::shaders_set_uniform_mat4(
                         shaders,
-                        tmp_2.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"mvp"));
-                        }),
+                        c"mvp",
                         ffi::mat4_as_const_float(tmp_5.create(|dst| {
                             ffi::mat4_star(
                                 dst,
@@ -213,36 +211,21 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_collision(this: Ptr) {
                     );
                 }
                 {
-                    let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_6.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"camera_forward"));
-                        }),
+                        c"camera_forward",
                         ffi::camera_get_facing(cam),
                     );
                 }
                 // Overgrowth Online (GL 4.6 stage 2.4): positions only
-                static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-                let layout = ONCE_LAYOUT.get(|dst| {
-                    ffi::init_vertex_layout(dst);
+                let layout = crate::graphics::vertex_layout::cached!(layout, {
+                    layout.float(c"vert_attrib", 0, 3);
                 });
-                if ffi::vertex_layout_count(layout) == 0i32 {
-                    ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-                }
-                let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-                let vbos = vbos_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<Ptr>() =
-                            this.add(NAV_MESH_RENDERER_COLLISION_MESH_VERTICES);
-                    };
-                });
-                ffi::graphics_begin_vertex_layout(
+                vertex_layout::begin(
                     graphics,
                     layout,
                     shader_id,
-                    vbos,
+                    &[VertexSource::model(this.add(NAV_MESH_RENDERER_COLLISION_MESH_VERTICES))],
                     ffi::vbo_container_id(this.add(NAV_MESH_RENDERER_COLLISION_MESH_FACES)),
                 );
                 ffi::graphics_draw_elements(
@@ -255,7 +238,6 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_collision(this: Ptr) {
                     NULL,
                 );
                 ffi::graphics_end_vertex_layout(graphics);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics);
             } else {
                 {
                     crate::logging::Line::new(ERROR, b"__", b"navmeshrenderer.cpp", 121)
@@ -737,15 +719,12 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                 };
                 ffi::shaders_set_program(shaders, shader_id);
                 {
-                    let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
                     let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
                     let tmp_7 = std::pin::pin!(Storage::<64>::new(None));
                     ffi::shaders_set_uniform_mat4(
                         shaders,
-                        tmp_4.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"mvp"));
-                        }),
+                        c"mvp",
                         ffi::mat4_as_const_float(tmp_7.create(|dst| {
                             ffi::mat4_star(
                                 dst,
@@ -760,70 +739,53 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                     );
                 }
                 {
-                    let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_9 = std::pin::pin!(Storage::<12>::new(None));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_8.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"close_stipple_color"));
-                        }),
+                        c"close_stipple_color",
                         tmp_9.create(|dst| {
                             (view::Components::<3>([0.1_f32, 0.8_f32, 1.0f32])).store(dst);
                         }),
                     );
                 }
                 {
-                    let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_11 = std::pin::pin!(Storage::<12>::new(None));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_10.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"far_stipple_color"));
-                        }),
+                        c"far_stipple_color",
                         tmp_11.create(|dst| {
                             (view::Components::<3>([0.25f32, 0.29_f32, 0.3_f32])).store(dst);
                         }),
                     );
                 }
                 {
-                    let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_12.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"camera_forward"));
-                        }),
+                        c"camera_forward",
                         ffi::camera_get_facing(cam),
                     );
                 }
                 {
-                    let tmp_13 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_14 = std::pin::pin!(Storage::<12>::new(None));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_13.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"camera_position"));
-                        }),
+                        c"camera_position",
                         tmp_14.create(|dst| {
                             ffi::camera_get_pos(cam).store(dst);
                         }),
                     );
                 }
                 // Overgrowth Online (GL 4.6 stage 2.4): positions only
-                static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-                let layout = ONCE_LAYOUT.get(|dst| {
-                    ffi::init_vertex_layout(dst);
+                let layout = crate::graphics::vertex_layout::cached!(layout, {
+                    layout.float(c"vert_attrib", 0, 3);
                 });
-                if ffi::vertex_layout_count(layout) == 0i32 {
-                    ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-                }
-                let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-                let vbos = vbos_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<Ptr>() = this.add(NAV_MESH_RENDERER_NAVMESH_VERTICES);
-                    };
-                });
-                ffi::graphics_begin_vertex_layout(graphics, layout, shader_id, vbos, 0i32 as u32);
+                vertex_layout::begin(
+                    graphics,
+                    layout,
+                    shader_id,
+                    &[VertexSource::model(this.add(NAV_MESH_RENDERER_NAVMESH_VERTICES))],
+                    0,
+                );
                 ffi::graphics_draw_arrays(
                     graphics,
                     4i32 as u32,
@@ -832,7 +794,6 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                         .wrapping_div(4u64.wrapping_mul(3i32 as u64)) as u32,
                 );
                 ffi::graphics_end_vertex_layout(graphics);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics);
             } else {
                 {
                     crate::logging::Line::new(ERROR, b"__", b"navmeshrenderer.cpp", 254)
@@ -860,15 +821,12 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                 };
                 ffi::shaders_set_program(shaders_2, shader_id_2);
                 {
-                    let tmp_17 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_18 = std::pin::pin!(Storage::<64>::new(None));
                     let tmp_19 = std::pin::pin!(Storage::<64>::new(None));
                     let tmp_20 = std::pin::pin!(Storage::<64>::new(None));
                     ffi::shaders_set_uniform_mat4(
                         shaders_2,
-                        tmp_17.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"mvp"));
-                        }),
+                        c"mvp",
                         ffi::mat4_as_const_float(tmp_20.create(|dst| {
                             ffi::mat4_star(
                                 dst,
@@ -883,42 +841,26 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                     );
                 }
                 // Overgrowth Online (GL 4.6 stage 2.4): positions only, an edge buffer per draw
-                static ONCE_LAYOUT_2: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-                let layout_2 = ONCE_LAYOUT_2.get(|dst| {
-                    ffi::init_vertex_layout(dst);
+                let layout_2 = crate::graphics::vertex_layout::cached!(layout_2, {
+                    layout_2.float(c"vert_attrib", 0, 3);
                 });
-                if ffi::vertex_layout_count(layout_2) == 0i32 {
-                    ffi::vertex_layout_add(layout_2, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-                }
                 if ffi::vbo_container_valid(this.add(NAV_MESH_RENDERER_NAVMESH_EDGES)) {
                     {
-                        let tmp_21 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         let tmp_22 = std::pin::pin!(Storage::<16>::new(None));
                         ffi::shaders_set_uniform_vec4(
                             shaders_2,
-                            tmp_21.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"color_uniform"));
-                            }),
+                            c"color_uniform",
                             tmp_22.create(|dst| {
-                                (view::Components::<4>([0.1_f32, 0.1_f32, 0.1_f32, 1.0f32]))
-                                    .store(dst);
+                                (view::Components::<4>([0.1_f32, 0.1_f32, 0.1_f32, 1.0f32])).store(dst);
                             }),
                         );
                     }
-                    let vbos_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let vbos_2 = vbos_2_storage.create(|dst| {
-                        {
-                            zero_bytes(dst, 8);
-                            *dst.add(0).cast::<Ptr>() = this.add(NAV_MESH_RENDERER_NAVMESH_EDGES);
-                        };
-                    });
-                    ffi::graphics_begin_vertex_layout(
+                    vertex_layout::begin(
                         graphics_2,
                         layout_2,
                         shader_id_2,
-                        vbos_2,
-                        0i32 as u32,
+                        &[VertexSource::model(this.add(NAV_MESH_RENDERER_NAVMESH_EDGES))],
+                        0,
                     );
                     ffi::graphics_draw_arrays(
                         graphics_2,
@@ -932,14 +874,10 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                 if ffi::vbo_container_valid(this.add(NAV_MESH_RENDERER_NAVMESH_THICK_EDGES)) {
                     ffi::graphics_set_line_width(graphics_2, 3i32);
                     {
-                        let tmp_23 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         let tmp_24 = std::pin::pin!(Storage::<16>::new(None));
                         ffi::shaders_set_uniform_vec4(
                             shaders_2,
-                            tmp_23.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"color_uniform"));
-                            }),
+                            c"color_uniform",
                             tmp_24.create(|dst| {
                                 (view::Components::<4>([
                                     (0.0f64 as f32),
@@ -951,20 +889,12 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                             }),
                         );
                     }
-                    let vbos_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let vbos_3 = vbos_3_storage.create(|dst| {
-                        {
-                            zero_bytes(dst, 8);
-                            *dst.add(0).cast::<Ptr>() =
-                                this.add(NAV_MESH_RENDERER_NAVMESH_THICK_EDGES);
-                        };
-                    });
-                    ffi::graphics_begin_vertex_layout(
+                    vertex_layout::begin(
                         graphics_2,
                         layout_2,
                         shader_id_2,
-                        vbos_3,
-                        0i32 as u32,
+                        &[VertexSource::model(this.add(NAV_MESH_RENDERER_NAVMESH_THICK_EDGES))],
+                        0,
                     );
                     ffi::graphics_draw_arrays(
                         graphics_2,
@@ -977,7 +907,6 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
                     );
                 }
                 ffi::graphics_end_vertex_layout(graphics_2);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics_2);
             }
         }
     }

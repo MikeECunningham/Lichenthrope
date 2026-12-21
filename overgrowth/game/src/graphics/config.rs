@@ -4,6 +4,27 @@
 //! struct while some of those fields may still be uninitialized.
 use crate::Ptr;
 
+/// Scene shader defines and both instance upload paths must agree on the
+/// packing limit. Graphics caches the device limit for its own lifetime.
+pub(crate) fn uniform_batch(bytes: i32) -> i32 {
+    match bytes {
+        131_072.. => 8,
+        65_536.. => 4,
+        32_768.. => 2,
+        _ => 1,
+    }
+}
+
+#[test]
+fn uniform_batch_rounds_down_to_supported_block_sizes() {
+    for (limit, multiplier) in [
+        (-1, 1), (32_767, 1), (32_768, 2), (65_535, 2),
+        (65_536, 4), (131_071, 4), (131_072, 8), (i32::MAX, 8),
+    ] {
+        assert_eq!(uniform_batch(limit), multiplier);
+    }
+}
+
 #[repr(C)]
 struct Settings {
     dynamic_character_cubemap: bool,

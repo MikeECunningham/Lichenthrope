@@ -1,6 +1,6 @@
 // Copyright 2022 Wolfire Games LLC
 // SPDX-License-Identifier: Apache-2.0
-//! First-fit block bookkeeping. The game allocator owns the backup vector and
+//! First-fit bookkeeping for differential tests. The fixture owns the backup vector and
 //! handles heap overflow. A nonzero block count denotes an occupied record.
 use super::{Bitmap, Block};
 use std::ffi::c_void;

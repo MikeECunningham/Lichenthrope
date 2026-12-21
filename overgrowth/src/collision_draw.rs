@@ -237,7 +237,7 @@ pub(in super::super) unsafe extern "C" fn draw(w: W) {
                     &l.0,
                     &h.0,
                     continuous,
-                    contacts::BREAKING,
+                    contacts::BREAKING.get(),
                     true,
                 );
                 method::<extern "C" fn(Raw, &Vector, &Vector, &Vector)>(d, 15)(

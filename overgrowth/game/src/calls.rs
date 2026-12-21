@@ -23,7 +23,6 @@ pub(crate) unsafe fn with_text<R>(value: &[u8], read: impl FnOnce(Ptr) -> R) -> 
 
 const ANY_PATH: u32 = 31;
 const MDL_CENTER: i8 = 1;
-const GL_FLOAT: u32 = 0x1406;
 const GL_ONE: i32 = 1;
 const GL_ONE_MINUS_SRC_ALPHA: i32 = 0x0303;
 
@@ -352,31 +351,10 @@ pub(crate) unsafe extern "C" fn shaders_return_program_with_optional(
     }
 }
 
-pub(crate) unsafe extern "C" fn shaders_set_uniform_int(shaders: Ptr, name: Ptr, data: Ptr) {
-    unsafe { crate::graphics::shaders::shaders_set_uniform_int(shaders, name, data, 0) }
-}
-
-pub(crate) unsafe extern "C" fn shaders_set_uniform_int_2(shaders: Ptr, name: i32, data: Ptr) {
-    unsafe { crate::graphics::shaders::shaders_set_uniform_int_2(shaders, name, data, 0) }
-}
-
 pub(crate) unsafe extern "C" fn textures_bind_texture(textures: Ptr, texture: Ptr) {
     unsafe { crate::graphics::textures::textures_bind_texture(textures, texture, 0) }
 }
 
 pub(crate) unsafe extern "C" fn textures_bind_texture_2(textures: Ptr, texture: Ptr) {
     unsafe { crate::graphics::textures::textures_bind_texture_2(textures, texture, 0) }
-}
-
-pub(crate) unsafe extern "C" fn vertex_layout_add(
-    layout: Ptr,
-    name: Ptr,
-    binding: u32,
-    components: i32,
-) {
-    unsafe {
-        crate::graphics::graphics::vertex_layout_add(
-            layout, name, binding, components, GL_FLOAT, 0, 0,
-        )
-    }
 }

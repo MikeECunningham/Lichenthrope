@@ -101,10 +101,9 @@ unsafe fn setup(this: Ptr) {
             .write(-1);
         text::empty(this.add(MOVEMENT_OBJECT_CURRENT_CONTROL_SCRIPT_PATH));
         text::empty(this.add(MOVEMENT_OBJECT_ACTOR_SCRIPT_PATH));
-        // The transition data lives in attack memory. Preserve the two empty
-        // containers required by the legacy script accessor.
-        owners::list(this.add(MOVEMENT_OBJECT_ATTACK_HISTORY));
-        owners::tree(this.add(MOVEMENT_OBJECT_ATTACK_HISTORY + 24));
+        this.add(MOVEMENT_OBJECT_ATTACK_HISTORY)
+            .cast::<AttackHistory>()
+            .write(AttackHistory::default());
         text::empty(this.add(MOVEMENT_OBJECT_TEAMS_SOURCE));
         super::initialize_movement_object_movement_object(this);
     }
@@ -112,6 +111,9 @@ unsafe fn setup(this: Ptr) {
 unsafe fn cleanup(this: Ptr) {
     unsafe {
         super::destroy_movement_object_movement_object(this);
+        this.add(MOVEMENT_OBJECT_ATTACK_HISTORY)
+            .cast::<AttackHistory>()
+            .drop_in_place();
         Strings::release(this.add(MOVEMENT_OBJECT_TEAMS));
         text::destroy(this.add(MOVEMENT_OBJECT_TEAMS_SOURCE));
         text::destroy(this.add(MOVEMENT_OBJECT_ACTOR_SCRIPT_PATH));

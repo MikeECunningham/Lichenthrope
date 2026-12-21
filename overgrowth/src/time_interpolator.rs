@@ -1,6 +1,6 @@
 // Copyright 2022 Wolfire Games LLC. SPDX-License-Identifier: Apache-2.0
-//! Source/Online/time_interpolator.cpp. The older wall-clock API is still
-//! embedded in environment objects. Character streams use snapshot.rs.
+//! Differential fixture for Source/Online/time_interpolator.cpp. Live
+//! environment objects have no wall-clock sample queues.
 
 /// Native Timestamps has a pointer followed by two signed 32-bit counts.
 /// Rust owns the contiguous allocation between construction and destruction.

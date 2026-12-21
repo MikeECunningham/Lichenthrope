@@ -45,10 +45,5 @@ pub(super) use crate::internal::printing::fatal_ss as fatal_error;
 pub(super) use crate::internal::printing::format_sss as format_string;
 pub(super) const mod_id_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<4>;
 
-crate::globals::local!(
-    global_suffix,
-    Ptr,
-    c"_image_sample_cache".as_ptr().cast_mut().cast()
-);
 
 pub(super) use crate::internal::modloading::init_empty_id as init_mod_id;

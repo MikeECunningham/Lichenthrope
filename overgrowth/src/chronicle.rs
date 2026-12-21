@@ -1,21 +1,7 @@
 //! Human command recording at the live engine's fixed-step boundary. Render
 //! pacing is never part of the stream. A mismatch reports the first tick
 //! where an independently advanced world produced different observations.
-/// Content scans and checkpoint compression share a bounded IO pool. These
-/// workers only receive owned bytes or immutable, sorted asset descriptions.
-fn data_pool() -> &'static bevy_tasks::IoTaskPool {
-    use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
-    IoTaskPool::get_or_init(|| {
-        TaskPoolBuilder::new()
-            .thread_name("Lichenthrope data".into())
-            .num_threads(
-                std::thread::available_parallelism()
-                    .map_or(1, |n| n.get())
-                    .min(4),
-            )
-            .build()
-    })
-}
+use lichenthrope_game::job::data_pool;
 
 pub(crate) mod checkpoint;
 mod diagnostics;

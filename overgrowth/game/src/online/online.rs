@@ -26,6 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/online.rs"]
 mod ffi;
+const STAND_HEIGHT: f32 = 0.75;
 #[path = "online_lifetime.rs"]
 pub(crate) mod lifetime;
 #[path = "screening.rs"]
@@ -198,7 +199,6 @@ const KEY_STATE_COUNT: usize = 0;
 const PAIR_SECOND_7: usize = 32;
 const ONLINE_SENT_ROLE: usize = 4272;
 const ONLINE_LAST_ROLE_MESSAGE_MS: usize = 4264;
-const TIMER_WALL_TIME: usize = 20;
 const ONLINE_SESSION_LAST_PING_TIME: usize = 996;
 const ONLINE_SESSION_PING_COUNTER: usize = 1000;
 const ONLINE_SESSION_LAST_PING_ID: usize = 1004;
@@ -473,7 +473,6 @@ const ONLINE_APPLYING_UNSTICK: usize = 5792;
 const ONLINE_SESSION_CHAT_MESSAGES_LOCK: usize = 384;
 const ONLINE_SESSION_CHAT_MESSAGES: usize = 424;
 const CHAT_MESSAGE_TIME: usize = 0;
-const TIMER_GAME_TIME: usize = 16;
 const CHAT_MESSAGE_MESSAGE: usize = 8;
 const ONLINE_CHAT_LOG: usize = 5560;
 const PEER_M_INFO: usize = 4;
@@ -3287,7 +3286,7 @@ pub(crate) unsafe extern "C" fn online_late_update(this: Ptr, scenegraph: Ptr) {
         if ffi::online_is_active(this) {
             // Ping twice a second: round trip and clock offset per peer (clock_sync.h)
             if (*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>() != NULL)
-                && (*ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+                && (crate::internal::timer::GAME.wall_time.get()
                     > (*((*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>())
                         .add(ONLINE_SESSION_LAST_PING_TIME))
                     .cast::<f32>()
@@ -3304,7 +3303,7 @@ pub(crate) unsafe extern "C" fn online_late_update(this: Ptr, scenegraph: Ptr) {
                 };
                 *((*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>())
                     .add(ONLINE_SESSION_LAST_PING_TIME))
-                .cast::<f32>() = *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>();
+                .cast::<f32>() = crate::internal::timer::GAME.wall_time.get();
                 ffi::online_send_8(
                     this,
                     *((*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>())
@@ -12115,7 +12114,7 @@ pub(crate) unsafe extern "C" fn online_add_local_chat_message(this: Ptr, chat_me
                     {
                         zero_bytes(dst, 40);
                         *dst.add(CHAT_MESSAGE_TIME).cast::<f32>() =
-                            *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
+                            crate::internal::timer::GAME.time.get();
                         ffi::init_basic_string(dst.add(CHAT_MESSAGE_MESSAGE), chat_message);
                     };
                 }),
@@ -12237,7 +12236,7 @@ pub(crate) unsafe extern "C" fn online_remove_old_chat_messages_callback(
     unsafe {
         let threshold = environment.add(0);
         {
-            (*ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>()
+            (crate::internal::timer::GAME.time.get()
                 - *i.add(CHAT_MESSAGE_TIME).cast::<f32>())
                 > *threshold.cast::<f32>()
         }
@@ -13825,7 +13824,7 @@ pub(crate) unsafe extern "C" fn spawn_footing(world: Ptr, floor: Ptr, competitiv
                         .add(view::Components::<3>::load(tmp.create(|dst| {
                             (view::Components::<3>([
                                 (0i32 as f32),
-                                *ffi::global_k_stand_height().cast::<f32>(),
+                                STAND_HEIGHT,
                                 (0i32 as f32),
                             ]))
                             .store(dst);
@@ -13862,7 +13861,7 @@ pub(crate) unsafe extern "C" fn spawn_footing(world: Ptr, floor: Ptr, competitiv
                     let items = tmp_5.create(|dst| {
                         {
                             zero_bytes(dst, 8);
-                            *dst.add(0).cast::<f32>() = *ffi::global_k_stand_height().cast::<f32>();
+                            *dst.add(0).cast::<f32>() = STAND_HEIGHT;
                             *dst.add(4).cast::<f32>() = 1.35_f32;
                         };
                     });
@@ -14057,7 +14056,7 @@ pub(crate) unsafe extern "C" fn online_find_safe_spot(
         let mut above: f32 = *base.wrapping_add(4).cast::<f32>() - ground;
         let competitive: bool = ffi::online_is_competitive(this);
         if (competitive || (above < 0.3_f32)) || (above > 1.3_f32) {
-            above = *ffi::global_k_stand_height().cast::<f32>();
+            above = STAND_HEIGHT;
         }
         let f_storage = std::pin::pin!(Storage::<12>::new(None));
         let f = f_storage.create(|dst| {
@@ -18563,7 +18562,7 @@ pub(crate) unsafe extern "C" fn online_send_level_request(this: Ptr, msg: Ptr) -
 // Online::UpdateObjects
 pub(crate) unsafe extern "C" fn online_update_objects(this: Ptr, scenegraph: Ptr) {
     unsafe {
-        let wall_ticks: u32 = ffi::timer_get_wall_ticks(ffi::global_game_timer());
+        let wall_ticks: u32 = crate::internal::timer::GAME.wall_ticks();
         let tick_delta: u32 =
             wall_ticks.wrapping_sub(*this.add(ONLINE_LAST_UPDATE_WALL_TICKS).cast::<u32>());
         let quarter_tick_delta: u32 = wall_ticks.wrapping_sub(

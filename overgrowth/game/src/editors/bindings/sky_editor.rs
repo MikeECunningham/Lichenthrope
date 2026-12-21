@@ -3,7 +3,6 @@ pub(super) use crate::dispatch::world::camera_object_ignore_mouse_input as camer
 pub(super) use crate::math::values::negate as sub;
 pub(super) use crate::math::quaternions::axis_from_words as init_quaternion;
 pub(super) use crate::view::fields::game_cursor_set_rotation as game_cursor_set_rotation;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for Editors/sky_editor. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -15,16 +14,13 @@ pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_
 pub(super) use crate::graphics::graphics::graphics_set_depth_func as graphics_set_depth_func;
 pub(super) use crate::math::mat4::mat4_set_scale as mat4_set_scale;
 pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_program;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4 as shaders_set_uniform_mat4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
 pub(super) use crate::graphics::vbocontainer::initialize_vbo_container_vbo_container as init_vbo_container;
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
-pub(super) use crate::graphics::vbocontainer::vbo_container_valid as vbo_container_valid;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout as graphics_begin_vertex_layout;
 pub(super) use crate::graphics::graphics::graphics_draw_arrays as graphics_draw_arrays;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
 pub(super) use crate::math::mat4::mat4_set_translation as mat4_set_translation;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4 as shaders_set_uniform_vec4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4;
 pub(super) use crate::graphics::graphics::graphics_set_wireframe as graphics_set_wireframe;
 pub(super) use crate::graphics::cursor::game_cursor_set_cursor as game_cursor_set_cursor;
 pub(super) use crate::math::overgrowth_geometry::ray_plane_intersection as ray_plane_intersection;
@@ -70,10 +66,6 @@ pub(super) use crate::math::values::normalize as normalize;
 pub(super) use crate::math::values::assign_matrix as mat4_assign;
 pub(super) use crate::view::first_component as mat4_as_const_float;
 pub(super) use crate::math::values::xyz as vec4_xyz;
-pub(super) use crate::globals::global_shadow_cache_dirty;
-pub(super) use crate::globals::global_shadow_cache_dirty_sun_moved;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::active_cameras_get;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::input_instance;
@@ -87,8 +79,6 @@ unsafe extern "C" {
     #[link_name = "_Z6lengthRK4vec3"] pub(super) fn length(a0: Ptr) -> f32;
 }
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add;
-pub(super) use crate::graphics::vbocontainer::vbo_id as vbo_container_id;
 pub(super) use crate::view::factory::ti_xml_element as new_ti_xml_element;
 pub(super) const new_ti_xml_text: unsafe fn(Ptr) -> Ptr = crate::view::factory::xml_text::<false>;
 pub(super) use crate::editors::save_state::release_chunk as drop_saved_chunk;

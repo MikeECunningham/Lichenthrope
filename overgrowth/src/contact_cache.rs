@@ -5,22 +5,27 @@ use super::super::{
     dynamics::bodies::State,
 };
 use super::*;
+use lichenthrope_storage::Callback;
 use std::ffi::c_char;
 type Name = *const c_char;
 type Signal = extern "C" fn(&Raw);
 type Process = extern "C" fn(*mut Point, Raw, Raw) -> bool;
 #[unsafe(export_name = "gContactBreakingThreshold")]
-pub(in super::super) static mut BREAKING: f32 = 0.02;
+pub(in super::super) static BREAKING: crate::physics::tuning::Float =
+    crate::physics::tuning::Float::new(0.02);
 #[unsafe(export_name = "gContactCalcArea3Points")]
-static mut THREE: bool = true;
+static THREE: crate::physics::tuning::AtomicBool = crate::physics::tuning::AtomicBool::new(true);
+// SAFETY: one nullable C function pointer per SDK symbol. As with numeric
+// controls, reference drivers may only change them between steps. The game
+// installs the material callback once before the first world runs.
 #[unsafe(export_name = "gContactDestroyedCallback")]
-static mut DESTROY: Option<extern "C" fn(Raw) -> bool> = None;
+static DESTROY: Callback<extern "C" fn(Raw) -> bool> = unsafe { Callback::new(None) };
 #[unsafe(export_name = "gContactEndedCallback")]
-static mut END: Option<Signal> = None;
+static END: Callback<Signal> = unsafe { Callback::new(None) };
 #[unsafe(export_name = "gContactProcessedCallback")]
-static mut PROCESS: Option<Process> = None;
+static PROCESS: Callback<Process> = unsafe { Callback::new(None) };
 #[unsafe(export_name = "gContactStartedCallback")]
-static mut START: Option<Signal> = None;
+static START: Callback<Signal> = unsafe { Callback::new(None) };
 
 #[repr(C)]
 pub(in super::super) struct Manifold {
@@ -64,22 +69,18 @@ impl Manifold {
     }
 }
 extern "C" fn ended(p: Raw) {
-    unsafe {
-        if let Some(call) = END {
-            call(&p)
-        }
+    if let Some(call) = END.load() {
+        call(&p)
     }
 }
 extern "C" fn started(p: Raw) {
-    unsafe {
-        if let Some(call) = START {
-            call(&p)
-        }
+    if let Some(call) = START.load() {
+        call(&p)
     }
 }
 extern "C" fn processed(p: Raw, pt: *mut Point) {
     unsafe {
-        if let Some(call) = PROCESS {
+        if let Some(call) = PROCESS.load() {
             let [a, b] = (*p.cast::<Manifold>()).bodies;
             call(pt, a, b);
         }
@@ -109,15 +110,21 @@ unsafe extern "C" fn base(p: *mut Manifold) {
 }
 #[unsafe(export_name = "_ZN20btPersistentManifold14clearUserCacheER15btManifoldPoint")]
 extern "C" fn clear(_p: Raw, pt: *mut Point) {
-    unsafe { lich_manifold_destroy(&raw mut (*pt).user, DESTROY) }
+    unsafe { lich_manifold_destroy(&raw mut (*pt).user, DESTROY.load()) }
 }
 #[unsafe(export_name = "_ZN20btPersistentManifold16addManifoldPointERK15btManifoldPointb")]
 pub(in super::super) unsafe extern "C" fn add(p: Raw, pt: *const Point, _predictive: bool) -> i32 {
-    unsafe { lich_manifold_insert(&cache(p), pt, THREE) }
+    unsafe { lich_manifold_insert(&cache(p), pt, THREE.load(crate::physics::tuning::ORDER)) }
 }
 #[unsafe(export_name = "_ZN20btPersistentManifold16sortCachedPointsERK15btManifoldPoint")]
 unsafe extern "C" fn sort(p: *const Manifold, pt: *const Point) -> i32 {
-    unsafe { lich_manifold_sort((&raw const (*p).points).cast(), pt, THREE) }
+    unsafe {
+        lich_manifold_sort(
+            (&raw const (*p).points).cast(),
+            pt,
+            THREE.load(crate::physics::tuning::ORDER),
+        )
+    }
 }
 #[unsafe(export_name = "_ZN20btPersistentManifold20refreshContactPointsERK11btTransformS2_")]
 pub(in super::super) unsafe extern "C" fn refresh(
@@ -357,20 +364,26 @@ impl Output {
 }
 type Combiner = extern "C" fn(&State, &State) -> f32;
 #[unsafe(export_name = "gCalculateCombinedContactDampingCallback")]
-static mut DAMPING: Combiner = damping;
+static DAMPING: Callback<Combiner> = unsafe { Callback::new(Some(damping)) };
 #[unsafe(export_name = "gCalculateCombinedContactStiffnessCallback")]
-static mut STIFFNESS_MATERIAL: Combiner = stiffness;
+static STIFFNESS_MATERIAL: Callback<Combiner> = unsafe { Callback::new(Some(stiffness)) };
 #[unsafe(export_name = "gCalculateCombinedFrictionCallback")]
-pub(in super::super) static mut FRICTION: Combiner = friction;
+static FRICTION: Callback<Combiner> = unsafe { Callback::new(Some(friction)) };
 #[unsafe(export_name = "gCalculateCombinedRestitutionCallback")]
-pub(in super::super) static mut RESTITUTION: Combiner = restitution;
+static RESTITUTION: Callback<Combiner> = unsafe { Callback::new(Some(restitution)) };
 #[unsafe(export_name = "gCalculateCombinedRollingFrictionCallback")]
-static mut ROLLING: Combiner = rolling;
+static ROLLING: Callback<Combiner> = unsafe { Callback::new(Some(rolling)) };
 #[unsafe(export_name = "gCalculateCombinedSpinningFrictionCallback")]
-static mut SPINNING: Combiner = spinning;
-type Added = extern "C" fn(*mut Point, Object, i32, i32, Object, i32, i32) -> bool;
+static SPINNING: Callback<Combiner> = unsafe { Callback::new(Some(spinning)) };
+#[inline]
+pub(in super::super) fn combined_restitution(a: &State, b: &State) -> f32 {
+    RESTITUTION.load().unwrap_or(restitution)(a, b)
+}
+
+pub(in super::super) type Added =
+    unsafe extern "C" fn(*mut u8, *mut u8, i32, i32, *mut u8, i32, i32) -> bool;
 #[unsafe(export_name = "gContactAddedCallback")]
-static mut ADDED: Option<Added> = None;
+pub(in super::super) static ADDED: Callback<Added> = unsafe { Callback::new(None) };
 #[unsafe(export_name = "_ZN16btManifoldResult25calculateCombinedFrictionEPK17btCollisionObjectS2_")]
 extern "C" fn friction(a: &State, b: &State) -> f32 {
     lich_contact_friction(a.friction, b.friction)
@@ -413,26 +426,26 @@ extern "C" fn combine(c: &Contact, i: usize) -> f32 {
     unsafe {
         let [a, b] = c.bodies.map(|p| (*p.cast::<Wrapper>()).body);
         let f = match i {
-            0 => FRICTION,
-            1 => RESTITUTION,
-            2 => ROLLING,
-            3 => SPINNING,
-            4 => DAMPING,
-            _ => STIFFNESS_MATERIAL,
+            0 => FRICTION.load().unwrap_or(friction),
+            1 => RESTITUTION.load().unwrap_or(restitution),
+            2 => ROLLING.load().unwrap_or(rolling),
+            3 => SPINNING.load().unwrap_or(spinning),
+            4 => DAMPING.load().unwrap_or(damping),
+            _ => STIFFNESS_MATERIAL.load().unwrap_or(stiffness),
         };
         f(&*a, &*b)
     }
 }
 extern "C" fn added(c: &Contact, i: i32, p: *const Point) {
     unsafe {
-        if let Some(call) = ADDED {
+        if let Some(call) = ADDED.load() {
             let [a, b, x, y] = (*p).features.map(|v| v.assume_init());
             call(
-                get(c.manifold, i),
-                c.bodies[c.swapped as usize],
+                get(c.manifold, i).cast(),
+                c.bodies[c.swapped as usize].cast_mut().cast(),
                 a,
                 x,
-                c.bodies[(!c.swapped) as usize],
+                c.bodies[(!c.swapped) as usize].cast_mut().cast(),
                 b,
                 y,
             );
@@ -548,7 +561,7 @@ pub(in super::super) unsafe fn predictive(
         let pt = query_point([[0.; 3], local], [a, b], n, d, [-1; 4]);
         let i = add(m.cast(), &pt, true);
         let [a, b] = (*m).bodies;
-        let f = FRICTION(&*a.cast(), &*b.cast());
+        let f = FRICTION.load().unwrap_or(friction)(&*a.cast(), &*b.cast());
         (*m).points[i as usize].assume_init_mut().friction = f
     }
 }

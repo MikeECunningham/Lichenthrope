@@ -36,11 +36,8 @@ const _: () = {
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     Bone,
-    Label,
     Patch,
     Timed,
-    Number,
-    Samples,
     Mod,
 }
 use Kind::*;
@@ -124,17 +121,15 @@ fn fold(a: usize, b: usize) -> usize {
 impl Kind {
     const fn stride(self) -> usize {
         match self {
-            Bone | Label => 48,
+            Bone => 48,
             Patch => 288,
             Timed => 20,
-            Number => 12,
-            Samples => 40,
             Mod => 24,
         }
     }
     const fn align(self) -> usize {
         match self {
-            Timed | Number => 4,
+            Timed => 4,
             _ => 8,
         }
     }
@@ -142,8 +137,7 @@ impl Kind {
     unsafe fn code(self, key: Ptr) -> usize {
         unsafe {
             match self {
-                Bone | Label => Key::Text.code(key),
-                Number | Samples => Key::Signed.code(key),
+                Bone => Key::Text.code(key),
                 Mod => Key::Word.code(key),
                 Patch | Timed => {
                     let coords = key.cast::<[i32; 3]>().read();
@@ -158,8 +152,7 @@ impl Kind {
     unsafe fn matches(self, key: Ptr, stored: Ptr) -> bool {
         unsafe {
             match self {
-                Bone | Label => bytes(key) == bytes(stored),
-                Number | Samples => key.cast::<u32>().read() == stored.cast::<u32>().read(),
+                Bone => bytes(key) == bytes(stored),
                 Mod => key.cast::<Ptr>().read() == stored.cast::<Ptr>().read(),
                 Patch | Timed => key.cast::<[i32; 3]>().read() == stored.cast::<[i32; 3]>().read(),
             }
@@ -217,8 +210,7 @@ impl Kind {
     unsafe fn destroy(self, value: Ptr) {
         unsafe {
             match self {
-                Bone | Label => text::destroy(value),
-                Samples => owners::free(value.add(8)),
+                Bone => text::destroy(value),
                 Patch => {
                     for i in (0..10).rev() {
                         owners::free(value.add(24 + i * 24));
@@ -254,7 +246,7 @@ macro_rules! lookup {
         }
     )*};
 }
-lookup!(bone=>Bone,label=>Label,patch=>Patch,number=>Number,module=>Mod);
+lookup!(bone=>Bone,patch=>Patch,module=>Mod);
 macro_rules! clear {
     ($($method:ident => $kind:ident),*) => {$(
         #[inline]
@@ -263,7 +255,7 @@ macro_rules! clear {
         }
     )*};
 }
-clear!(clear_labels=>Label,clear_numbers=>Number,clear_samples=>Samples,clear_modules=>Mod);
+clear!(clear_modules=>Mod);
 
 /// Return the existing key/value pair for a named IK chain, without
 /// constructing a std::string or allocating a missing chain. Table and

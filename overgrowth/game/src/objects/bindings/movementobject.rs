@@ -6,7 +6,6 @@ pub(super) use crate::game::attackscript::{
     init as init_attack_script_getter, register as attach_attack_script_getter,
 };
 pub(super) use crate::graphics::bonetransform::copy as init_bone_transform;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 pub(super) use crate::math::quaternions::axis_from_words as init_quaternion_3;
 pub(super) use crate::math::values::apply_rotation as as_mult;
 pub(super) use crate::objects::movementobject::anonymous_namespace_attach_awareness;
@@ -85,7 +84,6 @@ pub(super) use crate::graphics::animationclient::animation_client_set_rotation_m
 pub(super) use crate::graphics::camera::camera_get_facing;
 pub(super) use crate::graphics::camera::camera_increment_progress;
 pub(super) use crate::graphics::graphics::graphics_begin_occlusion_query;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout_2 as graphics_begin_vertex_layout;
 pub(super) use crate::graphics::graphics::graphics_create_query;
 pub(super) use crate::graphics::graphics::graphics_delete_query;
 pub(super) use crate::graphics::graphics::graphics_draw_elements;
@@ -93,7 +91,6 @@ pub(super) use crate::graphics::graphics::graphics_end_occlusion_query;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout;
 pub(super) use crate::graphics::graphics::graphics_query_available;
 pub(super) use crate::graphics::graphics::graphics_query_result;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays;
 pub(super) use crate::graphics::graphics::graphics_set_color_mask;
 pub(super) use crate::graphics::graphics::graphics_set_gl_state;
 pub(super) use crate::graphics::model::model_create_vbo;
@@ -107,7 +104,6 @@ pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
 pub(super) use crate::graphics::text::attach_text_canvas_texture_to_as_context;
 pub(super) use crate::internal::common::move_towards;
 pub(super) use crate::internal::filesystem::file_exists_cached;
-pub(super) use crate::internal::timer::timer_get_render_time;
 pub(super) use crate::main::engine::engine_get_asset_manager;
 pub(super) use crate::main::engine::engine_get_scene_graph;
 pub(super) use crate::main::engine::engine_get_sound;
@@ -134,9 +130,6 @@ pub(super) use crate::objects::itemobjectscriptreader::item_object_script_reader
 pub(super) use crate::objects::itemobjectscriptreader::item_object_script_reader_get_attached;
 pub(super) use crate::objects::itemobjectscriptreader::item_object_script_reader_set_invalidate_callback;
 pub(super) use crate::objects::itemobjectscriptreader::item_object_script_reader_valid;
-pub(super) use crate::objects::movementobject::attack_history_add;
-pub(super) use crate::objects::movementobject::attack_history_check;
-pub(super) use crate::objects::movementobject::attack_history_clear;
 pub(super) use crate::objects::movementobject::define_movement_object_type_public;
 pub(super) use crate::objects::movementobject::get_state_id;
 pub(super) use crate::objects::movementobject::movement_object_actual_pre_draw;
@@ -283,12 +276,6 @@ pub(super) use crate::game::level::level_get_npc_script;
 pub(super) use crate::game::level::level_get_pc_script;
 pub(super) use crate::globals::global_active_context_stack;
 pub(super) use crate::globals::global_core_game_mod_id;
-pub(super) use crate::globals::global_g_debug_runtime_disable_movement_object_draw;
-pub(super) use crate::globals::global_g_debug_runtime_disable_movement_object_draw_depth_map;
-pub(super) use crate::globals::global_g_debug_runtime_disable_movement_object_pre_draw_camera;
-pub(super) use crate::globals::global_g_debug_runtime_disable_movement_object_pre_draw_frame;
-pub(super) use crate::globals::global_g_perform_occlusion_query;
-pub(super) use crate::globals::global_game_timer;
 pub(super) use crate::globals::global_script_dir_path;
 pub(super) use crate::graphics::bonetransform::bone_transform_get_mat4;
 pub(super) use crate::graphics::bonetransform::invert as invert_2;
@@ -299,8 +286,6 @@ pub(super) use crate::graphics::bonetransform::star_3 as star_4;
 pub(super) use crate::graphics::camera::camera_get_pos;
 pub(super) use crate::graphics::camera::camera_get_proj_matrix;
 pub(super) use crate::graphics::camera::camera_get_view_matrix;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::internal::filesystem::assemble_path_3 as assemble_path;
 pub(super) use crate::internal::filesystem::get_write_path;
 pub(super) use crate::internal::path::valid as path_is_valid;
@@ -460,20 +445,6 @@ unsafe extern "C" {
     pub(super) fn lich_movement_hip_ik(a0: Ptr, a1: i32, a2: Ptr, a3: Ptr);
     #[link_name = "lich_movement_editor_facing"]
     pub(super) fn lich_movement_editor_facing(a0: Ptr, a1: Ptr);
-    #[link_name = "lich_attack_history"]
-    pub(super) fn lich_attack_history(
-        a0: Ptr,
-        a1: bool,
-        a2: f32,
-        a3: Ptr,
-        a4: i32,
-        a5: i32,
-        a6: bool,
-    ) -> f32;
-    #[link_name = "lich_attack_recorded"]
-    pub(super) fn lich_attack_recorded(a0: Ptr) -> bool;
-    #[link_name = "lich_forget_fighter"]
-    pub(super) fn lich_forget_fighter(a0: Ptr);
 }
 pub(super) use crate::asset::assetmanager::sync::actor_file::open as asset_manager_load_sync_6;
 pub(super) use crate::asset::assetmanager::sync::attachment::copy as init_asset_ref;
@@ -714,7 +685,6 @@ pub(super) use crate::calls::asset_in as find_file_path;
 pub(super) use crate::calls::debug_draw_add_line;
 pub(super) use crate::calls::movement_object_execute;
 pub(super) use crate::calls::shaders_return_program;
-pub(super) use crate::calls::vertex_layout_add;
 pub(super) use crate::graphics::vbocontainer::vbo_id as vbo_container_id;
 pub(super) use crate::math::values::mix;
 pub(super) use crate::online::online::online_is_survival_mode;
@@ -772,7 +742,6 @@ pub(super) use crate::objects::message::next_pointer as next_std_string;
 pub(super) use crate::objects::movementobject::anonymous_namespace_c_draw_ear_impl;
 pub(super) use crate::objects::movementobject::anonymous_namespace_c_draw_leg_impl;
 pub(super) use crate::objects::movementobject::anonymous_namespace_get_wind;
-pub(super) use crate::objects::movementobject::lich_attack_memory;
 pub(super) use crate::objects::movementobject::movement_object_set_rotation_from_facing;
 pub(super) use crate::objects::object::object_connect_to;
 pub(super) use crate::objects::riggedobject::rigged_object_load;
@@ -839,8 +808,6 @@ pub(super) use crate::view::set_pointer as init_c_script_array_wrapper_7;
 
 pub(super) use crate::scripting::angelscript::ascollisions::num_contacts as sphere_collision_num_contacts;
 
-crate::globals::local!(global_k_cull_radius, f32, 2.0);
-crate::globals::local!(global_cell_size, f32, 0.2);
 pub(super) use crate::blend::channels::hip as init_lich_hip_input;
 pub(super) use crate::calls::owned::attack_script_getter_load;
 pub(super) use crate::calls::owned::material_event_default_gain as movement_object_handle_movement_object_material_event_2;

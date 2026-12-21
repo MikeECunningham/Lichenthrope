@@ -26,8 +26,9 @@
 #[rustfmt::skip]
 #[path = "bindings/text.rs"]
 mod ffi;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::scripting::angelscript::callable::HostCall;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
+use crate::{NULL, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const TEXT_CANVAS_WIDTH: usize = 4;
 const TEXT_CANVAS_HEIGHT: usize = 8;
@@ -2007,7 +2008,7 @@ pub(crate) unsafe extern "C" fn text_atlas_create(
             33071i32,
         );
         // Export the atlas for debug purposes?
-        static mut k_save_atlas: bool = false;
+        let k_save_atlas: bool = false;
         if k_save_atlas {
             ffi::image_export_save_png(
                 c_text(c"text_atlas_test.png"),
@@ -2038,10 +2039,10 @@ pub(crate) unsafe extern "C" fn initialize_text_atlas_text_atlas(this: Ptr) {
     unsafe {
         crate::view::owners::vector(this.add(TEXT_ATLAS_ALPHABET));
         super::textureref::initialize_texture_ref_texture_ref(this.add(TEXT_ATLAS_TEXTURE));
-        static mut k_ascii_first: u32 = 32u32;
-        static mut k_ascii_last: u32 = 126u32;
-        static mut k_latin_base2_first: u32 = 161u32;
-        static mut k_latin_base2_last: u32 = 255u32;
+        let k_ascii_first: u32 = 32u32;
+        let k_ascii_last: u32 = 126u32;
+        let k_latin_base2_first: u32 = 161u32;
+        let k_latin_base2_last: u32 = 255u32;
         {
             let mut i: u32 = k_ascii_first;
             while i <= k_ascii_last {
@@ -2121,48 +2122,36 @@ pub(crate) unsafe extern "C" fn text_atlas_renderer_init(this: Ptr) {
             *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
         );
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             *this
                 .add(TEXT_ATLAS_RENDERER_SHADER_ATTRIB_VERT_COORD)
                 .cast::<i32>() = ffi::shaders_return_shader_attrib(
-                shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"vert_coord"));
-                }),
-                *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
-            );
-        }
-        {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *this
-                .add(TEXT_ATLAS_RENDERER_SHADER_ATTRIB_TEX_COORD)
-                .cast::<i32>() = ffi::shaders_return_shader_attrib(
-                shaders,
-                tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tex_coord"));
-                }),
-                *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
-            );
-        }
-        {
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *this.add(TEXT_ATLAS_RENDERER_UNIFORM_MVP_MAT).cast::<i32>() =
-                ffi::shaders_return_shader_variable(
                     shaders,
-                    tmp_4.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                    }),
+                    c"vert_coord",
                     *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
                 );
         }
         {
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            *this
+                .add(TEXT_ATLAS_RENDERER_SHADER_ATTRIB_TEX_COORD)
+                .cast::<i32>() = ffi::shaders_return_shader_attrib(
+                    shaders,
+                    c"tex_coord",
+                    *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
+                );
+        }
+        {
+            *this.add(TEXT_ATLAS_RENDERER_UNIFORM_MVP_MAT).cast::<i32>() =
+                ffi::shaders_return_shader_variable(
+                    shaders,
+                    c"mvp_mat",
+                    *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
+                );
+        }
+        {
             *this.add(TEXT_ATLAS_RENDERER_UNIFORM_COLOR).cast::<i32>() =
                 ffi::shaders_return_shader_variable(
                     shaders,
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"color"));
-                    }),
+                    c"color",
                     *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
                 );
         }
@@ -2861,70 +2850,17 @@ pub(crate) unsafe extern "C" fn text_atlas_renderer_draw(
             0i32,
         );
         // Overgrowth Online (GL 4.6 stage 2.4): position then tex coord, interleaved
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_coord", 0, 2);
+            layout.float_at(c"tex_coord", 0, 2, 8);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 2i32);
-            ffi::vertex_layout_add_2(
-                layout,
-                c_text(c"tex_coord"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                (2i32 as u64).wrapping_mul(4u64) as u32,
-            );
-        }
         {
-            let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-            let buffers = buffers_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<u32>() =
-                        ffi::vbo_ring_container_id(this.add(TEXT_ATLAS_RENDERER_VERT_VBO));
-                    *dst.add(4).cast::<u32>() =
-                        ffi::vbo_ring_container_id(this.add(TEXT_ATLAS_RENDERER_VERT_VBO));
-                };
-            });
-            let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-            let offsets = offsets_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 16);
-                    *dst.add(0).cast::<i64>() =
-                        ffi::vbo_ring_container_offset(this.add(TEXT_ATLAS_RENDERER_VERT_VBO))
-                            as i64;
-                    *dst.add(8).cast::<i64>() =
-                        ffi::vbo_ring_container_offset(this.add(TEXT_ATLAS_RENDERER_VERT_VBO))
-                            as i64;
-                };
-            });
-            let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-            let strides = strides_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                    *dst.add(4).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 *this.add(TEXT_ATLAS_RENDERER_SHADER_ID).cast::<i32>(),
-                if ffi::vbo_ring_container_valid(this.add(TEXT_ATLAS_RENDERER_VERT_VBO)) {
-                    3u32
-                } else {
-                    0u32
-                },
-                buffers,
-                offsets,
-                strides,
-                if ffi::vbo_ring_container_valid(this.add(TEXT_ATLAS_RENDERER_INDEX_VBO)) {
-                    ffi::vbo_ring_container_id(this.add(TEXT_ATLAS_RENDERER_INDEX_VBO))
-                } else {
-                    0i32 as u32
-                },
+                &[VertexSource::ring(this.add(TEXT_ATLAS_RENDERER_VERT_VBO)).interleaved(16)],
+                if ffi::vbo_ring_container_valid(this.add(TEXT_ATLAS_RENDERER_INDEX_VBO)) { ffi::vbo_ring_container_id(this.add(TEXT_ATLAS_RENDERER_INDEX_VBO)) } else { 0 },
             );
         }
         let num_indices: i32 = ((24576u64
@@ -2982,7 +2918,7 @@ pub(crate) unsafe extern "C" fn text_atlas_renderer_draw(
             *this.add(TEXT_ATLAS_RENDERER_UNIFORM_MVP_MAT).cast::<i32>(),
             proj_mat,
         );
-        ffi::shaders_set_uniform_vec4_2(
+        ffi::shaders_set_uniform_vec4(
             ffi::shaders_instance(),
             *this.add(TEXT_ATLAS_RENDERER_UNIFORM_COLOR).cast::<i32>(),
             color.wrapping_offset((0i32 as isize).wrapping_mul(4)),
@@ -2995,9 +2931,6 @@ pub(crate) unsafe extern "C" fn text_atlas_renderer_draw(
             ffi::vbo_ring_container_offset(this.add(TEXT_ATLAS_RENDERER_INDEX_VBO)) as Ptr,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_bind_element_vbo(graphics, 0i32);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 

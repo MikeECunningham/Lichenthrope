@@ -22,311 +22,153 @@
 //   limitations under the License.
 //
 //-----------------------------------------------------------------------------
+// Vertex and index buffers embedded in models, flat UI, terrain and rigs.
+// Keep the engine's layout, including when a model is relocated as bytes.
+use super::{drivers::api as gl, frame_timers, resources};
+use crate::{NULL, Ptr};
 
-use crate::graphics::resources;
-#[rustfmt::skip]
-#[path = "bindings/vbocontainer.rs"]
-mod ffi;
-use crate::{NULL, OnceValue, Ptr, c_text, zero_bytes};
+const ELEMENT: u8 = 1;
+const FLOAT: u8 = 2;
+const STATIC: u8 = 4;
+const DYNAMIC: u8 = 8;
+const STREAM: u8 = 16;
 
-const VBO_CONTAINER_STORAGE: usize = 8;
-const VBO_CONTAINER_IMMUTABLE: usize = 16;
-const VBO_CONTAINER_IS_VALID: usize = 17;
-const SDL_ASSERT_DATA_ALWAYS_IGNORE: usize = 0;
-const SDL_ASSERT_DATA_TRIGGER_COUNT: usize = 4;
-const SDL_ASSERT_DATA_CONDITION: usize = 8;
-const SDL_ASSERT_DATA_FILENAME: usize = 16;
-const SDL_ASSERT_DATA_LINENUM: usize = 24;
-const SDL_ASSERT_DATA_FUNCTION: usize = 32;
-const SDL_ASSERT_DATA_NEXT: usize = 40;
-const VBO_CONTAINER_ELEMENT: usize = 4;
-const VBO_CONTAINER_GL_VBO: usize = 0;
-
-pub(crate) unsafe fn vbo_id(object: Ptr) -> u32 {
-    unsafe { *object.add(VBO_CONTAINER_GL_VBO).cast::<u32>() }
+#[repr(C)]
+#[derive(Default)]
+struct Buffer {
+    name: u32,
+    element: bool,
+    capacity: u32,
+    size: u32,
+    immutable: bool,
+    valid: bool,
 }
-const VBO_CONTAINER_SIZE: usize = 12;
-const FATAL: u32 = 32u32;
-const K_VBO_ELEMENT: u32 = 1u32;
-const K_VBO_FLOAT: u32 = 2u32;
-const SDL_ASSERTION_RETRY: u32 = 0u32;
-const SDL_ASSERTION_BREAK: u32 = 1u32;
-const K_VBO_STATIC: u32 = 4u32;
-const K_VBO_DYNAMIC: u32 = 8u32;
-const K_VBO_STREAM: u32 = 16u32;
-const WARNING: u32 = 8u32;
-
-// VBOContainer::VBOContainer
-pub(crate) unsafe extern "C" fn initialize_vbo_container_vbo_container(this: Ptr) {
-    unsafe {
-        *this.add(VBO_CONTAINER_STORAGE).cast::<u32>() = 0i32 as u32;
-        *this.add(VBO_CONTAINER_IMMUTABLE).cast::<bool>() = false;
-        *this.add(VBO_CONTAINER_IS_VALID).cast::<bool>() = false;
+const _: () = {
+    assert!(size_of::<Buffer>() == 20);
+    assert!(std::mem::offset_of!(Buffer, element) == 4);
+    assert!(std::mem::offset_of!(Buffer, capacity) == 8);
+    assert!(std::mem::offset_of!(Buffer, size) == 12);
+    assert!(std::mem::offset_of!(Buffer, immutable) == 16);
+    assert!(std::mem::offset_of!(Buffer, valid) == 17);
+};
+impl Buffer {
+    fn id(&self) -> u32 {
+        if self.valid { self.name } else { 0 }
     }
-}
-
-// VBOContainer::Fill
-pub(crate) unsafe extern "C" fn vbo_container_fill(this: Ptr, flags: i8, size: u32, data: Ptr) {
-    unsafe {
-        if size > (0i32 as u32) {
-            if data.is_null() {
-                {
-                    crate::logging::Line::new(FATAL, b"__", b"vbocontainer.cpp", 41)
-                        .bytes(b"Failed assert \x22data\x22")
-                        .newline();
-                }
-            }
-            let _graphics: Ptr = ffi::graphics_instance();
-            let mut target: u32 = 0u32;
-            if ((flags as i32) & (K_VBO_ELEMENT as i32)) != 0i32 {
-                target = 34963i32 as u32;
-            } else {
-                if ((flags as i32) & (K_VBO_FLOAT as i32)) != 0i32 {
-                    target = 34962i32 as u32;
-                } else {
-                    target = 4294967295u32;
-                    loop {
-                        {
-                            'cycle_2: while !false {
-                                'body_2: {
-                                    static ONCE_SDL_ASSERT_DATA: OnceValue<48> =
-                                        OnceValue::new(None);
-                                    let sdl_assert_data = ONCE_SDL_ASSERT_DATA.get(|dst| {
-                                        {
-                                            zero_bytes(dst, 48);
-                                            *dst.add(SDL_ASSERT_DATA_ALWAYS_IGNORE).cast::<i32>() =
-                                                0i32;
-                                            *dst.add(SDL_ASSERT_DATA_TRIGGER_COUNT).cast::<u32>() =
-                                                0i32 as u32;
-                                            *dst.add(SDL_ASSERT_DATA_CONDITION).cast::<Ptr>() =
-                                                c_text(c"false");
-                                            *dst.add(SDL_ASSERT_DATA_FILENAME).cast::<Ptr>() = NULL;
-                                            *dst.add(SDL_ASSERT_DATA_LINENUM).cast::<i32>() = 0i32;
-                                            *dst.add(SDL_ASSERT_DATA_FUNCTION).cast::<Ptr>() = NULL;
-                                            *dst.add(SDL_ASSERT_DATA_NEXT).cast::<Ptr>() = NULL;
-                                        };
-                                    });
-                                    let sdl_assert_state: u32 = ffi::sdl_report_assertion(
-                                        sdl_assert_data,
-                                        c_text(c"Fill"),
-                                        c_text(c"Source/Graphics/vbocontainer.cpp"),
-                                        52i32,
-                                    );
-                                    if (sdl_assert_state as i32) == (SDL_ASSERTION_RETRY as i32) {
-                                        break 'body_2;
-                                    } else {
-                                        if (sdl_assert_state as i32) == (SDL_ASSERTION_BREAK as i32)
-                                        {
-                                            ffi::builtin_debugtrap();
-                                        }
-                                    }
-                                    break 'cycle_2;
-                                }
-                            }
-                        }
-                        if !false {
-                            break;
-                        }
-                    }
-                }
-            }
-            let mut hint: u32 = 0u32;
-            if ((flags as i32) & (K_VBO_STATIC as i32)) != 0i32 {
-                hint = 35044i32 as u32;
-            } else {
-                if ((flags as i32) & (K_VBO_DYNAMIC as i32)) != 0i32 {
-                    hint = 35048i32 as u32;
-                } else {
-                    if ((flags as i32) & (K_VBO_STREAM as i32)) != 0i32 {
-                        hint = 35040i32 as u32;
-                    } else {
-                        hint = 4294967295u32;
-                        loop {
-                            {
-                                'cycle_4: while !false {
-                                    'body_4: {
-                                        static ONCE_SDL_ASSERT_DATA_2: OnceValue<48> =
-                                            OnceValue::new(None);
-                                        let sdl_assert_data_2 = ONCE_SDL_ASSERT_DATA_2.get(|dst| {
-                                            {
-                                                zero_bytes(dst, 48);
-                                                *dst.add(SDL_ASSERT_DATA_ALWAYS_IGNORE)
-                                                    .cast::<i32>() = 0i32;
-                                                *dst.add(SDL_ASSERT_DATA_TRIGGER_COUNT)
-                                                    .cast::<u32>() = 0i32 as u32;
-                                                *dst.add(SDL_ASSERT_DATA_CONDITION).cast::<Ptr>() =
-                                                    c_text(c"false");
-                                                *dst.add(SDL_ASSERT_DATA_FILENAME).cast::<Ptr>() =
-                                                    NULL;
-                                                *dst.add(SDL_ASSERT_DATA_LINENUM).cast::<i32>() =
-                                                    0i32;
-                                                *dst.add(SDL_ASSERT_DATA_FUNCTION).cast::<Ptr>() =
-                                                    NULL;
-                                                *dst.add(SDL_ASSERT_DATA_NEXT).cast::<Ptr>() = NULL;
-                                            };
-                                        });
-                                        let sdl_assert_state_2: u32 = ffi::sdl_report_assertion(
-                                            sdl_assert_data_2,
-                                            c_text(c"Fill"),
-                                            c_text(c"Source/Graphics/vbocontainer.cpp"),
-                                            64i32,
-                                        );
-                                        if (sdl_assert_state_2 as i32)
-                                            == (SDL_ASSERTION_RETRY as i32)
-                                        {
-                                            break 'body_4;
-                                        } else {
-                                            if (sdl_assert_state_2 as i32)
-                                                == (SDL_ASSERTION_BREAK as i32)
-                                            {
-                                                ffi::builtin_debugtrap();
-                                            }
-                                        }
-                                        break 'cycle_4;
-                                    }
-                                }
-                            }
-                            if !false {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            // Overgrowth Online (GL 4.6 stage 2.3): through the buffer's name (DSA), no
-            // binding; static contents in immutable storage
-            if ((((flags as i32) & (K_VBO_STATIC as i32)) != 0i32)
-                || !(*this.add(VBO_CONTAINER_IS_VALID).cast::<bool>()))
-                || *this.add(VBO_CONTAINER_IMMUTABLE).cast::<bool>()
-            {
-                *this.add(VBO_CONTAINER_ELEMENT).cast::<bool>() =
-                    ((flags as i32) & (K_VBO_ELEMENT as i32)) != 0i32;
-                if *this.add(VBO_CONTAINER_IS_VALID).cast::<bool>() {
-                    ffi::vbo_container_dispose(this);
-                }
-                resources::create_buffers(1i32, this.add(VBO_CONTAINER_GL_VBO));
-                *this.add(VBO_CONTAINER_IMMUTABLE).cast::<bool>() =
-                    ((flags as i32) & (K_VBO_STATIC as i32)) != 0i32;
-                if *this.add(VBO_CONTAINER_IMMUTABLE).cast::<bool>() {
-                    resources::named_buffer_storage(
-                        *this.add(VBO_CONTAINER_GL_VBO).cast::<u32>(),
-                        size as i64,
-                        data,
-                        0i32 as u32,
-                    );
-                } else {
-                    resources::named_buffer_data(
-                        *this.add(VBO_CONTAINER_GL_VBO).cast::<u32>(),
-                        size as i64,
-                        data,
-                        hint,
-                    );
-                }
-                *this.add(VBO_CONTAINER_IS_VALID).cast::<bool>() = true;
-                *this.add(VBO_CONTAINER_STORAGE).cast::<u32>() = size;
-            } else {
-                let k_always_orphan: bool = false;
-                let mut orphaned: bool = false;
-                if size > *this.add(VBO_CONTAINER_STORAGE).cast::<u32>() {
-                    {
-                        crate::logging::Line::new(WARNING, b"__", b"vbocontainer.cpp", 120)
-                            .bytes(b"Reallocating buffer because of resize")
-                            .newline();
-                    }
-                    let _p121 = crate::graphics::frame_timers::zone(c"glBufferData");
-                    *this.add(VBO_CONTAINER_STORAGE).cast::<u32>() = size;
-                    resources::named_buffer_data(
-                        *this.add(VBO_CONTAINER_GL_VBO).cast::<u32>(),
-                        *this.add(VBO_CONTAINER_STORAGE).cast::<u32>() as i64,
-                        NULL,
-                        hint,
-                    );
-                    orphaned = true;
-                }
-                if ((orphaned as i32) == (false as i32)) && k_always_orphan {
-                    let _p129 = crate::graphics::frame_timers::zone(c"glBufferData orphan");
-                    resources::named_buffer_data(
-                        *this.add(VBO_CONTAINER_GL_VBO).cast::<u32>(),
-                        *this.add(VBO_CONTAINER_STORAGE).cast::<u32>() as i64,
-                        NULL,
-                        hint,
-                    );
-                }
-                let k_use_map_range: bool = true;
-                if k_use_map_range {
-                    let _p135 = crate::graphics::frame_timers::zone(c"glMapBufferRange");
-                    let mapped: Ptr = resources::map_named_buffer_range(
-                        *this.add(VBO_CONTAINER_GL_VBO).cast::<u32>(),
-                        0i32 as i64,
-                        size as i64,
-                        ((2i32 | 8i32) | 4i32) as u32,
-                    );
-                    ffi::memcpy(mapped, data, size as u64);
-                    resources::unmap_named_buffer(*this.add(VBO_CONTAINER_GL_VBO).cast::<u32>());
-                } else {
-                    let _p146 = crate::graphics::frame_timers::zone(c"glBufferSubData");
-                    resources::named_buffer_sub_data(
-                        *this.add(VBO_CONTAINER_GL_VBO).cast::<u32>(),
-                        0i32 as i64,
-                        size as i64,
-                        data,
-                    );
-                }
+    unsafe fn dispose(&mut self) {
+        let old = std::mem::take(self);
+        if old.valid && resources::live() {
+            // SAFETY: the owner invalidated its handle before the driver
+            // can recycle this name. Uploads never change the bound VAO.
+            unsafe {
+                resources::delete_buffer(old.name);
             }
         }
-        *this.add(VBO_CONTAINER_SIZE).cast::<u32>() = size;
     }
-}
-
-// VBOContainer::Dispose
-pub(crate) unsafe extern "C" fn vbo_container_dispose(this: Ptr) {
-    unsafe {
-        if !(*this.add(VBO_CONTAINER_IS_VALID).cast::<bool>()) {
+    unsafe fn fill(&mut self, flags: u8, size: u32, data: Ptr) {
+        self.size = size;
+        if size == 0 {
             return;
         }
-        if resources::live() {
-            let target = if this.add(VBO_CONTAINER_ELEMENT).cast::<bool>().read() {
-                super::drivers::api::ELEMENT_ARRAY_BUFFER
-            } else {
-                super::drivers::api::ARRAY_BUFFER
-            };
-            let name = this.add(VBO_CONTAINER_GL_VBO);
-            ffi::graphics_unbind_vbo(
-                ffi::graphics_instance(),
-                target as i32,
-                name.cast::<i32>().read(),
-            );
-            resources::delete_buffers(1, name);
-        }
-        *this.add(VBO_CONTAINER_IS_VALID).cast::<bool>() = false;
-        *this.add(VBO_CONTAINER_SIZE).cast::<u32>() = 0i32 as u32;
-    }
-}
-
-// VBOContainer::valid
-pub(crate) unsafe extern "C" fn vbo_container_valid(this: Ptr) -> bool {
-    unsafe { *this.add(VBO_CONTAINER_IS_VALID).cast::<bool>() }
-}
-
-// VBOContainer::size
-pub(crate) unsafe extern "C" fn vbo_container_size(this: Ptr) -> u32 {
-    unsafe {
-        if ffi::vbo_container_valid(this) {
-            *this.add(VBO_CONTAINER_SIZE).cast::<u32>()
+        assert!(!data.is_null() && flags & (ELEMENT | FLOAT) != 0);
+        let hint = if flags & STATIC != 0 {
+            gl::STATIC_DRAW
+        } else if flags & DYNAMIC != 0 {
+            gl::DYNAMIC_DRAW
+        } else if flags & STREAM != 0 {
+            gl::STREAM_DRAW
         } else {
-            0i32 as u32
+            panic!("missing vertex buffer usage")
+        };
+        let immutable = hint == gl::STATIC_DRAW;
+        let element = flags & ELEMENT != 0;
+        // SAFETY: data is readable for size bytes during this call. The
+        // context is current and no mapping survives the call.
+        unsafe {
+            if immutable || !self.valid || self.immutable || element != self.element {
+                self.dispose();
+                self.name = resources::create_buffer();
+                assert_ne!(self.name, 0, "GPU did not create a buffer");
+                if immutable {
+                    resources::named_buffer_storage(self.name, size.into(), data, 0);
+                } else {
+                    resources::named_buffer_data(self.name, size.into(), data, hint);
+                }
+                self.element = element;
+                self.immutable = immutable;
+                self.capacity = size;
+                self.size = size;
+                self.valid = true;
+                return;
+            }
+            if size > self.capacity {
+                let _zone = frame_timers::zone(c"glBufferData");
+                resources::named_buffer_data(self.name, size.into(), NULL, hint);
+                self.capacity = size;
+            }
+            let _zone = frame_timers::zone(c"glMapBufferRange");
+            let map = resources::map_named_buffer_range(
+                self.name,
+                0,
+                size.into(),
+                gl::MAP_WRITE_BIT | gl::MAP_INVALIDATE_BUFFER_BIT | gl::MAP_INVALIDATE_RANGE_BIT,
+            );
+            if !map.is_null() {
+                std::ptr::copy_nonoverlapping(data, map, size as usize);
+                if resources::unmap_named_buffer(self.name) != 0 {
+                    return;
+                }
+            }
+            // Mapping can fail, or unmap can report lost storage.
+            resources::named_buffer_sub_data(self.name, 0, size.into(), data);
         }
     }
 }
 
-// VBOContainer::offset
-pub(crate) unsafe extern "C" fn vbo_container_offset(_this: Ptr) -> u64 {
-    0i32 as u64
+// The client calls these with a live inline record. A fresh or released
+// record always resolves to GL name zero, including optional mesh streams.
+pub(crate) unsafe extern "C" fn initialize_vbo_container_vbo_container(this: Ptr) {
+    unsafe { this.cast::<Buffer>().write(Buffer::default()) }
+}
+pub(crate) unsafe fn vbo_id(object: Ptr) -> u32 {
+    unsafe { (*object.cast::<Buffer>()).id() }
+}
+pub(crate) unsafe extern "C" fn vbo_container_fill(this: Ptr, flags: i8, size: u32, data: Ptr) {
+    unsafe { (*this.cast::<Buffer>()).fill(flags as u8, size, data) }
+}
+pub(crate) unsafe extern "C" fn vbo_container_dispose(this: Ptr) {
+    unsafe { (*this.cast::<Buffer>()).dispose() }
+}
+pub(crate) unsafe extern "C" fn vbo_container_valid(this: Ptr) -> bool {
+    unsafe { (*this.cast::<Buffer>()).valid }
+}
+pub(crate) unsafe extern "C" fn vbo_container_size(this: Ptr) -> u32 {
+    let buffer = unsafe { &*this.cast::<Buffer>() };
+    if buffer.valid { buffer.size } else { 0 }
+}
+pub(crate) extern "C" fn vbo_container_offset(_this: Ptr) -> u64 {
+    0
+}
+pub(crate) unsafe extern "C" fn destroy_vbo_container_vbo_container(this: Ptr) {
+    unsafe { vbo_container_dispose(this) }
 }
 
-// VBOContainer::~VBOContainer
-pub(crate) unsafe extern "C" fn destroy_vbo_container_vbo_container(this: Ptr) {
-    unsafe {
-        ffi::vbo_container_dispose(this);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reused_model_storage_does_not_expose_an_old_gl_name() {
+        let mut words = [0x0bf9_ec80_u32; 5];
+        let object = words.as_mut_ptr().cast();
+        // SAFETY: aligned inline storage exactly the size of a model buffer.
+        unsafe {
+            initialize_vbo_container_vbo_container(object);
+            assert_eq!(vbo_id(object), 0);
+            assert_eq!(vbo_container_size(object), 0);
+            assert!(!vbo_container_valid(object));
+            (*object.cast::<Buffer>()).name = 19;
+            assert_eq!(vbo_id(object), 0);
+            assert!(!vbo_container_valid(object));
+        }
     }
 }

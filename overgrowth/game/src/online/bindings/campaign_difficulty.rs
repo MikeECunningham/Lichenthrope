@@ -622,7 +622,6 @@ pub(super) use crate::view::records::release as drop_entity_description;
 pub(super) use crate::view::records::copy as init_entity_description;
 pub(super) use crate::online::attachment::{destroy as drop_attachment_slot, init as init_attachment_slot};
 
-crate::globals::local!(global_k_armor_slot_suppressed, Ptr, c"Armor Slot Suppressed".as_ptr().cast_mut().cast());
 pub(super) use crate::view::release::trivial as drop_attached_env_object;
 pub(super) use crate::view::release::trivial as drop_bone_connect;
 pub(super) use crate::text::destroy as drop_assigned_weapon;

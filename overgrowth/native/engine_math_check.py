@@ -5,6 +5,7 @@ import shlex
 import subprocess
 from direct_units import UNITS
 from test_libm import pinned_libm
+from check_crates import workspace_crate
 
 HERE=Path(__file__).resolve().parents[1]
 ROOT=Path(os.environ.get("OVERDONE_SOURCE",HERE.parents[1]/"overgrowth-online")).resolve()
@@ -14,6 +15,7 @@ OUT.mkdir(parents=True,exist_ok=True)
 cpp=shlex.split(os.environ.get("CXX","c++"))
 subprocess.run(["rustc","--edition=2024","--crate-type=staticlib","--cfg","lich_bullet_reference",
                 "-O","-C","panic=abort","-Adead_code","--extern","libm="+str(pinned_libm()),
+                *workspace_crate("getrandom@0.3.4"),
                 HERE/"tests/support/engine_math.rs", "-o", OUT/"math.a"],check=True)
 objects=shlex.split((BUILD/"CMakeFiles/Overgrowth.dir/link.txt").read_text())
 originals=[]

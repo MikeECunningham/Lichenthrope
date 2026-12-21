@@ -75,12 +75,6 @@ const PIXEL_RECT_X: usize = 0;
 const PIXEL_RECT_Y: usize = 4;
 const PIXEL_RECT_W: usize = 8;
 const PIXEL_RECT_H: usize = 12;
-const UNIFORM_RING_BUFFER_GL_ID: usize = 4;
-const UNIFORM_RING_BUFFER_OFFSET: usize = 8;
-const UNIFORM_RING_BUFFER_NEXT_OFFSET: usize = 12;
-const ALLOCATION_PTR: usize = 8;
-const ALLOCATION_BUFFER: usize = 0;
-const ALLOCATION_OFFSET: usize = 4;
 const GRAPHICS_MAX_UNIFORM_BLOCK_SIZE: usize = 1740;
 const GRAPHICS_MAX_TEXTURE_BUFFER_SIZE: usize = 1744;
 const GRAPHICS_WIREFRAME: usize = 1736;
@@ -92,8 +86,6 @@ const SDL_ASSERT_DATA_FILENAME: usize = 16;
 const SDL_ASSERT_DATA_LINENUM: usize = 24;
 const SDL_ASSERT_DATA_FUNCTION: usize = 32;
 const SDL_ASSERT_DATA_NEXT: usize = 40;
-const GRAPHICS_VBO_ARRAY_BOUND: usize = 1152;
-const GRAPHICS_VBO_ELEMENT_BOUND: usize = 1156;
 const GRAPHICS_VERTEX_LAYOUT_BOUND: usize = 1800;
 const GRAPHICS_SCENE_DIMS: usize = 1440;
 const GRAPHICS_WINDOW_DIMS: usize = 1748;
@@ -107,8 +99,6 @@ const GRAPHICS_SHADOW_STATE_DEPTH_FUNC_UNSET: usize = 4;
 const GRAPHICS_SHADOW_STATE_DEPTH_FUNC_TYPE: usize = 0;
 const GRAPHICS_GL_LIB_LOADED: usize = 0;
 const GRAPHICS_GL_CONTEXT: usize = 56;
-const GRAPHICS_ACTIVE_VERTEX_ATTRIB_ARRAYS: usize = 64;
-const GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS: usize = 80;
 const GRAPHICS_MAX_VERTEX_ATTRIB_ARRAYS: usize = 84;
 const GRAPHICS_SHADER: usize = 88;
 const GRAPHICS_DEPTH_PREPASS: usize = 192;
@@ -167,31 +157,6 @@ const GRAPHICS_VAO: usize = 68;
 const GRAPHICS_VAO_CONTEXT: usize = 72;
 const GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT: usize = 4;
 const GRAPHICS_RENDER_OUTPUT_DIMS: usize = 1764;
-const SHADERS_BOUND_PROGRAM: usize = 48;
-const SHADERS_PROGRAMS: usize = 24;
-const PROGRAM_GL_PROGRAM: usize = 0;
-const STATS_PIPELINES: usize = 8;
-const FRAME_DIAG_SLOT_WAIT_MS: usize = 16;
-const FRAME_DIAG_SUBMITS: usize = 0;
-const FRAME_DIAG_WAITS: usize = 4;
-const FRAME_DIAG_WAIT_MS: usize = 8;
-const PROGRAM_NAME: usize = 8;
-const PAIR_SECOND_2: usize = 8;
-const ATTRIB_NAME: usize = 0;
-const ATTRIB_BINDING: usize = 32;
-const ATTRIB_SIZE: usize = 36;
-const ATTRIB_TYPE: usize = 40;
-const ATTRIB_NORMALIZED: usize = 44;
-const ATTRIB_OFFSET: usize = 48;
-const VERTEX_LAYOUT_ATTRIBS: usize = 0;
-const VERTEX_LAYOUT_DIVISORS: usize = 24;
-const VERTEX_LAYOUT_PROGRAM_VAO: usize = 72;
-const PAIR_FIRST_2: usize = 0;
-const PAIR_SECOND_3: usize = 4;
-const VERTEX_LAYOUT_VAOS: usize = 48;
-const VAO_LOCATIONS: usize = 8;
-const VAO_VAO: usize = 0;
-const VAO_ENABLED: usize = 32;
 const GRAPHICS_LAYOUT_VAO_BOUND: usize = 1804;
 const GRAPHICS_STATIC_SHADOW_TARGET: usize = 428;
 const GRAPHICS_CASCADE_SHADOW_TARGET: usize = 316;
@@ -412,10 +377,10 @@ pub(crate) unsafe extern "C" fn graphics_set_color_mask(
 // Graphics::setSimpleShadows
 pub(crate) unsafe extern "C" fn graphics_set_simple_shadows(this: Ptr, val: bool) {
     unsafe {
-        if (*ffi::global_g_simple_shadows().cast::<bool>() as i32) == (val as i32) {
+        if (crate::globals::SIMPLE_SHADOWS.get() as i32) == (val as i32) {
             return;
         }
-        *ffi::global_g_simple_shadows().cast::<bool>() = val;
+        crate::globals::SIMPLE_SHADOWS.set(val);
         if *this.add(GRAPHICS_INITIALIZED).cast::<bool>() {
             ffi::graphics_init_screen(this);
         }
@@ -423,24 +388,18 @@ pub(crate) unsafe extern "C" fn graphics_set_simple_shadows(this: Ptr, val: bool
 }
 
 // Graphics::setSimpleWater
-pub(crate) unsafe extern "C" fn graphics_set_simple_water(_this: Ptr, val: bool) {
-    unsafe {
-        *ffi::global_g_simple_water().cast::<bool>() = val;
-    }
+pub(crate) extern "C" fn graphics_set_simple_water(_this: Ptr, val: bool) {
+    crate::globals::SIMPLE_WATER.set(val);
 }
 
 // Graphics::SetParticleFieldSimple
-pub(crate) unsafe extern "C" fn graphics_set_particle_field_simple(_this: Ptr, val: bool) {
-    unsafe {
-        *ffi::global_g_particle_field_simple().cast::<bool>() = val;
-    }
+pub(crate) extern "C" fn graphics_set_particle_field_simple(_this: Ptr, val: bool) {
+    crate::globals::PARTICLE_FIELD_SIMPLE.set(val);
 }
 
 // Graphics::setAttribEnvObjInstancing
-pub(crate) unsafe extern "C" fn graphics_set_attrib_env_obj_instancing(_this: Ptr, val: bool) {
-    unsafe {
-        *ffi::global_g_attrib_envobj_instancing_enabled().cast::<bool>() = val;
-    }
+pub(crate) extern "C" fn graphics_set_attrib_env_obj_instancing(_this: Ptr, val: bool) {
+    crate::globals::ATTRIB_ENVOBJ_INSTANCING_ENABLED.set(val);
 }
 
 // Graphics::PushViewport
@@ -1338,69 +1297,54 @@ pub(crate) unsafe extern "C" fn graphics_read_pixels(
     }
 }
 
-// Graphics::BindUniformRing
-pub(crate) unsafe extern "C" fn graphics_bind_uniform_ring(_this: Ptr, binding: i32, ring: Ptr) {
+pub(crate) unsafe extern "C" fn graphics_bind_uniform_data(
+    _this: Ptr, binding: i32, data: Ptr, size: u64,
+) {
+    if size != 0 {
+        let block = unsafe { super::vboringcontainer::upload_uniform(data, size) };
+        unsafe { bind_uniform(binding as u32, block.buffer, block.offset, size as u32) }
+    }
+}
+
+/// Upload exactly the reflected uniform block. Alignment applies to
+/// the start of the reservation, never to the number of bytes supplied.
+pub(crate) unsafe fn bind_words<T: bytemuck::NoUninit>(binding: u32, data: &[T]) {
+    use super::vboringcontainer as stream;
     unsafe {
-        if ffi::use_vulkan() {
-            ffi::vk_draw_set_uniform_buffer(
-                binding as u32,
-                *ring.add(UNIFORM_RING_BUFFER_GL_ID).cast::<i32>() as u32,
-                *ring.add(UNIFORM_RING_BUFFER_OFFSET).cast::<i32>() as u64,
-                (*ring.add(UNIFORM_RING_BUFFER_NEXT_OFFSET).cast::<i32>())
-                    .wrapping_sub(*ring.add(UNIFORM_RING_BUFFER_OFFSET).cast::<i32>())
-                    as u64,
-            );
-            return;
-        }
-        gl(|gl| {
-            gl.BindBufferRange(
-                35345i32 as u32,
-                binding as u32,
-                *ring.add(UNIFORM_RING_BUFFER_GL_ID).cast::<i32>() as u32,
-                (*ring.add(UNIFORM_RING_BUFFER_OFFSET).cast::<i32>() as i64) as isize,
-                ((*ring.add(UNIFORM_RING_BUFFER_NEXT_OFFSET).cast::<i32>())
-                    .wrapping_sub(*ring.add(UNIFORM_RING_BUFFER_OFFSET).cast::<i32>())
-                    as i64) as isize,
-            )
+        let block = stream::upload(data, stream::alignment());
+        bind_uniform(binding, block.buffer, block.offset, size_of_val(data) as u32);
+    }
+}
+
+/// The caller has just reserved this complete range in the active frame.
+#[track_caller]
+pub(crate) unsafe fn bind_uniform(binding: u32, buffer: u32, offset: u32, size: u32) {
+    if ffi::use_vulkan() {
+        ffi::vk_draw_set_uniform_buffer(binding, buffer, offset.into(), size.into());
+    } else {
+        let live = resources::buffers::with(|names| names.contains(buffer));
+        let site = std::panic::Location::caller();
+        gl(|gl| unsafe {
+            let target = super::drivers::api::UNIFORM_BUFFER;
+            if live {
+                super::driver_debug::binding(
+                    super::driver_debug::Binding::Uniform { slot: binding },
+                    buffer,
+                    site,
+                    || gl.BindBufferRange(target, binding, buffer, offset as isize, size as isize),
+                );
+            } else {
+                super::driver_debug::rejected(
+                    super::driver_debug::Binding::Uniform { slot: binding },
+                    buffer,
+                    site,
+                );
+                gl.BindBufferBase(target, binding, 0);
+            }
         });
     }
 }
 
-// Graphics::BindUniformData
-pub(crate) unsafe extern "C" fn graphics_bind_uniform_data(
-    _this: Ptr,
-    binding: i32,
-    data: Ptr,
-    size: u64,
-) {
-    unsafe {
-        let mut align: i32 = 256i32;
-        resources::get_integerv(35380i32 as u32, (&raw mut align).cast::<u8>());
-        let a_storage = std::pin::pin!(Storage::<16>::new(None));
-        let a = a_storage.put(ffi::frame_ring_allocate(size, align as u64));
-        ffi::memcpy(*a.add(ALLOCATION_PTR).cast::<Ptr>(), data, size);
-        if ffi::use_vulkan() {
-            ffi::vk_draw_set_uniform_buffer(
-                binding as u32,
-                *a.add(ALLOCATION_BUFFER).cast::<u32>(),
-                *a.add(ALLOCATION_OFFSET).cast::<u32>() as u64,
-                size,
-            );
-        } else {
-            gl(|gl| {
-                gl.BindBufferRange(
-                    35345i32 as u32,
-                    binding as u32,
-                    *a.add(ALLOCATION_BUFFER).cast::<u32>(),
-                    (*a.add(ALLOCATION_OFFSET).cast::<u32>() as i64) as isize,
-                    (size as i64) as isize,
-                )
-            });
-        }
-    }
-}
-
-// Graphics::MaxUniformBlockSize
 pub(crate) unsafe extern "C" fn graphics_max_uniform_block_size(this: Ptr) -> i32 {
     unsafe {
         if *this.add(GRAPHICS_MAX_UNIFORM_BLOCK_SIZE).cast::<i32>() <= 0i32 {
@@ -1746,125 +1690,22 @@ pub(crate) unsafe extern "C" fn graphics_forget_render_targets(this: Ptr, textur
     }
 }
 
-// Graphics::BindVBO
-pub(crate) unsafe extern "C" fn graphics_bind_vbo(this: Ptr, target: i32, val: i32) {
-    unsafe {
-        {
-            match target {
-                34962i32 => {
-                    ffi::graphics_bind_array_vbo(this, val);
-                }
-                34963i32 => {
-                    ffi::graphics_bind_element_vbo(this, val);
-                }
-                _ => loop {
-                    {
-                        'cycle_3: while !false {
-                            'body_3: {
-                                static ONCE_SDL_ASSERT_DATA: OnceValue<48> = OnceValue::new(None);
-                                let sdl_assert_data = ONCE_SDL_ASSERT_DATA.get(|dst| {
-                                    {
-                                        zero_bytes(dst, 48);
-                                        *dst.add(SDL_ASSERT_DATA_ALWAYS_IGNORE).cast::<i32>() =
-                                            0i32;
-                                        *dst.add(SDL_ASSERT_DATA_TRIGGER_COUNT).cast::<u32>() =
-                                            0i32 as u32;
-                                        *dst.add(SDL_ASSERT_DATA_CONDITION).cast::<Ptr>() =
-                                            c_text(c"false");
-                                        *dst.add(SDL_ASSERT_DATA_FILENAME).cast::<Ptr>() = NULL;
-                                        *dst.add(SDL_ASSERT_DATA_LINENUM).cast::<i32>() = 0i32;
-                                        *dst.add(SDL_ASSERT_DATA_FUNCTION).cast::<Ptr>() = NULL;
-                                        *dst.add(SDL_ASSERT_DATA_NEXT).cast::<Ptr>() = NULL;
-                                    };
-                                });
-                                let sdl_assert_state: u32 = ffi::sdl_report_assertion(
-                                    sdl_assert_data,
-                                    c_text(c"BindVBO"),
-                                    c_text(c"Source/Graphics/graphics.cpp"),
-                                    840i32,
-                                );
-                                if (sdl_assert_state as i32) == (SDL_ASSERTION_RETRY as i32) {
-                                    break 'body_3;
-                                } else {
-                                    if (sdl_assert_state as i32) == (SDL_ASSERTION_BREAK as i32) {
-                                        ffi::builtin_debugtrap();
-                                    }
-                                }
-                                break 'cycle_3;
-                            }
-                        }
-                    }
-                    if !false {
-                        break;
-                    }
-                },
-            }
-        }
-    }
-}
-
-// Graphics::UnbindVBO
-
-// Helping function to explicitally unbind a buffer (if it's bound)
-// This will prevent the rebind-saving routine from messing up the state.
-pub(crate) unsafe extern "C" fn graphics_unbind_vbo(this: Ptr, target: i32, val: i32) {
-    unsafe {
-        if (target == 34962i32) && (*this.add(GRAPHICS_VBO_ARRAY_BOUND).cast::<i32>() == val) {
-            ffi::graphics_bind_vbo(this, 34962i32, 0i32);
-        }
-        if (target == 34963i32) && (*this.add(GRAPHICS_VBO_ELEMENT_BOUND).cast::<i32>() == val) {
-            ffi::graphics_bind_vbo(this, 34963i32, 0i32);
-        }
-    }
-}
-
 // LayoutLeftBound
 pub(crate) unsafe extern "C" fn layout_left_bound(graphics: Ptr, where_value: Ptr) {
     unsafe {
-        static mut warned: i32 = 0i32;
-        if warned < 8i32 {
+        use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+        static WARNINGS: AtomicU8 = AtomicU8::new(0);
+        if WARNINGS.try_update(Relaxed, Relaxed, |n| (n < 8).then_some(n + 1)).is_ok() {
             {
                 crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 863)
                     .bytes(b"A vertex layout was still bound when the engine's VAO was used (missing EndVertexLayout): ")
-                    .c_string(*ffi::global_g_layout_label().cast::<Ptr>())
+                    .bytes(super::vertex_layout::last_label().as_bytes())
                     .bytes(b" at ")
                     .c_string(where_value)
                     .newline();
             }
-            warned = warned.wrapping_add(1i32);
         }
         ffi::graphics_end_vertex_layout(graphics);
-    }
-}
-
-// Graphics::BindArrayVBO
-pub(crate) unsafe extern "C" fn graphics_bind_array_vbo(this: Ptr, val: i32) {
-    unsafe {
-        if *this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>() {
-            ffi::layout_left_bound(this, c_text(c"BindArrayVBO"));
-        }
-        if *this.add(GRAPHICS_VBO_ARRAY_BOUND).cast::<i32>() != val {
-            *this.add(GRAPHICS_VBO_ARRAY_BOUND).cast::<i32>() = val;
-            if !ffi::use_vulkan() {
-                gl(|gl| gl.BindBuffer(34962i32 as u32, val as u32));
-            }
-        } else {
-        }
-    }
-}
-
-// Graphics::BindElementVBO
-pub(crate) unsafe extern "C" fn graphics_bind_element_vbo(this: Ptr, val: i32) {
-    unsafe {
-        if *this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>() {
-            ffi::layout_left_bound(this, c_text(c"BindElementVBO"));
-        }
-        if *this.add(GRAPHICS_VBO_ELEMENT_BOUND).cast::<i32>() != val {
-            *this.add(GRAPHICS_VBO_ELEMENT_BOUND).cast::<i32>() = val;
-            if !ffi::use_vulkan() {
-                gl(|gl| gl.BindBuffer(34963i32 as u32, val as u32));
-            }
-        }
     }
 }
 
@@ -2270,8 +2111,6 @@ pub(crate) unsafe extern "C" fn initialize_graphics_graphics(this: Ptr) {
     unsafe {
         *this.add(GRAPHICS_GL_LIB_LOADED).cast::<bool>() = false;
         *this.add(GRAPHICS_GL_CONTEXT).cast::<Ptr>() = NULL;
-        *this.add(GRAPHICS_ACTIVE_VERTEX_ATTRIB_ARRAYS).cast::<u32>() = 0i32 as u32;
-        *this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>() = 0i32 as u32;
         *this.add(GRAPHICS_MAX_VERTEX_ATTRIB_ARRAYS).cast::<i32>() = 0i32;
         *this.add(GRAPHICS_SHADER).cast::<Ptr>() = c_text(c"post");
         *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
@@ -2279,8 +2118,6 @@ pub(crate) unsafe extern "C" fn initialize_graphics_graphics(this: Ptr) {
         *this.add(GRAPHICS_SHADOW_SIZE).cast::<f32>() = 20_f32;
         *this.add(GRAPHICS_CASCADE_SHADOW_RES).cast::<u32>() = 4096i32 as u32;
         *this.add(GRAPHICS_SHADOW_RES).cast::<u32>() = 1024i32.wrapping_mul(2i32) as u32;
-        *this.add(GRAPHICS_VBO_ARRAY_BOUND).cast::<i32>() = 1i32.wrapping_neg();
-        *this.add(GRAPHICS_VBO_ELEMENT_BOUND).cast::<i32>() = 1i32.wrapping_neg();
         *this
             .add(GRAPHICS_MULTISAMPLE_FRAMEBUFFER_EXISTS)
             .cast::<bool>() = false;
@@ -2416,7 +2253,12 @@ pub(crate) unsafe extern "C" fn graphics_window_resized(
 
 // Graphics::Dispose
 pub(crate) unsafe extern "C" fn graphics_dispose(this: Ptr) {
+    super::frame_timers::dispose();
     unsafe {
+        super::vertex_layout::reset(true);
+        crate::main::scenegraph::lighting::clear();
+        super::vboringcontainer::dispose();
+        resources::buffers::reset();
         ffi::texture_ref_clear(this.add(GRAPHICS_STATIC_SHADOW_DEPTH_REF));
         ffi::texture_ref_clear(this.add(GRAPHICS_CASCADE_SHADOW_DEPTH_REF));
         ffi::texture_ref_clear(this.add(GRAPHICS_CASCADE_SHADOW_COLOR_REF));
@@ -2658,219 +2500,6 @@ pub(crate) unsafe extern "C" fn sdl_gl_set_attribute_err_check(attr: u32, value:
                 c_text(c"Could not set SDL_GL_attribute %d"),
                 attr as i32,
             );
-        }
-    }
-}
-
-// amd_debug_callback
-extern "system" fn amd_debug_callback(
-    _id: u32,
-    _category: u32,
-    _severity: u32,
-    _length: i32,
-    message: *const std::ffi::c_char,
-    _user_param: *mut std::ffi::c_void,
-) {
-    if message.is_null() {
-        return;
-    }
-    let message = message.cast_mut().cast::<u8>();
-    unsafe {
-        {
-            crate::logging::Line::new(WARNING, b"__", b"graphics.cpp", 1333)
-                .c_string(message)
-                .newline();
-        }
-        if *ffi::global_g_opengl_callback_error_dialog().cast::<bool>() {
-            ffi::display_error(c_text(c"GL debug error"), message);
-        }
-    }
-}
-
-// arb_debug_enum_string
-pub(crate) unsafe extern "C" fn arb_debug_enum_string(val: u32) -> Ptr {
-    {
-        {
-            match val {
-                key if key == (33350i32 as u32) => c_text(c"Source: API"),
-                key if key == (33351i32 as u32) => c_text(c"Source: Window System"),
-                key if key == (33352i32 as u32) => c_text(c"Source: Shader Compiler"),
-                key if key == (33353i32 as u32) => c_text(c"Source: Third Party"),
-                key if key == (33354i32 as u32) => c_text(c"Source: Application"),
-                key if key == (33355i32 as u32) => c_text(c"Source: Other"),
-                key if key == (33356i32 as u32) => c_text(c"Type: Error"),
-                key if key == (33357i32 as u32) => c_text(c"Type: Deprecated Behavior"),
-                key if key == (33358i32 as u32) => c_text(c"Type: Undefined Behavior"),
-                key if key == (33359i32 as u32) => c_text(c"Type: Portability"),
-                key if key == (33360i32 as u32) => c_text(c"Type: Performance"),
-                key if key == (33361i32 as u32) => c_text(c"Type: Other"),
-                key if key == (37190i32 as u32) => c_text(c"Severity: High"),
-                key if key == (37191i32 as u32) => c_text(c"Severity: Medium"),
-                key if key == (37192i32 as u32) => c_text(c"Severity: Low"),
-                _ => c_text(c"Unknown ARB Debug Enum"),
-            }
-        }
-    }
-}
-
-// NoteGLDebugMessage
-pub(crate) unsafe extern "C" fn note_gl_debug_message(type_value: u32, id: u32, message: Ptr) {
-    unsafe {
-        if ((type_value != (33356i32 as u32)) && (type_value != (33358i32 as u32)))
-            && (type_value != (33357i32 as u32))
-        {
-            return;
-        }
-        {
-            let place = ffi::global_g_gl_debug_problem_count();
-            *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-        };
-        let key_value_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let key_value = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            key_value_storage.create(|dst| {
-                ffi::std_add_2(
-                    dst,
-                    tmp_2.create(|dst| {
-                        ffi::std_add(
-                            dst,
-                            tmp.create(|dst| {
-                                ffi::std_to_string(dst, id);
-                            }),
-                            c_text(c": "),
-                        );
-                    }),
-                    tmp_4.create(|dst| {
-                        ffi::basic_string_substr(
-                            dst,
-                            tmp_3.create(|dst| {
-                                ffi::init_basic_string_2(
-                                    dst,
-                                    if !message.is_null() {
-                                        message
-                                    } else {
-                                        c_text(c"")
-                                    },
-                                );
-                            }),
-                            0i32 as u64,
-                            200i32 as u64,
-                        );
-                    }),
-                );
-            })
-        };
-        if (ffi::map_size(ffi::global_g_gl_debug_problems()) < (64i32 as u64))
-            || (ffi::map_count(ffi::global_g_gl_debug_problems(), key_value) != 0u64)
-        {
-            let occurrences: i32 = {
-                let place = ffi::map_at_2(ffi::global_g_gl_debug_problems(), key_value);
-                *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-                *place.cast::<i32>()
-            };
-            if (type_value == (33356i32 as u32)) && (occurrences == 1i32) {
-                {
-                    let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1391)
-                        .bytes(b"OpenGL driver error call stack for ")
-                        .text(key_value)
-                        .bytes(b"\x0a")
-                        .text(tmp_6.create(|dst| {
-                            ffi::generate_stacktrace(dst);
-                        }))
-                        .newline();
-                }
-            }
-        }
-    }
-}
-
-// GLDebugOutputAlive
-pub(crate) unsafe extern "C" fn gl_debug_output_alive() -> bool {
-    unsafe { *ffi::global_g_gl_debug_alive().cast::<bool>() }
-}
-
-// GLDebugProblemCount
-pub(crate) unsafe extern "C" fn gl_debug_problem_count() -> i32 {
-    unsafe { *ffi::global_g_gl_debug_problem_count().cast::<i32>() }
-}
-
-// GLDebugProblems
-pub(crate) unsafe extern "C" fn gl_debug_problems(output: Ptr) -> Ptr {
-    unsafe {
-        ffi::init_map(output, ffi::global_g_gl_debug_problems());
-        output
-    }
-}
-
-// arb_debug_callback
-extern "system" fn arb_debug_callback(
-    source: u32,
-    type_value: u32,
-    id: u32,
-    severity: u32,
-    _length: i32,
-    message: *const std::ffi::c_char,
-    _user_param: *mut std::ffi::c_void,
-) {
-    if message.is_null() {
-        return;
-    }
-    let message = message.cast_mut().cast::<u8>();
-    unsafe {
-        if ((source == (33354i32 as u32)) && (type_value == (33384i32 as u32)))
-            && (id == (20303i32 as u32))
-        {
-            *ffi::global_g_gl_debug_alive().cast::<bool>() = true;
-            return;
-        }
-        let k_buf_size: i32 = 1024i32;
-        let buf_storage = std::pin::pin!(Storage::<1024>::new(None));
-        let buf = buf_storage.zeroed();
-        ffi::format_string_6(
-            buf,
-            k_buf_size,
-            c_text(c"%s\x0a%s\x0aID: %d\x0a%s\x0a%s"),
-            ffi::arb_debug_enum_string(source),
-            ffi::arb_debug_enum_string(type_value),
-            id,
-            ffi::arb_debug_enum_string(severity),
-            message,
-        );
-        if ((source == (33350i32 as u32)) && (type_value == (33361i32 as u32)))
-            && (id == (131185i32 as u32))
-        {
-            return;
-        }
-        if (source == (33350i32 as u32)) && (id == (131186i32 as u32)) {
-            return;
-        }
-        if ((source == (33350i32 as u32)) && (type_value == (33360i32 as u32)))
-            && (id == (131218i32 as u32))
-        {
-            return;
-        }
-        if ((source == (33350i32 as u32)) && (type_value == (33360i32 as u32)))
-            && (id == (2i32 as u32))
-        {
-            return;
-        }
-        if ((source == (33350i32 as u32)) && (type_value == (33360i32 as u32)))
-            && (id == (131154i32 as u32))
-        {
-            return;
-        }
-        {
-            crate::logging::Line::new(WARNING, b"__", b"graphics.cpp", 1443)
-                .c_string(buf)
-                .newline();
-        }
-        ffi::note_gl_debug_message(type_value, id, message);
-        if *ffi::global_g_opengl_callback_error_dialog().cast::<bool>() {
-            ffi::display_error(c_text(c"GL debug error"), buf);
         }
     }
 }
@@ -3575,11 +3204,10 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
             }
             ffi::detect_and_set_open_gl_feature_restrictions();
             {
-                *ffi::global_g_s3tc_dxt5_textures().cast::<bool>() =
-                    crate::internal::config::lookup::boolean("gl_load_s3tc")
-                        && *ffi::global_g_s3tc_dxt5_support().cast::<bool>();
+                crate::globals::S3TC_DXT5_TEXTURES.set(crate::internal::config::lookup::boolean("gl_load_s3tc")
+                        && crate::globals::S3TC_DXT5_SUPPORT.get());
             }
-            if (*ffi::global_g_s3tc_dxt5_textures().cast::<bool>() as i32) == (false as i32) {
+            if (crate::globals::S3TC_DXT5_TEXTURES.get() as i32) == (false as i32) {
                 ffi::fatal_error_2(
                     c_text(c"Error"),
                      c_text(
@@ -3588,89 +3216,20 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 );
             }
             if !ffi::use_vulkan() {
-                // (this was a local of the same name: the setting never reached the callback)
-                let gl_debug: bool = { crate::internal::config::lookup::boolean("gl_debug") };
-                {
-                    let tmp_46 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    *ffi::global_g_opengl_callback_error_dialog().cast::<bool>() =
-                        ffi::string_variant_to_number(ffi::config_at(
-                            ffi::global_config(),
-                            tmp_46.create(|dst| {
-                                ffi::init_basic_string_2(
-                                    dst,
-                                    c_text(c"opengl_callback_error_dialog"),
-                                );
-                            }),
-                        )) && !gl_debug;
-                }
-                if {
-                    crate::internal::config::lookup::boolean("opengl_callback_errors") || gl_debug
-                } {
-                    {
-                        crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 1735)
-                            .bytes(b"Activating OpenGL callback errors, [opengl_callback_errors]")
-                            .newline();
-                    }
-                    if ffi::global_gl_khr_debug() {
-                        gl(|gl| {
-                            gl.DebugMessageCallback(Some(arb_debug_callback), std::ptr::null())
-                        });
-                        gl(|gl| gl.Enable(37600i32 as u32));
-                        gl(|gl| gl.Enable(33346i32 as u32));
-                        gl(|gl| {
-                            gl.DebugMessageInsert(
-                                33354i32 as u32,
-                                33384i32 as u32,
-                                20303i32 as u32,
-                                37190i32 as u32,
-                                1i32.wrapping_neg(),
-                                (c_text(c"Overgrowth Online: GL debug output check")).cast(),
-                            )
-                        });
-                    } else {
-                        if ffi::global_gl_arb_debug_output() {
-                            gl(|gl| {
-                                gl.DebugMessageCallbackARB(
-                                    Some(arb_debug_callback),
-                                    std::ptr::null(),
-                                )
-                            });
-                            gl(|gl| gl.Enable(33346i32 as u32));
-                        } else {
-                            if ffi::global_gl_amd_debug_output() {
-                                gl(|gl| {
-                                    gl.DebugMessageEnableAMD(
-                                        0i32 as u32,
-                                        0i32 as u32,
-                                        0i32,
-                                        std::ptr::null(),
-                                        true as u8,
-                                    )
-                                });
-                                gl(|gl| {
-                                    gl.DebugMessageCallbackAMD(
-                                        Some(amd_debug_callback),
-                                        std::ptr::null_mut(),
-                                    )
-                                });
-                            }
-                        }
-                    }
-                } else {
-                    {
-                        crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 1754)
-                            .bytes(b"Deactivating OpenGL callback errors, [opengl_callback_errors]")
-                            .newline();
-                    }
-                }
+                super::driver_debug::install();
             }
-            ffi::frame_timers_init();
+            let flag = crate::internal::config::lookup::boolean;
+            super::frame_timers::init(
+                flag("gl_debug_groups"),
+                flag("frame_timers_cpu"),
+                flag("frame_timers"),
+            );
             if ffi::use_vulkan() {
                 ffi::graphics_features_set_frame_buffer_fsaa_enabled(
                     this.add(GRAPHICS_FEATURES),
                     true,
                 );
-                *ffi::global_g_attrib_envobj_instancing_support().cast::<bool>() = true;
+                crate::globals::ATTRIB_ENVOBJ_INSTANCING_SUPPORT.set(true);
             } else {
                 while gl(|gl| gl.GetError()) != (0i32 as u32) {}
                 // Determine what framebuffer features are supported
@@ -3690,9 +3249,9 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 );
                 // Determine what instanced array features are supported
                 if (ffi::global_gl_version_3_3()) || (ffi::global_gl_arb_instanced_arrays()) {
-                    *ffi::global_g_attrib_envobj_instancing_support().cast::<bool>() = true;
+                    crate::globals::ATTRIB_ENVOBJ_INSTANCING_SUPPORT.set(true);
                 } else {
-                    *ffi::global_g_attrib_envobj_instancing_support().cast::<bool>() = false;
+                    crate::globals::ATTRIB_ENVOBJ_INSTANCING_SUPPORT.set(false);
                 }
                 ffi::apply_vsync(ffi::graphics_config_v_sync(this.add(GRAPHICS_CONFIG)));
                 gl(|gl| gl.ClipControl(36001i32 as u32, 37727i32 as u32));
@@ -3842,7 +3401,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 gl(|gl| gl.PatchParameteri(36466i32 as u32, 3i32));
             }
         }
-        *ffi::global_last_shadow_update_time().cast::<f32>() = 0.0f32;
+        crate::globals::LAST_SHADOW_UPDATE.set(0.);
         *this
             .add(GRAPHICS_USE_SAMPLE_ALPHA_TO_COVERAGE)
             .cast::<bool>() = true;
@@ -4473,8 +4032,6 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 gl(|gl| gl.GenVertexArrays(1i32, (this.add(GRAPHICS_VAO)).cast()));
                 *this.add(GRAPHICS_VAO_CONTEXT).cast::<Ptr>() =
                     *this.add(GRAPHICS_GL_CONTEXT).cast::<Ptr>();
-                *this.add(GRAPHICS_ACTIVE_VERTEX_ATTRIB_ARRAYS).cast::<u32>() = 0i32 as u32;
-                *this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>() = 0i32 as u32;
             }
             gl(|gl| gl.BindVertexArray(*this.add(GRAPHICS_VAO).cast::<u32>()));
             if (ffi::global_gl_version_4_0()) || (ffi::global_gl_arb_texture_cube_map_array()) {
@@ -4510,8 +4067,6 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 .bytes(b"Unassuming that any EBO or VBO is bound")
                 .newline();
         }
-        *this.add(GRAPHICS_VBO_ELEMENT_BOUND).cast::<i32>() = 1i32.wrapping_neg();
-        *this.add(GRAPHICS_VBO_ARRAY_BOUND).cast::<i32>() = 1i32.wrapping_neg();
     }
 }
 pub(crate) unsafe extern "C" fn graphics_init_screen_callback() {
@@ -4972,33 +4527,30 @@ pub(crate) unsafe extern "C" fn graphics_set_from_config(this: Ptr, config: Ptr,
         }
         {
             let tmp_35 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *ffi::global_g_attrib_envobj_instancing_enabled().cast::<bool>() =
-                ffi::string_variant_to_number(ffi::config_at(
+            crate::globals::ATTRIB_ENVOBJ_INSTANCING_ENABLED.set(ffi::string_variant_to_number(ffi::config_at(
                     config,
                     tmp_35.create(|dst| {
                         ffi::init_basic_string_2(dst, c_text(c"attrib_envobj_instancing"));
                     }),
-                ));
+                )));
         }
         {
             let tmp_36 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *ffi::global_g_perform_occlusion_query().cast::<bool>() =
-                ffi::string_variant_to_number(ffi::config_at(
+            crate::globals::PERFORM_OCCLUSION_QUERY.set(ffi::string_variant_to_number(ffi::config_at(
                     config,
                     tmp_36.create(|dst| {
                         ffi::init_basic_string_2(dst, c_text(c"occlusion_query"));
                     }),
-                ));
+                )));
         }
         {
             let tmp_37 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *ffi::global_g_gamma_correct_final_output().cast::<bool>() =
-                ffi::string_variant_to_number(ffi::config_at(
+            crate::globals::GAMMA_CORRECT_FINAL_OUTPUT.set(ffi::string_variant_to_number(ffi::config_at(
                     config,
                     tmp_37.create(|dst| {
                         ffi::init_basic_string_2(dst, c_text(c"gamma_correct_final_output"));
                     }),
-                ));
+                )));
         }
         {
             let tmp_38 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -5763,13 +5315,9 @@ pub(crate) unsafe extern "C" fn graphics_set_detail_object_lowres(this: Ptr, val
 }
 
 // Graphics::SetDetailObjectsReduced
-pub(crate) unsafe extern "C" fn graphics_set_detail_objects_reduced(_this: Ptr, val: bool) {
-    unsafe {
-        if (*ffi::global_g_detail_objects_reduced().cast::<bool>() as i32) == (val as i32) {
-            return;
-        }
-        *ffi::global_g_detail_objects_reduced().cast::<bool>() = val;
-        *ffi::global_g_detail_objects_reduced_dirty().cast::<bool>() = true;
+pub(crate) extern "C" fn graphics_set_detail_objects_reduced(_this: Ptr, val: bool) {
+    if crate::globals::DETAIL_OBJECTS_REDUCED.replace(val) != val {
+        crate::globals::DETAIL_OBJECTS_REDUCED_DIRTY.set(true);
     }
 }
 
@@ -5870,17 +5418,7 @@ pub(crate) unsafe extern "C" fn graphics_vk_draw_call(
             viewport: this.add(GRAPHICS_GL_VIEWPORT).cast::<[i32; 4]>().read(),
         };
         let shaders = ffi::shaders_instance();
-        let bound = shaders.add(SHADERS_BOUND_PROGRAM).cast::<i32>().read();
-        let programs = view::elements::<400>(shaders.add(SHADERS_PROGRAMS));
-        let program = if (bound as u64) < programs.len() {
-            programs
-                .get(bound as u64)
-                .add(PROGRAM_GL_PROGRAM)
-                .cast::<u32>()
-                .read()
-        } else {
-            0
-        };
+        let program = crate::graphics::shaders::data::bound(shaders).map_or(0, |p| p.handle);
         ffi::vk_draw_draw(
             st,
             Draw {
@@ -5897,182 +5435,14 @@ pub(crate) unsafe extern "C" fn graphics_vk_draw_call(
 
 // LogSlowFrame
 
-// (diagnostics, both renderers: config debug_skip_program skips the draws of programs
-// whose name has it; debug_log_programs logs each program's first draw)
-// (diagnostics, both renderers: config debug_frame_log logs each frame much slower than
-// the last 120's median; on Vulkan, where it waited)
-pub(crate) unsafe extern "C" fn log_slow_frame() {
-    unsafe {
-        static ONCE_ON: OnceValue<1> = OnceValue::new(None);
-        let on = ONCE_ON.get(|dst| {
-            {
-                *dst.cast::<bool>() = crate::internal::config::lookup::boolean("debug_frame_log")
-            };
-        });
-        if !(*on.cast::<bool>()) {
-            return;
-        }
-        static ONCE_LAST: OnceValue<8> = OnceValue::new(None);
-        let last = ONCE_LAST.get(|dst| {
-            *dst.cast::<crate::wall::Time>() = crate::wall::Time::default();
-        });
-        static mut have_last: bool = false;
-        static ONCE_TIMES: OnceValue<80> = OnceValue::new(Some(ffi::drop_deque));
-        let times = ONCE_TIMES.get(|dst| {
-            ffi::init_deque(dst);
-        });
-        static ONCE_FRAMES: OnceValue<8> = OnceValue::new(None);
-        let frames = ONCE_FRAMES.get(|dst| {
-            *dst.cast::<u64>() = 0i32 as u64;
-        });
-        static ONCE_LAST_PIPELINES: OnceValue<8> = OnceValue::new(None);
-        let last_pipelines = ONCE_LAST_PIPELINES.get(|dst| {
-            *dst.cast::<u64>() = 0i32 as u64;
-        });
-        let now = crate::wall::now();
-        *frames.cast::<u64>() = (*frames.cast::<u64>()).wrapping_add(1u64);
-        let mut pipelines: u64 = 0i32 as u64;
-        if ffi::use_vulkan() {
-            {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(None));
-                pipelines = *((tmp_2.create(|dst| {
-                    ffi::vk_draw_get_stats(dst);
-                }))
-                .add(STATS_PIPELINES))
-                .cast::<u64>();
-            }
-        }
-        if have_last {
-            let mut ms = (now - *last.cast()).ms();
-            if ffi::deque_size(times) >= (60i32 as u64) {
-                let sorted_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-                let sorted = {
-                    let tmp_5 = std::pin::pin!(Storage::<32>::new(None));
-                    let tmp_6 = std::pin::pin!(Storage::<32>::new(None));
-                    sorted_storage.create(|dst| {
-                        ffi::init_vector(
-                            dst,
-                            tmp_5.create(|dst| {
-                                ffi::deque_begin(dst, times);
-                            }),
-                            tmp_6.create(|dst| {
-                                ffi::deque_end(dst, times);
-                            }),
-                        );
-                    })
-                };
-                {
-                    let tmp_7 = std::pin::pin!(Storage::<8>::new(None));
-                    let tmp_8 = std::pin::pin!(Storage::<8>::new(None));
-                    let tmp_9 = std::pin::pin!(Storage::<8>::new(None));
-                    let tmp_10 = std::pin::pin!(Storage::<8>::new(None));
-                    ffi::std_nth_element(
-                        tmp_7.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(sorted).first);
-                        }),
-                        tmp_9.create(|dst| {
-                            view::set_pointer(
-                                dst,
-                                view::cursor(tmp_8.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<8>(sorted).first);
-                                }))
-                                .wrapping_offset(
-                                    (((view::elements::<8>(sorted).len()).wrapping_div(2i32 as u64)
-                                        as i64) as isize)
-                                        .wrapping_mul(8),
-                                ),
-                            );
-                        }),
-                        tmp_10.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(sorted).last);
-                        }),
-                    );
-                }
-                let median: f64 = *(view::elements::<8>(sorted)
-                    .get((view::elements::<8>(sorted).len()).wrapping_div(2i32 as u64)))
-                .cast::<f64>();
-                if ms > crate::math::scalar::maximum::<f64>(median * 1.6_f64, median + 2.0f64) {
-                    let oss_storage =
-                        std::pin::pin!(Storage::<376>::new(Some(ffi::drop_basic_ostringstream)));
-                    let oss = oss_storage.create(|dst| {
-                        ffi::init_basic_ostringstream(dst);
-                    });
-                    ffi::std_append(
-                        ffi::basic_ostream_append_3(
-                            ffi::std_append(
-                                ffi::basic_ostream_append_3(
-                                    ffi::std_append(
-                                        ffi::basic_ostream_append_2(
-                                            ffi::std_append(oss, c_text(c"Slow frame ")),
-                                            *frames.cast::<u64>(),
-                                        ),
-                                        c_text(c": "),
-                                    ),
-                                    ms,
-                                ),
-                                c_text(c" ms (median "),
-                            ),
-                            median,
-                        ),
-                        c_text(c")"),
-                    );
-                    if ffi::use_vulkan() {
-                        let d_storage = std::pin::pin!(Storage::<24>::new(None));
-                        let d = d_storage.create(|dst| {
-                            ffi::vk_backend_last_frame_diag(dst);
-                        });
-                        ffi::basic_ostream_append_2(
-                            ffi::std_append(
-                                ffi::basic_ostream_append_3(
-                                    ffi::std_append(
-                                        ffi::basic_ostream_append_4(
-                                            ffi::std_append(
-                                                ffi::basic_ostream_append_4(
-                                                    ffi::std_append(
-                                                        ffi::basic_ostream_append_3(
-                                                            ffi::std_append(
-                                                                oss,
-                                                                c_text(c": slot wait "),
-                                                            ),
-                                                            *d.add(FRAME_DIAG_SLOT_WAIT_MS)
-                                                                .cast::<f64>(),
-                                                        ),
-                                                        c_text(c" ms, submits "),
-                                                    ),
-                                                    *d.add(FRAME_DIAG_SUBMITS).cast::<u32>(),
-                                                ),
-                                                c_text(c", GPU waits "),
-                                            ),
-                                            *d.add(FRAME_DIAG_WAITS).cast::<u32>(),
-                                        ),
-                                        c_text(c" ("),
-                                    ),
-                                    *d.add(FRAME_DIAG_WAIT_MS).cast::<f64>(),
-                                ),
-                                c_text(c" ms), pipelines +"),
-                            ),
-                            pipelines.wrapping_sub(*last_pipelines.cast::<u64>()),
-                        );
-                    }
-                    {
-                        let tmp_14 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 2511)
-                            .text(tmp_14.create(|dst| {
-                                ffi::basic_ostringstream_str(dst, oss);
-                            }))
-                            .newline();
-                    }
-                }
-            }
-            ffi::deque_push_back(times, (&raw mut ms).cast::<u8>());
-            if ffi::deque_size(times) > (120i32 as u64) {
-                ffi::deque_pop_front(times);
-            }
-        }
-        *last.cast() = now;
-        have_last = true;
-        *last_pipelines.cast::<u64>() = pipelines;
+mod diagnostics;
+
+pub(crate) unsafe fn log_slow_frame() {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ENABLED.get_or_init(|| unsafe {
+        crate::internal::config::lookup::boolean("debug_frame_log")
+    }) {
+        diagnostics::present(ffi::use_vulkan());
     }
 }
 
@@ -6128,40 +5498,21 @@ pub(crate) unsafe extern "C" fn graphics_vulkan_menu_warm_up(_this: Ptr) {
 }
 
 // Graphics::VulkanWarmUpProgress
-pub(crate) unsafe extern "C" fn graphics_vulkan_warm_up_progress(
-    _this: Ptr,
-    done: Ptr,
-    total: Ptr,
-    pipelines: Ptr,
-) -> bool {
-    unsafe {
-        if !ffi::use_vulkan() {
-            return false;
-        }
-        let Some((finished, count)) = MENU_SHADERS.with(|queue| {
-            queue.get().map(|work| {
-                let shaders = work.borrow();
-                (shaders.total - shaders.pending.len(), shaders.total)
-            })
-        }) else {
-            return false;
-        };
-        if finished < count {
-            done.cast::<i32>().write(finished as i32);
-            total.cast::<i32>().write(count as i32);
-            pipelines.cast::<bool>().write(false);
-            return true;
-        }
-        let mut d: u64 = 0i32 as u64;
-        let mut t: u64 = 0i32 as u64;
-        if !(ffi::vk_draw_warm_up_progress((&raw mut d).cast::<u8>(), (&raw mut t).cast::<u8>())) {
-            return false;
-        }
-        *done.cast::<i32>() = d as i32;
-        *total.cast::<i32>() = t as i32;
-        *pipelines.cast::<bool>() = true;
-        true
+pub(crate) fn warm_up_progress() -> Option<(&'static str, u64, u64)> {
+    if !ffi::use_vulkan() {
+        return None;
     }
+    let (finished, count) = MENU_SHADERS.with(|queue| {
+        queue.get().map(|work| {
+            let shaders = work.borrow();
+            (shaders.total - shaders.pending.len(), shaders.total)
+        })
+    })?;
+    if finished < count {
+        return Some(("programs", finished as u64, count as u64));
+    }
+    let (done, total) = crate::graphics::vulkan::vk_draw::warm_up_progress()?;
+    Some(("pipelines", done, total))
 }
 
 const VULKAN_GUARD_FRAMES: u64 = 120;
@@ -6219,34 +5570,21 @@ pub(crate) unsafe extern "C" fn skip_draw_for_debug() -> bool {
             return false;
         }
         let shaders: Ptr = ffi::shaders_instance();
-        if *shaders.add(SHADERS_BOUND_PROGRAM).cast::<i32>() < 0i32 {
+        let Some(program) = crate::graphics::shaders::data::bound(shaders) else {
             return false;
-        }
-        let name: Ptr = (view::elements::<400>(shaders.add(SHADERS_PROGRAMS))
-            .get(*shaders.add(SHADERS_BOUND_PROGRAM).cast::<i32>() as u64))
-        .add(PROGRAM_NAME);
+        };
+        let name = &program.name;
         if *log_programs.cast::<bool>() {
-            static ONCE_LOGGED: OnceValue<48> = OnceValue::new(Some(ffi::drop_set));
-            let logged = ONCE_LOGGED.get(|dst| {
-                ffi::init_set(dst);
-            });
-            if {
-                let tmp_3 = std::pin::pin!(Storage::<16>::new(None));
-                *((tmp_3.create(|dst| {
-                    ffi::set_insert(dst, logged, name);
-                }))
-                .add(PAIR_SECOND_2))
-                .cast::<bool>()
-            } {
-                {
-                    crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 2595)
-                        .bytes(b"Draw program: ")
-                        .text(name)
-                        .newline();
-                }
+            thread_local! {
+                static LOGGED: std::cell::RefCell<std::collections::HashSet<std::sync::Arc<[u8]>>> = Default::default();
+            }
+            if LOGGED.with_borrow_mut(|set| set.insert(name.clone())) {
+                crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 2595)
+                    .bytes(b"Draw program: ").bytes(name).newline();
             }
         }
-        !view::characters(skip).is_empty() && (ffi::basic_string_find(name, skip) != u64::MAX)
+        let filter = crate::text::bytes(skip);
+        !filter.is_empty() && name.windows(filter.len()).any(|s| s == filter)
     }
 }
 
@@ -6257,7 +5595,6 @@ pub(crate) unsafe extern "C" fn graphics_draw_arrays(this: Ptr, mode: u32, first
             return;
         }
         ffi::shaders_flush_shadow_block(ffi::shaders_instance());
-        ffi::graphics_set_vertex_attrib_arrays(this);
         if ffi::use_vulkan() {
             ffi::graphics_vk_draw_call(
                 this,
@@ -6284,11 +5621,15 @@ pub(crate) unsafe extern "C" fn graphics_draw_elements(
     indices: Ptr,
 ) {
     unsafe {
+        if !super::vertex_layout::indexed()
+        {
+            // An absent index stream cannot be interpreted as client memory.
+            return;
+        }
         if ffi::skip_draw_for_debug() {
             return;
         }
         ffi::shaders_flush_shadow_block(ffi::shaders_instance());
-        ffi::graphics_set_vertex_attrib_arrays(this);
         if ffi::use_vulkan() {
             ffi::graphics_vk_draw_call(
                 this,
@@ -6316,11 +5657,15 @@ pub(crate) unsafe extern "C" fn graphics_draw_elements_instanced(
     primcount: u32,
 ) {
     unsafe {
+        if !super::vertex_layout::indexed()
+        {
+            // An absent index stream cannot be interpreted as client memory.
+            return;
+        }
         if ffi::skip_draw_for_debug() {
             return;
         }
         ffi::shaders_flush_shadow_block(ffi::shaders_instance());
-        ffi::graphics_set_vertex_attrib_arrays(this);
         if ffi::use_vulkan() {
             ffi::graphics_vk_draw_call(
                 this,
@@ -6346,423 +5691,23 @@ pub(crate) unsafe extern "C" fn graphics_draw_elements_instanced(
     }
 }
 
-// VertexLayout::Add
-pub(crate) unsafe extern "C" fn vertex_layout_add(
-    this: Ptr,
-    name: Ptr,
-    binding: u32,
-    size: i32,
-    type_value: u32,
-    normalized: u8,
-    offset: u32,
-) {
+pub(super) unsafe fn bind_vertex_array(this: Ptr, name: u32) {
     unsafe {
-        let a_storage = std::pin::pin!(Storage::<56>::new(Some(ffi::drop_attrib)));
-        let a = a_storage.create(|dst| {
-            ffi::init_attrib(dst);
-        });
-        ffi::basic_string_assign_2(a.add(ATTRIB_NAME), name);
-        *a.add(ATTRIB_BINDING).cast::<u32>() = binding;
-        *a.add(ATTRIB_SIZE).cast::<i32>() = size;
-        *a.add(ATTRIB_TYPE).cast::<u32>() = type_value;
-        *a.add(ATTRIB_NORMALIZED).cast::<u8>() = normalized;
-        *a.add(ATTRIB_OFFSET).cast::<u32>() = offset;
-        ffi::vector_push_back_2(this.add(VERTEX_LAYOUT_ATTRIBS), a);
-        if view::elements::<4>(this.add(VERTEX_LAYOUT_DIVISORS)).len() <= (binding as u64) {
-            {
-                let tmp = std::pin::pin!(Storage::<4>::new(None));
-                ffi::vector_resize(
-                    this.add(VERTEX_LAYOUT_DIVISORS),
-                    binding.wrapping_add(1i32 as u32) as u64,
-                    tmp.put(0i32 as u32),
-                );
-            }
-        }
-    }
-}
-
-// VertexLayout::SetDivisor
-pub(crate) unsafe extern "C" fn vertex_layout_set_divisor(this: Ptr, binding: u32, divisor: u32) {
-    unsafe {
-        if view::elements::<4>(this.add(VERTEX_LAYOUT_DIVISORS)).len() <= (binding as u64) {
-            {
-                let tmp = std::pin::pin!(Storage::<4>::new(None));
-                ffi::vector_resize(
-                    this.add(VERTEX_LAYOUT_DIVISORS),
-                    binding.wrapping_add(1i32 as u32) as u64,
-                    tmp.put(0i32 as u32),
-                );
-            }
-        }
-        *(view::elements::<4>(this.add(VERTEX_LAYOUT_DIVISORS)).get(binding as u64))
-            .cast::<u32>() = divisor;
-    }
-}
-
-// Graphics::BeginVertexLayout
-pub(crate) unsafe extern "C" fn graphics_begin_vertex_layout(
-    this: Ptr,
-    layout: Ptr,
-    mut program: i32,
-    enabled: u32,
-    buffers: Ptr,
-    offsets: Ptr,
-    strides: Ptr,
-    element_buffer: u32,
-) {
-    unsafe {
-        // The VAO for this program's input locations (one per distinct set)
-        let mut index: i32 = 1i32.wrapping_neg();
-        {
-            let range1: Ptr = layout.add(VERTEX_LAYOUT_PROGRAM_VAO);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).last);
-            });
-            'cycle_1: while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let pv: Ptr = view::cursor(begin1);
-                    {
-                        if *pv.add(PAIR_FIRST_2).cast::<i32>() == program {
-                            index = *pv.add(PAIR_SECOND_3).cast::<i32>();
-                            break 'cycle_1;
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 8);
-            }
-        }
-        if index == 1i32.wrapping_neg() {
-            let shaders: Ptr = ffi::shaders_instance();
-            let locations_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
-            let locations = locations_storage.create(|dst| {
-                ffi::init_vector_2(
-                    dst,
-                    view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).len(),
-                );
-            });
-            {
-                let mut i: u64 = 0i32 as u64;
-                while i < view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).len() {
-                    {
-                        *(view::elements::<4>(locations).get(i)).cast::<i32>() =
-                            ffi::shaders_return_shader_attrib(
-                                shaders,
-                                (view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).get(i))
-                                    .add(ATTRIB_NAME),
-                                program,
-                            );
-                    }
-                    i = i.wrapping_add(1u64);
-                }
-            }
-            {
-                let mut v: u64 = 0i32 as u64;
-                'cycle_3: while v < view::elements::<40>(layout.add(VERTEX_LAYOUT_VAOS)).len() {
-                    {
-                        let vao = view::elements::<40>(layout.add(VERTEX_LAYOUT_VAOS)).get(v);
-                        let attributes =
-                            view::elements::<4>(vao.add(VAO_LOCATIONS)).read_slice::<i32>();
-                        if attributes == view::elements::<4>(locations).read_slice::<i32>() {
-                            index = v as i32;
-                            break 'cycle_3;
-                        }
-                    }
-                    v = v.wrapping_add(1u64);
-                }
-            }
-            if index == 1i32.wrapping_neg() {
-                let v_2_storage = std::pin::pin!(Storage::<40>::new(Some(ffi::drop_vao)));
-                let v_2 = v_2_storage.create(|dst| {
-                    ffi::init_vao(dst);
-                });
-                if ffi::use_vulkan() {
-                    *v_2.add(VAO_VAO).cast::<u32>() = crate::graphics::state::next_render_id();
-                } else {
-                    gl(|gl| gl.CreateVertexArrays(1i32, (v_2.add(VAO_VAO)).cast()));
-                    {
-                        let mut i_2: u64 = 0i32 as u64;
-                        while i_2 < view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).len() {
-                            'body_4: {
-                                if *(view::elements::<4>(locations).get(i_2)).cast::<i32>()
-                                    == 1i32.wrapping_neg()
-                                {
-                                    break 'body_4;
-                                }
-                                let a: Ptr =
-                                    view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS))
-                                        .get(i_2);
-                                gl(|gl| {
-                                    gl.VertexArrayAttribFormat(
-                                        *v_2.add(VAO_VAO).cast::<u32>(),
-                                        *(view::elements::<4>(locations).get(i_2)).cast::<i32>()
-                                            as u32,
-                                        *a.add(ATTRIB_SIZE).cast::<i32>(),
-                                        *a.add(ATTRIB_TYPE).cast::<u32>(),
-                                        *a.add(ATTRIB_NORMALIZED).cast::<u8>(),
-                                        *a.add(ATTRIB_OFFSET).cast::<u32>(),
-                                    )
-                                });
-                                gl(|gl| {
-                                    gl.VertexArrayAttribBinding(
-                                        *v_2.add(VAO_VAO).cast::<u32>(),
-                                        *(view::elements::<4>(locations).get(i_2)).cast::<i32>()
-                                            as u32,
-                                        *a.add(ATTRIB_BINDING).cast::<u32>(),
-                                    )
-                                });
-                            }
-                            i_2 = i_2.wrapping_add(1u64);
-                        }
-                    }
-                    {
-                        let mut b: u64 = 0i32 as u64;
-                        while b < view::elements::<4>(layout.add(VERTEX_LAYOUT_DIVISORS)).len() {
-                            {
-                                gl(|gl| {
-                                    gl.VertexArrayBindingDivisor(
-                                        *v_2.add(VAO_VAO).cast::<u32>(),
-                                        b as u32,
-                                        *(view::elements::<4>(layout.add(VERTEX_LAYOUT_DIVISORS))
-                                            .get(b))
-                                        .cast::<u32>(),
-                                    )
-                                });
-                            }
-                            b = b.wrapping_add(1u64);
-                        }
-                    }
-                }
-                ffi::vector_assign_2(v_2.add(VAO_LOCATIONS), locations);
-                *v_2.add(VAO_ENABLED).cast::<u32>() = 0i32 as u32;
-                ffi::vector_push_back_3(layout.add(VERTEX_LAYOUT_VAOS), v_2);
-                index = (view::elements::<40>(layout.add(VERTEX_LAYOUT_VAOS)).len() as i32)
-                    .wrapping_sub(1i32);
-            }
-            {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                ffi::vector_push_back_4(
-                    layout.add(VERTEX_LAYOUT_PROGRAM_VAO),
-                    tmp.create(|dst| {
-                        ffi::std_make_pair(
-                            dst,
-                            (&raw mut program).cast::<u8>(),
-                            (&raw mut index).cast::<u8>(),
-                        );
-                    }),
-                );
-            }
-        }
-        let v_3: Ptr = view::elements::<40>(layout.add(VERTEX_LAYOUT_VAOS)).get(index as u64);
-        *ffi::global_g_layout_label().cast::<Ptr>() =
-            if view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).is_empty() {
-                c_text(c"")
-            } else {
-                view::characters(
-                    (view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).back())
-                        .add(ATTRIB_NAME),
-                )
-                .first
-            };
-        if !(*this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>())
-            || (*this.add(GRAPHICS_LAYOUT_VAO_BOUND).cast::<u32>()
-                != *v_3.add(VAO_VAO).cast::<u32>())
-        {
+        let active = this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>();
+        let bound = this.add(GRAPHICS_LAYOUT_VAO_BOUND).cast::<u32>();
+        if !active.read() || bound.read() != name {
             if !ffi::use_vulkan() {
-                gl(|gl| gl.BindVertexArray(*v_3.add(VAO_VAO).cast::<u32>()));
+                gl(|gl| gl.BindVertexArray(name));
             }
-            *this.add(GRAPHICS_LAYOUT_VAO_BOUND).cast::<u32>() = *v_3.add(VAO_VAO).cast::<u32>();
+            bound.write(name);
+            active.write(true);
         }
-        *this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>() = true;
-        let mut on: u32 = 0i32 as u32;
-        {
-            let mut i_3: u64 = 0i32 as u64;
-            while i_3 < view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).len() {
-                {
-                    if ((enabled & 1u32.wrapping_shl(i_3 as u32)) != 0u32)
-                        && (*(view::elements::<4>(v_3.add(VAO_LOCATIONS)).get(i_3)).cast::<i32>()
-                            != 1i32.wrapping_neg())
-                    {
-                        on = on | 1u32.wrapping_shl(i_3 as u32);
-                        if !ffi::use_vulkan() {
-                            gl(|gl| {
-                                gl.VertexArrayVertexBuffer(
-                                    *v_3.add(VAO_VAO).cast::<u32>(),
-                                    *((view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS))
-                                        .get(i_3))
-                                    .add(ATTRIB_BINDING))
-                                    .cast::<u32>(),
-                                    *(array_element::<4>(buffers, i_3 as isize)).cast::<u32>(),
-                                    (*(array_element::<8>(offsets, i_3 as isize)).cast::<i64>())
-                                        as isize,
-                                    *(array_element::<4>(strides, i_3 as isize)).cast::<i32>(),
-                                )
-                            });
-                        }
-                    }
-                }
-                i_3 = i_3.wrapping_add(1u64);
-            }
-        }
-        if ffi::use_vulkan() {
-            use super::vulkan::vk_draw::{Attribute, VertexInput};
-            let mut input = VertexInput::default();
-            let locations = view::elements::<4>(v_3.add(VAO_LOCATIONS));
-            for (i, a) in view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS))
-                .iter()
-                .take(32)
-                .enumerate()
-            {
-                if on & (1 << i) == 0 || (i as u64) >= locations.len() {
-                    continue;
-                }
-                let attribute = Attribute {
-                    location: locations.get(i as u64).cast::<u32>().read(),
-                    binding: a.add(ATTRIB_BINDING).cast::<u32>().read(),
-                    size: a.add(ATTRIB_SIZE).cast::<i32>().read(),
-                    kind: a.add(ATTRIB_TYPE).cast::<u32>().read(),
-                    normalized: a.add(ATTRIB_NORMALIZED).read() != 0,
-                    offset: a.add(ATTRIB_OFFSET).cast::<u32>().read(),
-                };
-                input.push(
-                    attribute,
-                    buffers.cast::<u32>().add(i).read(),
-                    offsets.cast::<u64>().add(i).read(),
-                    strides.cast::<i32>().add(i).read() as u64,
-                );
-            }
-            let divisors = view::elements::<4>(layout.add(VERTEX_LAYOUT_DIVISORS));
-            input.bind(
-                element_buffer,
-                divisors.iter().map(|p| p.cast::<u32>().read()),
-            );
-            ffi::vk_draw_set_vertex_input(input);
-            *v_3.add(VAO_ENABLED).cast::<u32>() = on;
-            return;
-        }
-        let mut changed: u32 = on ^ *v_3.add(VAO_ENABLED).cast::<u32>();
-        {
-            let mut i_5: u64 = 0i32 as u64;
-            while changed != (0i32 as u32) {
-                {
-                    if (changed & 1u32) != 0u32 {
-                        if (on & 1u32.wrapping_shl(i_5 as u32)) != 0u32 {
-                            gl(|gl| {
-                                gl.EnableVertexArrayAttrib(
-                                    *v_3.add(VAO_VAO).cast::<u32>(),
-                                    *(view::elements::<4>(v_3.add(VAO_LOCATIONS)).get(i_5))
-                                        .cast::<i32>() as u32,
-                                )
-                            });
-                        } else {
-                            gl(|gl| {
-                                gl.DisableVertexArrayAttrib(
-                                    *v_3.add(VAO_VAO).cast::<u32>(),
-                                    *(view::elements::<4>(v_3.add(VAO_LOCATIONS)).get(i_5))
-                                        .cast::<i32>() as u32,
-                                )
-                            });
-                        }
-                    }
-                }
-                {
-                    {
-                        i_5 = i_5.wrapping_add(1u64);
-                        i_5
-                    };
-                    {
-                        changed = changed.wrapping_shr(1i32 as u32);
-                        changed
-                    }
-                };
-            }
-        }
-        *v_3.add(VAO_ENABLED).cast::<u32>() = on;
-        gl(|gl| gl.VertexArrayElementBuffer(*v_3.add(VAO_VAO).cast::<u32>(), element_buffer));
-    }
-}
-
-// Graphics::BeginVertexLayout
-pub(crate) unsafe extern "C" fn graphics_begin_vertex_layout_2(
-    this: Ptr,
-    layout: Ptr,
-    program: i32,
-    vbos: Ptr,
-    element_buffer: u32,
-) {
-    unsafe {
-        let buffers_storage = std::pin::pin!(Storage::<128>::new(None));
-        let buffers = buffers_storage.create(|dst| {
-            {
-                zero_bytes(dst, 128);
-                *dst.add(0).cast::<u32>() = 0i32 as u32;
-            };
-        });
-        let offsets_storage = std::pin::pin!(Storage::<256>::new(None));
-        let offsets = offsets_storage.create(|dst| {
-            {
-                zero_bytes(dst, 256);
-                *dst.add(0).cast::<i64>() = 0i32 as i64;
-            };
-        });
-        let strides_storage = std::pin::pin!(Storage::<128>::new(None));
-        let strides = strides_storage.create(|dst| {
-            {
-                zero_bytes(dst, 128);
-                *dst.add(0).cast::<i32>() = 0i32;
-            };
-        });
-        let mut enabled: u32 = 0i32 as u32;
-        if !(ffi::vertex_layout_count(layout) <= 32i32) {
-            {
-                crate::logging::Line::new(FATAL, b"__", b"graphics.cpp", 2797)
-                    .bytes(b"Failed assert \x22layout.Count() <= 32\x22")
-                    .newline();
-            }
-        }
-        {
-            let mut i: i32 = 0i32;
-            while i < ffi::vertex_layout_count(layout) {
-                {
-                    *(array_element::<4>(strides, i as isize)).cast::<i32>() =
-                        (*((view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).get(i as u64))
-                            .add(ATTRIB_SIZE))
-                        .cast::<i32>() as u64)
-                            .wrapping_mul(4u64) as i32;
-                    if !(*(array_element::<8>(vbos, i as isize)).cast::<Ptr>()).is_null()
-                        && ffi::vbo_container_valid(
-                            *(array_element::<8>(vbos, i as isize)).cast::<Ptr>(),
-                        )
-                    {
-                        *(array_element::<4>(buffers, i as isize)).cast::<u32>() =
-                            ffi::vbo_container_id(
-                                *(array_element::<8>(vbos, i as isize)).cast::<Ptr>(),
-                            );
-                        enabled = enabled | 1u32.wrapping_shl(i as u32);
-                    }
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
-        ffi::graphics_begin_vertex_layout(
-            this,
-            layout,
-            program,
-            enabled,
-            buffers,
-            offsets,
-            strides,
-            element_buffer,
-        );
     }
 }
 
 // Graphics::EndVertexLayout
 pub(crate) unsafe extern "C" fn graphics_end_vertex_layout(this: Ptr) {
+    super::vertex_layout::unbind();
     unsafe {
         if *this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>() {
             if ffi::use_vulkan() {
@@ -6776,82 +5721,14 @@ pub(crate) unsafe extern "C" fn graphics_end_vertex_layout(this: Ptr) {
     }
 }
 
-// Graphics::ResetVertexAttribArrays
-pub(crate) unsafe extern "C" fn graphics_reset_vertex_attrib_arrays(this: Ptr) {
-    unsafe {
-        *this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>() = 0i32 as u32;
-    }
-}
-
-// BitScanForward
-pub(crate) unsafe extern "C" fn bit_scan_forward(index: Ptr, mask: u64) -> u8 {
-    unsafe {
-        let temp_2: i32 = crate::math::scalar::first_set(mask as i32);
-        if temp_2 == 0i32 {
-            *index.cast::<u64>() = 0i32 as u64;
-            0i32 as u8
-        } else {
-            *index.cast::<u64>() = temp_2.wrapping_sub(1i32) as u64;
-            1i32 as u8
-        }
-    }
-}
-
-// Graphics::SetVertexAttribArrays
-pub(crate) unsafe extern "C" fn graphics_set_vertex_attrib_arrays(this: Ptr) {
-    unsafe {
-        if *this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>() {
-            return;
-        }
-        if ffi::use_vulkan() {
-            *this.add(GRAPHICS_ACTIVE_VERTEX_ATTRIB_ARRAYS).cast::<u32>() =
-                *this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>();
-            return;
-        }
-        let mut changed_vertex_attrib_arrays: u32 =
-            *this.add(GRAPHICS_ACTIVE_VERTEX_ATTRIB_ARRAYS).cast::<u32>()
-                ^ *this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>();
-        while changed_vertex_attrib_arrays != (0i32 as u32) {
-            let mut bit: u64 = 0i32 as u64;
-            let non_zero: u8 = ffi::bit_scan_forward(
-                (&raw mut bit).cast::<u8>(),
-                changed_vertex_attrib_arrays as u64,
-            );
-            if !((non_zero as i32) != 0i32) {
-                {
-                    crate::logging::Line::new(FATAL, b"__", b"graphics.cpp", 2875)
-                        .bytes(b"Failed assert \x22nonZero != 0\x22")
-                        .newline();
-                }
-            }
-            let mask: u32 = 1u32.wrapping_shl(bit as u32);
-            if !(mask != (0i32 as u32)) {
-                {
-                    crate::logging::Line::new(FATAL, b"__", b"graphics.cpp", 2877)
-                        .bytes(b"Failed assert \x22mask != 0\x22")
-                        .newline();
-                }
-            }
-            if (*this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>() & mask)
-                != (0i32 as u32)
-            {
-                gl(|gl| gl.EnableVertexAttribArray(bit as u32));
-            } else {
-                gl(|gl| gl.DisableVertexAttribArray(bit as u32));
-            }
-            changed_vertex_attrib_arrays = changed_vertex_attrib_arrays ^ mask;
-        }
-        *this.add(GRAPHICS_ACTIVE_VERTEX_ATTRIB_ARRAYS).cast::<u32>() =
-            *this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>();
-    }
-}
-
 // Graphics::ClearGLState
 pub(crate) unsafe extern "C" fn graphics_clear_gl_state(this: Ptr) {
     unsafe {
-        // reset everything in case someone else has changed these
-        *this.add(GRAPHICS_ACTIVE_VERTEX_ATTRIB_ARRAYS).cast::<u32>() = 0i32 as u32;
-        *this.add(GRAPHICS_WANTED_VERTEX_ATTRIB_ARRAYS).cast::<u32>() = 0i32 as u32;
+        // State can be reset from script previews and while reloading a
+        // level. Never disable attributes on a cached mesh VAO.
+        if this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>().read() {
+            layout_left_bound(this, c_text(c"ClearGLState"));
+        }
         if ffi::use_vulkan() {
             return;
         }
@@ -6958,8 +5835,8 @@ pub(crate) unsafe extern "C" fn graphics_set_up_shadow_textures(this: Ptr) {
                 }),
             );
         }
-        if !(*ffi::global_g_simple_shadows().cast::<bool>())
-            && *ffi::global_g_level_shadows().cast::<bool>()
+        if !(crate::globals::SIMPLE_SHADOWS.get())
+            && crate::globals::LEVEL_SHADOWS.get()
         {
             {
                 let tmp_7 = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
@@ -7099,18 +5976,6 @@ pub(crate) unsafe fn release_textures(owner: Ptr) {
     }
 }
 
-// VertexLayout comprises four default-allocator vectors. An empty vector
-// uses null begin/end/capacity pointers on the supported libstdc++ ABI.
-#[inline]
-pub(crate) unsafe extern "C" fn empty_layout(dst: Ptr) {
-    unsafe { crate::zero_bytes(dst, 96) }
-}
-#[inline]
-pub(crate) unsafe extern "C" fn vertex_count(layout: Ptr) -> i32 {
-    unsafe { view::elements::<56>(layout.add(VERTEX_LAYOUT_ATTRIBS)).len() as i32 }
-}
-
-pub(crate) mod layout;
 pub(crate) mod lifetime;
 #[path = "graphics/memory.rs"]
 mod memory;

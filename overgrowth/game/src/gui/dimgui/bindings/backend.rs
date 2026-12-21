@@ -5,18 +5,14 @@ pub(super) use lichenthrope_platform::ticks as sdl_get_ticks;
 pub(super) use crate::gui::imgui::draw::default_font as im_font_atlas_add_font_default;
 pub(super) use crate::gui::imgui::draw::font as im_font_atlas_add_font_from_file_ttf;
 pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as drop_texture_ref;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for GUI/dimgui/imgui_impl_sdl_gl3. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::graphics::graphics::graphics_push_viewport as graphics_push_viewport;
 pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_gl_state;
 pub(super) use crate::graphics::graphics::graphics_set_viewport as graphics_set_viewport;
 pub(super) use crate::graphics::graphics::graphics_set_scissor_test as graphics_set_scissor_test;
 pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_program;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4 as shaders_set_uniform_mat4;
-pub(super) use crate::graphics::graphics::vertex_layout_add as vertex_layout_add;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout as graphics_begin_vertex_layout;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
 pub(super) use crate::graphics::textures::textures_bind_texture_3 as textures_bind_texture;
 pub(super) use crate::graphics::graphics::graphics_set_scissor_rect as graphics_set_scissor_rect;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
@@ -42,8 +38,6 @@ pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::graphics::textures::textures_make_texture_2 as textures_make_texture;
 pub(super) use crate::user_input::mouse::read_window_pointer as read_window_pointer;
 pub(super) use crate::globals::global_config;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::input_instance;
 pub(super) use crate::services::online_instance;
@@ -70,8 +64,6 @@ pub(super) use crate::math::glm::matrix as glm_make_mat4;
 pub(super) use crate::math::glm::reverse_z as reverse_z;
 pub(super) use crate::globals::use_vulkan as use_vulkan;
 
-crate::globals::local!(global_g_menu_heading_font, Ptr, core::ptr::null_mut());
-crate::globals::local!(global_g_menu_body_font, Ptr, core::ptr::null_mut());
 
 crate::globals::owned!(global_g_font_texture, 4, Some(crate::graphics::textureref::destroy_texture_ref_texture_ref), crate::graphics::textureref::initialize_texture_ref_texture_ref);
 

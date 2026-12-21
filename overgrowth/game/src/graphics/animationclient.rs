@@ -42,7 +42,6 @@ const ANIMATION_CLIENT_READER: usize = 2304;
 const ANIMATION_CLIENT_FLAGS: usize = 2744;
 const ANIMATION_CLIENT_FADE_OUT: usize = 2256;
 const ANIMATION_CLIENT_BLENDMAP: usize = 2536;
-const ANIMATION_CONFIG_K_FORCE_IDLE_ANIM: usize = 8;
 const ANIMATION_CLIENT_LAYERS: usize = 2280;
 const ANIMATION_CLIENT_AS_CONTEXT: usize = 2728;
 const ANIMATION_LAYER_FADE_OUT: usize = 0;
@@ -55,8 +54,6 @@ const ANIMATION_CLIENT_DELTA_OFFSET_OVERFLOW: usize = 2704;
 const ANIMATION_CLIENT_DELTA_ROTATION_OVERFLOW: usize = 2716;
 const ANIMATION_CLIENT_SPECIAL_ROTATION: usize = 2720;
 const ANIMATION_CLIENT_ROTATION_MATRIX: usize = 2616;
-const ANIMATION_CONFIG_K_DISABLE_ANIMATION_TRANSITION: usize = 6;
-const ANIMATION_CONFIG_K_DISABLE_ANIMATION_LAYERS: usize = 4;
 const ANIMATION_CLIENT_TEMP_ANG_ANIM_OUTPUT: usize = 376;
 const FADE_COLLECTION_FADE_OUT: usize = 0;
 const ANIMATION_CLIENT_TEMP_ANG_ANIM_OUTPUT2: usize = 752;
@@ -85,7 +82,6 @@ const ANIMATION_FADE_OUT_OVERSHOOT: usize = 292;
 const ANIMATION_CLIENT_AS_FUNCS: usize = 2784;
 const LAYER_REMOVED: usize = 0;
 const ANIMATION_CLIENT_SKELETON: usize = 2736;
-const TIMER_TIMESTEP: usize = 8;
 const ANM_SWAP: u32 = 4u32;
 const K_ANY_PATH: u32 = 31u32;
 const FATAL: u32 = 32u32;
@@ -202,9 +198,7 @@ pub(crate) unsafe extern "C" fn animation_client_set_animation(
             ffi::init_asset_ref(dst);
         });
 
-        let force_idle = *ffi::global_animation_config()
-            .add(ANIMATION_CONFIG_K_FORCE_IDLE_ANIM)
-            .cast::<bool>();
+        let force_idle = crate::blend::settings::FORCE_IDLE_ANIM.get();
         let current = this.add(ANIMATION_CLIENT_CURRENT_ANIM);
         if !layers::select(
             &mut (),
@@ -413,16 +407,11 @@ pub(crate) unsafe extern "C" fn animation_client_get_matrices(
             &*this.add(ANIMATION_CLIENT_ROTATION_MATRIX).cast(),
             ffi::fade_collection_get_opac(this.add(ANIMATION_CLIENT_FADE_OUT)),
         );
-        let config = ffi::global_animation_config();
         layers::blend(
             &mut (),
             view::elements::<280>(this.add(ANIMATION_CLIENT_LAYERS)).len() as usize,
-            !*config
-                .add(ANIMATION_CONFIG_K_DISABLE_ANIMATION_TRANSITION)
-                .cast::<bool>(),
-            !*config
-                .add(ANIMATION_CONFIG_K_DISABLE_ANIMATION_LAYERS)
-                .cast::<bool>(),
+            !crate::blend::settings::DISABLE_ANIMATION_TRANSITION.get(),
+            !crate::blend::settings::DISABLE_ANIMATION_LAYERS.get(),
             |_| {
                 ffi::fade_collection_apply_angular(
                     this.add(ANIMATION_CLIENT_FADE_OUT),
@@ -955,7 +944,7 @@ pub(crate) unsafe extern "C" fn animation_client_add_layer(
             let state = layers::new(
                 layer_ids(this),
                 fade_speed,
-                *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                crate::internal::timer::GAME.timestep.get(),
             );
             ffi::vector_emplace_back(this.add(ANIMATION_CLIENT_LAYERS));
             write_layer(

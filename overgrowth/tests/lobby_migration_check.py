@@ -10,6 +10,7 @@ ROOT = Path(os.environ.get("OVERDONE_SOURCE", HERE.parents[1] / "overgrowth-onli
 BUILD = Path(os.environ.get("OVERDONE_BUILD", ROOT / "Build")).resolve()
 sys.path.insert(0,str(HERE / "native"))
 import lobby_migration
+from check_crates import workspace_crate
 
 
 def main(folder):
@@ -24,11 +25,9 @@ def main(folder):
         return code[:start] + "std::string Secret(){return test_secret();}\n" + code[code.index("\n}",start)+2:]
     jsoncpp = next((BUILD / "CMakeFiles/Overgrowth.dir").glob("**/JSON/jsoncpp.cpp.o"))
     archive = folder / "mods.a"
-    deps = HERE.parent / "target/release/deps"
-    if not next(deps.glob("libserde_json-*.rlib"), None):
-        deps = HERE.parent / "target/debug/deps"
-    serde = next(deps.glob("libserde_json-*.rlib"))
-    subprocess.run(["rustc", "-L",f"dependency={deps}", "--extern",f"serde_json={serde}","--edition=2024","-O","--crate-type=staticlib",HERE / "game/checks/lobby_migration.rs","-o",archive],check=True)
+    subprocess.run(["rustc", *workspace_crate("serde_json"), "--edition=2024", "-O",
+                    "--crate-type=staticlib", HERE / "game/checks/lobby_migration.rs",
+                    "-o", archive], check=True)
     traces = []
     for name, code, libs in (("native",upstream,[]),("rust",translated,[archive,"-ldl","-lpthread"])):
         (folder / "migration_impl.inc").write_text(deterministic(code))

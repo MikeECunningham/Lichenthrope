@@ -20,12 +20,10 @@ pub(super) unsafe fn initialize_instance(this: Ptr) {
             16,
         );
         *this.add(MOD_INSTANCE_ACTIVE).cast::<bool>() = false;
-        this.add(MOD_INSTANCE_SID).cast::<i32>().write({
-            let place = ffi::global_sid_counter();
-            let previous = *place.cast::<i32>();
-            *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-            previous
-        });
+        static NEXT_SID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+        this.add(MOD_INSTANCE_SID)
+            .cast::<i32>()
+            .write(NEXT_SID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         init_empty_id(this.add(MOD_INSTANCE_UGC_ID));
         ffi::init_vector_2(this.add(MOD_INSTANCE_INVALID_ITEM_PATHS));
         *this.add(MOD_INSTANCE_MODSOURCE).cast::<u32>() = MOD_SOURCE_LOCAL_MOD_FOLDER;

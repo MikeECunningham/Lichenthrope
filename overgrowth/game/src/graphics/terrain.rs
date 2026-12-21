@@ -26,7 +26,10 @@
 #[rustfmt::skip]
 #[path = "bindings/terrain.rs"]
 mod ffi;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
+const HEIGHT_MAP_HEIGHT: f32 = 140.0;
+const VERTICAL_SCALE: f32 = 0.1;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view};
 
 const TERRAIN_HEIGHTMAP: usize = 0;
 const TERRAIN_SHADER: usize = 72;
@@ -70,9 +73,6 @@ const GL_STATE_BLEND: usize = 2;
 const GL_STATE_CULL_FACE: usize = 1;
 const GL_STATE_DEPTH_TEST: usize = 0;
 const GL_STATE_DEPTH_WRITE: usize = 3;
-const SCENE_LIGHT_POS: usize = 0;
-const SCENE_LIGHT_COLOR: usize = 12;
-const SCENE_LIGHT_INTENSITY: usize = 24;
 const MODEL_VBO_LOADED: usize = 404;
 const MODEL_VBO_TEX_COORDS: usize = 488;
 const MODEL_VBO_FACES: usize = 548;
@@ -527,8 +527,7 @@ pub(crate) unsafe extern "C" fn terrain_gl_init(this: Ptr, sky: Ptr) {
                                                                 ))
                                                                 .cast::<f32>()
                                                                     as i32,
-                                                            ) * *ffi::global_k_vertical_scale()
-                                                                .cast::<f32>())
+                                                            ) * VERTICAL_SCALE)
                                                                 / res_scale;
                                                     }
                                                     k = k.wrapping_add(1i32);
@@ -1240,7 +1239,7 @@ pub(crate) unsafe extern "C" fn terrain_calculate_simplified_terrain(this: Ptr) 
                             view::elements::<4>(terrain_simplified_model.add(MODEL_VERTICES))
                                 .get(index as u64);
                         *place.cast::<f32>() =
-                            *place.cast::<f32>() - *ffi::global_k_height_map_height().cast::<f32>();
+                            *place.cast::<f32>() - HEIGHT_MAP_HEIGHT;
                     };
                     index = index.wrapping_add(3i32);
                 }
@@ -1436,7 +1435,7 @@ pub(crate) unsafe extern "C" fn terrain_calculate_minimal_terrain(this: Ptr) {
                         let place = view::elements::<4>(terrain_minimal_model.add(MODEL_VERTICES))
                             .get(index as u64);
                         *place.cast::<f32>() =
-                            *place.cast::<f32>() - *ffi::global_k_height_map_height().cast::<f32>();
+                            *place.cast::<f32>() - HEIGHT_MAP_HEIGHT;
                     };
                     index = index.wrapping_add(3i32);
                 }
@@ -1550,51 +1549,7 @@ pub(crate) unsafe extern "C" fn terrain_bake_terrain_texture(this: Ptr, light_cu
             )
         };
         ffi::shaders_set_program(shaders, prepare_shader_id);
-        let light_pos_storage = std::pin::pin!(Storage::<12>::new(None));
-        let light_pos = light_pos_storage.create(|dst| {
-            copy_bytes(
-                (*ffi::global_primary_light().cast::<Ptr>()).add(SCENE_LIGHT_POS),
-                dst,
-                12,
-            );
-        });
-        {
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_vec3(
-                shaders,
-                tmp_5.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"light_pos"));
-                }),
-                light_pos,
-            );
-        }
-        {
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_7 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::shaders_set_uniform_vec4(
-                shaders,
-                tmp_6.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"primary_light_color"));
-                }),
-                tmp_7.create(|dst| {
-                    ({
-                        let v = view::Components::<3>::load(
-                            (*ffi::global_primary_light().cast::<Ptr>()).add(SCENE_LIGHT_COLOR),
-                        )
-                        .0;
-                        view::Components::<4>([
-                            v[0],
-                            v[1],
-                            v[2],
-                            *((*ffi::global_primary_light().cast::<Ptr>())
-                                .add(SCENE_LIGHT_INTENSITY))
-                            .cast::<f32>(),
-                        ])
-                    })
-                    .store(dst);
-                }),
-            );
-        }
+        crate::main::engine::bind_primary_light(shaders, c"light_pos");
         ffi::textures_bind_texture(textures, this.add(TERRAIN_COLOR_TEXTURE_REF), 0i32);
         ffi::textures_bind_texture_2(textures, light_cube, 3i32);
         ffi::textures_bind_texture(textures, this.add(TERRAIN_NORMAL_MAP_REF), 4i32);
@@ -1606,25 +1561,14 @@ pub(crate) unsafe extern "C" fn terrain_bake_terrain_texture(this: Ptr, light_cu
                 ffi::model_create_vbo(terrain_simplified_model);
             }
             // Overgrowth Online (GL 4.6 stage 2.4): uv only
-            static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = ONCE_LAYOUT.get(|dst| {
-                ffi::init_vertex_layout(dst);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"uv", 0, 2);
             });
-            if ffi::vertex_layout_count(layout) == 0i32 {
-                ffi::vertex_layout_add(layout, c_text(c"uv"), 0i32 as u32, 2i32);
-            }
-            let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-            let vbos = vbos_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<Ptr>() = terrain_simplified_model.add(MODEL_VBO_TEX_COORDS);
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 prepare_shader_id,
-                vbos,
+                &[VertexSource::model(terrain_simplified_model.add(MODEL_VBO_TEX_COORDS))],
                 ffi::vbo_container_id(terrain_simplified_model.add(MODEL_VBO_FACES)),
             );
             ffi::graphics_draw_elements(
@@ -1635,9 +1579,6 @@ pub(crate) unsafe extern "C" fn terrain_bake_terrain_texture(this: Ptr, light_cu
                 NULL,
             );
             ffi::graphics_end_vertex_layout(graphics);
-            ffi::graphics_reset_vertex_attrib_arrays(graphics);
-            ffi::graphics_bind_array_vbo(graphics, 0i32);
-            ffi::graphics_bind_element_vbo(graphics, 0i32);
         }
         ffi::graphics_pop_viewport(graphics);
         ffi::graphics_pop_render_target(graphics);

@@ -51,7 +51,7 @@ unsafe extern "C" fn read_arguments(args: Ptr, pointers: *mut Ptr, doubles: *mut
     }
 }
 
-#[path = "../src/job.rs"]
+#[path = "../src/job/marker.rs"]
 mod job;
 #[unsafe(no_mangle)]
 extern "C" fn inside_job() -> bool {
@@ -63,7 +63,8 @@ unsafe extern "C" fn call_scoped(function: *const std::ffi::c_void, start: i32, 
     {
         let _marker = job::enter();
         assert!(job::inside());
-        unsafe { job::invoke(function, start, end) }
+        unsafe extern "C" {fn sdk_invoke(function: *const std::ffi::c_void, start:i32,end:i32);}
+        unsafe { sdk_invoke(function, start, end) }
         assert!(job::inside());
     }
     assert_eq!(job::inside(), outside);

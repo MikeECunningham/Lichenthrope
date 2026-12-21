@@ -65,7 +65,6 @@ pub(super) use crate::sound::soundtrack::soundtrack_get_next_song_name as soundt
 pub(super) use crate::sound::soundtrack::soundtrack_get_next_song_type as soundtrack_get_next_song_type;
 pub(super) use crate::sound::al_audio::al_audio_get_used_device as al_audio_get_used_device;
 pub(super) use crate::sound::al_audio::al_audio_get_available_devices as al_audio_get_available_devices;
-pub(super) use crate::globals::global_g_sound_enable_layered_soundtrack_limiter;
 unsafe extern "C" {
     #[link_name = "pcg32_srandom_r"] pub(super) fn pcg32_srandom_r(a0: Ptr, a1: u64, a2: u64);
     #[link_name = "_ZN13SoundPlayInfoC1Ev"] pub(super) fn init_sound_play_info(object: Ptr);

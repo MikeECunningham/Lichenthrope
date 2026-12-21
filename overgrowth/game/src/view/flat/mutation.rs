@@ -15,11 +15,10 @@ struct Pending([MaybeUninit<u8>; 280]);
 impl Kind {
     const fn mapped(self) -> usize {
         match self {
-            Bone | Label => 32,
+            Bone => 32,
             Patch => 16,
             Timed => 0,
-            Number => 4,
-            Samples | Mod => 8,
+            Mod => 8,
         }
     }
 
@@ -28,7 +27,7 @@ impl Kind {
     unsafe fn relocate(self, dst: Ptr, src: Ptr) {
         unsafe {
             let n = self.stride() - self.align();
-            if matches!(self, Label | Bone) {
+            if matches!(self, Bone) {
                 text::move_to(dst, src);
                 text::destroy(src);
                 ptr::copy_nonoverlapping(src.add(32), dst.add(32), n - 32);
@@ -40,7 +39,7 @@ impl Kind {
 
     unsafe fn swap(self, x: Ptr, y: Ptr) {
         unsafe {
-            if matches!(self, Label | Bone) {
+            if matches!(self, Bone) {
                 let mut tmp = MaybeUninit::<[u64; 5]>::uninit();
                 let tmp = tmp.as_mut_ptr().cast();
                 self.relocate(tmp, x);
@@ -171,7 +170,7 @@ impl Kind {
                 let value = temp.0.as_mut_ptr().cast::<u8>();
                 let mapped = value.add(self.mapped());
                 match self {
-                    Bone | Label => {
+                    Bone => {
                         if take {
                             text::move_to(value, key)
                         } else {
@@ -185,10 +184,6 @@ impl Kind {
                         // surface is calculated. Ten empty vectors precede
                         // the center and the scalar radius.
                         mapped.write_bytes(0, 260);
-                    }
-                    Number | Samples => {
-                        ptr::copy_nonoverlapping(key, value, 4);
-                        mapped.write_bytes(0, if matches!(self, Number) { 4 } else { 24 });
                     }
                     _ => unreachable!(),
                 }
@@ -207,8 +202,7 @@ macro_rules! index {
         }
     )*};
 }
-index!(bone=>Bone,false; take_bone=>Bone,true; label=>Label,false; take_label=>Label,true;
-       number=>Number,false; samples=>Samples,false; patch=>Patch,false);
+index!(bone=>Bone,false; take_bone=>Bone,true; patch=>Patch,false);
 
 pub(crate) unsafe fn insert_time(out: Ptr, table: Ptr, value: Ptr) {
     unsafe {
@@ -351,17 +345,11 @@ impl Kind {
             }
         }
         static MODS: Empty<24> = Empty::sentinel();
-        static LABELS: Empty<48> = Empty::sentinel();
-        static NUMBERS: Empty<12> = Empty::sentinel();
-        static SAMPLES: Empty<40> = Empty::sentinel();
         static PATCHES: Empty<288> = Empty::sentinel();
         static TIMES: Empty<20> = Empty::sentinel();
         let entries = match self {
             Mod => MODS.0.as_ptr().cast::<u8>(),
-            Label => LABELS.0.as_ptr().cast::<u8>(),
             Bone => unsafe { empty_bone_table().cast_const() },
-            Number => NUMBERS.0.as_ptr().cast::<u8>(),
-            Samples => SAMPLES.0.as_ptr().cast::<u8>(),
             Patch => PATCHES.0.as_ptr().cast::<u8>(),
             Timed => TIMES.0.as_ptr().cast::<u8>(),
         };

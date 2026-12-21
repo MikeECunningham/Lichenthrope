@@ -155,14 +155,14 @@ impl Archive {
         self.unsupported.clear();
     }
 
-    pub(super) fn restore(&mut self, scene: Handle, timer: Handle) -> Result<()> {
+    pub(super) fn restore(&mut self, scene: Handle) -> Result<()> {
         self.reading = true;
         self.cursor = 0;
         self.failure = None;
         self.unsupported.clear();
-        crate::script_vm::reconstruct(|| self.visit(scene, timer))
+        crate::script_vm::reconstruct(|| self.visit(scene))
     }
-    pub(super) fn visit(&mut self, scene: Handle, timer: Handle) -> Result<()> {
+    pub(super) fn visit(&mut self, scene: Handle) -> Result<()> {
         let mut sample = timing::Sample::start();
         // Restore actor, item and decal identities before reading any
         // script handle, collision pair, equipment or attack history.
@@ -177,7 +177,7 @@ impl Archive {
         // SAFETY: visits are synchronous, on the main thread at the fixed
         // tick barrier. The owning SDK containers never escape each visit.
         sample.mark("roster");
-        unsafe { scene::visit(self, scene, timer, &mut sample)? }
+        unsafe { scene::visit(self, scene, &mut sample)? }
         sample.mark("physics");
         let mut lap = lichenthrope_game::timeline::watch::origin();
         self.value(&mut lap)?;
@@ -244,14 +244,21 @@ impl Archive {
         &mut self,
         value: &mut T,
     ) -> Result<()> {
+        self.bounded_value(value, 8 << 20)
+    }
+    fn bounded_value<T: serde::Serialize + serde::de::DeserializeOwned>(
+        &mut self,
+        value: &mut T,
+        limit: usize,
+    ) -> Result<()> {
         if self.reading {
-            let length = self.size(0, 8 << 20)?;
+            let length = self.size(0, limit)?;
             let bytes = self.range(length)?;
             *value =
                 rmp_serde::from_slice(&self.bytes[bytes]).map_err(|_| "invalid gameplay table")?;
         } else {
             let mut buffer = rmp_serde::to_vec(value).map_err(|_| "cannot store gameplay table")?;
-            self.size(buffer.len(), 8 << 20)?;
+            self.size(buffer.len(), limit)?;
             self.data(&mut buffer)?;
         }
         Ok(())
@@ -623,14 +630,14 @@ pub(crate) fn at_destination() -> bool {
     })
 }
 #[unsafe(no_mangle)]
-extern "C" fn lich_checkpoint(scene: Handle, timer: Handle) {
+extern "C" fn lich_checkpoint(scene: Handle) {
     super::with(|s| {
         let index = &mut s.checkpoints;
         if let Some(mut entry) = index.pending.take() {
             // The first tick initializes scripts, input seats and cameras.
             // A mismatch in scene topology falls back to the original state.
             let mut origin = Archive::default();
-            if let Err(e) = origin.visit(scene, timer) {
+            if let Err(e) = origin.visit(scene) {
                 eprintln!("No seek anchor: {e}");
                 return;
             }
@@ -641,16 +648,16 @@ extern "C" fn lich_checkpoint(scene: Handle, timer: Handle) {
             {
                 index.remember(s.frame, offset, &s.current, &origin);
             }
-            if let Err(e) = entry.state.restore(scene, timer) {
+            if let Err(e) = entry.state.restore(scene) {
                 eprintln!("Skipping incompatible checkpoint: {e}");
-                if let Err(fatal) = origin.restore(scene, timer) {
+                if let Err(fatal) = origin.restore(scene) {
                     s.error = Some(format!("Cannot recover seek anchor: {fatal}"));
                 }
                 return;
             }
             if std::env::var_os("LICH_CHECKPOINT_TEST").is_some() {
                 let mut rebuilt = Archive::default();
-                if rebuilt.visit(scene, timer).is_ok() && rebuilt.bytes != entry.state.bytes {
+                if rebuilt.visit(scene).is_ok() && rebuilt.bytes != entry.state.bytes {
                     let changes = rebuilt
                         .bytes
                         .iter()
@@ -678,7 +685,7 @@ extern "C" fn lich_checkpoint(scene: Handle, timer: Handle) {
             }
             s.frame = entry.tick;
             if s.viewer.is_some() {
-                unsafe { lichenthrope_game::timeline::seek_complete() };
+                lichenthrope_game::timeline::seek_complete();
             }
             lichenthrope_game::timeline::advance(s.frame);
             s.current = entry.keys;
@@ -692,7 +699,7 @@ extern "C" fn lich_checkpoint(scene: Handle, timer: Handle) {
             }
         }
         let mut a = Archive::default();
-        if let Err(e) = a.visit(scene, timer) {
+        if let Err(e) = a.visit(scene) {
             eprintln!("Skipping checkpoint at {}: {e}", s.frame);
             return;
         }
@@ -735,20 +742,6 @@ struct Scalar {
     bytes: usize,
 }
 impl Archive {
-    pub(crate) fn apply<T: Default>(&mut self, visit: impl FnOnce(&mut Self) -> Result<T>) -> T {
-        if self.failure.is_some() {
-            return T::default();
-        }
-        match visit(self) {
-            Ok(x) => x,
-            Err(e) => {
-                self.failure = Some(e);
-                T::default()
-            }
-        }
-    }
-}
-impl Archive {
     fn text(&mut self, s: &mut crate::host_abi::Text) -> Result<()> {
         let n = self.size(s.bytes().len(), 1 << 20)?;
         let r = self.range(n)?;
@@ -759,25 +752,6 @@ impl Archive {
         }
         Ok(())
     }
-}
-
-fn fighter(arc: &mut Archive, id: Handle) {
-    arc.apply(|a| {
-        if a.reading {
-            let n = a.size(0, 1 << 20)?;
-            let range = a.range(n)?;
-            crate::fighters::replace(
-                id,
-                rmp_serde::from_slice(&a.bytes[range]).map_err(|_| "invalid fighter state")?,
-            );
-        } else {
-            let mut bytes = rmp_serde::to_vec(&crate::fighters::capture(id))
-                .map_err(|_| "cannot store fighter")?;
-            a.size(bytes.len(), 1 << 20)?;
-            a.data(&mut bytes)?;
-        }
-        Ok(())
-    });
 }
 
 // Campaign affiliation is Rust-owned. During playback only the field values
@@ -901,6 +875,33 @@ pub(super) fn witness(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn actor_history_round_trips_in_place_and_rejects_truncated_transitions() {
+        use lichenthrope_game::combat::AttackHistory;
+        use std::collections::BTreeMap;
+        // The wire record is a time/move pair and a sorted transition table.
+        let moves = (
+            Some((2.5_f32, (b"right".to_vec(), 1_i32, 2_i32))),
+            BTreeMap::from([(42_u64, BTreeMap::from([(b"left".to_vec(), 1.5_f32)]))]),
+        );
+        let mut saved = Archive::default();
+        saved.bounded_value(&mut moves.clone(), 1 << 20).unwrap();
+        saved.reading = true;
+        saved.cursor = 0;
+        let mut history = AttackHistory::default();
+        saved.bounded_value(&mut history, 1 << 20).unwrap();
+        assert_ne!(history, AttackHistory::default());
+        let mut again = Archive::default();
+        again.bounded_value(&mut history, 1 << 20).unwrap();
+        assert_eq!(again.bytes, saved.bytes);
+        saved.bytes.pop();
+        saved.cursor = 0;
+        assert!(saved.bounded_value(&mut history, 1 << 20).is_err());
+        assert_eq!(
+            rmp_serde::to_vec(&history).unwrap(),
+            rmp_serde::to_vec(&moves).unwrap()
+        );
+    }
     #[test]
     fn seek_waits_for_the_recorded_level_instead_of_replacing_the_old_roster() {
         let dir = std::env::temp_dir().join(format!("film-route-{}", std::process::id()));

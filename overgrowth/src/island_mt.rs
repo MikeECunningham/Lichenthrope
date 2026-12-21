@@ -409,7 +409,7 @@ unsafe fn dispatch(a: *mut Array<I>, q: P, parallel: bool) {
             (*q).parallel,
             q.cast_mut().cast(),
             parallel,
-            super::super::super::impulse::api::mt::MIN_CONTACTS,
+            super::super::super::impulse::api::mt::MIN_CONTACTS.load(crate::physics::tuning::ORDER),
             manifolds,
             solve_one,
         );

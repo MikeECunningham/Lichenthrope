@@ -1,5 +1,4 @@
 pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as drop_texture_ref;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for GUI/IMUI/imui. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -24,25 +23,19 @@ pub(super) use crate::gui::player_menu_context::player_menu_ui_current as player
 pub(super) use crate::graphics::graphics::graphics_set_scissor_rect as graphics_set_scissor_rect;
 pub(super) use crate::graphics::graphics::graphics_set_scissor_test as graphics_set_scissor_test;
 pub(super) use crate::graphics::textures::textures_bind_sampler as textures_bind_sampler;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4_3 as shaders_set_uniform_vec4;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4_2 as shaders_set_uniform_mat4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
 pub(super) use crate::graphics::vbocontainer::vbo_container_valid as vbo_container_valid;
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
 pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_fill as vbo_ring_container_fill;
-pub(super) use crate::graphics::graphics::vertex_layout_add as vertex_layout_add;
 pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_id as vbo_ring_container_id;
 pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_offset as vbo_ring_container_offset;
 pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_valid as vbo_ring_container_valid;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout as graphics_begin_vertex_layout;
 pub(super) use crate::graphics::vbocontainer::vbo_container_offset as vbo_container_offset;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
 pub(super) use crate::graphics::font_renderer::font_renderer_get_font_info as font_renderer_get_font_info;
 pub(super) use crate::graphics::textures::textures_bind_texture_2 as textures_bind_texture_2;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4_2 as shaders_set_uniform_vec4_2;
-pub(super) use crate::graphics::graphics::graphics_bind_element_vbo as graphics_bind_element_vbo;
-pub(super) use crate::graphics::graphics::graphics_bind_array_vbo as graphics_bind_array_vbo;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
 pub(super) use crate::graphics::text::text_atlas_create as text_atlas_create;
 
 pub(super) use crate::text::copy as init_basic_string;
@@ -55,8 +48,6 @@ pub(super) use crate::sdk::text_scalars as text_scalars;
 pub(super) use crate::text::from_c as init_basic_string_2;
 pub(super) use crate::asset::asset::texture::texture_asset_get_texture_ref as texture_asset_get_texture_ref;
 pub(super) use crate::graphics::textures::textures_get_sampler_state as textures_get_sampler_state;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::font_renderer_instance;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::input_instance;
@@ -88,7 +79,6 @@ pub(super) use crate::view::fields::graphics_scissor_test_enabled as graphics_sc
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
 pub(super) use crate::calls::graphics_set_blend_func as graphics_set_blend_func;
 pub(super) use crate::calls::textures_bind_texture as textures_bind_texture;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add_2;
 pub(super) use crate::math::glm::identity as init_tmat4x4;
 pub(super) use crate::math::glm::ortho as glm_ortho;
 pub(super) use crate::math::glm::xyz as init_tvec3;

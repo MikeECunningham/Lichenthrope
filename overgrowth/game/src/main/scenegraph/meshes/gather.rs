@@ -138,13 +138,13 @@ pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]]) -> DrawList {
             let Some(pages) = &prepared.pages else {
                 return false;
             };
-            for page in pages.iter() {
-                page.visible(planes, |item| {
-                    if let Some(&obj) = slots.get(item.slot as usize) {
-                        list.add(item.batch, obj);
-                    }
-                });
-            }
+            let mut masks = std::mem::take(&mut list.masks);
+            super::visibility::cull(pages, &mut masks, planes, |item| {
+                if let Some(&obj) = slots.get(item.slot as usize) {
+                    list.add(item.batch, obj);
+                }
+            });
+            list.masks = masks;
             true
         });
         if !prepared {

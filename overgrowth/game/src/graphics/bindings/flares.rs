@@ -1,7 +1,6 @@
 pub(super) use crate::graphics::flares::draw_quad as draw_quad;
 pub(super) use crate::graphics::flares::scene_to_output as scene_to_output;
 pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as drop_texture_ref;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for Graphics/flares. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -11,9 +10,8 @@ pub(super) use crate::main::engine::engine_get_asset_manager as engine_get_asset
 pub(super) use crate::graphics::flares::flares_cleanup_flares as flares_cleanup_flares;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::camera::camera_get_facing as camera_get_facing;
-pub(super) use crate::internal::timer::timer_get_interp_weight as timer_get_interp_weight;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4 as shaders_set_uniform_mat4;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4 as shaders_set_uniform_vec4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4;
 pub(super) use crate::graphics::graphics::graphics_create_query as graphics_create_query;
 pub(super) use crate::graphics::graphics::graphics_query_available as graphics_query_available;
 pub(super) use crate::graphics::graphics::graphics_query_result as graphics_query_result;
@@ -24,14 +22,9 @@ pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_
 pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_program;
 pub(super) use crate::graphics::vbocontainer::vbo_container_valid as vbo_container_valid;
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
-pub(super) use crate::graphics::graphics::vertex_layout_add as vertex_layout_add;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout as graphics_begin_vertex_layout;
 pub(super) use crate::graphics::flares::flares_occlusion_query as flares_occlusion_query;
 pub(super) use crate::graphics::flares::flares_draw_flare as flares_draw_flare;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
-pub(super) use crate::graphics::graphics::graphics_bind_element_vbo as graphics_bind_element_vbo;
-pub(super) use crate::graphics::graphics::graphics_bind_array_vbo as graphics_bind_array_vbo;
 pub(super) use crate::graphics::graphics::graphics_delete_query as graphics_delete_query;
 
 pub(super) use crate::text::from_c as init_basic_string;
@@ -40,11 +33,6 @@ pub(super) use crate::graphics::camera::camera_get_pos as camera_get_pos;
 pub(super) use crate::graphics::camera::camera_project_point as camera_project_point;
 pub(super) use crate::asset::asset::texture::texture_asset_get_texture_ref as texture_asset_get_texture_ref;
 pub(super) use crate::math::values::normalize as normalize;
-pub(super) use crate::globals::global_g_debug_runtime_disable_flares_draw;
-pub(super) use crate::globals::global_g_perform_occlusion_query;
-pub(super) use crate::globals::global_game_timer;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::active_cameras_get;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::shaders_instance;
@@ -70,7 +58,6 @@ pub(super) use crate::graphics::config::fsaa_samples as graphics_config_fsaa_sam
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
 pub(super) use crate::calls::graphics_set_blend_func as graphics_set_blend_func;
 pub(super) use crate::calls::textures_bind_texture_2 as textures_bind_texture;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add_2;
 pub(super) use crate::math::glm::identity as init_tmat4x4;
 pub(super) use crate::math::glm::xyz as init_tvec3;
 pub(super) use crate::math::glm::translate as glm_translate;
@@ -85,9 +72,6 @@ pub(super) use crate::math::values::mix as mix_2;
 pub(super) use crate::calls::defaults::textures_bind_blank_texture_default1 as textures_bind_blank_texture;
 pub(super) use crate::host_callbacks::ranged_random_float;
 
-crate::globals::local!(global_flare_grow, f32, 0.1);
-crate::globals::local!(global_flicker_speed, f32, 1.0);
-crate::globals::local!(global_slow_visible_inertia, f32, 0.8);
 pub(super) use crate::graphics::flares::new_flare as new_flare;
 pub(super) use crate::graphics::flares::delete_flare as delete_flare;
 

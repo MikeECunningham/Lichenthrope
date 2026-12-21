@@ -3,10 +3,7 @@
 //! all translation units. Never serialize these addresses in snapshots.
 pub(crate) use lichenthrope_storage::DERIVED;
 pub(crate) use lichenthrope_storage::ROOT;
-#[repr(transparent)]
-pub(crate) struct Words<const N: usize>(pub(crate) [*const (); N]);
-// These arrays only reference immutable ABI metadata and code.
-unsafe impl<const N: usize> Sync for Words<N> {}
+pub(crate) use lichenthrope_storage::Metadata as Words;
 
 macro_rules! root_class{
     ($id:literal; $($slot:expr),+ $(,)?)=>{

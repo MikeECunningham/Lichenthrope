@@ -115,9 +115,7 @@ pub(super) use crate::view::pair::xy as init_im_vec2;
 pub(super) use crate::json::jsoncpp::api::as_text as value_as_string;
 pub(super) use crate::json::jsoncpp::reader::parse_document as reader_parse;
 
-crate::globals::local!(global_shop_host, u32, 0);
 pub(super) use crate::gui::imgui::set_next_window_pos as im_gui_set_next_window_pos;
-pub(super) use crate::view::globals::shop_inset as global_shop_inset;
 pub(super) use crate::view::globals::hud_payload as global_cached_payload;
 
 crate::globals::owned!(global_layout, 24, Some(crate::json::jsoncpp::api::destroy), crate::globals::empty_json);

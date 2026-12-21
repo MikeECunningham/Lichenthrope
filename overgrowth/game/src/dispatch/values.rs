@@ -7,6 +7,7 @@ type Point = Components<2>;
 type Position = Components<3>;
 type Color = Components<4>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub(crate) struct Sanity {
     pub(crate) entity_type: u32,
@@ -32,10 +33,6 @@ dispatch! {
     vertex[0](index: i32) -> Position;
     at_point[23](pos: Ptr, triangle: Ptr) -> Position;
     sanity[65]() -> Sanity;
-}
-
-pub(crate) unsafe fn read_sanity(out: Ptr, obj: Ptr) {
-    unsafe { out.cast::<Sanity>().write_unaligned(sanity(obj)) }
 }
 
 pub(crate) unsafe fn read_position(out: Ptr, obj: Ptr, index: i32) {

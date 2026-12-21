@@ -28,7 +28,10 @@
 #[path = "bindings/timer.rs"]
 mod ffi;
 
-use crate::{Ptr, view::vector::Ops};
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering::Relaxed},
+};
 
 fn steps(
     tick: u32,
@@ -52,10 +55,10 @@ fn steps(
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Layer {
-    end: u32,
-    start: u32,
-    scale: f32,
+pub struct Layer {
+    pub end: u32,
+    pub start: u32,
+    pub scale: f32,
 }
 
 fn slow_layer(now: u32, scale: f32, duration: f32, delay: f32) -> Layer {
@@ -71,10 +74,6 @@ fn slow_layer(now: u32, scale: f32, duration: f32, delay: f32) -> Layer {
 // 1/120 milliseconds so one ordinary 120 Hz step is exactly 1000 units.
 // Both counters already travel in the layer checkpoint. A rewind therefore
 // restores delays, overlaps and the precise phase of the slowdown together.
-fn fixed_effects(timer: Ptr) -> bool {
-    timer == (&raw mut GAME).cast() && crate::timeline::active()
-}
-
 fn fixed_layer(scale: f32, duration: f32, delay: f32) -> Layer {
     let ms = |seconds: f32| (seconds * 1000.) as i32;
     let units = |millis: i32| (millis.max(0) as u32).saturating_mul(120);
@@ -180,8 +179,43 @@ mod tests {
         a_slow_camera_does_not_slow_its_own_expiry,
         a_delayed_layer_can_begin_during_an_earlier_slowdown,
         interpolates_substeps_and_honors_capture_freeze,
+        restore_rewinds_effects_without_rewinding_the_display,
     );
     use super::*;
+    #[cfg_attr(test, test)]
+    fn restore_rewinds_effects_without_rewinding_the_display() {
+        let timer = Timer::new();
+        timer.timestep.set(1. / 120.);
+        timer.frequency.store(120, Relaxed);
+        timer
+            .cadence
+            .lock()
+            .unwrap()
+            .layers
+            .extend([fixed_layer(0.3, 0.18, 0.), fixed_layer(0.1, 0.06, 0.12)]);
+        for _ in 0..3 {
+            timer.advance(None);
+        }
+        let checkpoint = timer.snapshot();
+        assert_eq!(checkpoint.layers.len(), 2);
+        let run = || {
+            (0..128)
+                .map(|_| {
+                    timer.advance(None);
+                    (timer.scale.get().to_bits(), timer.time.get().to_bits())
+                })
+                .collect::<Vec<_>>()
+        };
+        let first = run();
+        assert!(!timer.has_slow_motion());
+        timer.error.set(0.625);
+        timer.wall_time.set(1000.);
+        timer.restore(checkpoint);
+        assert_eq!(timer.error.get(), 0.625);
+        assert_eq!(timer.wall_time.get(), 1000.);
+        assert_eq!(first, run());
+    }
+
     #[cfg_attr(test, test)]
     fn frame_counter_warmup_does_not_count_machine_uptime() {
         let mut window = [0; N];
@@ -285,259 +319,291 @@ mod tests {
     }
 }
 
-/// Both clocks are shared by the renderer, script callbacks, and the tick
-/// driver. Keep the Timer layout for those consumers. No pointers or
-/// renderer frame timings enter the command history.
-#[repr(C)]
-struct Timer {
-    target: f32,
-    scale: f32,
-    timestep: f32,
-    error: f32,
-    game_time: f32,
-    wall_time: f32,
-    wall_ticks: u32,
-    updates_since_last_frame: i32,
-    frequency: i32,
-    frame_count: u64,
-    frozen: bool,
-    frozen_render_time: f32,
+use crate::switch::Scalar;
+
+struct Cadence {
     last_tick: u32,
-    substep_millis: f64,
-    frame: [u64; N],
-    layers: [*mut Layer; 3],
+    fraction: f64,
+    frames: [u64; N],
+    layers: Vec<Layer>,
 }
 
-const _: () = {
-    use std::mem::offset_of;
-    assert!(size_of::<Timer>() == 336 && align_of::<Timer>() == 8);
-    assert!(offset_of!(Timer, wall_ticks) == 24);
-    assert!(offset_of!(Timer, frame_count) == 40);
-    assert!(offset_of!(Timer, frozen) == 48);
-    assert!(offset_of!(Timer, substep_millis) == 64);
-    assert!(offset_of!(Timer, frame) == 72);
-    assert!(offset_of!(Timer, layers) == 312);
-    assert!(size_of::<Layer>() == 12);
-};
-
-const LAYERS: Ops = Ops::plain(size_of::<Layer>());
+/// Fields are sampled independently by the graphics, audio and simulation
+/// jobs. Only the owner updates the clock, outside the worker phases.
+pub(crate) struct Timer {
+    pub(crate) target: Scalar,
+    pub(crate) scale: Scalar,
+    pub(crate) timestep: Scalar,
+    pub(crate) error: Scalar,
+    pub(crate) time: Scalar,
+    pub(crate) wall_time: Scalar,
+    pub(crate) freeze_time: Scalar,
+    frozen: AtomicBool,
+    wall_ticks: AtomicU32,
+    updates: AtomicI32,
+    frequency: AtomicI32,
+    frame_count: AtomicU64,
+    cadence: Mutex<Cadence>,
+}
+pub(crate) static GAME: Timer = Timer::new();
+pub(crate) static UI: Timer = Timer::new();
 
 impl Timer {
-    const NEW: Self = Self {
-        target: 1.0,
-        scale: 1.0,
-        timestep: 0.,
-        error: 0.,
-        game_time: 0.,
-        wall_time: 0.,
-        wall_ticks: 0,
-        updates_since_last_frame: 0,
-        frequency: 30,
-        frame_count: 0,
-        frozen: false,
-        frozen_render_time: 0.,
-        last_tick: 0,
-        substep_millis: 0.,
-        frame: [0; N],
-        layers: [std::ptr::null_mut(); 3],
-    };
-
-    fn storage(&mut self) -> Ptr {
-        (&raw mut self.layers).cast()
-    }
-
-    unsafe fn advance(&mut self, now: Option<u32>) {
-        unsafe {
-            let storage = self.storage();
-            let layers = crate::view::elements::<12>(storage).write_slice();
-            if now.is_none() {
-                elapse(layers, self.timestep, self.scale);
-            }
-            let count = timer_tick(
-                now.unwrap_or_default(),
-                &mut self.frame_count,
-                &mut self.game_time,
-                self.timestep,
-                &mut self.scale,
-                self.target,
-                layers,
-            );
-            LAYERS.resize(storage, count as u64);
+    const fn new() -> Self {
+        Self {
+            target: Scalar::new(1.),
+            scale: Scalar::new(1.),
+            timestep: Scalar::new(0.),
+            error: Scalar::new(0.),
+            time: Scalar::new(0.),
+            wall_time: Scalar::new(0.),
+            wall_ticks: AtomicU32::new(0),
+            updates: AtomicI32::new(0),
+            frequency: AtomicI32::new(30),
+            frame_count: AtomicU64::new(0),
+            frozen: AtomicBool::new(false),
+            freeze_time: Scalar::new(0.),
+            cadence: Mutex::new(Cadence {
+                last_tick: 0,
+                fraction: 0.,
+                frames: [0; N],
+                layers: Vec::new(),
+            }),
         }
     }
+
+    fn fixed_effects(&self) -> bool {
+        std::ptr::eq(self, &GAME) && crate::timeline::active()
+    }
+
+    pub(crate) fn update_wall_time(&self) {
+        let now = wall_ticks();
+        self.wall_ticks.store(now, Relaxed);
+        self.wall_time.set(now as f32 / 1000.);
+    }
+
+    pub(crate) fn update(&self) {
+        let now = (!self.fixed_effects()).then(|| simulation_millis(wall_ticks()));
+        self.advance(now);
+    }
+
+    fn advance(&self, now: Option<u32>) {
+        let dt = self.timestep.get();
+        let mut scale = self.scale.get();
+        let mut game_time = self.time.get();
+        let mut frames = self.frame_count.load(Relaxed);
+        let layers = &mut self.cadence.lock().unwrap().layers;
+        if now.is_none() {
+            elapse(layers, dt, scale);
+        }
+        let count = timer_tick(
+            now.unwrap_or_default(),
+            &mut frames,
+            &mut game_time,
+            dt,
+            &mut scale,
+            self.target.get(),
+            layers,
+        );
+        layers.truncate(count);
+        self.scale.set(scale);
+        self.time.set(game_time);
+        self.frame_count.store(frames, Relaxed);
+    }
+
+    pub(crate) fn reset_time(&self) {
+        self.frame_count.store(0, Relaxed);
+        self.time.set(0.);
+        self.cancel_slow_motion();
+    }
+    pub(crate) fn updates(&self) -> i32 {
+        self.updates.load(Relaxed)
+    }
+    pub(crate) fn frequency(&self) -> i32 {
+        self.frequency.load(Relaxed)
+    }
+    pub(crate) fn set_frozen(&self, frozen: bool) {
+        self.frozen.store(frozen, Relaxed)
+    }
+    pub(crate) fn wall_ticks(&self) -> u32 {
+        self.wall_ticks.load(Relaxed)
+    }
+    pub(crate) fn interp(&self, period: i32, progress: i32) -> f32 {
+        interp(self.error.get(), period, progress)
+    }
+    pub(crate) fn render_time(&self) -> f32 {
+        render_time(
+            self.time.get(),
+            self.error.get(),
+            self.timestep.get(),
+            self.frozen.load(Relaxed),
+            self.freeze_time.get(),
+        )
+    }
+    pub(crate) fn set_frequency(&self, sims: i32) {
+        let now = wall_ticks();
+        self.frequency.store(sims, Relaxed);
+        {
+            let mut cadence = self.cadence.lock().unwrap();
+            cadence.last_tick = now;
+            cadence.fraction = 0.;
+        }
+        self.error.set(0.);
+        self.timestep.set(1. / sims as f32);
+        crate::random::reseed(crate::random::clock_seed(now));
+    }
+    pub(crate) fn steps_needed(&self, tick: u32) -> i32 {
+        let mut error = self.error.get();
+        let Cadence {
+            last_tick,
+            fraction,
+            ..
+        } = &mut *self.cadence.lock().unwrap();
+        let n = steps(
+            tick,
+            last_tick,
+            fraction,
+            &mut error,
+            self.frequency(),
+            self.scale.get(),
+        );
+        self.error.set(error);
+        n
+    }
+    pub(crate) fn begin_frame(&self, tick: u32) -> i32 {
+        let n = self.steps_needed(tick);
+        self.updates.store(n, Relaxed);
+        n
+    }
+    pub(crate) fn report_frame(&self) {
+        // SAFETY: reads the monotonic process timer, with no borrowed buffers.
+        let stamp = unsafe { ffi::get_precision_time() };
+        frame_sample(&mut self.cadence.lock().unwrap().frames, stamp);
+    }
+    pub(crate) fn cancel_slow_motion(&self) {
+        self.cadence.lock().unwrap().layers.clear();
+        self.scale.set(self.target.get());
+    }
+    pub(crate) fn slow_motion(&self, target: f32, duration: f32, delay: f32) {
+        let layer = if self.fixed_effects() {
+            fixed_layer(target, duration, delay)
+        } else {
+            slow_layer(simulation_millis(wall_ticks()), target, duration, delay)
+        };
+        self.cadence.lock().unwrap().layers.push(layer);
+    }
+    pub(crate) fn has_slow_motion(&self) -> bool {
+        !self.cadence.lock().unwrap().layers.is_empty()
+    }
 }
 
-#[unsafe(export_name = "game_timer")]
-static mut GAME: Timer = Timer::NEW;
-#[unsafe(export_name = "ui_timer")]
-static mut UI: Timer = Timer::NEW;
-
-pub(crate) unsafe extern "C" fn global_game_timer() -> Ptr {
-    (&raw mut GAME).cast()
+// SAFETY: both host functions take and return plain numbers. Never call
+// either host while holding the cadence lock (callbacks can read clocks).
+fn wall_ticks() -> u32 {
+    unsafe { ffi::sdl_ts_get_ticks() }
 }
-pub(crate) unsafe extern "C" fn global_ui_timer() -> Ptr {
-    (&raw mut UI).cast()
+fn simulation_millis(real: u32) -> u32 {
+    unsafe { ffi::lich_sim_millis(real) }
 }
 
-pub(crate) unsafe fn game_time() -> f32 {
-    unsafe { GAME.game_time }
+/// A checkpoint contains simulation state only. No wall time, interpolation
+/// phase, frame history, VM pointer or collection storage is serialized.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClockState {
+    pub target: f32,
+    pub scale: f32,
+    pub timestep: f32,
+    pub time: f32,
+    pub frequency: i32,
+    pub layers: Vec<Layer>,
 }
-
-// Only the two static timers lack a caller-owned destructor. Register
-// cleanup before the first layer allocation, once for the process.
-fn cleanup_at_exit() {
-    unsafe extern "C" fn cleanup(_: Ptr) {
-        unsafe {
-            LAYERS.free((&raw mut GAME.layers).cast());
-            LAYERS.free((&raw mut UI.layers).cast());
+impl Timer {
+    fn snapshot(&self) -> ClockState {
+        ClockState {
+            target: self.target.get(),
+            scale: self.scale.get(),
+            timestep: self.timestep.get(),
+            time: self.time.get(),
+            frequency: self.frequency(),
+            layers: self.cadence.lock().unwrap().layers.clone(),
         }
     }
-    unsafe extern "C" {
-        fn __cxa_atexit(callback: unsafe extern "C" fn(Ptr), data: Ptr, dso: Ptr) -> i32;
-    }
-    static REGISTER: std::sync::Once = std::sync::Once::new();
-    REGISTER.call_once(|| unsafe {
-        assert_eq!(__cxa_atexit(cleanup, crate::NULL, crate::NULL), 0);
-    });
-}
-
-pub(crate) unsafe extern "C" fn timer_update_wall_time(this: Ptr) {
-    unsafe {
-        let now = ffi::sdl_ts_get_ticks();
-        let timer = &mut *this.cast::<Timer>();
-        timer.wall_ticks = now;
-        timer.wall_time = now as f32 / 1000.;
+    fn restore(&self, state: ClockState) {
+        self.target.set(state.target);
+        self.scale.set(state.scale);
+        self.timestep.set(state.timestep);
+        self.time.set(state.time);
+        self.frequency.store(state.frequency, Relaxed);
+        self.cadence.lock().unwrap().layers = state.layers;
     }
 }
-
-pub(crate) unsafe extern "C" fn timer_update(this: Ptr) {
-    unsafe {
-        let now = (!fixed_effects(this)).then(|| ffi::lich_sim_millis(ffi::sdl_ts_get_ticks()));
-        (*this.cast::<Timer>()).advance(now);
+impl ClockState {
+    pub fn capture() -> Self {
+        GAME.snapshot()
+    }
+    pub fn apply(self) {
+        GAME.restore(self)
     }
 }
 
-pub(crate) unsafe extern "C" fn timer_get_interp_weight(this: Ptr) -> f32 {
-    unsafe { (*this.cast::<Timer>()).error }
+/// Script UI time is a stable float reference. Override it for a fixed
+/// step (including rollback) without advancing the live presentation clock.
+pub(crate) struct TickPhase {
+    ui_time: Option<f32>,
+    error: f32,
+    wall_time: f32,
+    wall_ticks: u32,
+    updates: i32,
+}
+impl TickPhase {
+    pub(crate) fn enter(script_tick: Option<u64>, local: bool) -> Self {
+        crate::timeline::watch::enter(script_tick);
+        let phase = Self {
+            ui_time: script_tick.map(|_| UI.time.get()),
+            error: GAME.error.get(),
+            wall_time: GAME.wall_time.get(),
+            wall_ticks: GAME.wall_ticks(),
+            updates: GAME.updates(),
+        };
+        if let Some(tick) = script_tick {
+            UI.time.set((tick as f64 / 120.0) as f32);
+        }
+        GAME.error.set(0.);
+        if local {
+            let ticks = simulation_millis(phase.wall_ticks);
+            GAME.wall_ticks.store(ticks, Relaxed);
+            GAME.wall_time.set(ticks as f32 * 0.001_f32);
+        }
+        GAME.updates.store(1, Relaxed);
+        phase
+    }
+}
+impl Drop for TickPhase {
+    fn drop(&mut self) {
+        crate::timeline::watch::leave();
+        if let Some(time) = self.ui_time {
+            UI.time.set(time);
+        }
+        GAME.error.set(self.error);
+        GAME.wall_time.set(self.wall_time);
+        GAME.wall_ticks.store(self.wall_ticks, Relaxed);
+        GAME.updates.store(self.updates, Relaxed);
+    }
 }
 
-// This guard borrows only the presentation phase for one draw. The raw
-// timer stays owned by the engine so neither callbacks nor the next UI
-// update inherit a spectator's playback rate.
-pub(crate) struct DrawPhase(Ptr, f32);
+/// Override interpolation for one spectator draw, never the next UI update.
+pub(crate) struct DrawPhase(f32);
 impl DrawPhase {
-    pub(crate) unsafe fn enter(timer: Ptr, phase: Option<f32>) -> Option<Self> {
-        phase.map(|phase| unsafe {
-            let old = std::mem::replace(&mut (*timer.cast::<Timer>()).error, phase.clamp(0., 1.));
-            Self(timer, old)
+    pub(crate) fn enter(phase: Option<f32>) -> Option<Self> {
+        phase.map(|phase| {
+            let old = GAME.error.get();
+            GAME.error.set(phase.clamp(0., 1.));
+            Self(old)
         })
     }
 }
 impl Drop for DrawPhase {
     fn drop(&mut self) {
-        unsafe {
-            (*self.0.cast::<Timer>()).error = self.1;
-        }
-    }
-}
-
-pub(crate) unsafe extern "C" fn timer_get_interp_weight_x(
-    this: Ptr,
-    num: i32,
-    progress: i32,
-) -> f32 {
-    unsafe { interp((*this.cast::<Timer>()).error, num, progress) }
-}
-
-pub(crate) unsafe extern "C" fn timer_get_render_time(this: Ptr) -> f32 {
-    unsafe {
-        let timer = &*this.cast::<Timer>();
-        render_time(
-            timer.game_time,
-            timer.error,
-            timer.timestep,
-            timer.frozen,
-            timer.frozen_render_time,
-        )
-    }
-}
-
-pub(crate) unsafe extern "C" fn timer_set_step_frequency(this: Ptr, sims: i32) {
-    unsafe {
-        let now = ffi::sdl_ts_get_ticks();
-        let timer = &mut *this.cast::<Timer>();
-        timer.frequency = sims;
-        timer.last_tick = now;
-        timer.substep_millis = 0.;
-        timer.error = 0.;
-        timer.timestep = 1. / sims as f32;
-        crate::random::reseed(crate::random::clock_seed(now));
-    }
-}
-
-pub(crate) unsafe extern "C" fn timer_get_steps_needed(this: Ptr, tick: u32) -> i32 {
-    unsafe {
-        let timer = &mut *this.cast::<Timer>();
-        steps(
-            tick,
-            &mut timer.last_tick,
-            &mut timer.substep_millis,
-            &mut timer.error,
-            timer.frequency,
-            timer.scale,
-        )
-    }
-}
-
-pub(crate) unsafe extern "C" fn timer_report_frame_for_fps_count(this: Ptr) {
-    unsafe {
-        let stamp = ffi::get_precision_time();
-        frame_sample(&mut (*this.cast::<Timer>()).frame, stamp);
-    }
-}
-
-pub(crate) unsafe extern "C" fn timer_get_wall_time(this: Ptr) -> f32 {
-    unsafe { (*this.cast::<Timer>()).wall_time }
-}
-
-pub(crate) unsafe extern "C" fn timer_get_wall_ticks(this: Ptr) -> u32 {
-    unsafe { (*this.cast::<Timer>()).wall_ticks }
-}
-
-pub(crate) unsafe extern "C" fn timer_cancel_timed_slow_motion(this: Ptr) {
-    unsafe {
-        let timer = &mut *this.cast::<Timer>();
-        LAYERS.clear(timer.storage());
-        timer.scale = timer.target;
-    }
-}
-
-pub(crate) unsafe extern "C" fn timer_add_timed_slow_motion_layer(
-    this: Ptr,
-    target: f32,
-    duration: f32,
-    delay: f32,
-) {
-    unsafe {
-        cleanup_at_exit();
-        let mut layer = if fixed_effects(this) {
-            fixed_layer(target, duration, delay)
-        } else {
-            slow_layer(
-                ffi::lich_sim_millis(ffi::sdl_ts_get_ticks()),
-                target,
-                duration,
-                delay,
-            )
-        };
-        LAYERS.push_move((*this.cast::<Timer>()).storage(), (&raw mut layer).cast());
-    }
-}
-
-pub(crate) unsafe extern "C" fn has_timed_slow_motion(this: Ptr) -> bool {
-    unsafe {
-        let timer = this.cast::<Timer>();
-        let layers = &raw const (*timer).layers;
-        (*layers)[0] != (*layers)[1]
+        GAME.error.set(self.0);
     }
 }

@@ -13,7 +13,7 @@ type Result<T> = std::result::Result<T, vk::Result>;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub(super) struct Diagnostics {
+pub(crate) struct Diagnostics {
     pub submits: u32,
     pub waits: u32,
     pub wait_ms: f64,

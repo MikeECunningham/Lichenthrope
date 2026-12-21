@@ -7,11 +7,11 @@ The default Cargo member builds `lichenthrope-client`. The [host crate](src/main
 | Area | Entry points |
 | --- | --- |
 | Game clock | [Main frame](src/frame.rs), [fixed schedule](src/engine/ticks.rs), [engine dispatch](game/src/main/steps.rs), [clocks](game/src/internal/timer.rs) |
-| Scene | [Scene update](game/src/main/scenegraph/tick.rs), [host services](src/scene.rs), [level and collision events](game/src/game/level.rs), [campaign dispatch](game/src/game/scriptablecampaign/lifecycle.rs), [translated scene graph](game/src/main/scenegraph.rs) |
+| Scene | [Scene update](game/src/main/scenegraph/tick.rs), [job services](game/src/job.rs), [level and collision events](game/src/game/level.rs), [campaign dispatch](game/src/game/scriptablecampaign/lifecycle.rs), [translated scene graph](game/src/main/scenegraph.rs) |
 | Actors | [Input](game/src/user_input/input.rs), [avatar assignments](game/src/game/avatar_control_manager.rs), [movement and IK](src/movement.rs), [strides](game/src/traversal/stride.rs), [jumps and rolls](game/src/traversal.rs), [inventory](src/inventory.rs) |
 | Animation | [Clips](game/src/blend/clip_file.rs), [playback](game/src/blend/sampling.rs), [root motion](game/src/graphics/animationclient/layers.rs), [synchronization](game/src/pose.rs), [retargeting](game/src/blend/retarget.rs), [rig](game/src/rig.rs) |
 | Physics | [Contacts](src/contacts.rs), [slide and sweep callbacks](game/src/physics/bulletcollision/solve.rs), [landings](game/src/traversal/flight.rs), [rigid bodies](src/body.rs), [ragdolls](game/src/ragdoll.rs), [Bullet inventory](BULLET-STATUS.md) |
-| AI | [Navigation](src/navigation.rs), [Detour search](src/navigation_detour.rs), [sight](game/src/physics/bulletworld/sight.rs), [observations](src/engine/perception.rs), [tactics](game/src/tactics.rs), [simultaneous gear claims](src/scene/scavenge.rs) |
+| AI | [Navigation](src/navigation.rs), [Detour search](src/navigation_detour.rs), [sight](game/src/physics/bulletworld/sight.rs), [observations](src/engine/perception.rs), [tactics](game/src/tactics.rs), [simultaneous gear claims](game/src/main/scenegraph/scavenge.rs) |
 | Content | [Script execution](src/script_vm.rs), [script bindings](game/src/scripting/angelscript/), [source compatibility](src/scripts.rs), [session mods](game/src/online/session_mods.rs) |
 | Presentation | [Graphics](game/src/graphics/graphics.rs), [Vulkan](game/src/graphics/vulkan/), [camera](src/camera.rs), [temporal history](game/src/graphics/temporal.rs), [music](src/soundtrack.rs) |
 | Multiplayer | [Command peers](src/chronicle/link.rs), [lobby services](game/src/online/lobby.rs), [ordinary transport](transport/src/session.rs), [persistent slots](game/src/roster/slots.rs) |
@@ -19,7 +19,7 @@ The default Cargo member builds `lichenthrope-client`. The [host crate](src/main
 
 ## Fixed simulation
 
-The engine schedules a 120 Hz tick. The main thread owns graphics and the mutable scene. Bevy processes input, captures actor observations, runs the scene and scripts, retires deletions, observes the resulting world and commits it. Independent command encoding can overlap scene work. Checksums and diagnostic traces read a completed sample and can run together before commit. [Workers](src/jobs.rs) process disjoint chunks, including animation and physics jobs, and join before their output is consumed.
+The engine schedules a 120 Hz tick. The main thread owns graphics and the mutable scene. Bevy processes input, captures actor observations, runs the scene and scripts, retires deletions, observes the resulting world and commits it. Independent command encoding can overlap scene work. Checksums and diagnostic traces read a completed sample and can run together before commit. [Workers](game/src/job/pool.rs) process disjoint chunks, including animation and physics jobs, and join before their output is consumed.
 
 At level entry the engine resolves queued character resets, initial contacts and attached props before the first playable frame. This uses neutral controls and an independent random stream. The level starts at tick zero even when paused.
 
@@ -37,7 +37,9 @@ The normal link has no C++ game libraries. Linux audio and controller support us
 
 Some internal records retain original Linux x86-64 sizes, alignment, dispatch order and pointer-sensitive storage. Constructors, destructors and method implementations live in Rust. Keep a stable key across a loader or script callback and reacquire any borrowed pointer afterwards. Validate changes with live simulation, checkpoint restoration and layout tests.
 
-[The stack and bitmap](src/arena_memory.rs) use the engine's original memory layout. The [block pool](src/block_pool.rs) picks the first contiguous free range in ascending slot order. The [Rust block allocator](game/src/memory/block_allocator.rs) maintains backing memory and the overflow vector with the original SDK layout. The allocator comparison checks 28,672 bit ranges and 40,000 operations each on the stack and block pool. It compares offsets within allocations, so address randomization does not affect the result.
+The client no longer reserves the shared 150 MiB stack arena at startup. Short-lived transforms, draw lists and decoder scratch space belong to their users. [The old stack and bitmap](src/arena_memory.rs), [block pool](src/block_pool.rs) and [wall-clock interpolation](src/time_interpolator.rs) remain available to comparison tests. The live renderer interpolates from the simulation clock.
+
+The [asset reader](game/src/asset/assetmanagerthreadhandler.rs) uses Bevy’s I/O pool. It reads an owned path and [indexes the preload manifest](game/src/xml/parsers/levelassetspreloadparser.rs) by level. A level load merges its own list with the global list in file order so repeated paths and asset ID assignment stay stable. Mod reloads replace the pending read. Callbacks can finish using the previous snapshot.
 
 ## Settings, input, caches and sound
 
@@ -51,6 +53,12 @@ Some internal records retain original Linux x86-64 sizes, alignment, dispatch or
 
 The [Bevy render app](src/frame/renderer.rs) extracts one view entity per screen. [Mesh extraction](src/frame/geometry.rs) applies additions, movement and retirement to a persistent geometry resource. Queueing and culling operate on owned data. The render graph submits ordered views and presents once. The renderer has exclusive access to the graphics context until it hands the runtime back to the app. The existing OpenGL and Vulkan drivers handle draw calls, post-processing, ray tracing and vendor features. There is no extra wgpu swapchain or second scene copy.
 
+[Particle entities](game/src/graphics/particles/cloud.rs) live in a Bevy world owned by their scene. Workers integrate independent motion and project sprites, then the owner applies contacts and script effects in a stable order. A particle’s video uses the [Rust Ogg and Theora reader](game/src/asset/asset/animationeffect/playback.rs). Only a visible frame needs decoded pixels.
+
+[Mesh culling](game/src/main/scenegraph/meshes/visibility.rs) tests groups of bounds on the compute pool. [Vulkan pipeline creation](game/src/graphics/vulkan/vk_draw/bake.rs) uses low-priority Bevy background tasks in menus and scoped compute jobs during level loads. The render thread waits for every active driver call before freeing shader modules, including after a worker panic.
+
+The [sampler cache](game/src/graphics/textures/sampler.rs) owns the context’s sampler names and compares all nine state fields. Scene bias applies only to mipmapped file textures. The [OpenGL buffer registry](game/src/graphics/resources/buffers.rs) tracks live buffer names per context. [Vertex layouts](game/src/graphics/vertex_layout.rs) pair each attribute with its source. Uniform uploads respect the driver’s reflected offsets, block size and alignment. A [driver error](game/src/graphics/driver_debug.rs) during a bind or upload records the buffer, its intended use and the Rust call site, even on a Windows build without symbols.
+
 Each view owns its camera and temporal history. Seeking, changing target and changing the viewport invalidate the affected history. [Clustered lighting](game/src/main/scenegraph/lighting.rs) builds flat lists for the active view. [Probe updates](game/src/graphics/raytrace/probes.rs) submit immutable jobs and discard results that lost a race with an edit. [Terrain weights](game/src/images/colour.rs) use a precomputed palette and independent pixel batches. [CPU texture reads](game/src/images/texture_data/readback.rs) reproduce the legacy DXT palette and alpha rounding while GPU uploads retain the compressed image.
 
 The Vulkan backend runs [FSR 3.1.4](game/src/graphics/vulkan/vk_ffx.rs), [NRD](game/src/graphics/vulkan/vk_nrd.rs) and optional [DLSS](game/src/graphics/vulkan/vk_ngx.rs) on the graphics device. See the [validation notes](VALIDATION.md) for an outstanding SDK diagnostic with Ray Reconstruction. The legacy VR backend is disabled.
@@ -59,7 +67,7 @@ For a diagnostic build, set `LICH_CHECK_CULLING=1` to compare incremental extrac
 
 The [OpenGL window](platform/src/context.rs) prefers an opaque visual. The GUI blends into the game frame. Its alpha values must never expose the desktop behind the window.
 
-The [mixer](game/src/sound/mixer.rs) advances playback from the CPAL device callback. Only a client without an active output stream advances sounds from elapsed time. A recoverable buffer underrun leaves the device clock in charge. Linux starts with a 1,024-frame period where supported. Three underruns within three seconds trigger a larger period, up to 4,096 frames. The audio worker stops the old callback before starting its replacement and keeps the queued music and effects.
+The [mixer](game/src/sound/mixer.rs) advances playback from the CPAL device callback. If device discovery fails, including a failed Windows endpoint query, the game keeps running. Only a client without an active output stream advances sounds from elapsed time. A recoverable buffer underrun leaves the device clock in charge. Linux starts with a 1,024-frame period where supported. Three underruns within three seconds trigger a larger period, up to 4,096 frames. The audio worker stops the old callback before starting its replacement and keeps the queued music and effects.
 
 Vorbis streams use Lewton. A detached camera owns its listener and suppresses wind from the previous pawn. The simulation and presentation use separate timing and random streams.
 
@@ -71,7 +79,7 @@ Vorbis streams use Lewton. A detached camera owns its listener and suppresses wi
 
 [Heightmaps](game/src/graphics/heightmap.rs) read and write v1 caches. Truncated or stale caches fall back to image decoding. [Terrain](game/src/terrain.rs) reconstructs the grid, selects material coordinates, discards doubled triangles and partitions the terrain into interior and fading edge patches. The engine still supplies its mod search paths, PNG decoder, simplifier, texture handles and GPU buffers.
 
-[Item motion](game/src/item_motion.rs) handles free flight, collision sweeps, rebound, attachments, glints and remote interpolation. [Particles](src/particles.rs) compute motion, hits, billboard orientation, ribbons and decal geometry. [Surface motion](game/src/graphics/modelsurfacewalker.rs) resolves adjacency across seams and crosses deformed triangles. [Surface effects](game/src/blood.rs) compute trail placement and emissions. The original engine performs the scene queries, sound calls, script callbacks, and GPU submissions.
+[Item motion](game/src/item_motion.rs) handles free flight, collision sweeps, rebound, attachments, glints and remote interpolation. [Particles](game/src/graphics/particles/model.rs) compute motion, hits, billboard orientation, ribbons and decal geometry. [Surface motion](game/src/graphics/modelsurfacewalker.rs) resolves adjacency across seams and crosses deformed triangles. [Surface effects](game/src/blood.rs) compute trail placement and emissions. The original engine performs the scene queries, sound calls, script callbacks, and GPU submissions.
 
 [Terrain detail](game/src/detail.rs) handles image samples, placement, patch culling and batch geometry for raster and ray-traced views. [Temporal history](game/src/graphics/temporal.rs) selects the current and previous camera states, resets invalid history and configures TAA, DLSS and FSR requests. The 12,000-scene test compares recorded backend calls. It uses simulated GPU capabilities. Use the live driver checks in `render.py` for GPU support and the image comparisons.
 
@@ -112,7 +120,7 @@ Overgrowth passes a time interval of 1, a substep limit of 1 and the actual game
 
 The input to a physics step includes the body and constraint creation order, transforms, contact caches, callbacks, forces and timestep. With these held fixed, the following rules keep the step reproducible on the tested x86-64 Linux build.
 
-- [Scalar math](src/scalar.rs) uses a pinned Rust `libm` for transcendental operations. The reference harness uses the same functions. On x86-64 the release uses single and double precision with contraction disabled. [Simulation workers](src/jobs.rs) reset rounding and denormal handling at job boundaries. [Command Link](src/portable/contract.rs) checks arithmetic against [integer calculations](src/portable/check.rs) before connecting, including values around rounding boundaries and subnormals. The handshake also compares a sample of math results between computers.
+- [Scalar math](src/scalar.rs) uses a pinned Rust `libm` for transcendental operations. The reference harness uses the same functions. On x86-64 the release uses single and double precision with contraction disabled. [Simulation workers](game/src/job/pool.rs) reset rounding and denormal handling at job boundaries. [Command Link](src/portable/contract.rs) checks arithmetic against [integer calculations](src/portable/check.rs) before connecting, including values around rounding boundaries and subnormals. The handshake also compares a sample of math results between computers.
 - The [software verification build](verification/README.md) can replay the same tape with integer arithmetic substituted for optimized floating-point instructions in the client, engine, language, physics and math crates. It is slower, especially when generating terrain or navigation data. Foreign libraries and graphics drivers are outside this check. Matching traces provide evidence for the scenarios exercised. A platform or compiler change still requires replay testing.
 - The level world uses the same island algorithm with one worker or many. Turning off `physics_jobs` runs those jobs inline. Explicitly serial worlds keep the original serial algorithm. Independent contacts and islands run in parallel, with results ordered by pair index and island order. Partial sums use fixed input ranges. The optional shuffled solver resets its pseudorandom seed for each independent group so pool checkout history cannot affect a solve.
 - A continuous collision sweep can read another body’s transform. The [stepper](src/bullet_world.rs) processes through the last possible sweep in body order, then parallelizes the remaining integrations. Time-of-impact dispatch also respects pair order.
@@ -263,7 +271,7 @@ Agents ask [the path service](src/navigation.rs) for a route, a cast along the m
 
 When a camera move reveals new [terrain detail patches](game/src/graphics/detailobjectsurface/scatter.rs), workers read shared triangle and weight data. Each patch uses its original random stream and an independent result buffer. The render thread installs completed patches in the original order. `python3 -B overgrowth/tests/detail_check.py` compares the generated transforms and samples against the C++ implementation.
 
-The level loader borrows [Bevy workers](src/jobs.rs) for independent jobs until its scoped thread exits. Fresh terrain and navigation work consumes no gameplay random sequence. The [terrain reducer](game/src/graphics/models/simplify.rs) computes face normals and edge costs in disjoint batches. It folds plane errors into vertices in input order. When one pass changes several corners of the same triangle, only the affected edges are recalculated at the next barrier. The original ordering of edge collapses breaks ties.
+The level loader borrows [Bevy workers](game/src/job/pool.rs) for independent jobs until its scoped thread exits. Fresh terrain and navigation work consumes no gameplay random sequence. The [terrain reducer](game/src/graphics/models/simplify.rs) computes face normals and edge costs in disjoint batches. It folds plane errors into vertices in input order. When one pass changes several corners of the same triangle, only the affected edges are recalculated at the next barrier. The original ordering of edge collapses breaks ties.
 
 When a level needs a fresh mesh, [the geometry reader](src/nav_input.rs) loads positions and face fans and [the triangle tree](src/nav_chunks.rs) groups them in stable longest-axis order. [The Rust Recast port](game/src/ai/bake/mod.rs) rasterizes spans, filters floors, finds regions and builds polygon and detail meshes. [The editor](game/src/ai/tilemesh/build.rs) submits independent batches of up to 32 tiles. Workers return owned results. The scene thread [encodes the tiles](src/navigation_builder.rs) and publishes them in coordinate order so the completion sequence cannot change handles.
 
@@ -277,7 +285,7 @@ The comparison against the original Recast library covered 8,192 generated scene
 
 Run `cargo test --release --locked --workspace` in either workspace. The comparison scripts and reference builds below require the development checkout.
 
-The [build and run instructions](../README.md) use the same Overdone checkout as the tests. Run these from the Cargo workspace. Use a working graphical session. The harness hides the test windows and uses separate profiles under `target/`. The original reference tests additionally need the full sibling CMake build, including Bullet. Run live tests, including those launching more than one process, in a private network namespace as shown in the README.
+The [build and run instructions](../DEVELOPMENT.md) use the same Overdone checkout as the tests. Run these from the Cargo workspace. Use a working graphical session. The harness hides the test windows and uses separate profiles under `target/`. The original reference tests additionally need the full sibling CMake build, including Bullet. Run live tests in a private network namespace as shown in the [verification guide](../DEVELOPMENT.md#verification).
 
 | Check | Command or arguments | What it checks |
 | --- | --- | --- |
@@ -353,7 +361,7 @@ The seeded rendering comparison relinks a temporary control under `target/seeded
 
 ## Deliberate behavioral changes
 
-- [The allocator](src/arena_memory.rs) initializes the stack counters and all bitmap words. Zero-size and oversized requests that cannot fit the pool's 16-bit slot count take the heap path. The stack rejects overflow. Invalid stack frees still trigger diagnostics.
+- The [allocator comparison](src/arena_memory.rs) initializes the stack counters and all bitmap words. Zero-size and oversized requests that cannot fit the pool's 16-bit slot count take the heap path. The stack rejects overflow. Invalid stack frees still trigger diagnostics.
 - A key held while the window is stalled has a bounded repeat count. Mouse and controller events with invalid button indices leave input history intact.
 - A completed Survival wave counts when the host observes its final knockout in the same poll as team elimination. Living or unspawned opponents prevent this credit.
 - Sorting particles for a camera leaves the simulation list intact. Equal-depth mesh faces keep their input order. Rectangular heightmaps use their actual row stride.

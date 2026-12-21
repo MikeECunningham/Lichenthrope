@@ -30,7 +30,6 @@ use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view};
 const OBJECT_COLLIDABLE: usize = 224;
 const OBJECT_BOX: usize = 64;
 const BOX_DIMS: usize = 12;
-const TIMER_GAME_TIME: usize = 16;
 const DECAL_OBJECT_SPAWN_TIME: usize = 680;
 const DECAL_OBJECT_TEXTURE: usize = 688;
 const OBJECT_OBJ_FILE: usize = 144;
@@ -61,7 +60,7 @@ pub(crate) unsafe extern "C" fn initialize_decal_object_decal_object(this: Ptr) 
             .store(this.add(OBJECT_BOX).add(BOX_DIMS));
         }
         *this.add(DECAL_OBJECT_SPAWN_TIME).cast::<f32>() =
-            *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
+            crate::internal::timer::GAME.time.get();
     }
 }
 
@@ -147,7 +146,7 @@ pub(crate) unsafe extern "C" fn decal_object_get_display_name(this: Ptr, buf: Pt
 // DecalObject::Draw
 pub(crate) unsafe extern "C" fn decal_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_decal_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::DecalObjectDraw.disabled() {
             return;
         }
         // Add fading line in the direction of the decal projector
@@ -294,7 +293,7 @@ pub(crate) unsafe extern "C" fn decal_object_receive_object_message_va_list(
 // DecalObject::PreDrawFrame
 pub(crate) unsafe extern "C" fn decal_object_pre_draw_frame(this: Ptr, curr_game_time: f32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_decal_object_pre_draw_frame().cast::<bool>() {
+        if crate::graphics::passes::Pass::DecalObjectPreDrawFrame.disabled() {
             return;
         }
         if (*((ffi::asset_ref_get(this.add(DECAL_OBJECT_DECAL_FILE_REF)))

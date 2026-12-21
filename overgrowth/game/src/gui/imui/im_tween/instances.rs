@@ -10,21 +10,19 @@ mod base {
 crate::class::derived_class!("11ScriptTween", "7IMTween"; compute);
 
 #[repr(C)]
-#[derive(Copy, Clone)]
 struct Tween {
-    table: *const (),
+    table: Words<1>,
     references: i32,
     kind: u32,
 }
-// Objects are immutable after static construction. Their function pointer
-// refers only to the immutable dispatch array in this module.
-unsafe impl Sync for Tween {}
 const _: () = assert!(size_of::<Tween>() == 16 && curve::COUNT == 33);
 static INSTANCES: [Tween; curve::COUNT as usize] = {
-    let mut rows = [Tween {
-        table: VIRTUALS,
-        references: 0,
-        kind: 0,
+    let mut rows = [const {
+        Tween {
+            table: Words([VIRTUALS]),
+            references: 0,
+            kind: 0,
+        }
     }; curve::COUNT as usize];
     let mut i = 0;
     while i < rows.len() {

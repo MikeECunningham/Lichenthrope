@@ -26,7 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/drawbatch.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, array_element, c_text, view};
+use crate::{NULL, Ptr, Storage, array_element, view};
 
 const DRAW_BATCH_UNIFORMS: usize = 1056;
 const UNIFORM_NAME: usize = 8;
@@ -69,9 +69,6 @@ const DRAW_BATCH_TEX_COORD_PTR: usize = 552;
 const DRAW_BATCH_TEX_COORD_ELEMENTS: usize = 280;
 const DRAW_BATCH_USE_VBO_TEXCOORDS: usize = 336;
 const SHADERS_BOUND_PROGRAM: usize = 48;
-const SCENE_LIGHT_POS: usize = 0;
-const SCENE_LIGHT_COLOR: usize = 12;
-const SCENE_LIGHT_INTENSITY: usize = 24;
 const GRAPHICS_USE_SAMPLE_ALPHA_TO_COVERAGE: usize = 1496;
 const VEC3_ENTRIES: usize = 0;
 const MAT3: u32 = 0u32;
@@ -235,7 +232,7 @@ pub(crate) unsafe extern "C" fn uniform_apply(this: Ptr) {
             .cast::<i32>();
         let var: i32 = ffi::shaders_return_shader_variable(
             ffi::shaders_instance(),
-            this.add(UNIFORM_NAME),
+            std::ffi::CStr::from_ptr(view::characters(this.add(UNIFORM_NAME)).first.cast()),
             bound_program,
         );
         {
@@ -272,7 +269,9 @@ pub(crate) unsafe extern "C" fn uniform_apply(this: Ptr) {
                     ffi::shaders_set_uniform_float(
                         ffi::shaders_instance(),
                         var,
-                        view::elements::<4>(this.add(UNIFORM_DATA)).get(0i32 as u64),
+                        (view::elements::<4>(this.add(UNIFORM_DATA)).get(0i32 as u64))
+                            .cast::<f32>()
+                            .read_unaligned(),
                     );
                 }
                 _ => {}
@@ -363,13 +362,10 @@ pub(crate) unsafe extern "C" fn draw_batch_set_start_state(this: Ptr) {
         }
         if *this.add(DRAW_BATCH_USE_CAM_POS).cast::<bool>() {
             {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
-                ffi::shaders_set_uniform_vec3_2(
+                ffi::shaders_set_uniform_vec3(
                     shaders,
-                    tmp.create(|dst| {
-                        ffi::init_basic_string_3(dst, c_text(c"cam_pos"));
-                    }),
+                    c"cam_pos",
                     tmp_2.create(|dst| {
                         ffi::camera_get_pos(ffi::active_cameras_get()).store(dst);
                     }),
@@ -378,66 +374,17 @@ pub(crate) unsafe extern "C" fn draw_batch_set_start_state(this: Ptr) {
         }
         if *this.add(DRAW_BATCH_USE_TIME).cast::<bool>() {
             {
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_4 = std::pin::pin!(Storage::<4>::new(None));
-                ffi::shaders_set_uniform_float_2(
+                ffi::shaders_set_uniform_float(
                     shaders,
-                    tmp_3.create(|dst| {
-                        ffi::init_basic_string_3(dst, c_text(c"time"));
-                    }),
-                    tmp_4.put(ffi::timer_get_render_time(ffi::global_game_timer())),
+                    c"time",
+                    crate::internal::timer::GAME.render_time(),
                 );
             }
         }
         if *this.add(DRAW_BATCH_USE_LIGHT).cast::<bool>() {
-            {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_vec3_2(
-                    shaders,
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string_3(dst, c_text(c"ws_light"));
-                    }),
-                    (*ffi::global_primary_light().cast::<Ptr>()).add(SCENE_LIGHT_POS),
-                );
-            }
-            {
-                let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_7 = std::pin::pin!(Storage::<16>::new(None));
-                ffi::shaders_set_uniform_vec4_2(
-                    shaders,
-                    tmp_6.create(|dst| {
-                        ffi::init_basic_string_3(dst, c_text(c"primary_light_color"));
-                    }),
-                    tmp_7.create(|dst| {
-                        ({
-                            let v = view::Components::<3>::load(
-                                (*ffi::global_primary_light().cast::<Ptr>()).add(SCENE_LIGHT_COLOR),
-                            )
-                            .0;
-                            view::Components::<4>([
-                                v[0],
-                                v[1],
-                                v[2],
-                                *((*ffi::global_primary_light().cast::<Ptr>())
-                                    .add(SCENE_LIGHT_INTENSITY))
-                                .cast::<f32>(),
-                            ])
-                        })
-                        .store(dst);
-                    }),
-                );
-            }
+            crate::main::engine::bind_primary_light(shaders, c"ws_light");
         }
-        {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_vec4_2(
-                shaders,
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string_3(dst, c_text(c"uniform_color"));
-                }),
-                this.add(DRAW_BATCH_COLOR),
-            );
-        }
+        ffi::shaders_set_uniform_vec4(shaders, c"uniform_color", this.add(DRAW_BATCH_COLOR));
         {
             let mut i: i32 = 0i32;
             while i < 32i32 {

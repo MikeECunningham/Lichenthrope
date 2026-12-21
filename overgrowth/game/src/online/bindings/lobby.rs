@@ -580,10 +580,6 @@ pub(super) use crate::roster::engine::respawn as anonymous_namespace_lich_lobby_
 pub(super) use crate::roster::engine::style as anonymous_namespace_lich_lobby_style;
 pub(super) use crate::roster::engine::swap as anonymous_namespace_lich_lobby_swap;
 
-crate::globals::local!(global_natural_team_graph, Ptr, core::ptr::null_mut());
-crate::globals::local!(global_campaign_match_settings, [Ptr; 11], [c"game_difficulty".as_ptr().cast_mut().cast(), c"global_time_scale_mult".as_ptr().cast_mut().cast(), c"tutorials".as_ptr().cast_mut().cast(), c"campaign_mp_scaling".as_ptr().cast_mut().cast(), c"difficulty_scaling".as_ptr().cast_mut().cast(), c"campaign_ai_scaling".as_ptr().cast_mut().cast(), c"campaign_ai_scaling_rate".as_ptr().cast_mut().cast(), c"campaign_armor_scaling".as_ptr().cast_mut().cast(), c"campaign_weapon_scaling".as_ptr().cast_mut().cast(), c"armor_localized".as_ptr().cast_mut().cast(), c"oo_arena_random".as_ptr().cast_mut().cast()]);
-crate::globals::local!(global_migration_match_settings, [Ptr; 13], [c"oo_arena_bots".as_ptr().cast_mut().cast(), c"oo_arena_random".as_ptr().cast_mut().cast(), c"oo_public_game".as_ptr().cast_mut().cast(), c"game_difficulty".as_ptr().cast_mut().cast(), c"global_time_scale_mult".as_ptr().cast_mut().cast(), c"tutorials".as_ptr().cast_mut().cast(), c"campaign_mp_scaling".as_ptr().cast_mut().cast(), c"difficulty_scaling".as_ptr().cast_mut().cast(), c"campaign_ai_scaling".as_ptr().cast_mut().cast(), c"campaign_ai_scaling_rate".as_ptr().cast_mut().cast(), c"campaign_armor_scaling".as_ptr().cast_mut().cast(), c"campaign_weapon_scaling".as_ptr().cast_mut().cast(), c"armor_localized".as_ptr().cast_mut().cast()]);
-crate::globals::local!(global_appearance_graph, Ptr, core::ptr::null_mut());
 pub(super) use crate::text::destroy as drop_local_lobby_profile;
 pub(super) use crate::view::release::lobby_slot as drop_lobby_slot;
 pub(super) use crate::view::release::selected_variant as drop_selected_variant;

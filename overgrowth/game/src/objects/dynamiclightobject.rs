@@ -75,7 +75,7 @@ pub(crate) unsafe extern "C" fn radius_from_scale(mut scale: crate::view::Compon
 // DynamicLightObject::Draw
 pub(crate) unsafe extern "C" fn dynamic_light_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_dynamic_light_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::DynamicLightObjectDraw.disabled() {
             return;
         }
         if ((!(ffi::graphics_media_mode(ffi::graphics_instance()))

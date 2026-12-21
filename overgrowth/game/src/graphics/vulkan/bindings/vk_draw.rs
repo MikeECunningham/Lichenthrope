@@ -1,11 +1,10 @@
 pub(super) use crate::utility::desktop::set_thread_priority as sdl_set_thread_priority;
 pub(super) use crate::graphics::vulkan::vk_draw::vk_draw_anonymous_namespace_log_once as vk_draw_anonymous_namespace_log_once;
-pub(super) const init_stats: unsafe extern "C" fn(Ptr) = crate::view::construct::cleared::<32>;
 // Imports for Graphics/Vulkan/vk_draw. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
-pub(super) use crate::graphics::vulkan::vk_gl::vkgl_delete_textures as vkgl_delete_textures;
-pub(super) use crate::graphics::vulkan::vk_gl::vkgl_create_textures as vkgl_create_textures;
+pub(super) use crate::graphics::vulkan::vk_gl::vkgl_delete_texture as vkgl_delete_texture;
+pub(super) use crate::graphics::vulkan::vk_gl::vkgl_create_texture as vkgl_create_texture;
 pub(super) use crate::graphics::vulkan::vk_gl::vkgl_texture_storage2_d as vkgl_texture_storage2_d;
 pub(super) use crate::graphics::vulkan::vk_queries::vk_queries_on_pass_end as vk_queries_on_pass_end;
 pub(super) use crate::graphics::vulkan::vk_queries::vk_queries_on_pass_begin as vk_queries_on_pass_begin;
@@ -29,7 +28,3 @@ unsafe extern "C" {
 }
 
 pub(super) use crate::graphics::config::fsaa_samples as graphics_config_fsaa_samples;
-
-crate::globals::local!(global_passes, u64, 0);
-crate::globals::local!(global_draws, u64, 0);
-crate::globals::local!(global_skipped, u64, 0);

@@ -206,9 +206,7 @@ pub(super) unsafe fn drive(rig: Ptr) {
             &rig_view(rig),
             frame.read_slice(),
             *rig.add(RIGGED_OBJECT_CURR_ANIM_UPDATE_TIME).cast::<i32>(),
-            *ffi::global_animation_config()
-                .add(ANIMATION_CONFIG_K_DISABLE_PHYSICS_INTERPOLATION)
-                .cast::<bool>(),
+            crate::blend::settings::DISABLE_PHYSICS_INTERPOLATION.get(),
         );
     }
 }

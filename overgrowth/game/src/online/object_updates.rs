@@ -5,8 +5,6 @@ use super::*;
 use crate::{
     dispatch::object as setters,
     editors::map_editor::map_editor_create_object_from_host,
-    globals::global_game_timer,
-    internal::timer::timer_get_wall_time,
     objects::{
         envobject::*,
         itemobject::*,
@@ -15,8 +13,8 @@ use crate::{
     online::edit_sync,
 };
 
-pub(crate) unsafe fn lich_network_time() -> f32 {
-    unsafe { timer_get_wall_time(global_game_timer()) }
+pub(crate) fn lich_network_time() -> f32 {
+    crate::internal::timer::GAME.wall_time.get()
 }
 pub(crate) unsafe fn lich_host_started(net: Ptr) -> bool {
     unsafe { net.add(ONLINE_HOST_STARTED_LEVEL).cast::<bool>().read() }

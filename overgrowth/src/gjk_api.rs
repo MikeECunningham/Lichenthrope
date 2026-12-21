@@ -42,7 +42,7 @@ unsafe extern "C" fn dispose(p: Context) {
     unsafe { bt_abi::delete(p.cast(), size_of::<Detector>()) }
 }
 #[unsafe(export_name = "gGjkEpaPenetrationTolerance")]
-static mut TOLERANCE: f32 = 0.001;
+static TOLERANCE: crate::physics::tuning::Float = crate::physics::tuning::Float::new(0.001);
 
 pub(in super::super) unsafe fn kind(s: Shape) -> i32 {
     // The polymorphic collision shape begins with the class descriptor.
@@ -265,7 +265,7 @@ unsafe fn solve(
         margin_a: if this.ignore { 0. } else { this.margin_a },
         margin_b: if this.ignore { 0. } else { this.margin_b },
         max_sq: input.maximum,
-        tolerance: unsafe { TOLERANCE },
+        tolerance: TOLERANCE.get(),
         has_depth: (!this.depth.is_null()).into(),
         catch_degenerate: this.catch,
     };

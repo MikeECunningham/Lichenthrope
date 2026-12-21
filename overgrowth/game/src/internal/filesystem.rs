@@ -242,7 +242,7 @@ pub(crate) unsafe extern "C" fn find_image_path_2(
                 );
                 if !file.is_null() {
                     let intro_len: i32 =
-                        ffi::strlen(*ffi::global_overgrowth_dds_cache_intro().cast::<Ptr>()) as i32;
+                        ffi::strlen(crate::c_text(crate::globals::OVERGROWTH_DDS_CACHE_INTRO)) as i32;
                     let intro_check: Ptr =
                         ffi::og_malloc(intro_len.wrapping_add(1i32) as u64, 0i32 as u8);
                     *(array_element::<1>(intro_check, intro_len as isize)).cast::<i8>() =
@@ -271,7 +271,7 @@ pub(crate) unsafe extern "C" fn find_image_path_2(
                     ffi::fclose(file);
                     if ((ffi::strcmp(
                         intro_check,
-                        *ffi::global_overgrowth_dds_cache_intro().cast::<Ptr>(),
+                        crate::c_text(crate::globals::OVERGROWTH_DDS_CACHE_INTRO),
                     ) == 0i32)
                         && (1i32 == version_check))
                         && ((checksum as i32) == (checksum_check as i32))
@@ -2463,4 +2463,13 @@ pub(crate) unsafe extern "C" fn create_backup(path: Ptr, max_backup_count: i32) 
             }
         }
     }
+}
+
+/// Resolve through the active data and mod mounts before opening an owned file.
+/// Preserve native Unix file names and the Windows port's UTF-8 convention.
+pub(crate) fn resolve_file(name: &[u8], flags: i32) -> Option<std::path::PathBuf> {
+    use lichenthrope_storage::OsStrExt;
+    let name = std::ffi::CString::new(name).ok()?;
+    let file = locate(&name, flags, false);
+    file.valid().then(|| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(file.resolved())))
 }

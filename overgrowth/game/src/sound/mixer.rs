@@ -2,6 +2,7 @@
 //! Stereo mix and resampling for effects, music and ambient streams. Game
 //! code owns clip replacement and retirement. The device thread advances
 //! playheads in bounded blocks without decoding or allocating.
+#![forbid(unsafe_code)]
 use cpal::{
     FromSample, Sample, SizedSample,
     traits::{DeviceTrait, HostTrait, StreamTrait},
@@ -569,6 +570,25 @@ pub(super) fn start(preferred: &str) -> (Vec<String>, String) {
     {
         return (vec![], "Silent".into());
     }
+    start_output(|| discover(preferred))
+}
+
+type Devices = (Vec<String>, Option<(String, Output)>);
+
+// CPAL can panic while constructing its Windows device enumerator when
+// the audio service is missing. Contain that inside Rust, before control
+// returns to the engine callback. Only publish a completely opened stream.
+fn start_output(probe: impl FnOnce() -> Devices + std::panic::UnwindSafe) -> (Vec<String>, String) {
+    let (names, selected) = std::panic::catch_unwind(probe).unwrap_or_default();
+    if let Some((name, output)) = selected {
+        OUTPUT.set(Some(output));
+        return (names, name);
+    }
+    eprintln!("No audio output. Streaming clocks will continue silently.");
+    (names, "Silent".into())
+}
+
+fn discover(preferred: &str) -> Devices {
     let host = cpal::default_host();
     let devices: Vec<_> = host.output_devices().into_iter().flatten().collect();
     let names = devices.iter().map(label).collect::<Vec<_>>();
@@ -578,16 +598,13 @@ pub(super) fn start(preferred: &str) -> (Vec<String>, String) {
         .map(|i| &devices[i]);
     let default = host.default_output_device();
     for device in chosen.into_iter().chain(default.as_ref()) {
+        let name = label(device);
         match open_device(device) {
-            Ok(output) => {
-                OUTPUT.set(Some(output));
-                return (names, label(device));
-            }
-            Err(e) => eprintln!("Could not start {} ({e})", label(device)),
+            Ok(output) => return (names, Some((name, output))),
+            Err(e) => eprintln!("Could not start {name} ({e})"),
         }
     }
-    eprintln!("No audio output. Streaming clocks will continue silently.");
-    (names, "Silent".into())
+    (names, None)
 }
 pub(super) fn shutdown() {
     OUTPUT.set(None);
@@ -739,6 +756,17 @@ pub(super) fn model(m: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_failed_enumerator_falls_back_to_the_silent_clock() {
+        let (choices, current) = start_output(|| panic!("endpoint enumerator unavailable"));
+        assert!(choices.is_empty());
+        assert_eq!(current, "Silent");
+        assert!(!device_clock());
+        let (choices, _) = start_output(|| (vec!["Headphones".into()], None));
+        assert_eq!(choices, ["Headphones"]);
+        assert!(!device_clock());
+    }
+
     fn mono(frames: usize) -> Clip {
         Clip::new(4353, &[0u8, 64].repeat(frames), 48000).unwrap()
     }

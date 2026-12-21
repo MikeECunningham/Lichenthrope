@@ -7,7 +7,6 @@ pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as d
 pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref_3 as init_texture_ref_2;
 pub(super) use crate::graphics::texture_passes::swap as std_swap;
 pub(super) use crate::graphics::texture_passes::bind as graphics_bind_render_target;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for Graphics/bloodsurface. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -23,24 +22,19 @@ pub(super) use crate::graphics::modelsurfacewalker::model_surface_walker_attach_
 pub(super) use crate::graphics::particles::particle_system_make_particle as particle_system_make_particle;
 pub(super) use crate::graphics::bloodsurface::blood_surface_start_drawing_to_blood_texture as blood_surface_start_drawing_to_blood_texture;
 pub(super) use crate::graphics::textures::textures_get_width as textures_get_width;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4 as shaders_set_uniform_mat4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
 pub(super) use crate::graphics::graphics::graphics_set_line_width as graphics_set_line_width;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4 as shaders_set_uniform_vec4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4;
 pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_fill as vbo_ring_container_fill;
-pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_id as vbo_ring_container_id;
-pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_offset as vbo_ring_container_offset;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout as graphics_begin_vertex_layout;
 pub(super) use crate::graphics::graphics::graphics_draw_arrays as graphics_draw_arrays;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
 pub(super) use crate::graphics::bloodsurface::blood_surface_end_drawing_to_blood_texture as blood_surface_end_drawing_to_blood_texture;
 pub(super) use crate::graphics::graphics::graphics_set_blend as graphics_set_blend;
 pub(super) use crate::graphics::textures::textures_get_height as textures_get_height;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_float as shaders_set_uniform_float;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_float;
 pub(super) use crate::graphics::vbocontainer::initialize_vbo_container_vbo_container as init_vbo_container;
 pub(super) use crate::graphics::vbocontainer::vbo_container_valid as vbo_container_valid;
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout_2 as graphics_begin_vertex_layout_2;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::bloodsurface::blood_surface_create_drip_in_tri as blood_surface_create_drip_in_tri;
 pub(super) use crate::graphics::modelsurfacewalker::initialize_surface_walker_surface_walker as init_surface_walker;
@@ -51,7 +45,6 @@ pub(super) use crate::graphics::graphics::graphics_set_color_mask as graphics_se
 pub(super) use crate::graphics::graphics::graphics_clear_color_only as graphics_clear_color_only;
 pub(super) use crate::graphics::graphics::graphics_end_texture_space_rendering as graphics_end_texture_space_rendering;
 pub(super) use crate::graphics::graphics::graphics_pop_render_target as graphics_pop_render_target;
-pub(super) use crate::graphics::graphics::vertex_layout_add as vertex_layout_add_2;
 pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_gl_state;
 
 pub(super) use crate::text::from_c as init_basic_string;
@@ -61,10 +54,6 @@ pub(super) use crate::sdk::init_vector_v13 as init_vector_3;
 pub(super) use crate::graphics::modelsurfacewalker::model_surface_walker_move as model_surface_walker_move;
 pub(super) use crate::graphics::textures::textures_make_texture_color as textures_make_texture_color;
 pub(super) use crate::asset::asset::texture::texture_asset_get_texture_ref as texture_asset_get_texture_ref;
-pub(super) use crate::globals::global_g_debug_runtime_disable_blood_surface_pre_draw;
-pub(super) use crate::globals::global_game_timer;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::shaders_instance;
 pub(super) use crate::services::textures_instance;
@@ -93,16 +82,15 @@ pub(super) use crate::view::list_ops::graphics_bloodsurface_list_push_back as li
 pub(super) use crate::view::list_ops::graphics_bloodsurface_list_clear as list_clear;
 pub(super) use crate::graphics::config::blood_color as graphics_config_blood_color;
 pub(super) use crate::graphics::config::blood as graphics_config_blood;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add;
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
 pub(super) use crate::calls::graphics_set_blend_func as graphics_set_blend_func;
-pub(super) use crate::calls::shaders_set_uniform_int as shaders_set_uniform_int;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_int;
 pub(super) use crate::calls::textures_bind_texture_2 as textures_bind_texture;
 pub(super) use crate::math::glm::ortho as glm_ortho;
 pub(super) use crate::math::glm::reverse_z as reverse_z;
 pub(super) use crate::graphics::vbocontainer::vbo_id as vbo_container_id;
 pub(super) use crate::graphics::vboringcontainer::new_ring as init_vbo_ring_container;
 
-crate::globals::local!(global_blood_uniforms_inited, bool, false);
+pub(super) static BLOOD_UNIFORMS_INITED: crate::switch::Switch = crate::switch::Switch::new(false);
 
 pub(super) use crate::graphics::state::init as init_gl_state;

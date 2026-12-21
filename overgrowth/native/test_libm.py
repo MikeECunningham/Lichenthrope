@@ -1,13 +1,19 @@
 """Select exactly the math features used by the release client."""
-from pathlib import Path
-import json
+from functools import cache
+from check_crates import libraries, links
+
+
+@cache
+def _physics():
+    # Same pinned, force-soft-floats dependency as the client. No game assets.
+    return libraries("lichenthrope-physics", "--no-default-features")
 
 
 def pinned_libm():
-    release = Path(__file__).resolve().parents[2] / "target/release"
-    for metadata in sorted((release / ".fingerprint").glob("libm-*/lib-libm.json"),
-                           key=lambda p:p.stat().st_mtime_ns, reverse=True):
-        archive = release / "deps" / ("lib" + metadata.parent.name + ".rlib")
-        if archive.exists() and json.loads(json.loads(metadata.read_text())["features"]) == ["force-soft-floats"]:
-            return archive
-    raise RuntimeError("First run cargo build --release --locked -p overgrowth-port")
+    path, = _physics()["libm"]
+    return path
+
+
+def physics_dependencies():
+    """Resolve the exact dependency set for the standalone SDK harnesses."""
+    return pinned_libm(), links(_physics(), "lichenthrope_storage", "bevy_tasks")

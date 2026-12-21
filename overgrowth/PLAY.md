@@ -7,6 +7,10 @@ Install Overgrowth through Steam and extract the complete archive into its own f
 | Windows 10 or 11 x64 | **lichenthrope-client.exe** | %LOCALAPPDATA%\Lichenthrope |
 | Linux x86-64 | ./lichenthrope-client | $XDG_DATA_HOME/Lichenthrope, usually ~/.local/share/Lichenthrope |
 
+For a rendering error, copy **logfile.txt** from this folder before launching again. On Windows, paste `%LOCALAPPDATA%\Lichenthrope` into File Explorer. Include the map and your Steam branch. For an OpenGL buffer error, keep the nearby lines with the buffer number and the operation that used it.
+
+To copy a save, open **Data/SessionSaves** under that folder. Take **slotN.json** and the matching **slotN-ID.lct** together. The ID is the **image_id** in the JSON. Slot 0 is the autosave. Full recordings are in **Replays**. If you launched with **--write-dir**, look under that directory instead.
+
 If the game cannot find Overgrowth, open a terminal in the extracted folder and supply the directory containing Data. On Windows, use PowerShell.
 
 ~~~powershell
@@ -31,6 +35,8 @@ On Linux, use the same option with the path to your Steam library.
 Select **Play → Game → Replay**. Pick a recording, then choose **Watch**. **Remotes** lets you open the lobby to online viewers and grant playback controls to individual players. Only the host controls the timeline by default. Every viewer can move their own camera. Lobby bots sit out playback.
 
 Each computer needs a matching recording and game data. Copy the `.lct` file into its `Replays` folder, then select **Refresh recordings**. File names can differ. The host sends playback controls and timing updates. Cameras stay local.
+
+If a recording reports a different mod list or map, check **Overgrowth → Properties → Betas** in Steam on both computers. Different branches can install different levels and built-in mods even when the Lichenthrope builds match.
 
 | During playback | Keyboard and mouse | Controller |
 | --- | --- | --- |

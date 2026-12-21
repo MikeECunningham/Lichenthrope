@@ -4,13 +4,16 @@
 // SPDX-License-Identifier: Apache-2.0
 mod reflect;
 use super::{vk_backend as backend, vk_draw, vk_mem_alloc, vk_rt};
-use crate::{OnceValue, Ptr, text};
+use crate::{
+    OnceValue,
+    graphics::shaders::program::{Program as ShaderProgram, Shadow},
+    text,
+};
 use ash::vk;
 pub(super) use reflect::Binding;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
-    ffi::CStr,
     rc::Rc,
     sync::Arc,
 };
@@ -157,7 +160,11 @@ pub(crate) unsafe fn vk_programs_destroy(name: u32) {
         }
     }
 }
-pub(crate) unsafe fn vk_programs_create(name: u32, dir: Ptr, program: Ptr) -> bool {
+pub(crate) unsafe fn vk_programs_create(
+    name: u32,
+    dir: &[u8],
+    program: &mut ShaderProgram,
+) -> bool {
     unsafe {
         backend::hooks::register(
             backend::hooks::Owner::Programs,
@@ -166,8 +173,8 @@ pub(crate) unsafe fn vk_programs_create(name: u32, dir: Ptr, program: Ptr) -> bo
         );
         vk_programs_destroy(name);
         let mut info = Info {
-            name: text::bytes(program.add(PROGRAM_NAME)).to_vec(),
-            flags: program.add(PROGRAM_OPTIONAL_SHADERS).cast::<u32>().read(),
+            name: program.name.to_vec(),
+            flags: program.flags,
             ..Default::default()
         };
         if let Err(error) = link(&mut info, program, dir) {
@@ -184,11 +191,7 @@ pub(crate) unsafe fn vk_programs_create(name: u32, dir: Ptr, program: Ptr) -> bo
     }
 }
 
-pub(crate) unsafe fn vk_programs_block_index(program: u32, block: Ptr) -> i32 {
-    if block.is_null() {
-        return -1;
-    }
-    let name = unsafe { CStr::from_ptr(block.cast()) }.to_bytes();
+pub(crate) fn vk_programs_block_index(program: u32, name: &[u8]) -> i32 {
     get(program)
         .and_then(|p| p.blocks.iter().position(|b| b.name.as_bytes() == name))
         .map_or(-1, |index| index as i32)
@@ -198,11 +201,8 @@ pub(crate) fn vk_programs_block_size(program: u32, index: i32) -> i32 {
         .and_then(|p| p.blocks.get(index as usize).map(|b| b.bytes as i32))
         .unwrap_or(0)
 }
-pub(crate) unsafe fn vk_programs_member_index(program: u32, member: Ptr) -> i32 {
-    if member.is_null() {
-        return -1;
-    }
-    get(program).map_or(-1, |p| p.member_index(unsafe { text::bytes(member) }))
+pub(crate) fn vk_programs_member_index(program: u32, name: &[u8]) -> i32 {
+    get(program).map_or(-1, |p| p.member_index(name))
 }
 pub(crate) fn vk_programs_member_offset(program: u32, index: i32) -> i32 {
     get(program).map_or(-1, |p| p.member_offset(index))
@@ -217,7 +217,7 @@ fn indexed_members_match_qualified_array_names_and_skip_default_block() {
             bytes: 128,
             ..Default::default()
         };
-        let mut member = reflect::Member::default();
+        let mut member = crate::graphics::shaders::program::Member::default();
         member.offset = 32;
         block.members.insert("matrices".into(), member);
         block.arrays.insert("matrices".into());
@@ -233,20 +233,10 @@ fn indexed_members_match_qualified_array_names_and_skip_default_block() {
     assert_eq!(info.member_offset(-1), -1);
 }
 
-const PROGRAM_NAME: usize = 8;
-const PROGRAM_OPTIONAL_SHADERS: usize = 112;
-const PROGRAM_SHADOW_DATA: usize = 120;
-const PROGRAM_SHADOW_MEMBERS: usize = 144;
-const PROGRAM_SHADOW_MEMBER_IDS: usize = 168;
-const PROGRAM_SHADOW_DIRTY: usize = 200;
-const PROGRAM_SHADOW_SENT_FRAME: usize = 208;
-const PROGRAM_TEX_UNIFORM: usize = 64;
-const PROGRAM_SAMPLER_UNITS: usize = 88;
-const PROGRAM_ATTRIB_ADDRESS_CACHE: usize = 312;
-unsafe fn link(info: &mut Info, program: Ptr, dir: Ptr) -> Result<(), String> {
+unsafe fn link(info: &mut Info, program: &mut ShaderProgram, dir: &[u8]) -> Result<(), String> {
     use lichenthrope_storage::OsStrExt;
     use std::{ffi::OsStr, path::Path};
-    let root = Path::new(OsStr::from_bytes(unsafe { text::bytes(dir) }));
+    let root = Path::new(OsStr::from_bytes(dir));
     let dev = unsafe { vk_mem_alloc::device(backend::vk_backend_allocator()) };
     let mut layout = reflect::Layout::default();
     let parts = Arc::get_mut(&mut info.program).unwrap();
@@ -324,41 +314,24 @@ unsafe fn link(info: &mut Info, program: Ptr, dir: Ptr) -> Result<(), String> {
 
 /// Only the GL-compatible shader parameter caches still belong to the
 /// Shaders object. Reflection and pipeline data stay with the program.
-unsafe fn publish(program: Ptr, layout: &reflect::Layout) {
-    use crate::view::flat::{clear_labels, mutation::label};
-    use crate::view::vector::assign_copy;
-    unsafe {
-        let mut samplers = Vec::new();
-        let mut uniforms = [-1i32; 32];
-        for (binding, _) in layout.bindings.values() {
-            if matches!(binding.ty, 1 | 4) {
-                samplers.push(binding.unit as i32);
-                if let Some(tex) = uniforms.get_mut(binding.unit as usize) {
-                    *tex = binding.unit as i32;
-                }
+unsafe fn publish(program: &mut ShaderProgram, layout: &reflect::Layout) {
+    let interface = &mut program.interface;
+    for (binding, _) in layout.bindings.values() {
+        if matches!(binding.ty, 1 | 4) {
+            interface.units.push(binding.unit as i32);
+            if let Some(tex) = interface.samplers.get_mut(binding.unit as usize) {
+                *tex = binding.unit as i32;
             }
         }
-        assign_copy::<4, _>(program.add(PROGRAM_TEX_UNIFORM), &uniforms);
-        assign_copy::<4, _>(program.add(PROGRAM_SAMPLER_UNITS), &samplers);
-        clear_labels(program.add(PROGRAM_ATTRIB_ADDRESS_CACHE));
-
-        for (name, &(location, _)) in &layout.inputs {
-            crate::calls::with_text(name.as_bytes(), |key| {
-                label(program.add(PROGRAM_ATTRIB_ADDRESS_CACHE), key)
-                    .cast::<u32>()
-                    .write(location);
-            });
-        }
-        clear_labels(program.add(PROGRAM_SHADOW_MEMBER_IDS));
-        program.add(PROGRAM_SHADOW_DIRTY).cast::<bool>().write(true);
-        program
-            .add(PROGRAM_SHADOW_SENT_FRAME)
-            .cast::<u64>()
-            .write(u64::MAX);
-        let mut members = Vec::new();
-        let mut bytes = 0;
-        if let Some(default) = layout.blocks.get(&3) {
-            bytes = default.bytes;
+    }
+    for (name, &(location, _)) in &layout.inputs {
+        interface
+            .attributes
+            .insert(name.as_bytes().into(), location as i32);
+    }
+    if let Some(default) = layout.blocks.get(&3) {
+        let mut block = Shadow::new(default.bytes as usize);
+        let debug = unsafe {
             static FILTER: OnceValue<32> = OnceValue::new(Some(text::destroy));
             let filter = text::bytes(FILTER.get(|dst| {
                 text::copy(
@@ -366,30 +339,18 @@ unsafe fn publish(program: Ptr, layout: &reflect::Layout) {
                     crate::internal::config::lookup::global_value("vk_program_debug"),
                 )
             }));
-            let name = text::bytes(program.add(PROGRAM_NAME));
-            let debug = !filter.is_empty()
-                && (filter == b"*" || name.windows(filter.len()).any(|s| s == filter));
-            for (key, member) in &default.members {
-                if debug {
-                    eprintln!(
-                        "Vulkan member {} | {key} {member:?}",
-                        String::from_utf8_lossy(name)
-                    );
-                }
-                crate::calls::with_text(key.as_bytes(), |k| {
-                    label(program.add(PROGRAM_SHADOW_MEMBER_IDS), k)
-                        .cast::<i32>()
-                        .write(members.len() as i32);
-                });
-                members.push(*member);
+            !filter.is_empty()
+                && (filter == b"*" || program.name.windows(filter.len()).any(|s| s == filter))
+        };
+        for (key, member) in &default.members {
+            if debug {
+                eprintln!(
+                    "Vulkan member {} | {key} {member:?}",
+                    String::from_utf8_lossy(&program.name)
+                );
             }
+            block.register(key.as_bytes(), *member);
         }
-        let mut zero = 0u8;
-        crate::sdk::vector_assign_v4(
-            program.add(PROGRAM_SHADOW_DATA),
-            u64::from(bytes),
-            &raw mut zero,
-        );
-        assign_copy::<24, _>(program.add(PROGRAM_SHADOW_MEMBERS), &members);
+        interface.shadow = block;
     }
 }

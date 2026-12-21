@@ -17,17 +17,11 @@ const TEST_BRIDGE_RUNNING: usize = 88;
 const TEST_BRIDGE_PORT: usize = 296;
 const TEST_BRIDGE_LEVEL_MESSAGES: usize = 0;
 const TEST_BRIDGE_FRAME: usize = 304;
-const TIMER_GAME_TIME: usize = 16;
-const TIMER_TIME_SCALE: usize = 4;
 const ENGINE_CURRENT_MENU_PLAYER: usize = 88;
 const ENGINE_WAITING_FOR_INPUT: usize = 6648;
 const ENGINE_PAUSED: usize = 47;
 const SCENE_GRAPH_LEVEL_PATH: usize = 712;
 const SCENE_GRAPH_LEVEL: usize = 40;
-const STATS_DRAWS: usize = 0;
-const STATS_SKIPPED: usize = 24;
-const STATS_PIPELINES: usize = 8;
-const STATS_PASSES: usize = 16;
 const ONLINE_NET_BYTES_OUT: usize = 8;
 const ONLINE_NET_BYTES_IN: usize = 16;
 const ONLINE_NET_MSGS_OUT: usize = 24;
@@ -131,29 +125,12 @@ const INJECTED_KEY_DEPTH: usize = 0;
 const INJECTED_KEY_STEPS_LEFT: usize = 4;
 const ENGINE_CHECK_SAVE_LEVEL_CHANGES_DIALOG_IS_FINISHED: usize = 85;
 const ENGINE_CHECK_SAVE_LEVEL_CHANGES_LAST_RESULT: usize = 86;
-const SNAPSHOT_WINDOW_S: usize = 0;
-const SNAPSHOT_FRAMES: usize = 8;
-const SNAPSHOT_FRAME_MS: usize = 16;
-const SNAPSHOT_FRAME_MS_MAX: usize = 24;
-const SNAPSHOT_FRAME_MS_P99: usize = 32;
-const SNAPSHOT_WORKER_BUSY_MS: usize = 40;
-const SNAPSHOT_FRAME_LIST: usize = 48;
-const SNAPSHOT_ZONES: usize = 72;
-const ZONE_PATH: usize = 0;
-const ZONE_DEPTH: usize = 32;
-const ZONE_GPU_MS: usize = 40;
-const ZONE_CPU_MS: usize = 48;
-const ZONE_CALLS: usize = 56;
-const ZONE_CPU_ONLY: usize = 64;
 const ENGINE_VIEW_OVERRIDE: usize = 49;
 const ENGINE_USER_PAUSED: usize = 48;
-const TIMER_RENDER_TIME_FROZEN: usize = 48;
 const ENGINE_VIEW_OVERRIDE_POS: usize = 52;
 const ENGINE_VIEW_OVERRIDE_TARGET: usize = 64;
 const ENGINE_VIEW_OVERRIDE_FOV: usize = 76;
 const ENGINE_VIEW_OVERRIDE_GUI: usize = 80;
-const TIMER_FROZEN_RENDER_TIME: usize = 52;
-const TIMER_TIMESTEP_ERROR: usize = 12;
 const SHADERS_COMPILE_FAILURES: usize = 4200;
 const PAIR_FIRST_3: usize = 0;
 const PAIR_SECOND_4: usize = 32;
@@ -739,7 +716,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                         tmp_5.create(|dst| {
                             ffi::init_value_2(
                                 dst,
-                                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() as f64,
+                                crate::internal::timer::GAME.time.get() as f64,
                             );
                         }),
                     );
@@ -751,7 +728,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                         tmp_6.create(|dst| {
                             ffi::init_value_2(
                                 dst,
-                                *ffi::global_game_timer().add(TIMER_TIME_SCALE).cast::<f32>()
+                                crate::internal::timer::GAME.scale.get()
                                     as f64,
                             );
                         }),
@@ -912,7 +889,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                     ffi::value_assign(
                         ffi::value_at(out_value, c_text(c"gl_problems")),
                         tmp_26.create(|dst| {
-                            ffi::init_value_8(dst, ffi::gl_debug_problem_count());
+                            ffi::init_value_8(dst, crate::graphics::driver_debug::count());
                         }),
                     );
                 }
@@ -1167,16 +1144,13 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                             }),
                         );
                     }
-                    let ds_storage = std::pin::pin!(Storage::<32>::new(None));
-                    let ds = ds_storage.create(|dst| {
-                        ffi::vk_draw_get_stats(dst);
-                    });
+                    let ds = crate::graphics::vulkan::vk_draw::stats();
                     {
                         let tmp_48 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                         ffi::value_assign(
                             ffi::value_at(out_value, c_text(c"vk_draws")),
                             tmp_48.create(|dst| {
-                                ffi::init_value_7(dst, *ds.add(STATS_DRAWS).cast::<u64>());
+                                ffi::init_value_7(dst, ds.draws);
                             }),
                         );
                     }
@@ -1185,7 +1159,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                         ffi::value_assign(
                             ffi::value_at(out_value, c_text(c"vk_draws_skipped")),
                             tmp_49.create(|dst| {
-                                ffi::init_value_7(dst, *ds.add(STATS_SKIPPED).cast::<u64>());
+                                ffi::init_value_7(dst, ds.skipped);
                             }),
                         );
                     }
@@ -1194,18 +1168,14 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                         ffi::value_assign(
                             ffi::value_at(out_value, c_text(c"vk_pipelines")),
                             tmp_50.create(|dst| {
-                                ffi::init_value_7(dst, *ds.add(STATS_PIPELINES).cast::<u64>());
+                                ffi::init_value_7(dst, ds.pipelines);
                             }),
                         );
                     }
                     {
                         // The engine log is buffered until shutdown. Publish completion only
                         // after the menu has drained and joined every pipeline worker.
-                        let (mut done, mut total) = (0_u64, 0_u64);
-                        let warming = crate::graphics::vulkan::vk_draw::vk_draw_warm_up_progress(
-                            (&raw mut done).cast(),
-                            (&raw mut total).cast(),
-                        );
+                        let warming = crate::graphics::vulkan::vk_draw::warm_up_progress().is_some();
                         let value = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                         ffi::value_assign(
                             ffi::value_at(out_value, c_text(c"vk_menu_warmed")),
@@ -1217,7 +1187,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                         ffi::value_assign(
                             ffi::value_at(out_value, c_text(c"vk_passes")),
                             tmp_51.create(|dst| {
-                                ffi::init_value_7(dst, *ds.add(STATS_PASSES).cast::<u64>());
+                                ffi::init_value_7(dst, ds.passes);
                             }),
                         );
                     }
@@ -7357,356 +7327,9 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                     cmd,
                                                                     c_text(c"perf"),
                                                                 ) {
-                                                                    // Overgrowth Online: the frame timers (Graphics/frame_timers.h): {"enable": bool},
-                                                                    // and the last one-second window, every zone's GPU and CPU time per frame
-                                                                    if ffi::value_is_member(
-                                                                        req,
-                                                                        c_text(c"enable"),
-                                                                    ) {
-                                                                        ffi::frame_timers_set_enabled(ffi::value_as_bool(ffi::value_at_2(req, c_text(c"enable"))));
-                                                                    }
-                                                                    if ffi::value_is_member(
-                                                                        req,
-                                                                        c_text(c"cpu_zones"),
-                                                                    ) {
-                                                                        ffi::frame_timers_set_cpu_zones(
-                                                                            ffi::value_as_bool(ffi::value_at_2(req, c_text(c"cpu_zones")))
-                                                                        );
-                                                                    }
-                                                                    let snap_storage = std::pin::pin!(
-                                                                        Storage::<96>::new(Some(
-                                                                            ffi::drop_snapshot,
-                                                                        ))
-                                                                    );
-                                                                    let snap = snap_storage.create(
-                                                                        |dst| {
-                                                                            ffi::frame_timers_last(
-                                                                                dst,
-                                                                            );
-                                                                        },
-                                                                    );
-                                                                    {
-                                                                        let tmp_454 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"on")),
-                                                                             tmp_454.create(|dst|{
-                                                                                ffi::init_value_5(dst, *ffi::global_g_on().cast::<bool>());
-                                                                            })
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_455 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"window_s")),
-                                                                             tmp_455.create(|dst|{
-                                                                                ffi::init_value_2(dst, *snap.add(SNAPSHOT_WINDOW_S).cast::<f64>());
-                                                                            })
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_456 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"frames")),
-                                                                             tmp_456.create(|dst|{
-                                                                                ffi::init_value_8(dst, *snap.add(SNAPSHOT_FRAMES).cast::<i32>());
-                                                                            })
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_457 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"frame_ms")),
-                                                                             tmp_457.create(|dst|{
-                                                                                ffi::init_value_2(dst, *snap.add(SNAPSHOT_FRAME_MS).cast::<f64>());
-                                                                            })
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_458 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"frame_ms_max")),
-                                                                             tmp_458.create(|dst|{
-                                                                                ffi::init_value_2(dst, *snap.add(SNAPSHOT_FRAME_MS_MAX).cast::<f64>());
-                                                                            })
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_459 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"frame_ms_p99")),
-                                                                             tmp_459.create(|dst|{
-                                                                                ffi::init_value_2(dst, *snap.add(SNAPSHOT_FRAME_MS_P99).cast::<f64>());
-                                                                            })
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_460 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"worker_busy_ms")),
-                                                                             tmp_460.create(|dst|{
-                                                                                ffi::init_value_2(dst, *snap.add(SNAPSHOT_WORKER_BUSY_MS).cast::<f64>());
-                                                                            })
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_461 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"workers")),
-                                                                             tmp_461.create(|dst|{ffi::init_value_8(dst, crate::job::workers());})
-                                                                        );
-                                                                    }
-                                                                    {
-                                                                        let tmp_462 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(out_value, c_text(c"job_violations")),
-                                                                             tmp_462.create(|dst|{ffi::init_value_8(dst, crate::job::violations());})
-                                                                        );
-                                                                    }
-                                                                    if {
-                                                                        let tmp_463 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        let tmp_464 = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        ffi::value_as_bool(
-                                                                            tmp_464.create(|dst|{
-                                                                                ffi::value_get(
-                                                                                    dst,
-                                                                                     req,
-                                                                                     c_text(c"frame_list"),
-                                                                                     tmp_463.create(|dst|{ffi::init_value_5(dst, false);})
-                                                                                );
-                                                                            })
-                                                                        )
-                                                                    } {
-                                                                        let list_storage = std::pin::pin!(
-                                                                            Storage::<24>::new(
-                                                                                Some(
-                                                                                    ffi::drop_value,
-                                                                                ),
-                                                                            )
-                                                                        );
-                                                                        let list = list_storage
-                                                                            .create(|dst| {
-                                                                                ffi::init_value(
-                                                                                    dst,
-                                                                                    ARRAY_VALUE,
-                                                                                );
-                                                                            });
-                                                                        {
-                                                                            let range17:Ptr=snap.add(SNAPSHOT_FRAME_LIST);
-                                                                            let begin17_storage = std::pin::pin!(
-                                                                                Storage::<8>::new(
-                                                                                    None,
-                                                                                )
-                                                                            );
-                                                                            let begin17=begin17_storage.create(|dst|{
-                                                                                view::set_pointer(dst,view::elements::<4>(range17).first);
-                                                                            });
-                                                                            let end17_storage = std::pin::pin!(
-                                                                                Storage::<8>::new(
-                                                                                    None,
-                                                                                )
-                                                                            );
-                                                                            let end17=end17_storage.create(|dst|{
-                                                                                view::set_pointer(dst,view::elements::<4>(range17).last);
-                                                                            });
-                                                                            while view::cursor(
-                                                                                begin17,
-                                                                            ) != view::cursor(
-                                                                                end17,
-                                                                            ) {
-                                                                                {
-                                                                                    let ms:f32=*view::cursor(begin17).cast::<f32>();
-                                                                                    {
-                                                                                        {
-                                                                                            let tmp_465=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                            ffi::value_append(list, tmp_465.create(|dst|{ffi::init_value_2(dst, ms as f64);}));
-                                                                                        }
-                                                                                    }
-                                                                                }
-                                                                                view::advance_cursor(begin17,4);
-                                                                            }
-                                                                        }
-                                                                        ffi::value_assign(
-                                                                            ffi::value_at(
-                                                                                out_value,
-                                                                                c_text(
-                                                                                    c"frame_list",
-                                                                                ),
-                                                                            ),
-                                                                            list,
-                                                                        );
-                                                                    }
-                                                                    let zones_storage = std::pin::pin!(
-                                                                        Storage::<24>::new(Some(
-                                                                            ffi::drop_value,
-                                                                        ))
-                                                                    );
-                                                                    let zones = zones_storage
-                                                                        .create(|dst| {
-                                                                            ffi::init_value(
-                                                                                dst,
-                                                                                ARRAY_VALUE,
-                                                                            );
-                                                                        });
-                                                                    {
-                                                                        let range16_2: Ptr = snap
-                                                                            .add(SNAPSHOT_ZONES);
-                                                                        let begin16_2_storage = std::pin::pin!(
-                                                                            Storage::<8>::new(None)
-                                                                        );
-                                                                        let begin16_2=begin16_2_storage.create(|dst|{
-                                                                            view::set_pointer(dst,view::elements::<72>(range16_2).first);
-                                                                        });
-                                                                        let end16_2_storage = std::pin::pin!(
-                                                                            Storage::<8>::new(None)
-                                                                        );
-                                                                        let end16_2=end16_2_storage.create(|dst|{
-                                                                            view::set_pointer(dst,view::elements::<72>(range16_2).last);
-                                                                        });
-                                                                        while view::cursor(
-                                                                            begin16_2,
-                                                                        ) != view::cursor(
-                                                                            end16_2,
-                                                                        ) {
-                                                                            {
-                                                                                let z: Ptr =
-                                                                                    view::cursor(
-                                                                                        begin16_2,
-                                                                                    );
-                                                                                {
-                                                                                    let v_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                    let v=v_storage.create(|dst|{ffi::init_value_4(dst);});
-                                                                                    {
-                                                                                        let tmp_466=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                        ffi::value_assign(
-                                                                                            ffi::value_at(v, c_text(c"path")),
-                                                                                             tmp_466.create(|dst|{ffi::init_value_10(dst, z.add(ZONE_PATH));})
-                                                                                        );
-                                                                                    }
-                                                                                    {
-                                                                                        let tmp_467=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                        ffi::value_assign(
-                                                                                            ffi::value_at(v, c_text(c"depth")),
-                                                                                             tmp_467.create(|dst|{
-                                                                                                ffi::init_value_8(dst, *z.add(ZONE_DEPTH).cast::<i32>());
-                                                                                            })
-                                                                                        );
-                                                                                    }
-                                                                                    {
-                                                                                        let tmp_468=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                        ffi::value_assign(
-                                                                                            ffi::value_at(v, c_text(c"gpu_ms")),
-                                                                                             tmp_468.create(|dst|{
-                                                                                                ffi::init_value_2(dst, *z.add(ZONE_GPU_MS).cast::<f64>());
-                                                                                            })
-                                                                                        );
-                                                                                    }
-                                                                                    {
-                                                                                        let tmp_469=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                        ffi::value_assign(
-                                                                                            ffi::value_at(v, c_text(c"cpu_ms")),
-                                                                                             tmp_469.create(|dst|{
-                                                                                                ffi::init_value_2(dst, *z.add(ZONE_CPU_MS).cast::<f64>());
-                                                                                            })
-                                                                                        );
-                                                                                    }
-                                                                                    {
-                                                                                        let tmp_470=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                        ffi::value_assign(
-                                                                                            ffi::value_at(v, c_text(c"calls")),
-                                                                                             tmp_470.create(|dst|{
-                                                                                                ffi::init_value_2(dst, *z.add(ZONE_CALLS).cast::<f64>());
-                                                                                            })
-                                                                                        );
-                                                                                    }
-                                                                                    {
-                                                                                        let tmp_471=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                        ffi::value_assign(
-                                                                                            ffi::value_at(v, c_text(c"cpu_only")),
-                                                                                             tmp_471.create(|dst|{
-                                                                                                ffi::init_value_5(dst, *z.add(ZONE_CPU_ONLY).cast::<bool>());
-                                                                                            })
-                                                                                        );
-                                                                                    }
-                                                                                    ffi::value_append(zones, v);
-                                                                                }
-                                                                            }
-                                                                            view::advance_cursor(
-                                                                                begin16_2, 72,
-                                                                            );
-                                                                        }
-                                                                    }
-                                                                    ffi::value_assign(
-                                                                        ffi::value_at(
-                                                                            out_value,
-                                                                            c_text(c"zones"),
-                                                                        ),
-                                                                        zones,
+                                                                    crate::graphics::frame_timers::report(
+                                                                        &*req.cast::<crate::json::jsoncpp::Value>(),
+                                                                        &mut *out_value.cast::<crate::json::jsoncpp::Value>(),
                                                                     );
                                                                 } else {
                                                                     if ffi::std_equal_2(
@@ -7733,7 +7356,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                             *engine.add(ENGINE_VIEW_OVERRIDE).cast::<bool>() = false;
                                                                             *engine.add(ENGINE_USER_PAUSED).cast::<bool>() = false;
                                                                             ffi::engine_commit_pause(engine);
-                                                                            *ffi::global_game_timer().add(TIMER_RENDER_TIME_FROZEN).cast::<bool>() = false;
+                                                                            crate::internal::timer::GAME.set_frozen(false);
                                                                         } else {
                                                                             let p_3: Ptr =
                                                                                 ffi::value_at_2(
@@ -7838,7 +7461,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                             {
                                                                                 let tmp_484=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                                                                                 let tmp_485=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                *ffi::global_game_timer().add(TIMER_FROZEN_RENDER_TIME).cast::<f32>() = ffi::value_as_float(
+                                                                                crate::internal::timer::GAME.freeze_time.set(ffi::value_as_float(
                                                                                     tmp_485.create(|dst|{
                                                                                         ffi::value_get(
                                                                                             dst,
@@ -7847,14 +7470,14 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                                              tmp_484.create(|dst|{ffi::init_value_2(dst, 100.0f64);})
                                                                                         );
                                                                                     })
-                                                                                );
+                                                                                ));
                                                                             }
-                                                                            *ffi::global_game_timer().add(TIMER_RENDER_TIME_FROZEN).cast::<bool>() = true;
+                                                                            crate::internal::timer::GAME.set_frozen(true);
                                                                             ffi::engine_commit_pause(engine);
                                                                             if *engine.add(ENGINE_PAUSED).cast::<bool>() && ffi::value_is_numeric(ffi::value_at_2(req, c_text(c"interp_phase"))) {
                                                                                 let phase:f32=ffi::value_as_float(ffi::value_at_2(req, c_text(c"interp_phase")));
                                                                                 if (phase >= 0.0f32) && (phase <= 1.0f32) {
-                                                                                    *ffi::global_game_timer().add(TIMER_TIMESTEP_ERROR).cast::<f32>() = phase;
+                                                                                    crate::internal::timer::GAME.error.set(phase);
                                                                                 }
                                                                             }
                                                                             {
@@ -7864,7 +7487,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                                      tmp_486.create(|dst|{
                                                                                         ffi::init_value_2(
                                                                                             dst,
-                                                                                             *ffi::global_game_timer().add(TIMER_TIMESTEP_ERROR).cast::<f32>() as f64
+                                                                                             crate::internal::timer::GAME.error.get() as f64
                                                                                         );
                                                                                     })
                                                                                 );
@@ -7876,7 +7499,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                                      tmp_487.create(|dst|{
                                                                                         ffi::init_value_2(
                                                                                             dst,
-                                                                                             *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() as f64
+                                                                                             crate::internal::timer::GAME.time.get() as f64
                                                                                         );
                                                                                     })
                                                                                 );
@@ -8061,58 +7684,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                                 } {
                                                                                     crate::graphics::drivers::gl(|gl| gl.Enable(32767));
                                                                                 }
-                                                                                {
-                                                                                    let tmp_499=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                    ffi::value_assign(
-                                                                                        ffi::value_at(out_value, c_text(c"alive")),
-                                                                                         tmp_499.create(|dst|{ffi::init_value_5(dst, ffi::gl_debug_output_alive());})
-                                                                                    );
-                                                                                }
-                                                                                {
-                                                                                    let tmp_500=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                    ffi::value_assign(
-                                                                                        ffi::value_at(out_value, c_text(c"count")),
-                                                                                         tmp_500.create(|dst|{ffi::init_value_8(dst, ffi::gl_debug_problem_count());})
-                                                                                    );
-                                                                                }
-                                                                                let list_3_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                let list_3=list_3_storage.create(|dst|{ffi::init_value(dst, ARRAY_VALUE);});
-                                                                                {
-                                                                                    let tmp_501=std::pin::pin!(Storage::<48>::new(Some(ffi::drop_map)));
-                                                                                    let range19:Ptr=tmp_501.create(|dst|{ffi::gl_debug_problems(dst);});
-                                                                                    let begin19_storage=std::pin::pin!(Storage::<8>::new(None));
-                                                                                    let begin19=begin19_storage.create(|dst|{ffi::map_begin_2(dst, range19);});
-                                                                                    let end19_storage=std::pin::pin!(Storage::<8>::new(None));
-                                                                                    let end19=end19_storage.create(|dst|{ffi::map_end_3(dst, range19);});
-                                                                                    while ffi::std_different_7(begin19, end19){
-                                                                                        {
-                                                                                            let problem:Ptr=ffi::rb_tree_iterator_star_2(begin19);
-                                                                                            {
-                                                                                                let v_2_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                                let v_2=v_2_storage.create(|dst|{ffi::init_value_4(dst);});
-                                                                                                {
-                                                                                                    let tmp_502=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                                    ffi::value_assign(
-                                                                                                        ffi::value_at(v_2, c_text(c"message")),
-                                                                                                         tmp_502.create(|dst|{ffi::init_value_10(dst, problem.add(PAIR_FIRST_3));})
-                                                                                                    );
-                                                                                                }
-                                                                                                {
-                                                                                                    let tmp_503=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                                    ffi::value_assign(
-                                                                                                        ffi::value_at(v_2, c_text(c"count")),
-                                                                                                         tmp_503.create(|dst|{
-                                                                                                            ffi::init_value_8(dst, *problem.add(PAIR_SECOND_4).cast::<i32>());
-                                                                                                        })
-                                                                                                    );
-                                                                                                }
-                                                                                                ffi::value_append(list_3, v_2);
-                                                                                            }
-                                                                                        }
-                                                                                        ffi::rb_tree_iterator_next_2(begin19);
-                                                                                    }
-                                                                                }
-                                                                                ffi::value_assign(ffi::value_at(out_value, c_text(c"problems")), list_3);
+                                                                                crate::graphics::driver_debug::snapshot(&mut *out_value.cast::<crate::json::jsoncpp::Value>());
                                                                             } else {
                                                                                 if ffi::std_equal_2(cmd, c_text(c"texture_stats")) {
 // Overgrowth Online (stage 5.5 checks): a texture by its name, level 0's first channel

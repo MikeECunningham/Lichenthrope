@@ -30,12 +30,14 @@ pub(crate) mod remote_sound;
 pub(crate) mod animation_budget;
 #[path = "bindings/movementobject.rs"]
 mod ffi;
+const CULL_RADIUS: f32 = 2.0;
 #[path = "movementobject/pose.rs"]
 mod pose;
 #[path = "movementobject/step.rs"]
 mod step;
 #[path = "movementobject/vitals.rs"]
 mod vitals;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::scripting::angelscript::callable::HostCall;
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 pub(crate) use vitals::restore_state;
@@ -113,7 +115,6 @@ const PRE_DRAW_CAMERA: usize = 52;
 const MOVEMENT_OBJECT_NAMETAG_STRING: usize = 1296;
 const MOVEMENT_OBJECT_NAMETAG_LAST_POSITION: usize = 1328;
 const MOVEMENT_OBJECT_POSITION: usize = 1492;
-const TIMER_GAME_TIME: usize = 16;
 const PLAYER_STATE_IS_BOT: usize = 21;
 const PLAYER_STATE_PLAYERNAME: usize = 24;
 const OCCLUSION_STATE_CAM_ID: usize = 0;
@@ -270,7 +271,6 @@ const BONE_TRANSFORM_ROTATION: usize = 0;
 const SKELETON_POINTS: usize = 160;
 const SKELETON_BONES: usize = 184;
 const BONE_POINTS: usize = 0;
-const TIMER_TIMESTEP: usize = 8;
 const AS_CONTEXT_MODULE: usize = 4488;
 const RIGGED_OBJECT_DISPLAY_BONE_MATRICES: usize = 2392;
 const BONE_TRANSFORM_ORIGIN: usize = 16;
@@ -345,7 +345,14 @@ const ITEM_CONNECTION_DATA_ATTACHMENT_STR: usize = 8;
 const ENTITY_DESCRIPTION_CHILDREN: usize = 0;
 const OBJECT_TRANSFORM: usize = 416;
 const RIGGED_OBJECT_AS_CONTEXT: usize = 6224;
+use crate::combat::{AttackHistory, history::Move};
 const MOVEMENT_OBJECT_ATTACK_HISTORY: usize = 2288;
+// Reserved member in the movement-object layout checked by checkpoint_build.
+// No script or external code reads the old list/tree representation.
+const _: () = {
+    assert!(size_of::<AttackHistory>() <= 72);
+    assert!(align_of::<AttackHistory>() <= 8);
+};
 const ENTITY_DESCRIPTION_FIELDS: usize = 24;
 const ENTITY_DESCRIPTION_FIELD_TYPE: usize = 0;
 const MOVEMENT_OBJECT_ACTOR_FILE_REF: usize = 1352;
@@ -535,22 +542,22 @@ unsafe extern "C" fn observe_grounded(object: Ptr, live: bool) -> bool {
         .map_or(live, |pose| pose.grounded)
 }
 
-unsafe extern "C" {
-    fn lich_gather_gear() -> bool;
-    fn lich_offer_gear(actor: Ptr, id: i32, item: i32, distance_sq: f32);
-    fn lich_granted_gear(actor: Ptr) -> i32;
-}
+use crate::main::scenegraph::scavenge;
 
 unsafe extern "C" fn offer_gear(object: Ptr, item: i32, distance_sq: f32) {
     if !object.is_null() {
-        unsafe { lich_offer_gear(object, ffi::object_get_id(object), item, distance_sq) }
+        scavenge::offer(
+            object.addr(),
+            unsafe { ffi::object_get_id(object) },
+            item,
+            distance_sq,
+        );
     }
 }
 
 // Only the simulation may open a grant. This is a synchronous local
 // notification, so the script can use its ordinary SetGoal transitions.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn lich_deliver_gear(actor: Ptr) {
+pub(crate) unsafe fn deliver_gear(actor: Ptr) {
     unsafe {
         let msg = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
         let text = msg.create(|dst| ffi::init_basic_string(dst, c_text(c"lich_gear_assignment")));
@@ -592,7 +599,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_attach_awareness(ctx: Ptr) {
             ),
             (
                 c"bool LichGatherGear()",
-                lich_gather_gear as *const () as Ptr,
+                scavenge::gathering as *const () as Ptr,
             ),
             (
                 c"void LichOfferGear(MovementObject@, int, float)",
@@ -600,7 +607,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_attach_awareness(ctx: Ptr) {
             ),
             (
                 c"int LichGrantedGear(MovementObject@)",
-                lich_granted_gear as *const () as Ptr,
+                scavenge::granted as *const () as Ptr,
             ),
             (
                 c"void LichObservedPose(MovementObject@,vec3 &inout,vec3 &inout,vec3 &inout)",
@@ -1567,7 +1574,7 @@ pub(crate) unsafe extern "C" fn movement_object_campaign_armor_deflect_item(
 pub(crate) unsafe extern "C" fn movement_object_pre_draw_frame(this: Ptr, mut curr_game_time: f32) {
     unsafe {
         let _online: Ptr = ffi::online_instance();
-        if *ffi::global_g_debug_runtime_disable_movement_object_pre_draw_frame().cast::<bool>() {
+        if crate::graphics::passes::Pass::MovementObjectPreDrawFrame.disabled() {
             return;
         }
         let _p937 = crate::graphics::frame_timers::gpu_zone(c"MovementObject::PreDrawFrame");
@@ -1925,17 +1932,17 @@ pub(crate) unsafe extern "C" fn movement_object_draw_nametag(this: Ptr) {
             let color = color_storage.create(|dst| {
                 (view::Components::<4>([
                     ((ffi::std_cos(
-                        (*ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() * 2_f32)
+                        (crate::internal::timer::GAME.time.get() * 2_f32)
                             + 0.0f32,
                     ) * 0.5f32)
                         + 0.5f32),
                     ((ffi::std_cos(
-                        (*ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() * 2_f32)
+                        (crate::internal::timer::GAME.time.get() * 2_f32)
                             + 2.0f32,
                     ) * 0.5f32)
                         + 0.5f32),
                     ((ffi::std_cos(
-                        (*ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() * 2_f32)
+                        (crate::internal::timer::GAME.time.get() * 2_f32)
                             + 4.0f32,
                     ) * 0.5f32)
                         + 0.5f32),
@@ -2054,7 +2061,7 @@ pub(crate) unsafe extern "C" fn movement_object_draw_depth_map(
     _draw_type: u32,
 ) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_movement_object_draw_depth_map().cast::<bool>() {
+        if crate::graphics::passes::Pass::MovementObjectDrawDepthMap.disabled() {
             return;
         }
         if *this.add(MOVEMENT_OBJECT_VISIBLE).cast::<bool>() {
@@ -2075,7 +2082,7 @@ pub(crate) unsafe extern "C" fn movement_object_draw_depth_map(
                             ) + *((array_element::<16>(cull_planes, plane as isize))
                                 .wrapping_offset((3i32 as isize).wrapping_mul(4)))
                             .cast::<f32>())
-                                + *ffi::global_k_cull_radius().cast::<f32>())
+                                + CULL_RADIUS)
                                 <= 0.0f32
                         } {
                             culled = true;
@@ -2134,7 +2141,7 @@ pub(crate) unsafe extern "C" fn movement_object_pre_draw_camera(
 ) {
     unsafe {
         let online: Ptr = ffi::online_instance();
-        if *ffi::global_g_debug_runtime_disable_movement_object_pre_draw_camera().cast::<bool>() {
+        if crate::graphics::passes::Pass::MovementObjectPreDrawCamera.disabled() {
             return;
         }
         {
@@ -2164,12 +2171,12 @@ pub(crate) unsafe extern "C" fn movement_object_pre_draw_camera(
                     crate::view::Components::<3>::load(tmp.create(|dst| {
                         copy_bytes(this.add(MOVEMENT_OBJECT_POSITION), dst, 12);
                     })),
-                    *ffi::global_k_cull_radius().cast::<f32>(),
+                    CULL_RADIUS,
                 ) != 0i32)
                     || ffi::online_is_active(online)
             } {
                 let mut occluded: bool = false;
-                if *ffi::global_g_perform_occlusion_query().cast::<bool>() {
+                if crate::globals::PERFORM_OCCLUSION_QUERY.get() {
                     // Check previous occlusion queries to update per-camera occlusion
                     {
                         let _p1142 =
@@ -2267,7 +2274,7 @@ pub(crate) unsafe extern "C" fn movement_object_pre_draw_camera(
                                 ffi::camera_get_pos(ffi::active_cameras_get()).store(dst);
                             })))
                             .length_squared()
-                            <= *ffi::global_k_cull_radius().cast::<f32>()
+                            <= CULL_RADIUS
                     } {
                         let state_id_2: i32 = ffi::get_state_id(
                             this.add(MOVEMENT_OBJECT_OCCLUSION_STATES),
@@ -2313,8 +2320,8 @@ pub(crate) unsafe extern "C" fn movement_object_pre_draw_camera(
                                 ffi::camera_get_pos(cam).store(dst);
                             })))
                             .length_squared()
-                            <= (*ffi::global_k_cull_radius().cast::<f32>()
-                                * *ffi::global_k_cull_radius().cast::<f32>())
+                            <= (CULL_RADIUS
+                                * CULL_RADIUS)
                     } {
                         occluded = false;
                     }
@@ -2328,7 +2335,7 @@ pub(crate) unsafe extern "C" fn movement_object_pre_draw_camera(
                     }
                     ffi::rigged_object_pre_draw_camera(
                         ffi::unique_ptr_get_3(this.add(MOVEMENT_OBJECT_RIGGED_OBJECT)),
-                        ffi::timer_get_render_time(ffi::global_game_timer()),
+                        crate::internal::timer::GAME.render_time(),
                     );
                 }
             }
@@ -2934,7 +2941,7 @@ pub(crate) unsafe extern "C" fn movement_object_capture_network_pose(
 // MovementObject::Draw
 pub(crate) unsafe extern "C" fn movement_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_movement_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::MovementObjectDraw.disabled() {
             return;
         }
         ffi::movement_object_client_before_draw(this);
@@ -2948,12 +2955,12 @@ pub(crate) unsafe extern "C" fn movement_object_draw(this: Ptr) {
                     crate::view::Components::<3>::load(tmp.create(|dst| {
                         copy_bytes(this.add(MOVEMENT_OBJECT_POSITION), dst, 12);
                     })),
-                    *ffi::global_k_cull_radius().cast::<f32>(),
+                    CULL_RADIUS,
                 ) != 0i32
             } {
                 // Check if character is occluded from pov of active camera
                 let mut occluded: bool = false;
-                if *ffi::global_g_perform_occlusion_query().cast::<bool>() {
+                if crate::globals::PERFORM_OCCLUSION_QUERY.get() {
                     {
                         let range4: Ptr = this.add(MOVEMENT_OBJECT_OCCLUSION_STATES);
                         let begin4_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -2988,8 +2995,8 @@ pub(crate) unsafe extern "C" fn movement_object_draw(this: Ptr) {
                                 ffi::camera_get_pos(cam).store(dst);
                             })))
                             .length_squared()
-                            <= (*ffi::global_k_cull_radius().cast::<f32>()
-                                * *ffi::global_k_cull_radius().cast::<f32>())
+                            <= (CULL_RADIUS
+                                * CULL_RADIUS)
                     } {
                         occluded = false;
                     } else {
@@ -3130,13 +3137,9 @@ pub(crate) unsafe extern "C" fn movement_object_draw(this: Ptr) {
                             })
                         };
                         {
-                            let tmp_8 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_mat4(
                                 ffi::shaders_instance(),
-                                tmp_8.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"mvp"));
-                                }),
+                                c"mvp",
                                 ffi::mat4_as_const_float(mvp),
                             );
                         }
@@ -3151,31 +3154,14 @@ pub(crate) unsafe extern "C" fn movement_object_draw(this: Ptr) {
                             ffi::model_create_vbo(probe_model);
                         }
                         // Overgrowth Online (GL 4.6 stage 2.4): the occlusion sphere (positions only)
-                        static ONCE_LAYOUT: OnceValue<96> =
-                            OnceValue::new(Some(ffi::drop_vertex_layout));
-                        let layout = ONCE_LAYOUT.get(|dst| {
-                            ffi::init_vertex_layout(dst);
+                        let layout = crate::graphics::vertex_layout::cached!(layout, {
+                            layout.float(c"vert_attrib", 0, 3);
                         });
-                        if ffi::vertex_layout_count(layout) == 0i32 {
-                            ffi::vertex_layout_add(
-                                layout,
-                                c_text(c"vert_attrib"),
-                                0i32 as u32,
-                                3i32,
-                            );
-                        }
-                        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let vbos = vbos_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 8);
-                                *dst.add(0).cast::<Ptr>() = probe_model.add(MODEL_VBO_VERTICES);
-                            };
-                        });
-                        ffi::graphics_begin_vertex_layout(
+                        vertex_layout::begin(
                             ffi::graphics_instance(),
                             layout,
                             shader_id,
-                            vbos,
+                            &[VertexSource::model(probe_model.add(MODEL_VBO_VERTICES))],
                             ffi::vbo_container_id(probe_model.add(MODEL_VBO_FACES)),
                         );
                         ffi::graphics_draw_elements(
@@ -3186,7 +3172,6 @@ pub(crate) unsafe extern "C" fn movement_object_draw(this: Ptr) {
                             NULL,
                         );
                         ffi::graphics_end_vertex_layout(ffi::graphics_instance());
-                        ffi::graphics_reset_vertex_attrib_arrays(ffi::graphics_instance());
                         ffi::graphics_end_occlusion_query(ffi::graphics_instance());
                         ffi::graphics_set_color_mask(
                             ffi::graphics_instance(),
@@ -6492,9 +6477,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_arms_impl(
                                             ffi::star(
                                                 dst,
                                                 this_mo.add(MOVEMENT_OBJECT_VELOCITY),
-                                                *ffi::global_game_timer()
-                                                    .add(TIMER_TIMESTEP)
-                                                    .cast::<f32>(),
+                                                crate::internal::timer::GAME.timestep.get(),
                                             );
                                         }),
                                         num_frames as f32,
@@ -8786,8 +8769,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_get_center_of_mass_estimat
 // (anonymous namespace)::CDoChestIKImpl
 pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_chest_ik_impl(
     rigged_object: Ptr,
-    time: Ptr,
-    time_step: Ptr,
+    time: f32,
+    time_step: f32,
     idle_stance_amount: Ptr,
     asleep: Ptr,
     sitting: Ptr,
@@ -9011,7 +8994,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_chest_ik_impl(
                     .add(view::Components::<2>::load(tmp_13.create(|dst| {
                         view::Components::<2>::load(tmp_12.create(|dst| {
                             view::Components::<2>::load(chest_angle_vel)
-                                .mul(view::Components::<2>::splat(*time_step.cast::<f32>()))
+                                .mul(view::Components::<2>::splat(time_step))
                                 .store(dst);
                         }))
                         .mul(view::Components::<2>::splat(num_frames as f32))
@@ -9083,15 +9066,15 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_chest_ik_impl(
             {
                 let place = chest_angle.wrapping_add(0);
                 *place.cast::<f32>() = *place.cast::<f32>()
-                    + (((ffi::std_sin(*time.cast::<f32>() * 5.5f32) * 0.1_f32)
-                        + (ffi::std_sin(*time.cast::<f32>() * 9.5f32) * 0.1_f32))
+                    + (((ffi::std_sin(time * 5.5f32) * 0.1_f32)
+                        + (ffi::std_sin(time * 9.5f32) * 0.1_f32))
                         * head_bob);
             };
             {
                 let place = chest_angle.wrapping_add(4);
                 *place.cast::<f32>() = *place.cast::<f32>()
-                    + (((ffi::std_sin(*time.cast::<f32>() * 4.5f32) * 0.1_f32)
-                        + (ffi::std_sin(*time.cast::<f32>() * 7.5f32) * 0.1_f32))
+                    + (((ffi::std_sin(time * 4.5f32) * 0.1_f32)
+                        + (ffi::std_sin(time * 7.5f32) * 0.1_f32))
                         * head_bob);
             };
         }
@@ -9338,8 +9321,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_chest_ik(
         let this_mo: Ptr = mo;
         let rigged_object: Ptr = ffi::movement_object_rigged_object(this_mo);
         let as_context: Ptr = ffi::unique_ptr_get_2(this_mo.add(MOVEMENT_OBJECT_AS_CONTEXT));
-        let time: Ptr = ffi::global_game_timer().add(TIMER_GAME_TIME);
-        let time_step: Ptr = ffi::global_game_timer().add(TIMER_TIMESTEP);
+        let time = crate::internal::timer::GAME.time.get();
+        let time_step = crate::internal::timer::GAME.timestep.get();
         let idle_stance_amount: Ptr = ffi::as_module_get_var_ptr_cache(
             as_context.add(AS_CONTEXT_MODULE),
             c_text(c"idle_stance_amount"),
@@ -9473,8 +9456,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_chest_ik(
 // (anonymous namespace)::CDoHeadIKImpl
 pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_head_ik_impl(
     rigged_object: Ptr,
-    time: Ptr,
-    time_step: Ptr,
+    time: f32,
+    time_step: f32,
     old_head_facing: Ptr,
     old_angle: Ptr,
     head_angle: Ptr,
@@ -9742,7 +9725,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_head_ik_impl(
                     .add(view::Components::<2>::load(tmp_20.create(|dst| {
                         view::Components::<2>::load(tmp_19.create(|dst| {
                             view::Components::<2>::load(head_angle_vel)
-                                .mul(view::Components::<2>::splat(*time_step.cast::<f32>()))
+                                .mul(view::Components::<2>::splat(time_step))
                                 .store(dst);
                         }))
                         .mul(view::Components::<2>::splat(num_frames as f32))
@@ -9889,15 +9872,15 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_head_ik_impl(
             {
                 let place = temp_head_angle.wrapping_add(4);
                 *place.cast::<f32>() = *place.cast::<f32>()
-                    + (((ffi::std_sin(*time.cast::<f32>() * 5_f32) * 0.1_f32)
-                        + (ffi::std_sin(*time.cast::<f32>() * 12_f32) * 0.1_f32))
+                    + (((ffi::std_sin(time * 5_f32) * 0.1_f32)
+                        + (ffi::std_sin(time * 12_f32) * 0.1_f32))
                         * head_bob);
             };
             {
                 let place = temp_head_angle.wrapping_add(0);
                 *place.cast::<f32>() = *place.cast::<f32>()
-                    + (((ffi::std_sin(*time.cast::<f32>() * 4_f32) * 0.1_f32)
-                        + (ffi::std_sin(*time.cast::<f32>() * 10_f32) * 0.1_f32))
+                    + (((ffi::std_sin(time * 4_f32) * 0.1_f32)
+                        + (ffi::std_sin(time * 10_f32) * 0.1_f32))
                         * head_bob);
             };
         }
@@ -10092,8 +10075,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_do_head_ik(
         let this_mo: Ptr = mo;
         let rigged_object: Ptr = ffi::movement_object_rigged_object(this_mo);
         let as_context: Ptr = ffi::unique_ptr_get_2(this_mo.add(MOVEMENT_OBJECT_AS_CONTEXT));
-        let time: Ptr = ffi::global_game_timer().add(TIMER_GAME_TIME);
-        let time_step: Ptr = ffi::global_game_timer().add(TIMER_TIMESTEP);
+        let time = crate::internal::timer::GAME.time.get();
+        let time_step = crate::internal::timer::GAME.timestep.get();
         let species: Ptr =
             ffi::as_module_get_var_ptr_cache(as_context.add(AS_CONTEXT_MODULE), c_text(c"species"));
         let flip_ik_fade: Ptr = ffi::as_module_get_var_ptr_cache(
@@ -12659,8 +12642,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_body(
 // (anonymous namespace)::CDrawEarImpl
 pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_ear_impl(
     mo: Ptr,
-    time: Ptr,
-    time_step: Ptr,
+    time: f32,
+    time_step: f32,
     species: Ptr,
     skip_ear_physics_counter: Ptr,
     flip_info_flipping: Ptr,
@@ -12766,12 +12749,12 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_ear_impl(
         } else {
             let which: i32 = if right { 1i32 } else { 0i32 };
             if *ffi::c_script_array_wrapper_at_5(ear_rotation_time, which).cast::<f32>()
-                < *time.cast::<f32>()
+                < time
             {
                 *ffi::c_script_array_wrapper_at_5(target_ear_rotation, which).cast::<f32>() =
                     crate::random::pose_range(-0.4_f32, 0.8_f32);
                 *ffi::c_script_array_wrapper_at_5(ear_rotation_time, which).cast::<f32>() =
-                    *time.cast::<f32>() + crate::random::pose_range(0.7_f32, 4.0f32);
+                    time + crate::random::pose_range(0.7_f32, 4.0f32);
             }
             *ffi::c_script_array_wrapper_at_5(ear_rotation, which).cast::<f32>() = ffi::mix_6(
                 *ffi::c_script_array_wrapper_at_5(target_ear_rotation, which).cast::<f32>(),
@@ -13121,7 +13104,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_ear_impl(
                             ffi::star(
                                 dst,
                                 this_mo.add(MOVEMENT_OBJECT_VELOCITY),
-                                *time_step.cast::<f32>(),
+                                time_step,
                             );
                         }),
                         num_frames as f32,
@@ -13591,8 +13574,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_ear(
         let _p4399 = crate::graphics::frame_timers::zone(c"C++ DrawEar");
         let this_mo: Ptr = mo;
         let as_context: Ptr = ffi::unique_ptr_get_2(this_mo.add(MOVEMENT_OBJECT_AS_CONTEXT));
-        let time: Ptr = ffi::global_game_timer().add(TIMER_GAME_TIME);
-        let time_step: Ptr = ffi::global_game_timer().add(TIMER_TIMESTEP);
+        let time = crate::internal::timer::GAME.time.get();
+        let time_step = crate::internal::timer::GAME.timestep.get();
         let species: Ptr =
             ffi::as_module_get_var_ptr_cache(as_context.add(AS_CONTEXT_MODULE), c_text(c"species"));
         let skip_ear_physics_counter: Ptr = ffi::as_module_get_var_ptr_cache(
@@ -13727,8 +13710,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_ear(
 // (anonymous namespace)::CDrawTailImpl
 pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_tail_impl(
     mo: Ptr,
-    time: Ptr,
-    time_step: Ptr,
+    time: f32,
+    time_step: f32,
     ik_chain_elements: Ptr,
     ik_chain_start_index: Ptr,
     ik_chain_length: Ptr,
@@ -13807,7 +13790,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_tail_impl(
                                     v[0],
                                     v[1],
                                     v[2],
-                                    ffi::std_sin(*time.cast::<f32>() * wag_freq),
+                                    ffi::std_sin(time * wag_freq),
                                 ])
                             })
                             .store(dst);
@@ -13929,8 +13912,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_tail_impl(
                                     v[0],
                                     v[1],
                                     v[2],
-                                    ((ffi::std_sin(*time.cast::<f32>())
-                                        + ffi::std_sin(*time.cast::<f32>() * 1.3_f32))
+                                    ((ffi::std_sin(time)
+                                        + ffi::std_sin(time * 1.3_f32))
                                         * 0.2_f32),
                                 ])
                             })
@@ -14054,7 +14037,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_tail_impl(
                                     v[0],
                                     v[1],
                                     v[2],
-                                    ffi::std_sin(*time.cast::<f32>() * wag_freq_2),
+                                    ffi::std_sin(time * wag_freq_2),
                                 ])
                             })
                             .store(dst);
@@ -14285,7 +14268,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_tail_impl(
                             let place =
                                 ffi::c_script_array_wrapper_at_7(tail_points, i_8).wrapping_add(4);
                             *place.cast::<f32>() = *place.cast::<f32>()
-                                - ((*time_step.cast::<f32>() * (num_frames as f32)) * 0.1_f32);
+                                - ((time_step * (num_frames as f32)) * 0.1_f32);
                         };
                     }
                     i_8 = i_8.wrapping_add(1i32);
@@ -14895,8 +14878,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_tail(mo: Ptr, num_fra
         let _p4588 = crate::graphics::frame_timers::zone(c"C++ DrawTail");
         let this_mo: Ptr = mo;
         let as_context: Ptr = ffi::unique_ptr_get_2(this_mo.add(MOVEMENT_OBJECT_AS_CONTEXT));
-        let time: Ptr = ffi::global_game_timer().add(TIMER_GAME_TIME);
-        let time_step: Ptr = ffi::global_game_timer().add(TIMER_TIMESTEP);
+        let time = crate::internal::timer::GAME.time.get();
+        let time_step = crate::internal::timer::GAME.timestep.get();
         let ik_chain_elements_storage = std::pin::pin!(Storage::<8>::new(None));
         let ik_chain_elements = ik_chain_elements_storage.create(|dst| {
             ffi::init_c_script_array_wrapper(
@@ -15041,8 +15024,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_final_bone_ik(mo: Ptr
             ),
             0i32 as u32,
         );
-        let time: Ptr = ffi::global_game_timer().add(TIMER_GAME_TIME);
-        let time_step: Ptr = ffi::global_game_timer().add(TIMER_TIMESTEP);
+        let time = crate::internal::timer::GAME.time.get();
+        let time_step = crate::internal::timer::GAME.timestep.get();
         let species: Ptr =
             ffi::as_module_get_var_ptr_cache(as_context.add(AS_CONTEXT_MODULE), c_text(c"species"));
         let skip_ear_physics_counter: Ptr = ffi::as_module_get_var_ptr_cache(
@@ -16158,7 +16141,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_update_shadow(mo: Ptr) {
 // (anonymous namespace)::CUpdateEyeLookImpl
 pub(crate) unsafe extern "C" fn anonymous_namespace_c_update_eye_look_impl(
     mo: Ptr,
-    time: Ptr,
+    time: f32,
     eye_dir: Ptr,
     eye_look_target: Ptr,
     eye_offset: Ptr,
@@ -16776,7 +16759,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_update_eye_look_impl(
                 }
             }
         }
-        if *eye_offset_time.cast::<f32>() < *time.cast::<f32>() {
+        if *eye_offset_time.cast::<f32>() < time {
             {
                 let tmp_62 = std::pin::pin!(Storage::<12>::new(None));
                 view::Components::<3>::load(tmp_62.create(|dst| {
@@ -16790,7 +16773,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_update_eye_look_impl(
                 .store(eye_offset);
             }
             *eye_offset_time.cast::<f32>() =
-                *time.cast::<f32>() + crate::random::pose_range(0.2_f32, 1.0f32);
+                time + crate::random::pose_range(0.2_f32, 1.0f32);
         }
         {
             let tmp_63 = std::pin::pin!(Storage::<12>::new(None));
@@ -16812,7 +16795,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_update_eye_look(mo: Ptr) {
         let _p4981 = crate::graphics::frame_timers::zone(c"C++ Update Eye Look");
         let this_mo: Ptr = mo;
         let as_context: Ptr = ffi::unique_ptr_get_2(this_mo.add(MOVEMENT_OBJECT_AS_CONTEXT));
-        let time: Ptr = ffi::global_game_timer().add(TIMER_GAME_TIME);
+        let time = crate::internal::timer::GAME.time.get();
         let eye_dir: Ptr =
             ffi::as_module_get_var_ptr_cache(as_context.add(AS_CONTEXT_MODULE), c_text(c"eye_dir"));
         let eye_look_target_storage = std::pin::pin!(Storage::<12>::new(None));
@@ -18502,47 +18485,47 @@ pub(crate) unsafe extern "C" fn movement_object_initialize(this: Ptr) -> bool {
             c_text(c"MovementObject this_mo"),
             this,
         );
-        static mut as_at_grip: i32 = 0i32;
-        static mut as_at_sheathe: i32 = 1i32;
+        static AS_AT_GRIP: i32 = 0i32;
+        static AS_AT_SHEATHE: i32 = 1i32;
         ffi::as_context_register_global_property(
             ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
             c_text(c"const int _at_grip"),
-            (&raw mut as_at_grip).cast::<u8>(),
+            (&raw const AS_AT_GRIP).cast_mut().cast::<u8>(),
         );
         ffi::as_context_register_global_property(
             ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
             c_text(c"const int _at_sheathe"),
-            (&raw mut as_at_sheathe).cast::<u8>(),
+            (&raw const AS_AT_SHEATHE).cast_mut().cast::<u8>(),
         );
-        static mut anm_mirrored: u8 = 2u8;
-        static mut anm_mobile: u8 = 1u8;
-        static mut anm_super_mobile: u8 = 8u8;
-        static mut anm_swap: u8 = 4u8;
-        static mut anm_from_start: u8 = 16u8;
+        static ANM_MIRRORED: u8 = 2u8;
+        static ANM_MOBILE: u8 = 1u8;
+        static ANM_SUPER_MOBILE: u8 = 8u8;
+        static ANM_SWAP: u8 = 4u8;
+        static ANM_FROM_START: u8 = 16u8;
         ffi::as_context_register_global_property(
             ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
             c_text(c"const uint8 _ANM_MIRRORED"),
-            (&raw mut anm_mirrored).cast::<u8>(),
+            (&raw const ANM_MIRRORED).cast_mut().cast::<u8>(),
         );
         ffi::as_context_register_global_property(
             ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
             c_text(c"const uint8 _ANM_MOBILE"),
-            (&raw mut anm_mobile).cast::<u8>(),
+            (&raw const ANM_MOBILE).cast_mut().cast::<u8>(),
         );
         ffi::as_context_register_global_property(
             ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
             c_text(c"const uint8 _ANM_SUPER_MOBILE"),
-            (&raw mut anm_super_mobile).cast::<u8>(),
+            (&raw const ANM_SUPER_MOBILE).cast_mut().cast::<u8>(),
         );
         ffi::as_context_register_global_property(
             ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
             c_text(c"const uint8 _ANM_SWAP"),
-            (&raw mut anm_swap).cast::<u8>(),
+            (&raw const ANM_SWAP).cast_mut().cast::<u8>(),
         );
         ffi::as_context_register_global_property(
             ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
             c_text(c"const uint8 _ANM_FROM_START"),
-            (&raw mut anm_from_start).cast::<u8>(),
+            (&raw const ANM_FROM_START).cast_mut().cast::<u8>(),
         );
         {
             let tmp_93 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -20498,7 +20481,7 @@ pub(crate) unsafe extern "C" fn movement_object_dispose(this: Ptr) {
 // MovementObject::AddToAttackHistory
 pub(crate) unsafe extern "C" fn movement_object_add_to_attack_history(this: Ptr, str_value: Ptr) {
     unsafe {
-        ffi::attack_history_add(this.add(MOVEMENT_OBJECT_ATTACK_HISTORY), str_value);
+        attack_memory(this, str_value, true);
     }
 }
 
@@ -20507,13 +20490,18 @@ pub(crate) unsafe extern "C" fn movement_object_check_attack_history(
     this: Ptr,
     str_value: Ptr,
 ) -> f32 {
-    unsafe { ffi::attack_history_check(this.add(MOVEMENT_OBJECT_ATTACK_HISTORY), str_value) }
+    unsafe {
+        if (*this.add(MOVEMENT_OBJECT_ATTACK_HISTORY).cast::<AttackHistory>()).empty() {
+            return 0.5;
+        }
+        attack_memory(this, str_value, false)
+    }
 }
 
 // MovementObject::ClearAttackHistory
 pub(crate) unsafe extern "C" fn movement_object_clear_attack_history(this: Ptr) {
     unsafe {
-        ffi::attack_history_clear(this.add(MOVEMENT_OBJECT_ATTACK_HISTORY));
+        *this.add(MOVEMENT_OBJECT_ATTACK_HISTORY).cast::<AttackHistory>() = AttackHistory::default();
     }
 }
 
@@ -21506,7 +21494,6 @@ pub(crate) unsafe extern "C" fn movement_object_rigged_object(this: Ptr) -> Ptr 
 pub(crate) unsafe extern "C" fn destroy_movement_object_movement_object(this: Ptr) {
     crate::main::perception::retire(this.addr());
     unsafe {
-        ffi::attack_history_clear(this.add(MOVEMENT_OBJECT_ATTACK_HISTORY));
         ffi::movement_object_remove_physics_shapes(this);
         while !(ffi::list_empty(this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS))) {
             let obj: Ptr = *((ffi::list_front(this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS)))
@@ -21518,8 +21505,9 @@ pub(crate) unsafe extern "C" fn destroy_movement_object_movement_object(this: Pt
     }
 }
 
-// LichAttackMemory
-pub(crate) unsafe extern "C" fn lich_attack_memory(history: Ptr, path: Ptr, add: bool) -> f32 {
+// Borrow the actor's history only after loading the asset. The getter keeps
+// its path alive until the move has been compared or recorded.
+unsafe fn attack_memory(actor: Ptr, path: Ptr, add: bool) -> f32 {
     unsafe {
         let getter_storage =
             std::pin::pin!(Storage::<64>::new(Some(ffi::drop_attack_script_getter)));
@@ -21538,40 +21526,20 @@ pub(crate) unsafe extern "C" fn lich_attack_memory(history: Ptr, path: Ptr, add:
             return 0.5f32;
         }
         let asset: Ptr = ffi::asset_ref_star_2(ffi::attack_script_getter_attack_ref(getter));
-        ffi::lich_attack_history(
-            history,
-            add,
-            *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>(),
-            asset.add(ASSET_PATH),
-            *asset.add(ATTACK_HEIGHT).cast::<u32>() as i32,
-            *asset.add(ATTACK_DIRECTION).cast::<u32>() as i32,
+        let action = Move::new(
+            crate::text::bytes(asset.add(ASSET_PATH)),
+            *asset.add(ATTACK_HEIGHT).cast::<i32>(),
+            *asset.add(ATTACK_DIRECTION).cast::<i32>(),
             ffi::attack_script_getter_mirror(getter),
-        )
-    }
-}
-
-// AttackHistory::Add
-pub(crate) unsafe extern "C" fn attack_history_add(this: Ptr, path: Ptr) {
-    unsafe {
-        ffi::lich_attack_memory(this, path, true);
-    }
-}
-
-// AttackHistory::Check
-pub(crate) unsafe extern "C" fn attack_history_check(this: Ptr, path: Ptr) -> f32 {
-    unsafe {
-        if ffi::lich_attack_recorded(this) {
-            ffi::lich_attack_memory(this, path, false)
+        );
+        let now = crate::internal::timer::GAME.time.get();
+        let memory = actor.add(MOVEMENT_OBJECT_ATTACK_HISTORY).cast::<AttackHistory>();
+        if add {
+            (*memory).add(now, action);
+            0.
         } else {
-            0.5f32
+            (*memory).check(now, action)
         }
-    }
-}
-
-// AttackHistory::Clear
-pub(crate) unsafe extern "C" fn attack_history_clear(this: Ptr) {
-    unsafe {
-        ffi::lich_forget_fighter(this);
     }
 }
 

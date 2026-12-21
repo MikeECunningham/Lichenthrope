@@ -5,27 +5,46 @@ use super::*;
 use crate::graphics::frame_timers::zone;
 use std::cell::Cell;
 
-/// Host services for the active scene. All work must finish in the scope
-/// where it was requested.
-///
-/// # Safety
-/// Invoke actors and actor scripts exactly once on the game thread. Only
-/// call present on that thread while the scene is live. Process each batch
-/// element exactly once and join before returning. An implementation may
-/// partition the batch but may not change its random stream assignments.
-pub unsafe trait SceneDriver {
-    fn actors(update: impl FnOnce(), present: impl Fn(i32, *mut u8) -> bool);
-    fn actor<T>(id: i32, after_pose: bool, run: impl FnOnce() -> T) -> T;
-    fn batch<T: Sync>(rows: &[T], grain: i32, run: impl Fn(&T) + Sync);
-}
+use std::{
+    collections::HashSet,
+    sync::atomic::{AtomicPtr, Ordering},
+};
 
-// Private, not Clone. Only collected between barriers. A movement object
-// owns a distinct rig. The host gets a shared slice for the duration of a
-// single submission, with exclusive access to each element's target.
-struct Rig(Ptr);
-// SAFETY: The only operations dispatched are twist or pose, never both.
-// A rig is either live at the barrier or null. The driver visits it once.
-unsafe impl Sync for Rig {}
+// A worker takes a rig out of the queue. Nothing on the worker can name
+// another actor or a second copy of the same rig. Preserve empty entries:
+// their indices determine random streams for all the following characters.
+#[derive(Default)]
+struct Rigs {
+    slots: Vec<AtomicPtr<u8>>,
+    seen: HashSet<Ptr>,
+}
+impl Rigs {
+    fn push(&mut self, rig: Ptr) {
+        self.slots.push(AtomicPtr::new(rig));
+    }
+
+    // Validate *before* detecting duplicates. Only a later, live owner may
+    // be valid if a script recycled a rig during the actor pass.
+    fn run(&mut self, process: impl Fn(Ptr) + Sync) {
+        for slot in &mut self.slots {
+            let rig = slot.get_mut();
+            if !rig.is_null() && !self.seen.insert(*rig) {
+                *rig = NULL;
+            }
+        }
+        self.seen.clear();
+        let slots = &self.slots;
+        crate::job::simulation(slots.len(), 1, |index| {
+            // The task scope publishes the queue and joins before clear.
+            // The swap only transfers ownership, even on duplicate dispatch.
+            let rig = slots[index].swap(NULL, Ordering::Relaxed);
+            if !rig.is_null() {
+                process(rig);
+            }
+        });
+        self.slots.clear();
+    }
+}
 
 struct Pose {
     actor: Ptr,
@@ -36,7 +55,7 @@ struct Pose {
 struct Scratch {
     // Reuse this list after the twist barrier. Worker threads see only
     // the rigs. Actor pointers and script ids remain on the game thread.
-    rigs: Vec<Rig>,
+    rigs: Rigs,
     poses: Vec<Pose>,
     visited: Vec<Ptr>,
 }
@@ -77,61 +96,73 @@ fn walk<T: Copy + Eq>(mut get: impl FnMut(usize) -> Option<T>, mut visit: impl F
     }
 }
 
-unsafe fn actors<S: SceneDriver>(s: Ptr, dt: f32, jobs: &mut Scratch) {
+unsafe fn actors(s: Ptr, dt: f32, jobs: &mut Scratch, key: Option<(u32, u64)>) {
     unsafe {
-        S::actors(
-            || {
-                let split = pose_jobs();
-                if split {
-                    let mut i = 0;
-                    while let Some(actor) = next(s, i) {
-                        i += 1;
-                        if !movement(actor) {
-                            continue;
-                        }
-                        let rig = ffi::movement_object_rigged_object(actor);
-                        if !rig.is_null()
-                            && !*actor.add(MOVEMENT_OBJECT_NETWORK_PROXY).cast::<bool>()
-                            && !*rig.add(RIGGED_OBJECT_ANIMATED).cast::<bool>()
-                            && !*rig.add(RIGGED_OBJECT_FIRST_RAGDOLL_FRAME).cast::<bool>()
-                        {
-                            jobs.rigs.push(Rig(rig));
-                        }
-                    }
-                    if !jobs.rigs.is_empty() {
-                        let _zone = zone(c"Ragdoll twist bones");
-                        S::batch(&jobs.rigs, 1, |rig| {
-                            ffi::rigged_object_update_ragdoll_twist_ahead(rig.0)
-                        });
-                        jobs.rigs.clear();
-                    }
+        let claims = scavenge::Batch::begin(key);
+        let split = pose_jobs();
+        if split {
+            let mut i = 0;
+            while let Some(actor) = next(s, i) {
+                i += 1;
+                if !movement(actor) {
+                    continue;
                 }
-                let stable = placements::fixed_updates();
-                walk(
-                    |i| next(s, i),
-                    |actor| {
-                        if !split || !movement(actor) {
-                            let may_retire = stable && ffi::object_get_type(actor) == ENV_OBJECT;
-                            ffi::object_receive_object_message_2(actor, UPDATE, dt as f64);
-                            return may_retire;
-                        }
-                        S::actor(ffi::object_get_id(actor), false, || {
-                            if ffi::movement_object_update_before_pose(actor, dt) {
-                                jobs.poses.push(Pose {
-                                    actor,
-                                    id: ffi::object_get_id(actor),
-                                });
-                                jobs.rigs
-                                    .push(Rig(ffi::movement_object_rigged_object(actor)));
-                            }
-                            *actor.add(OBJECT_WALLTIME_LAST_UPDATE).cast::<f32>() =
-                                ffi::timer_get_wall_time(ffi::global_game_timer());
+                let rig = ffi::movement_object_rigged_object(actor);
+                if !rig.is_null()
+                    && !*actor.add(MOVEMENT_OBJECT_NETWORK_PROXY).cast::<bool>()
+                    && !*rig.add(RIGGED_OBJECT_ANIMATED).cast::<bool>()
+                    && !*rig.add(RIGGED_OBJECT_FIRST_RAGDOLL_FRAME).cast::<bool>()
+                {
+                    jobs.rigs.push(rig);
+                }
+            }
+            if !jobs.rigs.slots.is_empty() {
+                let _zone = zone(c"Ragdoll twist bones");
+                jobs.rigs
+                    .run(|rig| ffi::rigged_object_update_ragdoll_twist_ahead(rig));
+            }
+        }
+        let stable = placements::fixed_updates();
+        walk(
+            |i| next(s, i),
+            |actor| {
+                if !split || !movement(actor) {
+                    let may_retire = stable && ffi::object_get_type(actor) == ENV_OBJECT;
+                    ffi::object_receive_object_message_2(actor, UPDATE, dt as f64);
+                    return may_retire;
+                }
+                crate::random::actor(ffi::object_get_id(actor), false, || {
+                    if ffi::movement_object_update_before_pose(actor, dt) {
+                        jobs.poses.push(Pose {
+                            actor,
+                            id: ffi::object_get_id(actor),
                         });
-                        false
-                    },
-                );
+                        jobs.rigs.push(ffi::movement_object_rigged_object(actor));
+                    }
+                    *actor.add(OBJECT_WALLTIME_LAST_UPDATE).cast::<f32>() =
+                        crate::internal::timer::GAME.wall_time.get();
+                });
+                false
             },
-            |id, actor| present(s, id, actor),
+        );
+        // Resolve the original ID against the current scene at delivery.
+        // A previous grant can synchronously delete or replace a recipient.
+        let live = |id, generation| {
+            if generation == 0
+                || crate::Removals::contains(id)
+                || !ffi::scene_graph_does_object_with_id_exist(s, id)
+            {
+                return None;
+            }
+            super::actor_by_id(s, id).filter(|actor| actor.addr() == generation)
+        };
+        claims.finish(
+            |id, generation| live(id, generation).is_some(),
+            |id, generation| {
+                if let Some(actor) = live(id, generation) {
+                    crate::objects::movementobject::deliver_gear(actor);
+                }
+            },
         );
 
         if jobs.poses.is_empty() {
@@ -139,27 +170,23 @@ unsafe fn actors<S: SceneDriver>(s: Ptr, dt: f32, jobs: &mut Scratch) {
         }
         // A preceding actor or a gear grant may have removed another
         // character. Retain the index to keep worker RNG streams stable.
-        debug_assert_eq!(jobs.poses.len(), jobs.rigs.len());
-        for (job, rig) in jobs.poses.iter().zip(&mut jobs.rigs) {
+        debug_assert_eq!(jobs.poses.len(), jobs.rigs.slots.len());
+        for (job, rig) in jobs.poses.iter().zip(&mut jobs.rigs.slots) {
+            let rig = rig.get_mut();
             if !present(s, job.id, job.actor)
-                || ffi::movement_object_rigged_object(job.actor) != rig.0
+                || ffi::movement_object_rigged_object(job.actor) != *rig
             {
-                *rig = Rig(NULL);
+                *rig = NULL;
             }
         }
         {
             let _zone = zone(c"Character poses");
-            S::batch(&jobs.rigs, 1, |rig| {
-                if !rig.0.is_null() {
-                    ffi::rigged_object_compute_pose(rig.0);
-                }
-            });
+            jobs.rigs.run(|rig| ffi::rigged_object_compute_pose(rig));
         }
-        jobs.rigs.clear();
         // An after-pose script can replace the next actor as well.
         for job in jobs.poses.drain(..) {
             if present(s, job.id, job.actor) {
-                S::actor(job.id, true, || {
+                crate::random::actor(job.id, true, || {
                     ffi::movement_object_update_after_pose(job.actor, dt)
                 });
             }
@@ -242,58 +269,12 @@ unsafe fn pose_jobs() -> bool {
     }
 }
 
-unsafe fn sanity(s: Ptr, index: u32) {
+unsafe fn sanity(scene: Ptr, index: u32) {
     unsafe {
-        let state_storage = std::pin::pin!(Storage::<12>::new(None));
-        let state = state_storage.create(|dst| {
-            ffi::object_get_sanity(
-                dst,
-                *(view::elements::<8>(s.add(SCENE_GRAPH_OBJECTS)).get(index as u64)).cast::<Ptr>(),
-            );
-        });
-        let mut empty: Ptr = NULL;
-        {
-            let range1: Ptr = s.add(SCENE_GRAPH_SANITY_LIST);
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((64i64 as isize) * 12);
-            while begin1 != end1 {
-                {
-                    let slot_2: Ptr = begin1;
-                    {
-                        if ffi::object_sanity_state_get_id(slot_2)
-                            == ffi::object_sanity_state_get_id(state)
-                        {
-                            {
-                                let tmp = std::pin::pin!(Storage::<12>::new(None));
-                                let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
-                                ffi::object_sanity_state_assign(
-                                    slot_2,
-                                    if ffi::object_sanity_state_ok(state) {
-                                        tmp.create(|dst| {
-                                            ffi::init_object_sanity_state(dst);
-                                        })
-                                    } else {
-                                        tmp_2.create(|dst| {
-                                            copy_bytes(state, dst, 12);
-                                        })
-                                    },
-                                );
-                            }
-                            return;
-                        }
-                        if empty.is_null()
-                            && (ffi::object_sanity_state_get_id(slot_2) == 1i32.wrapping_neg())
-                        {
-                            empty = slot_2;
-                        }
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 12);
-            }
-        }
-        if !empty.is_null() && !ffi::object_sanity_state_ok(state) {
-            ffi::object_sanity_state_assign_2(empty, state);
-        }
+        let objects = view::elements::<8>(scene.add(SCENE_GRAPH_OBJECTS));
+        let object = objects.get(index.into()).cast::<Ptr>().read();
+        let state = crate::dispatch::values::sanity(object);
+        (*warnings(scene)).update(state);
     }
 }
 
@@ -341,7 +322,7 @@ unsafe fn changed(s: Ptr) -> bool {
 /// # Safety
 /// The scene is the game's live scene for this step. All callbacks
 /// are synchronous. No other thread may advance or unload it.
-pub(in crate::main) unsafe fn update<S: SceneDriver>(s: Ptr, dt: f32, time: f32) {
+pub(in crate::main) unsafe fn update(key: Option<(u32, u64)>, s: Ptr, dt: f32, time: f32) {
     unsafe {
         let mut buffers = BUFFERS.with(Cell::take);
         if s.add(SCENE_GRAPH_QUEUED_LEVEL_RESET)
@@ -369,7 +350,7 @@ pub(in crate::main) unsafe fn update<S: SceneDriver>(s: Ptr, dt: f32, time: f32)
             s,
             overlaps,
         );
-        actors::<S>(s, dt, &mut buffers);
+        actors(s, dt, &mut buffers, key);
         let count = || view::elements::<8>(s.add(SCENE_GRAPH_OBJECTS)).len() as usize;
         let cursor = s.add(SCENE_GRAPH_PARTIAL_OBJECT_LOOP_COUNTER).cast::<u32>();
         let next = partial_pass(*cursor, 10, count, |i| sanity(s, i));
@@ -396,7 +377,7 @@ pub(in crate::main) unsafe fn update<S: SceneDriver>(s: Ptr, dt: f32, time: f32)
             };
         }
         buffers.visited.clear();
-        crate::graphics::particles::update::<S>(
+        crate::graphics::particles::update(
             *s.add(SCENE_GRAPH_PARTICLE_SYSTEM).cast::<Ptr>(),
             s,
             dt,
@@ -416,6 +397,23 @@ pub(in crate::main) unsafe fn update<S: SceneDriver>(s: Ptr, dt: f32, time: f32)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_batch_can_only_write_each_live_rig_once() {
+        let mut rigs = Rigs::default();
+        let mut data = [0u8; 2];
+        let [a, b] = data.each_mut().map(std::ptr::from_mut);
+        for p in [a, b, a, NULL, b] {
+            rigs.push(p);
+        }
+        *rigs.slots[0].get_mut() = NULL;
+        // SAFETY: both slots belong to data, held exclusively until join.
+        rigs.run(|p| unsafe { *p += 1 });
+        assert_eq!(data, [1, 1]);
+        rigs.push(b);
+        rigs.run(|p| unsafe { *p += 1 });
+        assert_eq!(data, [1, 2]);
+    }
+
     #[test]
     fn sleeping_scenery_cannot_skip_a_weapon_or_another_sleeping_plant() {
         use std::cell::RefCell;

@@ -29,7 +29,6 @@ mod ffi;
 use crate::scripting::angelscript::callable::HostCall;
 use crate::{Ptr, Storage, c_text, view};
 
-const AS_CONTEXT_CTX: usize = 32;
 const AS_OBJ_REF: u32 = 1u32;
 const AS_OBJ_NOCOUNT: u32 = 262144u32;
 const AS_OBJ_NOHANDLE: u32 = 16u32;
@@ -37,8 +36,12 @@ const AS_OBJ_NOHANDLE: u32 = 16u32;
 // AS_GetArray
 pub(crate) unsafe extern "C" fn as_get_array(save_file: Ptr, key_value: Ptr) -> Ptr {
     unsafe {
-        let ctx: Ptr =
-            *((*ffi::global_local_ctx().cast::<Ptr>()).add(AS_CONTEXT_CTX)).cast::<Ptr>();
+        // Array type IDs belong to the calling script engine. The last
+        // script to attach a save may already have been unloaded.
+        let ctx = ffi::as_get_active_context();
+        if ctx.is_null() {
+            return crate::NULL;
+        }
         let engine: Ptr = ffi::as_i_script_context_get_engine(ctx);
         let array_type: Ptr = ffi::as_i_script_engine_get_type_info_by_id(
             engine,
@@ -98,7 +101,6 @@ pub(crate) unsafe extern "C" fn attach_save_file(ctx: Ptr, mut save_file: Ptr) {
         if ffi::online_lobby_honour_mode(online) && !ffi::online_lobby_waiting(online) {
             save_file = ffi::global_honour_campaign_save();
         }
-        *ffi::global_local_ctx().cast::<Ptr>() = ctx;
         ffi::as_context_register_object_type(
             ctx,
             c_text(c"SavedLevel"),

@@ -23,7 +23,11 @@ pub(super) use crate::dispatch::script::engine_get_type_id_by_decl as as_i_scrip
 pub(super) use crate::dispatch::script::engine_get_type_info_by_id as as_i_script_engine_get_type_info_by_id;
 pub(super) use crate::online::lobby::honour_mode as online_lobby_honour_mode;
 
-crate::globals::local!(global_local_ctx, Ptr, core::ptr::null_mut());
 pub(super) use crate::view::records::saved::assign_file as save_file_assign;
 
 crate::globals::owned!(global_honour_campaign_save, 64, Some(crate::view::allocations::destroy_save), crate::view::records::saved::init_file);
+
+unsafe extern "C" {
+    #[link_name = "asGetActiveContext"]
+    pub(super) fn as_get_active_context() -> Ptr;
+}

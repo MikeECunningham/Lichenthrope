@@ -14,7 +14,6 @@ pub(super) use crate::graphics::textures::textures_reload_as_compressed as textu
 pub(super) use crate::graphics::textures::textures_get_width_2 as textures_get_width;
 pub(super) use crate::graphics::textures::textures_get_height_2 as textures_get_height;
 
-pub(super) use crate::globals::global_k_use_decal_normals;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::textures_instance;
 unsafe extern "C" {
@@ -33,7 +32,6 @@ pub(super) use crate::view::handles::decal::destroy as drop_reference_counter;
 pub(super) use crate::view::handles::decal::new as init_reference_counter;
 pub(super) use crate::view::counted::copy as init_reference_counter_2;
 
-crate::globals::local!(global_instance, Ptr, core::ptr::null_mut());
 pub(super) use crate::view::factory::texture_atlas as new_texture_atlas;
 pub(super) use crate::view::factory::decal_textures as new_decal_textures;
 pub(super) use crate::view::delete::atlas_node_tree as delete_atlas_node_tree;

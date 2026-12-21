@@ -6,6 +6,40 @@
 
 use std::alloc::{Layout, handle_alloc_error};
 
+mod callback;
+pub use callback::Callback;
+
+/// Pointer-sized words of an immutable virtual table or type descriptor.
+/// Preserve pointer provenance in static initializers and never serialize
+/// these addresses. Reading a word conveys no right to access its pointee.
+#[repr(transparent)]
+pub struct Metadata<const N: usize>(pub [*const (); N]);
+
+// SAFETY: sharing the table only exposes immutable raw pointer values. It
+// provides no operation that follows a pointer or writes through it.
+unsafe impl<const N: usize> Sync for Metadata<N> {}
+
+impl<const N: usize> Metadata<N> {
+    /// Both single-inheritance descriptors and vtables have a two-word
+    /// header followed by a variable number of base types or methods.
+    pub const fn prefixed<const M: usize>(
+        first: *const (),
+        second: *const (),
+        fields: [*const (); M],
+    ) -> Self {
+        assert!(N == M + 2);
+        let mut words = [std::ptr::null(); N];
+        words[0] = first;
+        words[1] = second;
+        let mut i = 0;
+        while i < M {
+            words[i + 2] = fields[i];
+            i += 1;
+        }
+        Self(words)
+    }
+}
+
 // The runtime uses byte strings for script paths. Keep arbitrary native
 // bytes on Unix. On Windows use UTF-8, never a lossy conversion that could
 // silently open or overwrite a different file.

@@ -124,17 +124,11 @@ pub(in crate::graphics::vulkan) fn lookup(id: u32) -> Option<(vk::Buffer, u64)> 
         Some((b.buffer(), b.size))
     })
 }
-pub(crate) unsafe fn vkgl_create_buffers(n: i32, out: Ptr) {
-    unsafe { create(&BUFFERS, n, out, Buffer::default) }
+pub(crate) fn vkgl_create_buffer() -> u32 {
+    create(&BUFFERS, Buffer::default())
 }
-pub(crate) unsafe fn vkgl_gen_buffers(n: i32, out: Ptr) {
-    unsafe { vkgl_create_buffers(n, out) }
-}
-pub(crate) unsafe fn vkgl_delete_buffers(n: i32, names: Ptr) {
-    unsafe { delete(&BUFFERS, n, names) }
-}
-pub(crate) fn vkgl_is_buffer(name: u32) -> u8 {
-    u8::from(BUFFERS.with_borrow(|buffers| buffers.contains_key(&name)))
+pub(crate) fn vkgl_delete_buffer(id: u32) {
+    delete(&BUFFERS, id);
 }
 
 unsafe fn allocate(id: u32, size: i64, host: bool, immutable: bool, data: Ptr) {

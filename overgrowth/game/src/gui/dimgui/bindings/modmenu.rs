@@ -16,7 +16,6 @@ pub(super) use crate::gui::controls::ui_next_column as im_gui_next_column;
 pub(super) use crate::gui::controls::ui_push_id as im_gui_push_id_2;
 pub(super) use crate::gui::controls::ui_set_next_window_size as im_gui_set_next_window_size;
 pub(super) use crate::gui::controls::ui_end as im_gui_end;
-pub(super) use crate::gui::controls::ui_begin as im_gui_begin_2;
 pub(super) use crate::gui::controls::ui_begin_menu_bar as im_gui_begin_menu_bar;
 pub(super) use crate::gui::controls::ui_end_menu as im_gui_end_menu;
 pub(super) use crate::gui::controls::ui_end_menu_bar as im_gui_end_menu_bar;
@@ -67,7 +66,6 @@ pub(super) use crate::view::first_component as fixed_string_c_str_2;
 pub(super) use crate::view::first_component as fixed_string_c_str_3;
 pub(super) use crate::view::first_component as fixed_string_c_str_4;
 pub(super) use crate::globals::global_config;
-pub(super) use crate::globals::global_show_mod_menu;
 pub(super) use crate::services::textures_instance;
 pub(super) use crate::internal::path::{
     full as path_get_full_path,
@@ -114,13 +112,11 @@ pub(super) use crate::view::iter::copy as templated_iterator_as_templated_iterat
 pub(super) const templated_iterator_get: unsafe fn(Ptr) -> Ptr = crate::view::flat::get::<8>;
 pub(super) use crate::view::flat::clear_modules as sherwood_v3_table_clear;
 pub(super) use crate::view::flat::mutation::insert_module as sherwood_v3_table_insert;
-pub(super) const mod_id_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<4>;
 
-crate::globals::local!(global_categorized_mods_iterations_until_next_check, i32, 0);
-crate::globals::local!(global_show_manifest, bool, false);
-crate::globals::local!(global_show_upload_to_steamworks, bool, false);
-crate::globals::local!(global_show_update_to_steamworks, bool, false);
-crate::globals::local!(global_advanced_menu, bool, false);
+pub(super) static SHOW_MANIFEST: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static SHOW_UPLOAD_TO_STEAMWORKS: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static SHOW_UPDATE_TO_STEAMWORKS: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static ADVANCED_MENU: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(super) use crate::gui::imgui::same_line as im_gui_same_line;
 pub(super) use crate::gui::imgui::button as im_gui_button;
 pub(super) use crate::gui::imgui::columns as im_gui_columns;
@@ -129,16 +125,11 @@ pub(super) use crate::gui::imgui::begin_child as im_gui_begin_child;
 pub(super) use crate::gui::imgui::image as im_gui_image;
 pub(super) use crate::gui::imgui::begin_menu as im_gui_begin_menu;
 pub(super) use crate::gui::imgui::pop_style_var as im_gui_pop_style_var;
-pub(super) use crate::gui::imgui::begin as im_gui_begin;
 pub(super) use crate::gui::imgui::text_unformatted as im_gui_text_unformatted;
-pub(super) use crate::gui::imgui::menu_item_2 as im_gui_menu_item;
 pub(super) use crate::gui::imgui::selectable_3 as im_gui_selectable;
 
-crate::globals::local!(global_upload_to_sid, i32, -1);
 
-crate::globals::local!(global_update_to_sid, i32, -1);
 
-crate::globals::local!(global_mod_menu_selected_sid, i32, -1);
 pub(super) use crate::view::globals::mod_categories as global_categorized_mods_cache;
 pub(super) use crate::view::globals::activation_checks as global_mod_can_activate_check_cache_map;
 pub(super) use crate::view::globals::activation_listener as global_imgui_mod_loading_callback;

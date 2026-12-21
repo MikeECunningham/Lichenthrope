@@ -1273,7 +1273,8 @@ unsafe fn solver_for(
     work: unsafe extern "C" fn(*const c_void, i32, i32),
 ) {
     unsafe {
-        if !api::mt::NESTED && super::bullet_threads::running() {
+        if !api::mt::NESTED.load(crate::physics::tuning::ORDER) && super::bullet_threads::running()
+        {
             work(job, first, end)
         } else {
             super::bullet_threads::ranges(first, end, grain, job, work)

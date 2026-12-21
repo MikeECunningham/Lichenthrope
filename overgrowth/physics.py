@@ -19,6 +19,7 @@ LIBRARIES = ("BulletDynamics", "BulletCollision", "LinearMath")
 sys.path.insert(0, str(HERE / "native"))
 import strict_math
 from solver_pool import patch_pool
+from test_libm import physics_dependencies
 
 
 def compile_flags(group):
@@ -42,12 +43,7 @@ def secondary_build(compiler):
 
 def prepare(compiler, integer=False):
     OUT.mkdir(parents=True, exist_ok=True)
-    report = subprocess.check_output(
-        ["cargo", "build", "--locked", "--release", "-p", "overgrowth-port",
-         "--message-format=json-render-diagnostics"],
-        cwd=PROJECT, text=True,
-    )
-    cargo = [json.loads(line) for line in report.splitlines()]
+    libm, dependencies = physics_dependencies()
     cxx = shlex.split((BUILD / "CMakeFiles/Overgrowth.dir/link.txt").read_text())[0]
     flags = compile_flags("BulletDynamics")
     subprocess.run([cxx, *flags, "-c", HERE / "tests/bullet_trace.cpp", "-o", "trace.o"],
@@ -55,11 +51,6 @@ def prepare(compiler, integer=False):
     # Use the same pinned trigonometry to construct portable inputs. This
     # matters before the first step, e.g. when rotating a sweep shape.
     strict_math.redirect(OUT / "trace.o", OUT / "input.o")
-    def library(name):
-        return next(Path(f) for r in cargo if r["reason"] == "compiler-artifact"
-                    and r["target"]["name"] == name for f in r["filenames"] if f.endswith(".rlib"))
-    libm = library("libm")
-    storage = library("lichenthrope_storage")
     native = [BULLET / name / f"lib{name}.a" for name in LIBRARIES]
     portable = [OUT / library.name for library in native]
     for src, dst in zip(native, portable):
@@ -90,8 +81,7 @@ def prepare(compiler, integer=False):
             # adapter. physics.rs is a module, no longer the crate root.
             source = HERE / ("physics/lib.rs" if module == "physics" else f"src/{module}.rs")
             if module == "physics":
-                options.extend(["--extern", f"lichenthrope_storage={storage}",
-                                "-L", f"dependency={storage.parent}"])
+                options.extend(dependencies)
             subprocess.run(["rustc", "--crate-type=staticlib", "--edition=2024", "-C", "opt-level=3",
                             "-C", "panic=abort", "--extern", f"libm={libm}", *options,
                             "-o", *extras, source], cwd=OUT, check=True)

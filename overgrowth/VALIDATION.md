@@ -1,18 +1,21 @@
-# Linux port checks
+# Port checks
 
-The Overdone version in `--version` identifies the port’s original compatibility baseline. The current checks use Linux x86-64 and the Overdone working tree based on `819cdff5dc77`. A matching replay tests agreement between Lichenthrope clients. The native comparisons separately test how closely a particular subsystem follows Overdone.
+The latest checks used Linux x86-64 and Overdone based on `b7892bb1e8f8`. The Windows tests below ran under Wine. A matching replay tests agreement between Lichenthrope clients. The native comparisons separately test how closely a subsystem follows Overdone. Earlier results retain the conditions of their original runs.
 
 ## What was built
 
-The inventory classifies 477 original source entries. Rust implements 421 active entries. Another 25 are inactive and 31 belong to reference tests. The normal executable excludes 258 game and 20 script SDK layout checks. No C++ game wrapper definitions remain. The stage tool measured 98.55% Rust by source bytes in the exported workspace and 90.05% with the runtime overrides, including AngelScript and shaders. These percentages exclude dependencies.
+The inventory classifies 477 original source entries. Rust implements 416 active entries. Five Rust implementations are test fixtures, 25 entries are inactive and 31 belong to the original reference tests. The normal executable excludes 258 game and 20 script SDK layout checks. No C++ game wrapper definitions remain. The stage tool measured 98.52% Rust by source bytes in the exported workspace and 89.85% with the runtime overrides, including AngelScript and shaders. These percentages exclude dependencies.
 
 The release client directly imports ALSA, udev, libgcc, libm, libc and the Linux loader. This list excludes code compiled into dependencies and libraries loaded at runtime. Some dependencies use C or assembly. Graphics drivers, glslang and optional vendor runtimes are separate. Many translated scene and scripting routines still rely on unsafe Rust and fixed layouts. See the [build boundary](PORT.md#build-boundary) and [physics inventory](BULLET-STATUS.md).
+
+Compared with 0.1.1, the Rust sources under `overgrowth/` went from 155 mutable static declarations to zero and from 21 explicit unsafe trait implementations to eight. This count excludes the `native` and `tests` directories. It measures two kinds of unsafe state and sharing. Raw pointers and unsafe functions still need review individually.
 
 ## Test results
 
 | Area | Current checks |
 | --- | --- |
-| Rust | 1,650 workspace tests passed, including optional fixtures. This counts each test once, excluding nested subprocess reports. The detached source export passed 1,455 tests with the native reference tools excluded. The client’s linked suite passed 268 checks. The separate physics configuration without default features passed 233 tests. These suites overlap. |
+| Rust | The workspace passed 1,713 standard tests and 23 optional checks with installed assets and an isolated audio sink. Nested subprocesses count only once. The physics configuration without default features passed 233 tests. These suites overlap. |
+| Source package | The exported workspace passed 1,538 standard tests and all five installed-content and audio checks with the external checkout unset. It includes the runtime overrides and omits the native comparison tools. |
 | Survival | The endurance scenario recorded 133,377 ticks with two workers and verified all observations with workers disabled and with four workers. The release client sought from tick 129,600 to 129,790 with one worker and recovered from 48 corrections of 12 speculative ticks each with three workers. The software arithmetic verifier matched the same recording both from the start and after reopening its checkpoint cache. |
 | Replay controls | The viewer test paused, stepped in both directions, skipped five seconds, rewound and measured the sky at the original playhead. Relative mouse input crossed the dead zone and entered orbit. Returning to the same target restored the original cropped scene with zero mean pixel error. The test also exercised free flight, clickable buttons and scrub preview. |
 | Progression | The two-team Survival scenario checked three out-of-order waves, a shared reward hand, the exact cost of three heals and refusal of duplicate purchases. The shop checks also exercised partial healing, a downed host, right-click drops, resale and race changes while carrying a spear. |
@@ -21,7 +24,7 @@ The release client directly imports ALSA, udev, libgcc, libm, libc and the Linux
 | Networking | The packet comparison matched 10,395 bytes of constructor, serialization and dispatch output. The policy test matched all 64 message types and delivery options. A reliable-stream burst test delivered 8,192 small messages in order. |
 | Mixed arithmetic | A hardware host and software verifier guest ran Infection with two bots, mod inputs and jitter. The peers wrote identical 2,160-tick command histories and agreed on 19 heartbeats. The host save and offline replay matched. |
 | Data | Native comparisons included 372 navigation archives with 133,218 tiles, 126 texture chains with 3,976,656 decoded bytes and 128 terrain meshes. |
-| Physics | The standalone matrix covered 10,678,504 integer-arithmetic comparisons, 46,660,306 scheduling and code generation comparisons and a second C++ compiler. |
+| Physics | The standalone matrix matched 21,352,967 reference values, 39,994,548 scheduling and code generation comparisons and 10,677,964 comparisons with a second C++ compiler. |
 
 The Survival check uses a new recording of about 18 minutes 31 seconds on Red Hills with one invincible player, three bots and seed 157. It exercises the current recording format. The original reported recording is unavailable, so these checks cannot identify its first divergent tick or certify that file.
 
@@ -39,13 +42,48 @@ Four fresh loads of Lugaru’s Raider Camp generated navigation from scratch. On
 
 To check opacity, freeze the client on a stable menu frame in an isolated desktop. Switch the wallpaper between magenta and green and compare the game rectangle in two compositor screenshots. An in-game screenshot misses desktop blending. On a 960 × 540 OpenGL window under XWayland, changing the wallpaper affected 1,334 pixels in the old menu and zero in the opaque window.
 
+## Windows graphics and audio checks
+
+The Windows GNU client, physics, transport, storage, platform and staging suites passed 518 standard tests and two installed-content checks. The level scan resolved all 512 installed XML maps, including names built with Windows path separators. Five Ogg tracks matched FFmpeg for 2,892,790 PCM bytes, five rewinds and 20 seeks.
+
+Both the 0.1.1 and updated Windows x64 executables rendered 9,006 Red Hills Survival input ticks under Wine on an RTX 4070. Neither produced the reported OpenGL buffer error. This exercises draw submission and object lifetimes. The installed Steam branch had a different gameplay manifest, so the run cannot establish a matching simulation for the original recording. Recording verification continues to require matching content.
+
+The MSVC client linked against the local Windows DLSS SDK and started Vulkan. Wine lacked the Windows driver’s NGX registration, so this tested the fallback renderer. DLSS quality checks below use the native Linux driver. With the Windows audio enumerator unavailable, both the MSVC and GNU clients continued on the silent clock. CPAL can still print a panic diagnostic for the failed query.
+
 ## Graphics and performance
+
+With matched mounts, both the Linux and Windows clients verified two recordings from Linux 0.1.1. Survival matched over 7,200 ticks and 86 forced rollbacks. Deathmatch matched over 4,000 ticks with 24 seats. Linux also verified 9,006 ticks from a fresh Windows recording.
+
+Two Command Link peers with jitter and a six-tick prediction window produced identical 2,000-tick Survival histories. They agreed on 18 heartbeats. The host saved at tick 557 and both the save and the full offline replay verified.
+
+An OpenGL smoke test emitted three bursts of 1,250 particles, checked the clean driver counters, then injected two invalid calls. The counters reported two occurrences of one error. The separate particle fixture matched 741,368 native arithmetic comparisons exactly. The maximum absolute error with portable math was 4.77 × 10⁻⁷.
 
 On an RTX 4070 with driver 620.73.04, the GPU tests exercised the built-in filter, GPU NRD, FSR 3.1.4, DLSS Super Resolution, DLSS Ray Reconstruction, probe updates, timers and resizing. The two renderer comparison scenes each ran for 760 ticks. The NRD case issued 24 compute dispatches. The probe test used 26 samples, 90 tetrahedra and a 75 × 38 × 51 grid.
 
 The local opt-in test used [DLSS SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16). Ray Reconstruction produced two synchronization diagnostics in each enabled test, at native resolution and at Quality. Validation identified a write-after-write hazard on an internal `nv.ngx.dlssd.resource` clear inside a single evaluation. [The Vulkan callback](game/src/graphics/vulkan/vk_backend/validation.rs) reports these separately. No application-side validation errors were observed in this run. The normal release omits the DLSS SDK and its libraries.
 
 On the same machine, a paused 960 × 540 Slaver Landing scene with the Vulkan shader cache warm measured about 0.184 ms of CPU time preparing lights and decals before the new view tables and 0.049 ms afterwards. Reported frame time fell from about 1.17 ms to 1.01 ms. This compares two Lichenthrope revisions in one scene. It does not predict the gain in an active match.
+
+To compare an earlier Lichenthrope client, supply its executable to the frame comparison tool with `--baseline`. The tool alternates which build runs first and writes per-run measurements to `timing.json`. Keep the GPU idle and use the same display, map, scripts and renderer for both builds.
+
+### Comparing the safety and Bevy changes with 0.1.1
+
+These are mean wall-clock milliseconds per frame on an RTX 4070. The camera stayed fixed in each scene. Both clients used Vulkan at 1920 × 1080 with three workers, an uncapped frame rate and ray tracing off. Each build ran twice, once first and once second. Warm-up frames were excluded.
+
+| Scene | Running, 0.1.1 | Running, current | Paused, 0.1.1 | Paused, current |
+| --- | ---: | ---: | ---: | ---: |
+| Slaver Landing | 1.603 | 1.598 | 1.003 | 0.988 |
+| Magma Arena, 11 bots | 1.548 | 1.549 | 1.402 | 1.403 |
+| Raider Camp | 0.554 | 0.555 | 0.534 | 0.536 |
+
+The differences were small. For example, individual active Magma Arena runs on the current build measured 1.513 and 1.585 ms per frame. That variation exceeds the difference between the two builds’ averages.
+
+For a separate simulation measurement, both clients verified the same two recordings three times with `LICH_TRACE_TICK_TIME=1`. All 12 runs matched. The table shows microseconds per tick after skipping the first 100 ticks. Each column gives the median of three runs for that statistic. The 95th percentile measures the slower end of the distribution.
+
+| Recording | Median, 0.1.1 | Median, current | 95th, 0.1.1 | 95th, current |
+| --- | ---: | ---: | ---: | ---: |
+| Survival, 7,200 ticks | 324 | 314 | 569 | 564 |
+| Deathmatch, 24 seats, 4,000 ticks | 1,974 | 1,972 | 3,074 | 3,120 |
 
 ### Comparing the release clients
 
@@ -89,7 +127,7 @@ A Survival shop automation once timed out waiting for equipment. Repeated runs p
 
 Run `cargo test --release --locked --workspace` in a detached source export. The Python scenarios and reference code below are part of the development checkout.
 
-Start with the [release build](../README.md#build-and-play-on-linux). The full comparison suite needs a matching Overdone source checkout with its test tools, the original game assets and a display. The detached source export omits Python, C++ and the native SDK fixtures. Run comparisons from the development checkout. Set `OVERDONE_SOURCE` if its sibling checkout has a different name. Use a private loopback namespace so tests cannot contact a real lobby.
+Start with the [release build](../DEVELOPMENT.md#build-from-source). The full comparison suite needs a matching Overdone source checkout with its test tools, the original game assets and a display. The detached source export omits Python, C++ and the native SDK fixtures. Run comparisons from the development checkout. Set `OVERDONE_SOURCE` if its sibling checkout has a different name. Use a private loopback namespace so tests cannot contact a real lobby.
 
 ```sh
 cargo run --locked -p lichenthrope-stage -- --languages
@@ -99,6 +137,9 @@ unshare -Urn -- bash -ec '
   cargo test --locked --release --workspace
   cargo test --locked --release -p lichenthrope-physics --no-default-features
   python3 -B overgrowth/tests/messages_check.py
+  python3 -B overgrowth/tests/particle_check.py
+  python3 -B overgrowth/tests/debug_draw.py
+  python3 -B overgrowth/command_link.py --match survival --bots 2 --ticks 2000 --delay 4 --jitter --prediction 6 6 --rollback-check 161:5:311 --save
   python3 -B overgrowth/frame_comparison.py
   python3 -B overgrowth/frame_comparison.py --scene raider_camp
   python3 -B overgrowth/frame_comparison.py --deathmatch 11 --windows 10

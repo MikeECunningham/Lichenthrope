@@ -12,6 +12,7 @@ use crate::{
 };
 
 pub(super) unsafe fn release(p: Ptr) {
+    crate::scripting::angelscript::asfuncs::detach_scene(p);
     unsafe {
         Ordered::<Text, Int>::release(p.add(SCENE_GRAPH_PRELOAD_SHADERS));
         Reference::release(p.add(SCENE_GRAPH_DECAL_CLUSTER_TEXTURE));

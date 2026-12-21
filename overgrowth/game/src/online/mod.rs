@@ -37,7 +37,6 @@ pub(crate) mod session_mods;
 pub(crate) mod session_saves;
 pub(crate) mod stream_values;
 pub(crate) mod survival_equipment;
-pub(crate) mod time_interpolator;
 pub(crate) mod waypoint_hud;
 pub(crate) mod weapon_categories;
 pub(crate) mod weapon_inventory;

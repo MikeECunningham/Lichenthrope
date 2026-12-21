@@ -1530,7 +1530,7 @@ pub(crate) unsafe extern "C" fn object_receive_object_message_va_list(
                 key if key == (UPDATE as i32) => {
                     ffi::object_update(this, ffi::next_double(args) as f32);
                     *this.add(OBJECT_WALLTIME_LAST_UPDATE).cast::<f32>() =
-                        ffi::timer_get_wall_time(ffi::global_game_timer());
+                        crate::internal::timer::GAME.wall_time.get();
                 }
                 key if key == (INFREQUENT_UPDATE as i32) => {
                     ffi::object_infrequent_update(this);

@@ -53,6 +53,13 @@ struct State {
     pool: Option<Pool>,
 }
 
+impl State {
+    fn live(&mut self, id: u32) -> Option<(u16, Ptr)> {
+        let message = self.messages.get_mut(&id).filter(|m| m.refs != 0)?;
+        Some((message.kind, self.pool.as_mut()?.address(&mut message.slot)))
+    }
+}
+
 pub(crate) struct Store {
     kinds: &'static [Codec],
     state: Mutex<State>,
@@ -82,14 +89,14 @@ impl Store {
             return INVALID;
         };
         let layout = Layout::from_size_align(codec.size, codec.align).expect("message layout");
-        let slot = self
-            .state
-            .lock()
-            .unwrap()
-            .pool
-            .get_or_insert_with(Pool::default)
-            .take(layout);
-        initialize(slot.ptr());
+        let (slot, address) = {
+            let mut state = self.state.lock().unwrap();
+            let pool = state.pool.get_or_insert_with(Pool::default);
+            let mut slot = pool.take(layout);
+            let address = pool.address(&mut slot);
+            (slot, address)
+        };
+        initialize(address);
         let mut state = self.state.lock().unwrap();
         let id = loop {
             state.last = if state.last >= INVALID - 1 {
@@ -148,12 +155,7 @@ impl Store {
     /// Callers must hold their OnlineMessageRef through the last use of the
     /// pointer. No iterator or reference into the BTreeMap escapes the lock.
     fn lookup(&self, id: u32) -> Option<(u16, Ptr)> {
-        let state = self.state.lock().unwrap();
-        state
-            .messages
-            .get(&id)
-            .filter(|m| m.refs != 0)
-            .map(|m| (m.kind, m.slot.ptr()))
+        self.state.lock().unwrap().live(id)
     }
 
     /// Replace a retained singleton in the host's locked join queue. The
@@ -167,12 +169,10 @@ impl Store {
         same: impl Fn(Ptr, Ptr) -> bool,
     ) -> bool {
         let mut state = self.state.lock().unwrap();
-        let candidate = |id: &u32| {
+        let mut candidate = |id: &u32| {
             state
-                .messages
-                .get(id)
-                .filter(|m| m.refs != 0 && m.kind == kind)
-                .map(|m| m.slot.ptr())
+                .live(*id)
+                .and_then(|(tag, address)| (tag == kind).then_some(address))
         };
         let Some(current) = candidate(&incoming) else {
             return false;
@@ -196,28 +196,34 @@ impl Store {
     }
 
     pub(crate) fn collect(&self) -> i32 {
-        let retired: Vec<_> = self
-            .state
-            .lock()
-            .unwrap()
-            .messages
-            .extract_if(.., |_, m| m.refs == 0)
-            .map(|(_, message)| message)
-            .collect();
+        let retired: Vec<_> = {
+            let mut state = self.state.lock().unwrap();
+            let State { messages, pool, .. } = &mut *state;
+            let Some(pool) = pool.as_mut() else {
+                return 0;
+            };
+            messages
+                .extract_if(.., |_, m| m.refs == 0)
+                .map(|(_, mut message)| {
+                    let address = pool.address(&mut message.slot);
+                    (message, address)
+                })
+                .collect()
+        };
         let count = retired.len();
-        for msg in retired {
+        for (msg, address) in retired {
             // SAFETY: the entry is detached and no handles remain. Its
             // original codec must release members before recycling storage.
             unsafe {
-                (self.kinds[msg.kind as usize].destroy)(msg.slot.ptr());
-                self.state
-                    .lock()
-                    .unwrap()
-                    .pool
-                    .as_mut()
-                    .unwrap()
-                    .put(msg.slot);
+                (self.kinds[msg.kind as usize].destroy)(address);
             }
+            self.state
+                .lock()
+                .unwrap()
+                .pool
+                .as_mut()
+                .unwrap()
+                .put(msg.slot);
         }
         count as i32
     }

@@ -28,6 +28,7 @@
 pub(crate) mod morph_packets;
 #[path = "bindings/riggedobject.rs"]
 mod ffi;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::movement::BoneTransform;
 use crate::network_rig;
 use crate::ragdoll::transition;
@@ -46,7 +47,6 @@ const PHYSICS_JOINT_BT_BONE: usize = 32;
 const SKELETON_FIXED_OBJ: usize = 304;
 const VEC3_ENTRIES: usize = 0;
 const PHYSICS_BONE_INITIAL_ROTATION: usize = 40;
-const MAT4_ENTRIES: usize = 0;
 const BONE_TRANSFORM_ORIGIN: usize = 16;
 const SKELETON_BONES: usize = 184;
 const BONE_MASS: usize = 8;
@@ -149,13 +149,10 @@ const MORPH_TARGET_STATE_STORAGE_DIRTY: usize = 8;
 const MORPH_TARGET_MOD_WEIGHT: usize = 80;
 const MORPH_TARGET_STATE_STORAGE_MOD_WEIGHT: usize = 4;
 const RIGGED_OBJECT_NETWORK_DISPLAY_BONE_MATRICES: usize = 2304;
-const TIMER_GAME_TIME: usize = 16;
 const SKELETON_COL_BULLET_WORLD: usize = 80;
 const SCENE_GRAPH_SKY: usize = 48;
 const RIGGED_OBJECT_OFC: usize = 7160;
 const OBJECT_FILE_SHADER_NAME: usize = 184;
-const ALLOCATION_PTR: usize = 8;
-const ALLOCATION_OFFSET: usize = 4;
 const RIGGED_OBJECT_TAA_BONES_FRAME: usize = 2464;
 const RIGGED_OBJECT_TAA_BONES: usize = 2416;
 const MODEL_PATH: usize = 664;
@@ -242,7 +239,6 @@ const STATUS_KEY_BLEND_WEIGHT_WEIGHT: usize = 4;
 const RIGGED_OBJECT_BLENDED_BONE_PATHS: usize = 6072;
 const RIGGED_OBJECT_RAGDOLL_STRENGTH: usize = 2740;
 const FINAL_ANIMATION_MATRIX_UPDATE: usize = 8;
-const ANIMATION_CONFIG_K_DISABLE_PHYSICS_INTERPOLATION: usize = 7;
 const FINAL_ATTACHED_ITEM_UPDATE: usize = 12;
 const BONE_INFO_ID: usize = 0;
 const BONE_INFO_WEIGHT: usize = 4;
@@ -320,7 +316,6 @@ const MODEL_VBO_TEX_COORDS: usize = 488;
 const MODEL_VBO_FACES: usize = 548;
 const GRAPHICS_USE_SAMPLE_ALPHA_TO_COVERAGE: usize = 1496;
 const MODEL_VBO_TEX_COORDS2: usize = 508;
-const TIMER_TIMESTEP: usize = 8;
 const BLENDED_BONE_PATH_IK_BONE: usize = 0;
 const IK_BONE_LABEL: usize = 24;
 const BLENDED_BONE_PATH_WEIGHT: usize = 56;
@@ -396,18 +391,6 @@ const K_SHEATHED: u32 = 1u32;
 const AT_SHEATHE: u32 = 1u32;
 const K_WIELDED: u32 = 0u32;
 const AT_GRIP: u32 = 0u32;
-const K_RA_COUNT: u32 = 14u32;
-const K_RA_VERTEX: u32 = 0u32;
-const K_RA_TANGENT: u32 = 1u32;
-const K_RA_BITANGENT: u32 = 2u32;
-const K_RA_NORMAL: u32 = 3u32;
-const K_RA_TEX_COORD: u32 = 4u32;
-const K_RA_BONE_IDS: u32 = 5u32;
-const K_RA_BONE_WEIGHTS: u32 = 6u32;
-const K_RA_MORPH_OFFSETS: u32 = 7u32;
-const K_RA_MORPH_TEX_OFFSET: u32 = 11u32;
-const K_RA_FUR_TEX_COORD: u32 = 12u32;
-const K_RA_VEL: u32 = 13u32;
 const K_NONE: u32 = 0u32;
 const LIGHT: u32 = 1u32;
 const BLOOD: u32 = 0u32;
@@ -866,11 +849,11 @@ pub(crate) unsafe extern "C" fn rigged_object_calc_root_bone_velocity(this: Ptr)
                     view::Components::<3>::load(pos)
                         .sub(view::Components::<3>::load(old_pos))
                         .store(dst);
-                })) / (ffi::timer_get_wall_time(ffi::global_game_timer())
+                })) / (crate::internal::timer::GAME.wall_time.get()
                     - *this.add(RIGGED_OBJECT_OLD_TIME).cast::<f32>());
         }
         *this.add(RIGGED_OBJECT_OLD_TIME).cast::<f32>() =
-            ffi::timer_get_wall_time(ffi::global_game_timer());
+            crate::internal::timer::GAME.wall_time.get();
     }
 }
 
@@ -964,7 +947,7 @@ pub(super) unsafe fn network_matrix(
 pub(crate) unsafe extern "C" fn rigged_object_pre_draw_frame(this: Ptr, _curr_game_time: f32) {
     unsafe {
         let _online: Ptr = ffi::online_instance();
-        if *ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_frame().cast::<bool>() {
+        if crate::graphics::passes::Pass::RiggedObjectPreDrawFrame.disabled() {
             return;
         }
         ffi::rigged_object_calc_root_bone_velocity(this);
@@ -1007,7 +990,7 @@ pub(crate) unsafe extern "C" fn rigged_object_store_network_bones(this: Ptr) {
         ffi::vector_resize_4(this.add(RIGGED_OBJECT_NETWORK_BONES), num_bones as u64);
         *this
             .add(RIGGED_OBJECT_NETWORK_BONES_HOST_WALLTIME)
-            .cast::<f32>() = ffi::timer_get_wall_time(ffi::global_game_timer());
+            .cast::<f32>() = crate::internal::timer::GAME.wall_time.get();
         {
             let mut j: i32 = 0i32;
             while j < num_bones {
@@ -1118,7 +1101,7 @@ pub(crate) unsafe extern "C" fn rigged_object_store_network_morph_targets(this: 
 pub(crate) unsafe extern "C" fn rigged_object_pre_draw_camera(this: Ptr, _curr_game_time: f32) {
     unsafe {
         let online: Ptr = ffi::online_instance();
-        if *ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_camera().cast::<bool>() {
+        if crate::graphics::passes::Pass::RiggedObjectPreDrawCamera.disabled() {
             return;
         }
         let _p831 = crate::graphics::frame_timers::zone(c"RiggedObject::PreDraw");
@@ -1412,13 +1395,14 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
     type_value: u32,
 ) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_rigged_object_draw().cast::<bool>() {
+        let shader_options = crate::graphics::suffix::current();
+        if crate::graphics::passes::Pass::RiggedObjectDraw.disabled() {
             return;
         }
         let _p944 = crate::graphics::frame_timers::gpu_zone(c"RiggedObject::DrawRiggedObject()");
         if (type_value as i32) == (K_FULL_DRAW as i32) {
             *this.add(RIGGED_OBJECT_LAST_DRAW_TIME).cast::<f32>() =
-                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
+                crate::internal::timer::GAME.time.get();
         }
         let draw_animation_bones_xray: bool = false;
         let graphics: Ptr = ffi::graphics_instance();
@@ -1478,12 +1462,12 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     view::characters(tmp_2.create(|dst| {
                         ffi::temporal_motion_suffix(
                             dst,
-                            *ffi::global_global_shader_suffix().cast::<Ptr>(),
+                            shader_options.ptr(),
                         );
                     }))
                     .first
                 } else {
-                    *ffi::global_global_shader_suffix().cast::<Ptr>()
+                    shader_options.ptr()
                 },
             );
         }
@@ -1499,22 +1483,16 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
         if the_shader != 1i32.wrapping_neg() {
             ffi::shaders_set_program(shaders, the_shader);
             {
-                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_4.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"mvp"));
-                    }),
+                    c"mvp",
                     ffi::mat4_as_const_float(proj_view_matrix),
                 );
             }
             {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"projection_view_mat"));
-                    }),
+                    c"projection_view_mat",
                     ffi::mat4_as_const_float(proj_view_matrix),
                 );
             }
@@ -1575,16 +1553,7 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     .store(appearance);
                 }
             }
-            {
-                let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_vec4(
-                    shaders,
-                    tmp_11.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"pvp_appearance"));
-                    }),
-                    appearance,
-                );
-            }
+            ffi::shaders_set_uniform_vec4(shaders, c"pvp_appearance", appearance);
             // A character shown from another machine's stream: its pose in every pass (the
             // depth and shadow passes come before Draw's ClientBeforeDraw, and skinning per
             // pass, they'd show PreDrawFrame's own pose: black patches where they disagree)
@@ -1598,32 +1567,6 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                 this.add(RIGGED_OBJECT_DISPLAY_BONE_MATRICES)
             };
             if !(view::elements::<64>(bones).is_empty()) {
-                // Overgrowth Online (GL 4.6 stage 4a): the bones in the frame ring, read by
-                // the vertex shader as texels of a buffer texture (a uniform array indexed
-                // per vertex is served from constant memory, which serializes)
-                let bytes: u64 = (view::elements::<64>(bones).len()).wrapping_mul(64u64);
-                let a_storage = std::pin::pin!(Storage::<16>::new(None));
-                let a = a_storage.put(ffi::frame_ring_allocate(bytes, 16i32 as u64));
-                ffi::memcpy(
-                    *a.add(ALLOCATION_PTR).cast::<Ptr>(),
-                    (view::elements::<64>(bones).get(0i32 as u64)).add(MAT4_ENTRIES),
-                    bytes,
-                );
-                ffi::textures_bind_frame_ring_texels(textures, 20i32);
-                {
-                    let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_13 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_int(
-                        shaders,
-                        tmp_12.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"bone_base"));
-                        }),
-                        tmp_13.put(
-                            (*a.add(ALLOCATION_OFFSET).cast::<u32>()).wrapping_div(16i32 as u32)
-                                as i32,
-                        ),
-                    );
-                }
                 // Motion blur also needs the previous displayed pose when
                 // temporal AA is disabled, e.g. in split screen.
                 let proxy_blur = type_value == K_FULL_DRAW
@@ -1632,36 +1575,17 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                 if temporal_motion || proxy_blur {
                     display::remember(this, bones);
                 }
+                // Finish rotating history before borrowing either pose. A
+                // single texture covers the whole draw, including motion.
+                let now = view::elements::<64>(bones).read_slice::<[f32; 16]>();
+                let prior = temporal_motion.then(|| {
+                    view::elements::<64>(this.add(RIGGED_OBJECT_TAA_BONES)).read_slice::<[f32; 16]>()
+                });
+                let (base, previous) = crate::graphics::vboringcontainer::upload_poses(now, prior);
+                ffi::textures_bind_frame_ring_texels(textures, 20);
+                ffi::shaders_set_uniform_int(shaders, c"bone_base", base);
                 if temporal_motion {
-                    let prev: Ptr = if view::elements::<64>(this.add(RIGGED_OBJECT_TAA_BONES)).len()
-                        == view::elements::<64>(bones).len()
-                    {
-                        this.add(RIGGED_OBJECT_TAA_BONES)
-                    } else {
-                        bones
-                    };
-                    let p_storage = std::pin::pin!(Storage::<16>::new(None));
-                    let p = p_storage.put(ffi::frame_ring_allocate(bytes, 16i32 as u64));
-                    ffi::memcpy(
-                        *p.add(ALLOCATION_PTR).cast::<Ptr>(),
-                        (view::elements::<64>(prev).get(0i32 as u64)).add(MAT4_ENTRIES),
-                        bytes,
-                    );
-                    {
-                        let tmp_14 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_15 = std::pin::pin!(Storage::<4>::new(None));
-                        ffi::shaders_set_uniform_int(
-                            shaders,
-                            tmp_14.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"prev_bone_base"));
-                            }),
-                            tmp_15.put(
-                                (*p.add(ALLOCATION_OFFSET).cast::<u32>()).wrapping_div(16i32 as u32)
-                                    as i32,
-                            ),
-                        );
-                    }
+                    ffi::shaders_set_uniform_int(shaders, c"prev_bone_base", previous);
                     crate::graphics::temporal::bind_matrices(shaders);
                 }
             }
@@ -1729,8 +1653,8 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                         i = i.wrapping_add(1i32);
                     }
                 }
-                if *ffi::global_g_simple_shadows().cast::<bool>()
-                    || !(*ffi::global_g_level_shadows().cast::<bool>())
+                if crate::globals::SIMPLE_SHADOWS.get()
+                    || !(crate::globals::LEVEL_SHADOWS.get())
                 {
                     {
                         let tmp_19 = std::pin::pin!(Storage::<64>::new(None));
@@ -1746,49 +1670,30 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                         );
                     }
                 }
+                ffi::shaders_set_uniform_mat4_array(shaders, c"shadow_matrix", shadow_matrix);
                 {
-                    let tmp_20 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_set_uniform_mat4_array(
-                        shaders,
-                        tmp_20.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"shadow_matrix"));
-                        }),
-                        shadow_matrix,
-                    );
-                }
-                {
-                    let tmp_21 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_22 = std::pin::pin!(Storage::<12>::new(None));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_21.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                        }),
+                        c"cam_pos",
                         tmp_22.create(|dst| {
                             ffi::camera_get_pos(ffi::active_cameras_get()).store(dst);
                         }),
                     );
                 }
                 {
-                    let tmp_23 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_23.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"ws_light"));
-                        }),
-                        ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                            .add(SCENE_GRAPH_PRIMARY_LIGHT))
-                        .add(SCENE_LIGHT_POS),
+                        c"ws_light",
+                        ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+                            .add(SCENE_LIGHT_POS),
                     );
                 }
                 {
-                    let tmp_24 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_25 = std::pin::pin!(Storage::<16>::new(None));
                     ffi::shaders_set_uniform_vec4(
                         shaders,
-                        tmp_24.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"primary_light_color"));
-                        }),
+                        c"primary_light_color",
                         tmp_25.create(|dst| {
                             ({
                                 let v = view::Components::<3>::load(
@@ -1812,24 +1717,17 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     );
                 }
                 {
-                    let tmp_26 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_27 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_float(
                         shaders,
-                        tmp_26.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"time"));
-                        }),
-                        tmp_27.put(ffi::timer_get_render_time(ffi::global_game_timer())),
+                        c"time",
+                        crate::internal::timer::GAME.render_time(),
                     );
                 }
                 {
-                    let tmp_28 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_29 = std::pin::pin!(Storage::<12>::new(None));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_28.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"blood_tint"));
-                        }),
+                        c"blood_tint",
                         tmp_29.create(|dst| {
                             (view::Components::<3>([
                                 (1i32.wrapping_neg() as f32),
@@ -1841,15 +1739,10 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     );
                 }
                 {
-                    let tmp_30 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3(
                         shaders,
-                        tmp_30.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"blood_tint"));
-                        }),
-                        ffi::graphics_config_blood_color(
-                            ffi::graphics_instance().add(GRAPHICS_CONFIG),
-                        ),
+                        c"blood_tint",
+                        ffi::graphics_config_blood_color(ffi::graphics_instance().add(GRAPHICS_CONFIG)),
                     );
                 }
                 let ambient_cube_color_vec_storage =
@@ -1873,22 +1766,16 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     }
                 }
                 {
-                    let tmp_31 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3_array(
                         shaders,
-                        tmp_31.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"ambient_cube_color"));
-                        }),
+                        c"ambient_cube_color",
                         ambient_cube_color_vec,
                     );
                 }
                 {
-                    let tmp_32 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_vec3_array(
                         shaders,
-                        tmp_32.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"tint_palette"));
-                        }),
+                        c"tint_palette",
                         this.add(RIGGED_OBJECT_PALETTE_COLORS_SRGB),
                     );
                 }
@@ -1903,43 +1790,29 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     )
                 {
                     {
-                        let tmp_33 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_34 = std::pin::pin!(Storage::<4>::new(None));
                         ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_33.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"num_tetrahedra"));
-                            }),
-                            tmp_34.put(ffi::light_probe_collection_shader_num_tetrahedra(
+                            c"num_tetrahedra",
+                            ffi::light_probe_collection_shader_num_tetrahedra(
                                 (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                     .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
-                            )),
+                            ),
                         );
                     }
                     {
-                        let tmp_35 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_36 = std::pin::pin!(Storage::<4>::new(None));
                         ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_35.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"num_light_probes"));
-                            }),
-                            tmp_36.put(ffi::light_probe_collection_shader_num_light_probes(
+                            c"num_light_probes",
+                            ffi::light_probe_collection_shader_num_light_probes(
                                 (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                     .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
-                            )),
+                            ),
                         );
                     }
                     {
-                        let tmp_37 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_vec3(
                             shaders,
-                            tmp_37.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"grid_bounds_min"));
-                            }),
+                            c"grid_bounds_min",
                             (((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                 .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                             .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
@@ -1947,13 +1820,9 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                         );
                     }
                     {
-                        let tmp_38 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_vec3(
                             shaders,
-                            tmp_38.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"grid_bounds_max"));
-                            }),
+                            c"grid_bounds_max",
                             ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                 .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                             .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
@@ -1962,81 +1831,66 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                         );
                     }
                     {
-                        let tmp_39 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_39.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"subdivisions_x"));
-                            }),
-                            (((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                                .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
-                            .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
-                            .add(GRID_LOOKUP_SUBDIVISIONS),
-                        );
-                    }
-                    {
-                        let tmp_40 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_int(
-                            shaders,
-                            tmp_40.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"subdivisions_y"));
-                            }),
+                            c"subdivisions_x",
                             ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                 .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                             .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
                             .add(GRID_LOOKUP_SUBDIVISIONS))
-                            .wrapping_add(4),
+                            .cast::<i32>()
+                            .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_41 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_41.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"subdivisions_z"));
-                            }),
-                            ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                            c"subdivisions_y",
+                            (((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                 .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                             .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
                             .add(GRID_LOOKUP_SUBDIVISIONS))
-                            .wrapping_add(8),
+                            .wrapping_add(4))
+                            .cast::<i32>()
+                            .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_42 = std::pin::pin!(Storage::<4>::new(None));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
+                            shaders,
+                            c"subdivisions_z",
+                            (((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                                .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
+                            .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
+                            .add(GRID_LOOKUP_SUBDIVISIONS))
+                            .wrapping_add(8))
+                            .cast::<i32>()
+                            .read_unaligned(),
+                        );
+                    }
+                    {
+                        ffi::shaders_set_uniform_int(
                             shaders,
                             ffi::shaders_get_tex_uniform(shaders, 12i32),
-                            tmp_42.put(12i32),
+                            12i32,
                         );
                     }
                     {
-                        let tmp_43 = std::pin::pin!(Storage::<4>::new(None));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
                             shaders,
                             ffi::shaders_get_tex_uniform(shaders, 11i32),
-                            tmp_43.put(11i32),
+                            11i32,
                         );
                     }
                 }
                 {
-                    let tmp_44 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_45 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_44.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"reflection_capture_num"));
-                        }),
-                        tmp_45.put(
-                            view::elements::<64>(
-                                (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                                    .add(SCENE_GRAPH_REF_CAP_MATRIX),
-                            )
-                            .len() as i32,
-                        ),
+                        c"reflection_capture_num",
+                        view::elements::<64>(
+                            (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
+                        )
+                        .len() as i32,
                     );
                 }
                 if !(view::elements::<64>(
@@ -2046,41 +1900,28 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                 {
                     {};
                     {
-                        let tmp_46 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_46.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"reflection_capture_matrix"));
-                            }),
-                            (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                                .add(SCENE_GRAPH_REF_CAP_MATRIX),
+                            c"reflection_capture_matrix",
+                            (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
                         );
                     }
                     {
-                        let tmp_47 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_47.create(|dst| {
-                                ffi::init_basic_string(
-                                    dst,
-                                    c_text(c"reflection_capture_matrix_inverse"),
-                                );
-                            }),
+                            c"reflection_capture_matrix_inverse",
                             (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                                 .add(SCENE_GRAPH_REF_CAP_MATRIX_INVERSE),
                         );
                     }
                 }
                 {
-                    let tmp_48 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_float(
                         shaders,
-                        tmp_48.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"haze_mult"));
-                        }),
-                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_HAZE_MULT),
+                        c"haze_mult",
+                        ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_HAZE_MULT))
+                            .cast::<f32>()
+                            .read_unaligned(),
                     );
                 }
                 let light_volume_matrix_storage =
@@ -2126,42 +1967,30 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     }
                 }
                 {
-                    let tmp_50 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_51 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_50.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"light_volume_num"));
-                        }),
-                        tmp_51.put(view::elements::<64>(light_volume_matrix).len() as i32),
+                        c"light_volume_num",
+                        view::elements::<64>(light_volume_matrix).len() as i32,
                     );
                 }
                 if !(view::elements::<64>(light_volume_matrix).is_empty()) {
                     {};
                     {
-                        let tmp_52 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_52.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"light_volume_matrix"));
-                            }),
+                            c"light_volume_matrix",
                             light_volume_matrix,
                         );
                     }
                     {
-                        let tmp_53 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_53.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"light_volume_matrix_inverse"));
-                            }),
+                            c"light_volume_matrix_inverse",
                             light_volume_matrix_inverse,
                         );
                     }
                 }
-                if (*ffi::global_g_no_reflection_capture().cast::<bool>() as i32) == (false as i32)
+                if (crate::globals::NO_REFLECTION_CAPTURE.get() as i32) == (false as i32)
                 {
                     ffi::textures_bind_texture(
                         textures,
@@ -2169,7 +1998,7 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                         19i32,
                     );
                 }
-                if *ffi::global_g_character_decals_enabled().cast::<bool>() {
+                if crate::globals::CHARACTER_DECALS_ENABLED.get() {
                     ffi::scene_graph_bind_decals(
                         *this.add(OBJECT_SCENEGRAPH).cast::<Ptr>(),
                         the_shader,
@@ -2204,8 +2033,8 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     ffi::init_asset_ref(dst);
                 });
                 if !(*graphics.add(GRAPHICS_DRAWING_SHADOW).cast::<bool>()) {
-                    if *ffi::global_g_simple_shadows().cast::<bool>()
-                        || !(*ffi::global_g_level_shadows().cast::<bool>())
+                    if crate::globals::SIMPLE_SHADOWS.get()
+                        || !(crate::globals::LEVEL_SHADOWS.get())
                     {
                         ffi::textures_bind_texture(
                             textures,
@@ -5606,8 +5435,8 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
         *this
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
-        if !(*ffi::global_blood_inited().cast::<bool>()) && ffi::is_main_thread() {
+            .cast::<f32>() = crate::internal::timer::GAME.time.get();
+        if !(ffi::BLOOD_INITED.get()) && crate::internal::error::is_main_thread() {
             ffi::blood_surface_pre_draw_frame(
                 this.add(RIGGED_OBJECT_BLOOD_SURFACE),
                 (ffi::textures_get_width(
@@ -5627,7 +5456,7 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
                 0.001_f32,
                 true,
             );
-            *ffi::global_blood_inited().cast::<bool>() = true;
+            ffi::BLOOD_INITED.set(true);
         }
         let fur_path: Ptr = ffi::character_get_fur_path(ffi::asset_ref_get_3(char_ref));
         let mut fur_model_id: i32 = 1i32.wrapping_neg();
@@ -6644,51 +6473,29 @@ pub(crate) unsafe extern "C" fn rigged_object_fetch_rotation(this: Ptr) -> f32 {
 }
 
 // RiggedLayout
-pub(crate) unsafe extern "C" fn rigged_layout() -> Ptr {
-    unsafe {
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
-        });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            let names_storage = std::pin::pin!(Storage::<112>::new(None));
-            let names = names_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 112);
-                    *dst.add(0).cast::<Ptr>() = c_text(c"vertex_attrib");
-                    *dst.add(8).cast::<Ptr>() = c_text(c"tangent_attrib");
-                    *dst.add(16).cast::<Ptr>() = c_text(c"bitangent_attrib");
-                    *dst.add(24).cast::<Ptr>() = c_text(c"normal_attrib");
-                    *dst.add(32).cast::<Ptr>() = c_text(c"tex_coord_attrib");
-                    *dst.add(40).cast::<Ptr>() = c_text(c"bone_ids");
-                    *dst.add(48).cast::<Ptr>() = c_text(c"bone_weights");
-                    *dst.add(56).cast::<Ptr>() = c_text(c"morph_offsets");
-                    *dst.add(64).cast::<Ptr>() = c_text(c"transform_mat_column_a");
-                    *dst.add(72).cast::<Ptr>() = c_text(c"transform_mat_column_b");
-                    *dst.add(80).cast::<Ptr>() = c_text(c"transform_mat_column_c");
-                    *dst.add(88).cast::<Ptr>() = c_text(c"morph_tex_offset_attrib");
-                    *dst.add(96).cast::<Ptr>() = c_text(c"fur_tex_coord_attrib");
-                    *dst.add(104).cast::<Ptr>() = c_text(c"vel_attrib");
-                };
-            });
-            {
-                let mut i: i32 = 0i32;
-                while i < (K_RA_COUNT as i32) {
-                    {
-                        ffi::vertex_layout_add(
-                            layout,
-                            *(array_element::<8>(names, i as isize)).cast::<Ptr>(),
-                            i as u32,
-                            *(array_element::<4>(ffi::global_k_ra_sizes(), i as isize))
-                                .cast::<i32>(),
-                        );
-                    }
-                    i = i.wrapping_add(1i32);
-                }
-            }
+const RIG_SIZES: [i32; 14] = [3, 3, 3, 3, 2, 4, 4, 3, 4, 4, 4, 2, 2, 3];
+pub(crate) fn rigged_layout() -> crate::graphics::vertex_layout::Layout {
+    crate::graphics::vertex_layout::cached!(layout, {
+        let names = [
+            c"vertex_attrib",
+            c"tangent_attrib",
+            c"bitangent_attrib",
+            c"normal_attrib",
+            c"tex_coord_attrib",
+            c"bone_ids",
+            c"bone_weights",
+            c"morph_offsets",
+            c"transform_mat_column_a",
+            c"transform_mat_column_b",
+            c"transform_mat_column_c",
+            c"morph_tex_offset_attrib",
+            c"fur_tex_coord_attrib",
+            c"vel_attrib",
+        ];
+        for (i, name) in names.into_iter().enumerate() {
+            layout.float(name, i as u32, RIG_SIZES[i]);
         }
-        layout
-    }
+    })
 }
 
 // RiggedObject::DrawModel
@@ -6700,132 +6507,48 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_model(this: Ptr, model: Ptr, 
         if !(*model.add(MODEL_VBO_LOADED).cast::<bool>()) {
             ffi::model_create_vbo(model);
         }
-        // Overgrowth Online (GL 4.6 stage 2.4): the character layout (RiggedLayout):
-        // what the shader takes of it reads these buffers
-        let shader: i32 = *shaders.add(SHADERS_BOUND_PROGRAM).cast::<i32>();
-        let buffers_storage = std::pin::pin!(Storage::<56>::new(None));
-        let buffers = buffers_storage.create(|dst| {
-            {
-                zero_bytes(dst, 56);
-                *dst.add(0).cast::<u32>() = 0i32 as u32;
-            };
-        });
-        let offsets_storage = std::pin::pin!(Storage::<112>::new(None));
-        let offsets = offsets_storage.create(|dst| {
-            {
-                zero_bytes(dst, 112);
-                *dst.add(0).cast::<i64>() = 0i32 as i64;
-            };
-        });
-        let strides_storage = std::pin::pin!(Storage::<56>::new(None));
-        let strides = strides_storage.zeroed();
-        {
-            let mut i: i32 = 0i32;
-            while i < (K_RA_COUNT as i32) {
-                {
-                    *(array_element::<4>(strides, i as isize)).cast::<i32>() =
-                        (*(array_element::<4>(ffi::global_k_ra_sizes(), i as isize)).cast::<i32>()
-                            as u64)
-                            .wrapping_mul(4u64) as i32;
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
-        let mut enabled: u32 = 0i32 as u32;
-        let use_vbo_storage = std::pin::pin!(Storage::<24>::new(None));
-        let use_vbo = use_vbo_storage.create(|dst| {
-            {
-                zero_bytes(dst, 24);
-                *dst.add(0).cast::<Ptr>() = buffers;
-                *dst.add(8).cast::<Ptr>() = offsets;
-                *dst.add(16).cast::<Ptr>() = (&raw mut enabled).cast::<u8>();
-            };
-        });
-        let use_ring_storage = std::pin::pin!(Storage::<24>::new(None));
-        let use_ring = use_ring_storage.create(|dst| {
-            {
-                zero_bytes(dst, 24);
-                *dst.add(0).cast::<Ptr>() = buffers;
-                *dst.add(8).cast::<Ptr>() = offsets;
-                *dst.add(16).cast::<Ptr>() = (&raw mut enabled).cast::<u8>();
-            };
-        });
-        rigged_object_draw_model_use_vbo(
-            use_vbo,
-            K_RA_VERTEX as i32,
-            model.add(MODEL_VBO_VERTICES),
-        );
-        rigged_object_draw_model_use_vbo(
-            use_vbo,
-            K_RA_TANGENT as i32,
-            model.add(MODEL_VBO_TANGENTS),
-        );
-        rigged_object_draw_model_use_vbo(
-            use_vbo,
-            K_RA_BITANGENT as i32,
-            model.add(MODEL_VBO_BITANGENTS),
-        );
-        rigged_object_draw_model_use_vbo(use_vbo, K_RA_NORMAL as i32, model.add(MODEL_VBO_NORMALS));
-        rigged_object_draw_model_use_vbo(
-            use_vbo,
-            K_RA_TEX_COORD as i32,
-            model.add(MODEL_VBO_TEX_COORDS),
-        );
-        rigged_object_draw_model_use_ring(
-            use_ring,
-            K_RA_BONE_IDS as i32,
-            *(array_element::<8>(
-                this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO0),
-                lod_level as isize,
-            ))
-            .cast::<Ptr>(),
-        );
-        rigged_object_draw_model_use_ring(
-            use_ring,
-            K_RA_BONE_WEIGHTS as i32,
-            *(array_element::<8>(
-                this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO1),
-                lod_level as isize,
-            ))
-            .cast::<Ptr>(),
-        );
-        rigged_object_draw_model_use_ring(
-            use_ring,
-            K_RA_MORPH_OFFSETS as i32,
-            *(array_element::<8>(
-                this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO2),
-                lod_level as isize,
-            ))
-            .cast::<Ptr>(),
-        );
-        rigged_object_draw_model_use_ring(
-            use_ring,
-            K_RA_MORPH_TEX_OFFSET as i32,
-            *(array_element::<8>(
-                this.add(RIGGED_OBJECT_TEX_TRANSFORM_VBO),
-                lod_level as isize,
-            ))
-            .cast::<Ptr>(),
-        );
-        rigged_object_draw_model_use_vbo(
-            use_vbo,
-            K_RA_FUR_TEX_COORD as i32,
-            model.add(MODEL_VBO_TEX_COORDS),
-        );
-        rigged_object_draw_model_use_ring(
-            use_ring,
-            K_RA_VEL as i32,
-            this.add(RIGGED_OBJECT_VEL_VBO),
-        );
-        ffi::graphics_begin_vertex_layout(
-            graphics,
-            ffi::rigged_layout(),
-            shader,
-            enabled,
-            buffers,
-            offsets,
-            strides,
-            ffi::vbo_container_id(model.add(MODEL_VBO_FACES)),
+        let Ok(lod @ 0..=3) = usize::try_from(lod_level) else {
+            return;
+        };
+        let shader = shaders.add(SHADERS_BOUND_PROGRAM).cast::<i32>().read();
+        // Each array holds one backing upload per LOD. Read the active
+        // pointers once. Fur has independent streams but uses body velocity.
+        let lod_ring = |offset| {
+            this.add(offset).cast::<Ptr>().add(lod).read()
+        };
+        let velocity = VertexSource::ring(this.add(RIGGED_OBJECT_VEL_VBO));
+        let bind = |mesh: Ptr, rings: [Ptr; 4], fur_uv: usize| {
+            let attribute = |offset| VertexSource::model(mesh.add(offset));
+            let [ids, weights, morph, morph_uv] = rings.map(|ring| VertexSource::ring(ring));
+            let absent = VertexSource::default();
+            let streams = [
+                attribute(MODEL_VBO_VERTICES),
+                attribute(MODEL_VBO_TANGENTS),
+                attribute(MODEL_VBO_BITANGENTS),
+                attribute(MODEL_VBO_NORMALS),
+                attribute(MODEL_VBO_TEX_COORDS),
+                ids,
+                weights,
+                morph,
+                absent, absent, absent, // legacy transform columns
+                morph_uv,
+                attribute(fur_uv),
+                velocity,
+            ];
+            vertex_layout::begin(
+                graphics, ffi::rigged_layout(), shader, &streams,
+                ffi::vbo_container_id(mesh.add(MODEL_VBO_FACES)),
+            );
+        };
+        bind(
+            model,
+            [
+                lod_ring(RIGGED_OBJECT_TRANSFORM_VEC_VBO0),
+                lod_ring(RIGGED_OBJECT_TRANSFORM_VEC_VBO1),
+                lod_ring(RIGGED_OBJECT_TRANSFORM_VEC_VBO2),
+                lod_ring(RIGGED_OBJECT_TEX_TRANSFORM_VBO),
+            ],
+            MODEL_VBO_TEX_COORDS,
         );
         ffi::graphics_draw_elements(
             graphics,
@@ -6862,66 +6585,15 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_model(this: Ptr, model: Ptr, 
             {
                 ffi::model_create_vbo(this.add(RIGGED_OBJECT_FUR_MODEL));
             }
-            // The fur's own buffers; the velocity stays the body's, as it always read
-            rigged_object_draw_model_use_vbo(
-                use_vbo,
-                K_RA_VERTEX as i32,
-                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VBO_VERTICES),
-            );
-            rigged_object_draw_model_use_vbo(
-                use_vbo,
-                K_RA_TANGENT as i32,
-                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VBO_TANGENTS),
-            );
-            rigged_object_draw_model_use_vbo(
-                use_vbo,
-                K_RA_BITANGENT as i32,
-                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VBO_BITANGENTS),
-            );
-            rigged_object_draw_model_use_vbo(
-                use_vbo,
-                K_RA_NORMAL as i32,
-                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VBO_NORMALS),
-            );
-            rigged_object_draw_model_use_vbo(
-                use_vbo,
-                K_RA_TEX_COORD as i32,
-                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VBO_TEX_COORDS),
-            );
-            rigged_object_draw_model_use_ring(
-                use_ring,
-                K_RA_BONE_IDS as i32,
-                this.add(RIGGED_OBJECT_FUR_TRANSFORM_VEC_VBO0),
-            );
-            rigged_object_draw_model_use_ring(
-                use_ring,
-                K_RA_BONE_WEIGHTS as i32,
-                this.add(RIGGED_OBJECT_FUR_TRANSFORM_VEC_VBO1),
-            );
-            rigged_object_draw_model_use_ring(
-                use_ring,
-                K_RA_MORPH_OFFSETS as i32,
-                this.add(RIGGED_OBJECT_FUR_TRANSFORM_VEC_VBO2),
-            );
-            rigged_object_draw_model_use_ring(
-                use_ring,
-                K_RA_MORPH_TEX_OFFSET as i32,
-                this.add(RIGGED_OBJECT_FUR_TEX_TRANSFORM_VBO),
-            );
-            rigged_object_draw_model_use_vbo(
-                use_vbo,
-                K_RA_FUR_TEX_COORD as i32,
-                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VBO_TEX_COORDS2),
-            );
-            ffi::graphics_begin_vertex_layout(
-                graphics,
-                ffi::rigged_layout(),
-                shader,
-                enabled,
-                buffers,
-                offsets,
-                strides,
-                ffi::vbo_container_id(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VBO_FACES)),
+            bind(
+                this.add(RIGGED_OBJECT_FUR_MODEL),
+                [
+                    this.add(RIGGED_OBJECT_FUR_TRANSFORM_VEC_VBO0),
+                    this.add(RIGGED_OBJECT_FUR_TRANSFORM_VEC_VBO1),
+                    this.add(RIGGED_OBJECT_FUR_TRANSFORM_VEC_VBO2),
+                    this.add(RIGGED_OBJECT_FUR_TEX_TRANSFORM_VBO),
+                ],
+                MODEL_VBO_TEX_COORDS2,
             );
             ffi::graphics_draw_elements(
                 graphics,
@@ -6940,50 +6612,6 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_model(this: Ptr, model: Ptr, 
                 ffi::graphics_set_alpha_to_coverage(graphics, false);
             }
         }
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
-    }
-}
-pub(crate) unsafe extern "C" fn rigged_object_draw_model_use_vbo(
-    environment: Ptr,
-    i: i32,
-    vbo: Ptr,
-) {
-    unsafe {
-        let buffers = *environment.add(0).cast::<Ptr>();
-        let offsets = *environment.add(8).cast::<Ptr>();
-        let enabled = *environment.add(16).cast::<Ptr>();
-        {
-            if ffi::vbo_container_valid(vbo) {
-                *(array_element::<4>(buffers, i as isize)).cast::<u32>() =
-                    ffi::vbo_container_id(vbo);
-                *(array_element::<8>(offsets, i as isize)).cast::<i64>() = 0i32 as i64;
-                *enabled.cast::<u32>() = *enabled.cast::<u32>() | 1u32.wrapping_shl(i as u32);
-            } else {
-                *enabled.cast::<u32>() = *enabled.cast::<u32>() & !1u32.wrapping_shl(i as u32);
-            }
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn rigged_object_draw_model_use_ring(
-    environment: Ptr,
-    i: i32,
-    vbo: Ptr,
-) {
-    unsafe {
-        let buffers = *environment.add(0).cast::<Ptr>();
-        let offsets = *environment.add(8).cast::<Ptr>();
-        let enabled = *environment.add(16).cast::<Ptr>();
-        {
-            if ffi::vbo_ring_container_valid(vbo) {
-                *(array_element::<4>(buffers, i as isize)).cast::<u32>() =
-                    ffi::vbo_ring_container_id(vbo);
-                *(array_element::<8>(offsets, i as isize)).cast::<i64>() =
-                    ffi::vbo_ring_container_offset(vbo) as i64;
-                *enabled.cast::<u32>() = *enabled.cast::<u32>() | 1u32.wrapping_shl(i as u32);
-            } else {
-                *enabled.cast::<u32>() = *enabled.cast::<u32>() & !1u32.wrapping_shl(i as u32);
-            }
-        }
     }
 }
 
@@ -6995,14 +6623,14 @@ pub(crate) unsafe extern "C" fn rigged_object_fix_discontinuity(this: Ptr) {
             .cast::<i32>() = 0i32;
         ffi::rigged_object_update(
             this,
-            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+            crate::internal::timer::GAME.timestep.get(),
         );
         *this
             .add(RIGGED_OBJECT_TIME_UNTIL_NEXT_ANIM_UPDATE)
             .cast::<i32>() = 0i32;
         ffi::rigged_object_update(
             this,
-            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+            crate::internal::timer::GAME.timestep.get(),
         );
         {
             let range1: Ptr = this.add(RIGGED_OBJECT_SKELETON).add(SKELETON_PHYSICS_BONES);
@@ -7563,7 +7191,7 @@ pub(crate) unsafe extern "C" fn morph_target_load(
     absolute_path: bool,
 ) {
     unsafe {
-        static mut k_buf_size: i32 = 256i32;
+        let k_buf_size: i32 = 256i32;
         let buf_storage = std::pin::pin!(Storage::<256>::new(None));
         let buf = buf_storage.zeroed();
         ffi::format_string_2(
@@ -8255,7 +7883,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_blood_drip(
         *this
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() + 5.0f32;
+            .cast::<f32>() = crate::internal::timer::GAME.time.get() + 5.0f32;
     }
 }
 
@@ -8334,7 +7962,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_blood_drip_at_bone(
         *this
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() + 5.0f32;
+            .cast::<f32>() = crate::internal::timer::GAME.time.get() + 5.0f32;
     }
 }
 
@@ -9011,7 +8639,7 @@ pub(crate) unsafe extern "C" fn rigged_object_mp_cut_plane(
         *this
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() + 5.0f32;
+            .cast::<f32>() = crate::internal::timer::GAME.time.get() + 5.0f32;
     }
 }
 
@@ -9729,7 +9357,7 @@ pub(crate) unsafe extern "C" fn rigged_object_cut_plane(
         *this
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() + 5.0f32;
+            .cast::<f32>() = crate::internal::timer::GAME.time.get() + 5.0f32;
     }
 }
 
@@ -10072,7 +9700,7 @@ pub(crate) unsafe extern "C" fn rigged_object_stab(
         *this
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() + 5.0f32;
+            .cast::<f32>() = crate::internal::timer::GAME.time.get() + 5.0f32;
     }
 }
 
@@ -10171,72 +9799,49 @@ pub(crate) unsafe extern "C" fn rigged_object_add_water_cube(this: Ptr, transfor
                     }
                 }
                 {
-                    let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_4 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_3.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"fire_decal_num"));
-                        }),
-                        tmp_4.put(view::elements::<64>(fire_decal_matrix).len() as i32),
+                        c"fire_decal_num",
+                        view::elements::<64>(fire_decal_matrix).len() as i32,
                     );
                 }
                 if !(view::elements::<64>(fire_decal_matrix).is_empty()) {
                     {
-                        let tmp_5 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_5.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"fire_decal_matrix"));
-                            }),
+                            c"fire_decal_matrix",
                             fire_decal_matrix,
                         );
                     }
                 }
                 {
-                    let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_7 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         shaders,
-                        tmp_6.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"water_decal_num"));
-                        }),
-                        tmp_7.put(view::elements::<64>(water_decal_matrix).len() as i32),
+                        c"water_decal_num",
+                        view::elements::<64>(water_decal_matrix).len() as i32,
                     );
                 }
                 if !(view::elements::<64>(water_decal_matrix).is_empty()) {
                     {
-                        let tmp_8 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_mat4_array(
                             shaders,
-                            tmp_8.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"water_decal_matrix"));
-                            }),
+                            c"water_decal_matrix",
                             water_decal_matrix,
                         );
                     }
                 }
                 {
-                    let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_mat4(
                         shaders,
-                        tmp_9.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"transform"));
-                        }),
+                        c"transform",
                         ffi::mat4_as_const_float(transform),
                     );
                 }
                 {
-                    let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_11 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_float(
                         shaders,
-                        tmp_10.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"time"));
-                        }),
-                        tmp_11.put(ffi::timer_get_render_time(ffi::global_game_timer())),
+                        c"time",
+                        crate::internal::timer::GAME.render_time(),
                     );
                 }
                 ffi::textures_bind_texture_3(
@@ -10291,33 +9896,25 @@ pub(crate) unsafe extern "C" fn rigged_object_add_water_cube(this: Ptr, transfor
                     .add(BLOOD_SURFACE_BLOOD_WORK_TEX),
             );
             {
-                let tmp_13 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_14 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_int(
                     ffi::shaders_instance(),
-                    tmp_13.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"tex_width"));
-                    }),
-                    tmp_14.put(ffi::textures_get_width_2(
+                    c"tex_width",
+                    ffi::textures_get_width_2(
                         ffi::textures_instance(),
                         this.add(RIGGED_OBJECT_BLOOD_SURFACE)
                             .add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                    )),
+                    ),
                 );
             }
             {
-                let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_16 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_int(
                     ffi::shaders_instance(),
-                    tmp_15.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"tex_height"));
-                    }),
-                    tmp_16.put(ffi::textures_get_height_2(
+                    c"tex_height",
+                    ffi::textures_get_height_2(
                         ffi::textures_instance(),
                         this.add(RIGGED_OBJECT_BLOOD_SURFACE)
                             .add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                    )),
+                    ),
                 );
             }
             static ONCE_DATA: OnceValue<32> = OnceValue::new(None);
@@ -10370,25 +9967,14 @@ pub(crate) unsafe extern "C" fn rigged_object_add_water_cube(this: Ptr, transfor
             }
             // Overgrowth Online (stage 5.0): the square through a VertexLayout (vert_coord
             // only), as BloodSurface's square passes
-            static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = ONCE_LAYOUT.get(|dst| {
-                ffi::init_vertex_layout(dst);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"vert_coord", 0, 2);
             });
-            if ffi::vertex_layout_count(layout) == 0i32 {
-                ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 2i32);
-            }
-            let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-            let vbos = vbos_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<Ptr>() = square_vbo;
-                };
-            });
-            ffi::graphics_begin_vertex_layout_2(
+            vertex_layout::begin(
                 ffi::graphics_instance(),
                 layout,
                 shader_id,
-                vbos,
+                &[VertexSource::model(square_vbo)],
                 ffi::vbo_container_id(index_vbo),
             );
             ffi::graphics_draw_elements(
@@ -10399,7 +9985,6 @@ pub(crate) unsafe extern "C" fn rigged_object_add_water_cube(this: Ptr, transfor
                 NULL,
             );
             ffi::graphics_end_vertex_layout(ffi::graphics_instance());
-            ffi::graphics_reset_vertex_attrib_arrays(ffi::graphics_instance());
             ffi::blood_surface_end_drawing_to_blood_texture(this.add(RIGGED_OBJECT_BLOOD_SURFACE));
             ffi::textures_generate_mipmap(
                 ffi::textures_instance(),
@@ -10477,7 +10062,7 @@ pub(crate) unsafe extern "C" fn rigged_object_add_blood_at_point(this: Ptr, poin
         *this
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() + 5.0f32;
+            .cast::<f32>() = crate::internal::timer::GAME.time.get() + 5.0f32;
     }
 }
 
@@ -10935,7 +10520,7 @@ pub(crate) unsafe extern "C" fn as_ignite(rigged_object: Ptr) {
         *rigged_object
             .add(RIGGED_OBJECT_BLOOD_SURFACE)
             .add(BLOOD_SURFACE_SLEEP_TIME)
-            .cast::<f32>() = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() + 5.0f32;
+            .cast::<f32>() = crate::internal::timer::GAME.time.get() + 5.0f32;
     }
 }
 
@@ -13989,7 +13574,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 }
                 {
                     let mut tex_val: f32 = 0.0f32;
-                    static mut tex_scale: f32 = 20.0f32;
+                    let tex_scale: f32 = 20.0f32;
                     let mut num_base_connections: i32 = 0i32;
                     let mut starting_point: i32 = 0i32;
                     let mut last_point: i32 = 0i32;

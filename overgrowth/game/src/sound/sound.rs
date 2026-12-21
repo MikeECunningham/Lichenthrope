@@ -813,10 +813,8 @@ pub(crate) unsafe extern "C" fn sound_get_available_devices(output: Ptr, this: P
 }
 
 // Sound::EnableLayeredSoundtrackLimiter
-pub(crate) unsafe extern "C" fn sound_enable_layered_soundtrack_limiter(_this: Ptr, val: bool) {
-    unsafe {
-        *ffi::global_g_sound_enable_layered_soundtrack_limiter().cast::<bool>() = val;
-    }
+pub(crate) extern "C" fn sound_enable_layered_soundtrack_limiter(_this: Ptr, val: bool) {
+    crate::globals::SOUND_ENABLE_LAYERED_SOUNDTRACK_LIMITER.set(val);
 }
 
 pub(crate) unsafe extern "C" fn air_whoosh_at_normal_pitch(this: Ptr, amount: f32) {

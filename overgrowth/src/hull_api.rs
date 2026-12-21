@@ -137,10 +137,10 @@ unsafe extern "C" fn create_base(out: *mut Mesh, n: i32, e: i32, f: i32) {
 }
 
 #[unsafe(export_name = "planetestepsilon")]
-static mut EPSILON: f32 = 0.001;
+static EPSILON: crate::physics::tuning::Float = crate::physics::tuning::Float::new(0.001);
 #[unsafe(export_name = "_Z9PlaneTestRK7btPlaneRK9btVector3")]
 extern "C" fn test(p: &Face, v: &V) -> i32 {
-    let epsilon = unsafe { EPSILON };
+    let epsilon = EPSILON.get();
     let a = dot(*v, p.normal.xyz) + p.dist;
     if a > epsilon {
         2

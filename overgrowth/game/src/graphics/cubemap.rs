@@ -26,6 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/cubemap.rs"]
 mod ffi;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, c_text, view, zero_bytes};
 
 const HEMISPHERE: u32 = 0u32;
@@ -156,18 +157,7 @@ pub(crate) unsafe extern "C" fn cubemap_mip_chain(
                                 );
                             }
                             ffi::shaders_set_program(shaders, shader_id);
-                            {
-                                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_vec3(
-                                    shaders,
-                                    tmp_4.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"hemisphere_dir"));
-                                    }),
-                                    hemisphere_vec,
-                                );
-                            }
+                            ffi::shaders_set_uniform_vec3(shaders, c"hemisphere_dir", hemisphere_vec);
                         } else {
                             {
                                 let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(
@@ -182,42 +172,11 @@ pub(crate) unsafe extern "C" fn cubemap_mip_chain(
                             }
                             ffi::shaders_set_program(shaders, shader_id);
                         }
-                        {
-                            let tmp_6 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_mat4(
-                                shaders,
-                                tmp_6.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"rotate"));
-                                }),
-                                ffi::mat4_as_const_float(rot),
-                            );
-                        }
-                        {
-                            let tmp_7 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_7.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"max_angle"));
-                                }),
-                                (&raw mut angle).cast::<u8>(),
-                            );
-                        }
+                        ffi::shaders_set_uniform_mat4(shaders, c"rotate", ffi::mat4_as_const_float(rot));
+                        ffi::shaders_set_uniform_float(shaders, c"max_angle", angle);
                         // The level above, through a view of that one level (it is read while
                         // this level of the same cube map is drawn into)
-                        {
-                            let tmp_8 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_9 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_8.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"src_mip"));
-                                }),
-                                tmp_9.put(0.0f32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_float(shaders, c"src_mip", 0.0f32);
                         {
                             let tmp_10 =
                                 std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
@@ -284,26 +243,14 @@ pub(crate) unsafe extern "C" fn cubemap_mip_chain(
                             );
                         }
                         // Overgrowth Online (GL 4.6 stage 2.4): the screen quad (vec2 positions)
-                        static ONCE_LAYOUT: OnceValue<96> =
-                            OnceValue::new(Some(ffi::drop_vertex_layout));
-                        let layout = ONCE_LAYOUT.get(|dst| {
-                            ffi::init_vertex_layout(dst);
+                        let layout = crate::graphics::vertex_layout::cached!(layout, {
+                            layout.float(c"vertex", 0, 2);
                         });
-                        if ffi::vertex_layout_count(layout) == 0i32 {
-                            ffi::vertex_layout_add(layout, c_text(c"vertex"), 0i32 as u32, 2i32);
-                        }
-                        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let vbos = vbos_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 8);
-                                *dst.add(0).cast::<Ptr>() = data_vbo;
-                            };
-                        });
-                        ffi::graphics_begin_vertex_layout(
+                        vertex_layout::begin(
                             graphics,
                             layout,
                             shader_id,
-                            vbos,
+                            &[VertexSource::model(data_vbo)],
                             ffi::vbo_container_id(index_vbo),
                         );
                         ffi::graphics_draw_elements(
@@ -314,7 +261,6 @@ pub(crate) unsafe extern "C" fn cubemap_mip_chain(
                             NULL,
                         );
                         ffi::graphics_end_vertex_layout(graphics);
-                        ffi::graphics_reset_vertex_attrib_arrays(graphics);
                     }
                     i = i.wrapping_add(1i32);
                 }

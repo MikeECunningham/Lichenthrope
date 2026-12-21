@@ -463,7 +463,7 @@ pub(crate) unsafe fn frame(mut targets: Vec<Target>, dialogue: bool) -> u32 {
             a.attached_audio = attached;
         }
         if std::mem::take(&mut a.cut) {
-            unsafe { crate::timeline::cut_camera() };
+            crate::timeline::cut_camera();
         }
         a.views.len() as u32
     })

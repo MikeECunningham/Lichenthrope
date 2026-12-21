@@ -26,6 +26,9 @@ use crate::graphics::{drivers::gl, resources};
 #[rustfmt::skip]
 #[path = "bindings/hardware_specs.rs"]
 mod ffi;
+
+static MAX_TEXTURE_SIZE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 use crate::{NULL, Ptr, Storage, c_text, view};
 
 const PAIR_FIRST: usize = 0;
@@ -191,12 +194,12 @@ pub(crate) unsafe extern "C" fn query_vram(total_string: Ptr) {
 // LazyInit
 pub(crate) unsafe extern "C" fn lazy_init() {
     unsafe {
-        if ((*ffi::global_initialized().cast::<bool>() as i32) == (false as i32))
+        if ((ffi::INITIALIZED.get() as i32) == (false as i32))
             && ffi::use_vulkan()
         {
             let mut value: i32 = 0i32;
             resources::get_integerv(3379i32 as u32, (&raw mut value).cast::<u8>());
-            *ffi::global_max_texture_size().cast::<i32>() = value;
+            MAX_TEXTURE_SIZE.store(value, std::sync::atomic::Ordering::Relaxed);
             resources::get_integerv(34930i32 as u32, (&raw mut value).cast::<u8>());
             {
                 let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -208,10 +211,10 @@ pub(crate) unsafe extern "C" fn lazy_init() {
                 ))
                 .cast::<i32>() = value;
             }
-            *ffi::global_support_s3tc().cast::<bool>() = true;
-            *ffi::global_initialized().cast::<bool>() = true;
+            ffi::SUPPORT_S3TC.set(true);
+            ffi::INITIALIZED.set(true);
         }
-        if (*ffi::global_initialized().cast::<bool>() as i32) == (false as i32) {
+        if (ffi::INITIALIZED.get() as i32) == (false as i32) {
             // Preserve the probe order and read each GL error before the next query.
             // GL_MAX_VIEWPORT_DIMS returns a pair. All the other values are scalar.
             for (name, token, pair) in [
@@ -255,9 +258,7 @@ pub(crate) unsafe extern "C" fn lazy_init() {
                         .cast::<i32>()
                         .write(if error == 0 { values[0] } else { -1 });
                     if token == 0x0D33 && error == 0 {
-                        ffi::global_max_texture_size()
-                            .cast::<i32>()
-                            .write(values[0]);
+                        MAX_TEXTURE_SIZE.store(values[0], std::sync::atomic::Ordering::Relaxed);
                     }
                 }
             }
@@ -288,7 +289,7 @@ pub(crate) unsafe extern "C" fn lazy_init() {
                                     c_text(c"GL_EXT_texture_compression_s3tc"),
                                     extension_string,
                                 ) {
-                                    *ffi::global_support_s3tc().cast::<bool>() = true;
+                                    ffi::SUPPORT_S3TC.set(true);
                                 }
                             }
                         }
@@ -296,7 +297,7 @@ pub(crate) unsafe extern "C" fn lazy_init() {
                     }
                 }
             }
-            *ffi::global_initialized().cast::<bool>() = true;
+            ffi::INITIALIZED.set(true);
         }
     }
 }
@@ -659,7 +660,7 @@ pub(crate) unsafe extern "C" fn get_hardware_limitations_int(output: Ptr) -> Ptr
 pub(crate) unsafe extern "C" fn has_hardware_s3_tc_support() -> bool {
     unsafe {
         ffi::lazy_init();
-        *ffi::global_support_s3tc().cast::<bool>()
+        ffi::SUPPORT_S3TC.get()
     }
 }
 
@@ -667,6 +668,6 @@ pub(crate) unsafe extern "C" fn has_hardware_s3_tc_support() -> bool {
 pub(crate) unsafe extern "C" fn get_gl_max_texture_size() -> i32 {
     unsafe {
         ffi::lazy_init();
-        *ffi::global_max_texture_size().cast::<i32>()
+        MAX_TEXTURE_SIZE.load(std::sync::atomic::Ordering::Relaxed)
     }
 }

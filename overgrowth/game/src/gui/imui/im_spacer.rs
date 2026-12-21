@@ -57,7 +57,7 @@ pub(crate) unsafe fn initialize_im_spacer_im_spacer(this: Ptr, orientation: u32,
                 ffi::im_element_set_size(
                     this,
                     tmp_2.create(|dst| {
-                        (view::Components::<2>([*ffi::global_undefinedsize().cast::<f32>(), size]))
+                        (view::Components::<2>([crate::gui::imui::UNDEFINED_SIZE, size]))
                             .store(dst);
                     }),
                 );
@@ -68,7 +68,7 @@ pub(crate) unsafe fn initialize_im_spacer_im_spacer(this: Ptr, orientation: u32,
                 ffi::im_element_set_size(
                     this,
                     tmp_3.create(|dst| {
-                        (view::Components::<2>([size, *ffi::global_undefinedsize().cast::<f32>()]))
+                        (view::Components::<2>([size, crate::gui::imui::UNDEFINED_SIZE]))
                             .store(dst);
                     }),
                 );
@@ -102,7 +102,7 @@ pub(crate) unsafe fn initialize_im_spacer_im_spacer_2(this: Ptr, orientation: u3
                     this,
                     tmp_2.create(|dst| {
                         (view::Components::<2>([
-                            *ffi::global_undefinedsize().cast::<f32>(),
+                            crate::gui::imui::UNDEFINED_SIZE,
                             0.0f32,
                         ]))
                         .store(dst);
@@ -117,7 +117,7 @@ pub(crate) unsafe fn initialize_im_spacer_im_spacer_2(this: Ptr, orientation: u3
                     tmp_3.create(|dst| {
                         (view::Components::<2>([
                             0.0f32,
-                            *ffi::global_undefinedsize().cast::<f32>(),
+                            crate::gui::imui::UNDEFINED_SIZE,
                         ]))
                         .store(dst);
                     }),

@@ -5,6 +5,11 @@
 #[rustfmt::skip]
 #[path = "bindings/difficulty_hud.rs"]
 mod ffi;
+
+thread_local! {
+    static SHOP_DOCK: std::cell::Cell<Option<(u32, [f32; 2])>> = const { std::cell::Cell::new(None) };
+}
+
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
 
 const SCENE_GRAPH_LEVEL: usize = 40;
@@ -129,13 +134,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_anonymous_namespace_rect(
 // DifficultyHUD::BeginFrame
 pub(crate) unsafe extern "C" fn difficulty_hud_begin_frame() {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            view::Components::<2>::load(tmp.create(|dst| {
-                (view::Components::<2>::splat(0.0f32)).store(dst);
-            }))
-            .store(ffi::global_shop_inset());
-        }
+        SHOP_DOCK.set(None);
         {
             let tmp_2 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
@@ -175,12 +174,9 @@ pub(crate) unsafe extern "C" fn difficulty_hud_inspect() -> Ptr {
 pub(crate) unsafe extern "C" fn difficulty_hud_shop_inset(
     player: u32,
 ) -> crate::view::Components<2> {
-    unsafe {
-        if player == *ffi::global_shop_host().cast::<u32>() {
-            crate::view::Components::load(ffi::global_shop_inset())
-        } else {
-            crate::view::Components::splat(0.0)
-        }
+    match SHOP_DOCK.get() {
+        Some((owner, inset)) if player == owner => view::Components(inset),
+        _ => view::Components::splat(0.),
     }
 }
 
@@ -643,23 +639,12 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
             | (IM_GUI_WINDOW_FLAGS_NO_BACKGROUND as i32);
         if ffi::im_gui_begin(c_text(c"##host_difficulty_conditions"), NULL, flags) {
             if survival_shop {
-                *ffi::global_shop_host().cast::<u32>() = host;
-                {
-                    let tmp_25 = std::pin::pin!(Storage::<8>::new(None));
-                    let tmp_26 = std::pin::pin!(Storage::<8>::new(None));
-                    view::Components::<2>::load(if compact {
-                        tmp_25.create(|dst| {
-                            (view::Components::<2>([0.0f32, (panel_height + (2_f32 * margin))]))
-                                .store(dst);
-                        })
-                    } else {
-                        tmp_26.create(|dst| {
-                            (view::Components::<2>([(panel_width + (2_f32 * margin)), 0.0f32]))
-                                .store(dst);
-                        })
-                    })
-                    .store(ffi::global_shop_inset());
-                }
+                let inset = if compact {
+                    [0., panel_height + 2. * margin]
+                } else {
+                    [panel_width + 2. * margin, 0.]
+                };
+                SHOP_DOCK.set(Some((host, inset)));
                 let dock_min_storage = std::pin::pin!(Storage::<8>::new(None));
                 let dock_min = dock_min_storage.create(|dst| {
                     ffi::init_im_vec2(
@@ -668,11 +653,11 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                             *top_left.add(IM_VEC2_X).cast::<f32>()
                         } else {
                             *bottom_right.add(IM_VEC2_X).cast::<f32>()
-                                - *ffi::global_shop_inset().wrapping_add(0).cast::<f32>()
+                                - inset[0]
                         },
                         if compact {
                             *bottom_right.add(IM_VEC2_Y).cast::<f32>()
-                                - *ffi::global_shop_inset().wrapping_add(4).cast::<f32>()
+                                - inset[1]
                         } else {
                             *top_left.add(IM_VEC2_Y).cast::<f32>()
                         },
@@ -703,7 +688,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                         tmp_28.create(|dst| {
                             ffi::init_value_2(
                                 dst,
-                                *ffi::global_shop_inset().wrapping_add(0).cast::<f32>() as f64,
+                                inset[0] as f64,
                             );
                         }),
                     );
@@ -715,7 +700,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                         tmp_29.create(|dst| {
                             ffi::init_value_2(
                                 dst,
-                                *ffi::global_shop_inset().wrapping_add(4).cast::<f32>() as f64,
+                                inset[1] as f64,
                             );
                         }),
                     );

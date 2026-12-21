@@ -35,15 +35,12 @@ unsafe fn sample(body: Ptr, weight: f32) -> (Matrix, Vec3) {
 
 pub(super) unsafe fn pose(rig: Ptr) {
     unsafe {
-        let timer = ffi::global_game_timer();
         let weight = if rig.add(RIGGED_OBJECT_ANIMATED).read() != 0 {
-            ffi::timer_get_interp_weight_x(
-                timer,
-                ffi::rigged_object_get_time_between_last_two_anim_updates(rig),
+            crate::internal::timer::GAME.interp(ffi::rigged_object_get_time_between_last_two_anim_updates(rig),
                 ffi::rigged_object_get_time_since_last_anim_update(rig),
             )
         } else {
-            ffi::timer_get_interp_weight(timer)
+            crate::internal::timer::GAME.error.get()
         };
         let bones =
             || view::elements::<112>(rig.add(RIGGED_OBJECT_SKELETON).add(SKELETON_PHYSICS_BONES));

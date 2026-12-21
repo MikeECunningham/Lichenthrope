@@ -56,7 +56,6 @@ unsafe extern "C" fn shutdown(p: Ptr) {
 unsafe fn release_fields(p: Ptr) {
     unsafe {
         MIPS.free(p.add(TEXTURES_MIP_VIEWS));
-        owners::free(p.add(TEXTURES_SAMPLER_CACHE));
         text::destroy(p.add(TEXTURES_CONVERT_FILE_TYPE));
         ffi::list_clear(p.add(TEXTURES_DEFERRED_DELETE_TEXTURES));
         Reference::release(p.add(TEXTURES_DETAIL_NORMAL_TEXTURE_REF));

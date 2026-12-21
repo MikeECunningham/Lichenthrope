@@ -10,6 +10,7 @@
 #include <cstring>
 #include <limits>
 #include <random>
+#include <type_traits>
 
 extern "C" void *operation(int, size_t);
 extern "C" bool divide_exception();
@@ -79,6 +80,41 @@ void integer(const ivec2 &a, const ivec2 &b, int k) {
     same(get<ivec2(R, int)>(0, 7)(a, k), a / k);
 }
 
+// Some script arguments start part way through an aligned word. Never
+// materialize a C++ reference to those slots, even in the check itself.
+template <typename T, size_t N>
+void constructors(int group, const T (&src)[4], size_t offset) {
+    constexpr size_t len = sizeof(T) * N;
+    alignas(16) unsigned char space[len + 6];
+    std::memset(space, 0xcd, sizeof(space));
+    unsigned char *p = space + 1 + offset;
+    const T identity[] = {0, 0, 0, 1};
+    const T splat[] = {src[1], src[1], src[1], src[1]};
+    auto check = [&](const T *value) {
+        assert(!std::memcmp(p, value, len));
+        assert(p[-1] == 0xcd && p[len] == 0xcd);
+    };
+    get<void(void *)>(group, 0)(p);
+    check(identity);
+    get<void(T, void *)>(group, 2)(src[1], p);
+    check(splat);
+    auto copy = get<void(const void *, void *)>(group, 1);
+    copy(src, p);
+    check(src);
+    copy(p, p);
+    check(src);
+    std::memset(p, 0xcd, len);
+    if (N == 2) get<void(T, T, void *)>(group, 3)(src[0], src[1], p);
+    if (N == 3) get<void(T, T, T, void *)>(group, 3)(src[0], src[1], src[2], p);
+    if (N == 4) get<void(T, T, T, T, void *)>(group, 3)(src[0], src[1], src[2], src[3], p);
+    check(src);
+    if (N == 4 && std::is_same<T, float>::value) {
+        std::memset(p + 12, 0xcd, 4);
+        get<void(const void *, float, void *)>(11, 0)(p, src[3], p);
+        check(src);
+    }
+}
+
 int main() {
     std::mt19937 rng(13030);
     auto scalar = [&]() {
@@ -96,6 +132,15 @@ int main() {
     for (int i = 0; i < 65536; ++i) {
         const vec3 a(scalar(), scalar(), scalar()), b(scalar(), scalar(), scalar());
         const float k = scalar();
+        const float floats[] = {a[0], a[1], a[2], k};
+        int32_t ints[4];
+        std::memcpy(ints, floats, sizeof(ints));
+        constructors<float, 2>(5, floats, i % 4);
+        constructors<float, 3>(6, floats, i % 4);
+        constructors<float, 4>(7, floats, i % 4);
+        constructors<int32_t, 2>(8, ints, i % 4);
+        constructors<int32_t, 3>(9, ints, i % 4);
+        constructors<int32_t, 4>(10, ints, i % 4);
         same(get<float(float)>(1, 0)(k), std::floor(k));
         same(get<float(float)>(1, 1)(k), std::ceil(k));
         same(get<float(float)>(1, 2)(k), std::abs(k));
@@ -119,5 +164,5 @@ int main() {
     get<ivec2 &(ivec2 &, int)>(0, 3)(n, 0);
     assert(divide_exception());
     same(n, ivec2(22, -3));
-    std::cout << "53 script math callbacks, 65536 cases and exception/alias checks passed.\n";
+    std::cout << "78 script math callbacks, 65536 cases and exception/alias/alignment checks passed.\n";
 }

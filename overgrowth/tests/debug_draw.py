@@ -171,13 +171,44 @@ def gui_probe(directory):
             ImGui_InputFloat4("vector4",q,12345);
             ImGui_ColorEdit3("colour",c,0);
             ImGui_BeginDisabled(true);
+            // Exercise VM calling conventions, aliases and both kinds of
+            // counted string input. The packed combo has no extra NUL.
+            int choice = 0;
+            string[] choices = {"first", "second"};
+            ImGui_Combo("array",choice,choices);
+            ImGui_Combo("packed",choice,"one entry only");
+            ImGui_ListBox("list",choice,choices);
+            int counter = 12;
+            ivec2 range(1,2);
+            ImGui_DragInt2("integers",range);
+            ImGui_SliderInt("number",counter,1,99);
+            ImGui_DragFloatRange2("aliased",number,number);
+            ImGui_DragFloat4("floats",q);
+            ImGui_SliderFloat3("components",c,0.0f,1.0f);
+            ImGui_ColorPicker4("pick",q,0,vec4(1.0f));
+            bool checked = true;
+            uint bits = 7;
+            ImGui_Checkbox("enabled",checked);
+            ImGui_CheckboxFlags("mask",bits,3);
+            if(ImGui_TreeNodeEx(v,0,"generic node")) ImGui_TreePop();
+            ImGui_TextColored(q,"100% literal");
+            vec2 a(20,30), b(25,35), end(50,31);
+            ImDrawList_AddText(a,0xFFFFFFFF,"script drawing");
+            ImDrawList_AddTriangleFilled(a,b,end,0xFFFFFFFF);
+            ImDrawList_PathClear();
+            ImDrawList_PathLineTo(a);
+            ImDrawList_PathLineToMergeDuplicate(a);
+            ImDrawList_PathLineTo(b);
+            ImDrawList_PathStroke(0xFFFFFFFF,false);
+            bool widgets = choice == 0 && counter == 12 && checked && bits == 7 &&
+                range.x == 1 && range.y == 2 && q.x == 1.0f && q[3] == 1.0f && c == vec3(0.5f);
             bool columns = ImGui_Columns(2,"check",false);
             bool width = ImGui_SetColumnWidth(0,100)==100;
             bool next = ImGui_NextColumn();
             bool close = ImGui_Columns(1);
             ImGui_EndDisabled();
             ImGui_End();
-            if(columns && width && next && close && number == 42.25f)
+            if(widgets && columns && width && next && close && number == 42.25f)
                 Log(info,"Script widget results verified");
             reported_widget_check = true;
         }

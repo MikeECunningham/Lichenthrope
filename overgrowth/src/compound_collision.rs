@@ -14,6 +14,7 @@ use super::super::{
 };
 use super::api::Compound;
 use super::*;
+use lichenthrope_storage::Callback;
 use std::ptr::{null, null_mut};
 type Body = *const Wrapper;
 type ResultPtr = *mut Output;
@@ -281,7 +282,7 @@ unsafe extern "C" fn process(p: *mut Algorithm, a: Body, b: Body, info: Object, 
                 pairs: null_mut(),
                 info,
             }
-            .run(CHILD)
+            .run(CHILD.load())
         }
     }
 }
@@ -392,7 +393,8 @@ unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
     unsafe { destroy(p) }
 }
 #[unsafe(export_name = "gCompoundChildShapePairCallback")]
-static mut CHILD: Option<Filter> = None;
+// SAFETY: the SDK slot contains a nullable C shape filter.
+static CHILD: Callback<Filter> = unsafe { Callback::new(None) };
 unsafe extern "C" fn list(p: &Algorithm, dst: &mut List) {
     unsafe {
         for i in 0..p.children.len as usize {
@@ -432,7 +434,7 @@ mod double {
                 pairs: (*p).pairs,
                 info,
             }
-            .run(FILTER);
+            .run(FILTER.load());
             local.clear()
         }
     }
@@ -501,7 +503,8 @@ mod double {
         unsafe { destroy(p) }
     }
     #[unsafe(export_name = "gCompoundCompoundChildShapePairCallback")]
-    static mut FILTER: Option<Filter> = None;
+    // SAFETY: the SDK slot contains a nullable C shape filter.
+    static FILTER: Callback<Filter> = unsafe { Callback::new(None) };
     bt_class!("36btCompoundCompoundCollisionAlgorithm","28btCompoundCollisionAlgorithm";5,super::SLOTS;0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
 }
 

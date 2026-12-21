@@ -1,29 +1,17 @@
 """Compare production Rust SDK entry points and Overdone character streams."""
-import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
-SOURCE = Path(os.getenv("OVERDONE_SOURCE", ROOT.parent / "overgrowth-online")).resolve() / "Source"
+from geometry import HERE, SOURCE, libraries, links
 
 
 def main():
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         lib = work / "stream.a"
-        cargo = subprocess.check_output(["cargo", "rustc", "--lib", "--offline", "--locked", "--release",
-                                         "--message-format=json", "-p", "lichenthrope-game", "--", "--cfg", "lich_snapshot_fixture"],
-                                        cwd=ROOT, text=True)
-        game = next(Path(file) for event in map(json.loads, cargo.splitlines())
-                    if event["reason"] == "compiler-artifact"
-                    and event["target"]["name"] == "lichenthrope_game"
-                    for file in event["filenames"] if file.endswith(".rlib"))
-        math = next(Path(file) for event in map(json.loads, cargo.splitlines())
-                    if event["reason"] == "compiler-artifact" and event["target"]["name"] == "libm"
-                    for file in event["filenames"] if file.endswith(".rlib"))
+        crates = libraries("lichenthrope-game", cfg="lich_snapshot_fixture")
         pinned = work / "math.a"
         wrappers = b"""
 #[unsafe(no_mangle)]
@@ -34,11 +22,10 @@ pub extern "C" fn __wrap_sinf(x:f32)->f32 {libm::sin(x as f64) as f32}
 pub extern "C" fn __wrap_exp(x:f64)->f64 {libm::exp(x)}
 """
         subprocess.run(["rustc", "--edition=2024", "-O", "--crate-type=staticlib",
-                        "--extern", f"libm={math}", "--crate-name", "test_math", "-", "-o", pinned],
+                        *links(crates, "libm"), "--crate-name", "test_math", "-", "-o", pinned],
                        input=wrappers, check=True)
         subprocess.run(["rustc", "--edition=2024", "-O", "--crate-type=staticlib",
-                        "--extern", f"lichenthrope_game={game}", "-L",
-                        f"dependency={game.parent / 'deps'}", "--crate-name", "test_stream",
+                        *links(crates, "lichenthrope_game"), "--crate-name", "test_stream",
                         "-", "-o", lib], input=b"extern crate lichenthrope_game;", check=True)
         flags = [os.environ.get("CXX", "c++"), "-O2", "-std=c++17", "-ffp-contract=off",
                  "-fno-fast-math", "-ffunction-sections", "-fdata-sections", "-I", SOURCE,

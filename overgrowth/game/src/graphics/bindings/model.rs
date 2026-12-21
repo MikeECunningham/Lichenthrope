@@ -30,12 +30,8 @@ pub(super) use crate::graphics::model::model_optimize_triangle_order as model_op
 pub(super) use crate::graphics::model::model_optimize_vertex_order as model_optimize_vertex_order;
 pub(super) use crate::graphics::model::model_write_to_file as model_write_to_file;
 pub(super) use crate::graphics::model::model_create_vbo as model_create_vbo;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout_2 as graphics_begin_vertex_layout;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
-pub(super) use crate::graphics::graphics::graphics_bind_array_vbo as graphics_bind_array_vbo;
-pub(super) use crate::graphics::graphics::graphics_bind_element_vbo as graphics_bind_element_vbo;
 pub(super) use crate::main::engine::engine_instance as engine_instance;
 pub(super) use crate::main::engine::engine_get_asset_manager as engine_get_asset_manager;
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
@@ -80,7 +76,6 @@ pub(super) use crate::graphics::model::anonymous_namespace_borrow_model as anony
 pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
 pub(super) use crate::internal::filesystem::sanitize_path as sanitize_path;
 pub(super) use crate::asset::asset::image_sampler::image_sampler_get_interpolated_color_uv as image_sampler_get_interpolated_color_uv;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::graphics::model::initialize_model_model as init_model;
 unsafe extern "C" {
@@ -117,7 +112,6 @@ pub(super) use crate::view::owners::clear as vector_clear_2;
 pub(super) use crate::view::owners::clear as vector_clear_4;
 pub(super) use crate::view::owners::clear as vector_clear_5;
 pub(super) use crate::view::owners::tree as init_map;
-pub(super) use crate::view::owners::tree as init_map_2;
 pub(super) use crate::view::owners::tree as init_map_3;
 
 crate::view::vector::bind!(crate::view::records::VECTOR4, init_vector_2, init_copy(object: Ptr, a0: Ptr));
@@ -135,8 +129,6 @@ pub(super) use crate::view::tree_ops::graphics_model_map_at_4 as map_at_4;
 pub(super) use crate::view::tree_ops::graphics_model_map_at_5 as map_at_5;
 pub(super) use crate::view::tree_ops::graphics_model_map_at_6 as map_at_6;
 pub(super) use crate::view::tree_ops::graphics_model_map_clear as map_clear;
-pub(super) use crate::view::tree_ops::graphics_model_drop_map_2 as drop_map_2;
-pub(super) use crate::view::tree_ops::graphics_model_map_at_7 as map_at_7;
 pub(super) use crate::view::tree_ops::graphics_model_set_insert as set_insert;
 pub(super) use crate::view::tree_ops::graphics_model_drop_map_3 as drop_map_3;
 pub(super) use crate::view::tree_ops::graphics_model_map_at_8 as map_at_8;
@@ -146,7 +138,6 @@ pub(super) use crate::internal::printing::prompt as display_error_2;
 pub(super) use crate::internal::printing::fatal_text as fatal_error_2;
 pub(super) use crate::calls::my_ofstream_open as my_ofstream_open;
 pub(super) use crate::calls::model_load_obj_with_flags_alternate as model_load_obj;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add;
 pub(super) use crate::graphics::vbocontainer::vbo_id as vbo_container_id;
 pub(super) const mod_id_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<4>;
 

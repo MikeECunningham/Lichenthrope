@@ -4,11 +4,14 @@ The entry point is replaced at link time. The fixture never starts SDL,
 listens on a socket, opens a window or reads a player profile.
 """
 from pathlib import Path
-import json
 import os
 import re
 import shlex
 import subprocess
+if __package__:
+    from .check_crates import libraries, links
+else:
+    from check_crates import libraries, links
 
 HERE = Path(__file__).resolve().parents[1]
 ROOT = Path(os.environ.get("OVERDONE_SOURCE", HERE.parents[1]/"overgrowth-online")).resolve()
@@ -28,20 +31,7 @@ def fixture_deps(*names):
     Old hashed artifacts may coexist after a profile or feature change.
     """
     package = "overgrowth-port" if names else "lichenthrope-storage"
-    report = subprocess.check_output(
-        ["cargo", "build", "--release", "--locked", "-p", package,
-         "--message-format=json-render-diagnostics"],
-        cwd=HERE.parent, text=True,
-    )
-    units = [json.loads(line) for line in report.splitlines()]
-    paths = {u["target"]["name"]: Path(f) for u in units if u["reason"] == "compiler-artifact"
-             for f in u["filenames"] if f.endswith(".rlib")}
-    flags = []
-    for dep in sorted({paths[n].parent for n in paths}):
-        flags.extend(["-L", f"dependency={dep}"])
-    for name in ("lichenthrope_storage", *names):
-        flags.extend(["--extern", f"{name}={paths[name]}"])
-    return flags
+    return links(libraries(package), "lichenthrope_storage", *names)
 
 
 def packet_interfaces():

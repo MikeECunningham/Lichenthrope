@@ -38,7 +38,7 @@ def main():
         outputs = []
         for name, items in (
                 ("control", ["-DORIGINAL", SOURCE / "Physics/bulletcollision.cpp", BUILD / "libOvergrowthLogging.a"]),
-                ("game", [HERE / "query_layout.cpp", game_library(work)])):
+                ("game", [HERE / "query_layout.cpp", game_library(work, reference=True)])):
             binary = work / name
             compiler = [os.environ.get("CXX", "c++"), "-O2", "-std=c++17", "-ffp-contract=off",
                             "-fno-fast-math", "-fno-access-control", "-Wno-invalid-offsetof", "-ffunction-sections", "-fdata-sections", "-DNDEBUG",

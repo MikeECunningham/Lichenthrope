@@ -51,7 +51,6 @@ bind!(game_paths_map_at, crate::game::paths::POINTS, (tree, key) -> Ptr, access(
 bind!(graphics_font_renderer_map_at_3, nodes::Pair::<Int, nodes::Word>::ACCESS, (tree, key) -> Ptr, access(Key::Signed, tree, key));
 bind!(graphics_models_map_at_3, nodes::Pair::<Int, Word>::ACCESS, (tree, key) -> Ptr, access(Key::Signed, tree, key));
 bind!(graphics_skeleton_map_at_2, nodes::Pair::<Int, Ordered<Int>>::ACCESS, (tree, key) -> Ptr, access(Key::Signed, tree, key));
-bind!(internal_error_map_at, nodes::Pair::<Int, Int>::ACCESS, (tree, key) -> Ptr, access(Key::Signed, tree, key));
 bind!(objects_riggedobject_map_at_3, nodes::Pair::<Int, crate::view::records::online::Identity>::ACCESS, (tree, key) -> Ptr, access(Key::Signed, tree, key));
 bind!(online_campaign_difficulty_map_at, crate::online::campaign_difficulty::runtime::GEAR, (tree, key) -> Ptr, access(Key::Signed, tree, key));
 bind!(online_campaign_difficulty_map_at_3, crate::online::campaign_difficulty::runtime::COMBAT, (tree, key) -> Ptr, access(Key::Signed, tree, key));
@@ -93,7 +92,6 @@ bind!(asset_asset_material_map_at_7, crate::view::records::effects::DECALS, (tre
 bind!(asset_asset_material_map_at_8, crate::view::records::effects::PARTICLES, (tree, key) -> Ptr, access(Key::Text, tree, key));
 bind!(game_savefile_map_at_3, crate::view::records::saved::ARRAY_ACCESS, (tree, key) -> Ptr, access(Key::Text, tree, key));
 bind!(graphics_font_renderer_map_at, nodes::Pair::<Text, Word>::ACCESS, (tree, key) -> Ptr, access(Key::Text, tree, key));
-bind!(graphics_model_map_at_7, nodes::Pair::<Text, crate::graphics::graphics::layout::Layout>::TAKE_KEY, (tree, key) -> Ptr, access(Key::Text, tree, key));
 bind!(graphics_pxdebugdraw_map_at, nodes::Pair::<Text,crate::view::handles::VertexBuffer>::ACCESS, (tree, key) -> Ptr, access(Key::Text, tree, key));
 bind!(graphics_retargetfile_map_at_2, crate::graphics::retargetfile::EXCLUSIONS, (tree, key) -> Ptr, access(Key::Text, tree, key));
 pub(crate) use crate::scripting::scriptparams::owned::take as gui_dimgui_dimgui_map_at;
@@ -777,12 +775,6 @@ bind!(
     erase(out, tree, iter)
 );
 bind!(
-    internal_error_map_erase,
-    nodes::Pair::<Int, Int>::COPY,
-    (out, tree, iter),
-    erase(out, tree, iter)
-);
-bind!(
     objects_decalobject_map_erase,
     nodes::Pair::<Text, crate::view::handles::Decal>::COPY,
     (out, tree, iter),
@@ -947,12 +939,6 @@ bind!(
 bind!(
     graphics_halfedge_drop_set_2,
     nodes::Pair::<Word>::COPY,
-    (tree),
-    free(tree)
-);
-bind!(
-    graphics_model_drop_map_2,
-    nodes::Pair::<Text, crate::graphics::graphics::layout::Layout>::COPY,
     (tree),
     free(tree)
 );

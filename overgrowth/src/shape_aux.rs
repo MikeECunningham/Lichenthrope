@@ -27,12 +27,16 @@ const fn expanded<const N: usize, const M: usize>(data: [Vector; N]) -> [Vector;
 }
 #[unsafe(export_name = "_ZN11btShapeHull19getUnitSpherePointsEi")]
 extern "C" fn directions(high: i32) -> *mut Vector {
-    static mut HIGH: [Vector; 276] = expanded(samples::DENSE);
-    static mut LOW: [Vector; 62] = expanded(samples::COARSE);
+    // The SDK exposes writable arrays. Physics workers must not share them.
+    use std::cell::Cell;
+    thread_local! {
+        static HIGH: Cell<[Vector; 276]> = const { Cell::new(expanded(samples::DENSE)) };
+        static LOW: Cell<[Vector; 62]> = const { Cell::new(expanded(samples::COARSE)) };
+    }
     if high != 0 {
-        (&raw mut HIGH).cast()
+        HIGH.with(|points| points.as_ptr().cast())
     } else {
-        (&raw mut LOW).cast()
+        LOW.with(|points| points.as_ptr().cast())
     }
 }
 unsafe extern "C" fn triangulate(ctx: Raw, points: *const Vector, len: u32) -> i32 {

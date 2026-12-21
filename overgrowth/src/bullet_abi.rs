@@ -3,9 +3,7 @@
 // construct Bullet objects. Metadata encodes inheritance for dynamic_cast
 // and callbacks installed from either side. It contains no code addresses
 // from the reference binary.
-#[repr(transparent)]
-pub(super) struct Pointers<const N: usize>(pub [*const (); N]);
-unsafe impl<const N: usize> Sync for Pointers<N> {}
+pub(super) use lichenthrope_storage::Metadata as Pointers;
 pub use lichenthrope_storage::{DERIVED as BASE, ROOT};
 pub fn allocate_record(bytes: usize) -> Raw {
     lichenthrope_storage::allocate(bytes).cast()

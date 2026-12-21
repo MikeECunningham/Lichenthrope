@@ -229,7 +229,7 @@ extern "C" fn bounce_point(m: Raw, i: i32, out: &mut Contact) -> bool {
             normal: p.add(64).cast(),
             positions: [p.add(48).cast(), p.add(32).cast()],
             applied: read(p.cast(), 132),
-            restitution: contacts::RESTITUTION(&*a.cast(), &*b.cast()),
+            restitution: contacts::combined_restitution(&*a.cast(), &*b.cast()),
         };
         true
     }

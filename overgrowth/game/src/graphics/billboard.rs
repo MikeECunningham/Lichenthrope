@@ -27,7 +27,8 @@
 #[rustfmt::skip]
 #[path = "bindings/billboard.rs"]
 mod ffi;
-use crate::{OnceValue, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
 
 const GL_STATE_BLEND: usize = 2;
 const GL_STATE_CULL_FACE: usize = 1;
@@ -46,7 +47,7 @@ const K_GEOMETRY: u32 = 1u32;
 pub(crate) unsafe extern "C" fn draw_billboard(
     texture_ref: Ptr,
     pos: Ptr,
-    mut scale: f32,
+    scale: f32,
     color: Ptr,
     alpha_mode: u32,
 ) {
@@ -148,14 +149,11 @@ pub(crate) unsafe extern "C" fn draw_billboard(
         {
             let _p95 = crate::graphics::frame_timers::gpu_zone(c"Uniforms");
             {
-                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_5 = std::pin::pin!(Storage::<64>::new(None));
                 let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_4.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"mv"));
-                    }),
+                    c"mv",
                     ffi::mat4_as_const_float(tmp_6.create(|dst| {
                         ffi::mat4_star(
                             dst,
@@ -168,26 +166,20 @@ pub(crate) unsafe extern "C" fn draw_billboard(
                 );
             }
             {
-                let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_8 = std::pin::pin!(Storage::<64>::new(None));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_7.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"p"));
-                    }),
+                    c"p",
                     ffi::mat4_as_const_float(tmp_8.create(|dst| {
                         ffi::camera_get_proj_matrix(dst, cam);
                     })),
                 );
             }
             {
-                let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_10 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::shaders_set_uniform_vec2(
                     shaders,
-                    tmp_9.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"billboardDim"));
-                    }),
+                    c"billboardDim",
                     tmp_10.create(|dst| {
                         (view::Components::<2>([1_f32, 1_f32])).store(dst);
                     }),
@@ -215,68 +207,21 @@ pub(crate) unsafe extern "C" fn draw_billboard(
                 let place = temp_color.wrapping_offset((2i32 as isize).wrapping_mul(4));
                 *place.cast::<f32>() = *place.cast::<f32>() * mult;
             };
-            {
-                let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_vec4(
-                    shaders,
-                    tmp_11.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"color"));
-                    }),
-                    temp_color,
-                );
-            }
-            {
-                let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_float(
-                    shaders,
-                    tmp_12.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"scale"));
-                    }),
-                    (&raw mut scale).cast::<u8>(),
-                );
-            }
+            ffi::shaders_set_uniform_vec4(shaders, c"color", temp_color);
+            ffi::shaders_set_uniform_float(shaders, c"scale", scale);
         }
         {
             let _p110 = crate::graphics::frame_timers::gpu_zone(c"Attrib");
             // Overgrowth Online (GL 4.6 stage 2.4): the billboard's point (position only)
-            static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = ONCE_LAYOUT.get(|dst| {
-                ffi::init_vertex_layout(dst);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"vert_attrib", 0, 3);
             });
-            if ffi::vertex_layout_count(layout) == 0i32 {
-                ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-            }
-            let buffers_storage = std::pin::pin!(Storage::<4>::new(None));
-            let buffers = buffers_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 4);
-                    *dst.add(0).cast::<u32>() =
-                        ffi::vbo_container_id(ffi::reference_counter_get(ffi::global_vbo()));
-                };
-            });
-            let offsets_storage = std::pin::pin!(Storage::<8>::new(None));
-            let offsets = offsets_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<i64>() = 0i32 as i64;
-                };
-            });
-            let strides_storage = std::pin::pin!(Storage::<4>::new(None));
-            let strides = strides_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 4);
-                    *dst.add(0).cast::<i32>() = 4u64.wrapping_mul(3i32 as u64) as i32;
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 shader_id,
-                1i32 as u32,
-                buffers,
-                offsets,
-                strides,
-                0i32 as u32,
+                &[VertexSource::model(ffi::reference_counter_get(ffi::global_vbo())).interleaved(12)],
+                0,
             );
         }
         if *graphics
@@ -303,6 +248,5 @@ pub(crate) unsafe extern "C" fn draw_billboard(
         {
             ffi::graphics_set_alpha_to_coverage(ffi::graphics_instance(), false);
         }
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }

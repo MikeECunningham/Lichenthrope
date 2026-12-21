@@ -55,7 +55,7 @@ pub(crate) unsafe extern "C" fn animation_retargeter_reload(this: Ptr) {
 // AnimationRetargeter::Load
 pub(crate) unsafe extern "C" fn animation_retargeter_load(this: Ptr, path: Ptr) {
     unsafe {
-        static mut k_buf_size: i32 = 512i32;
+        let k_buf_size: i32 = 512i32;
         let buf_storage = std::pin::pin!(Storage::<512>::new(None));
         let buf = buf_storage.zeroed();
         if ffi::find_file_path(

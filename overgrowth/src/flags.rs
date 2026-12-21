@@ -13,11 +13,7 @@ extern "C" fn to_hex(n: u8) -> c_char {
 }
 #[unsafe(export_name = "_Z8from_hexc")]
 extern "C" fn from_hex(c: c_char) -> u8 {
-    match c as u8 {
-        a @ b'0'..=b'9' => a - b'0',
-        a @ b'A'..=b'F' => a - b'A' + 10,
-        _ => 0,
-    }
+    lichenthrope_game::asset_kinds::digit(c as u8)
 }
 #[unsafe(export_name = "_Z15flags_to_stringPcj")]
 extern "C" fn write_flags(dst: &mut [c_char; 9], value: u32) -> i32 {

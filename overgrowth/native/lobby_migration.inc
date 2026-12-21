@@ -27,7 +27,6 @@ using Apply = void (*)(Adapter*,int,Text,Return);
 extern "C" {
 unsigned lich_transfer_flags();
 unsigned lich_transfer_origin();
-void lich_transfer_handshake(Text,PeerID);
 void lich_transfer_text(bool,Return);
 int lich_transfer(int,double,Text,Adapter*,Apply);
 }
@@ -147,7 +146,6 @@ bool Dispatch(Online& online,NetFramework& net,Event op,const J& a) {
 
 std::string Online::MigrationJoinToken() const {return Read(true);}
 unsigned Online::MigrationOriginPeer() const {return lich_transfer_origin();}
-void Online::ConfigureClientMigrationHandshake(const std::string& token,PeerID origin) {lich_transfer_handshake(token,origin);}
 std::string Online::LobbyMigrationStatus() const {return Read(false);}
 bool Online::LobbyMigrationBusy() const {return (lich_transfer_flags()&1)!=0;}
 void Online::OnLobbySessionStopping() {

@@ -16,17 +16,10 @@ pub(crate) const MOUSE: Ops = Ops::plain(8);
 record!(Report,80,{kind:Int,line:Int,column:Int,message:Text,filename:Text});
 record!(Variable,24,{name:Word,type_id:Int,ptr:Word});
 record!(ProfileZone,104,{name:Text,times:Array<8>,current:Word,parent:Word,children:Array<8>,id:Int});
-record!(Notice,112,{id:Int,title:Text,pretext:Text,contents:Text,kind:Int});
 pub(crate) const REPORTS: Ops = elements::<Report>();
 pub(crate) const VARIABLES: Ops = elements::<Variable>();
 pub(crate) const PROFILES: Ops = elements::<ProfileZone>();
-pub(crate) const NOTICES: Ops = elements::<Notice>();
 
-record!(FrameZone,72,{path:Text,depth:Int,gpu_ms:Word,cpu_ms:Word,calls:Word,cpu_only:Byte});
-pub(crate) const ZONES: Ops = elements::<FrameZone>();
-pub(crate) const TOTALS: Ops = Ops::plain(40);
-pub(crate) const TIMINGS: Ops = Ops::plain(24);
-pub(crate) const FRAME_MARKS: Ops = Ops::plain(24);
 pub(crate) const RESOLUTIONS: Ops = Ops::plain(8);
 
 record!(Tint,48,{label:Text,color:Point,channel:Byte});

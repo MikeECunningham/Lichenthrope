@@ -4081,6 +4081,9 @@ name = "lichenthrope-game"
 version = "0.1.0"
 dependencies = [
  "ash",
+ "bevy_ecs",
+ "bevy_platform",
+ "bevy_tasks",
  "blake3",
  "bytemuck",
  "cpal",
@@ -4112,6 +4115,7 @@ dependencies = [
  "smallvec",
  "swash",
  "texture2ddecoder",
+ "theora_nrp",
  "ttf-parser",
  "windows-sys 0.61.2",
  "zstd-native",
@@ -4121,6 +4125,7 @@ dependencies = [
 name = "lichenthrope-interface"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "egui",
 ]
 
@@ -4136,6 +4141,7 @@ dependencies = [
 name = "lichenthrope-physics"
 version = "0.1.0"
 dependencies = [
+ "bevy_tasks",
  "libm",
  "lichenthrope-storage",
 ]
@@ -4975,6 +4981,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ogg_nrp"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "105082f2ae42dd9deccf45ed56dbded39960d5cf84214e0ccb87abd0d3a6180b"
+
+[[package]]
 name = "oid-registry"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5029,6 +5041,7 @@ name = "overgrowth-port"
 version = "0.1.1"
 dependencies = [
  "bevy_app",
+ "bevy_diagnostic",
  "bevy_ecs",
  "bevy_extract",
  "bevy_render",
@@ -6240,6 +6253,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "427ae8ec7f2f0fdd3146b77cfa44bea880caf066f7e55398a8467afe2645c832"
 dependencies = [
  "paste",
+]
+
+[[package]]
+name = "theora_nrp"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad61a6caa0d60d4a7c291d451603ac1c88a62b9ac7afd8306cd4f3005db0a16e"
+dependencies = [
+ "ogg_nrp",
 ]
 
 [[package]]

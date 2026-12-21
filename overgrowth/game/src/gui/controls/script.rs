@@ -4,28 +4,6 @@
 //! identifies a layer, texture or font, never an egui object address.
 use super::*;
 
-pub(crate) unsafe fn ui_add_bezier_cubic(
-    list: Ptr,
-    from: Ptr,
-    cp1: Ptr,
-    cp2: Ptr,
-    end: Ptr,
-    color: u32,
-    thickness: f32,
-    segments: i32,
-) {
-    unsafe {
-        with(|u| {
-            u.canvas.bezier(
-                layer(list),
-                [point(from), point(cp1), point(cp2), point(end)],
-                color,
-                thickness,
-                segments,
-            )
-        })
-    }
-}
 pub(crate) unsafe fn ui_add_circle(
     list: Ptr,
     center: Ptr,
@@ -111,30 +89,6 @@ pub(crate) unsafe fn ui_add_image_quad(
         })
     }
 }
-pub(crate) unsafe fn ui_add_image_rounded(
-    list: Ptr,
-    image: Ptr,
-    start: Ptr,
-    end: Ptr,
-    uv_min: Ptr,
-    uv_max: Ptr,
-    tint: u32,
-    radius: f32,
-    _corners: i32,
-) {
-    unsafe {
-        with(|u| {
-            u.canvas.image(
-                layer(list),
-                image.addr() as u64,
-                rect(start, end),
-                rect(uv_min, uv_max),
-                tint,
-                radius,
-            )
-        })
-    }
-}
 pub(crate) unsafe fn ui_add_line(list: Ptr, start: Ptr, end: Ptr, color: u32, width: f32) {
     unsafe {
         with(|u| {
@@ -144,38 +98,6 @@ pub(crate) unsafe fn ui_add_line(list: Ptr, start: Ptr, end: Ptr, color: u32, wi
                 false,
                 color,
                 width,
-            )
-        })
-    }
-}
-pub(crate) unsafe fn ui_add_quad(
-    list: Ptr,
-    tl: Ptr,
-    tr: Ptr,
-    br: Ptr,
-    bl: Ptr,
-    color: u32,
-    width: f32,
-) {
-    unsafe {
-        with(|u| {
-            u.canvas.line(
-                layer(list),
-                vec![point(tl), point(tr), point(br), point(bl)],
-                true,
-                color,
-                width,
-            )
-        })
-    }
-}
-pub(crate) unsafe fn ui_add_quad_filled(list: Ptr, tl: Ptr, tr: Ptr, br: Ptr, bl: Ptr, color: u32) {
-    unsafe {
-        with(|u| {
-            u.canvas.fill(
-                layer(list),
-                vec![point(tl), point(tr), point(br), point(bl)],
-                color,
             )
         })
     }
@@ -217,22 +139,6 @@ pub(crate) unsafe fn ui_add_rect_filled(
         })
     }
 }
-pub(crate) unsafe fn ui_add_rect_filled_multi_color(
-    list: Ptr,
-    start: Ptr,
-    end: Ptr,
-    tl: u32,
-    tr: u32,
-    br: u32,
-    bl: u32,
-) {
-    unsafe {
-        with(|u| {
-            u.canvas
-                .gradient(layer(list), rect(start, end), [tl, tr, br, bl])
-        })
-    }
-}
 pub(crate) unsafe fn ui_add_text(
     list: Ptr,
     font: Ptr,
@@ -249,75 +155,11 @@ pub(crate) unsafe fn ui_add_text(
 pub(crate) unsafe fn ui_add_text_default(list: Ptr, at: Ptr, color: u32, begin: Ptr, end: Ptr) {
     unsafe { paint_text(list, NULL, 0., at, color, begin, end, 0., NULL) }
 }
-pub(crate) unsafe fn ui_add_triangle(list: Ptr, p1: Ptr, p2: Ptr, p3: Ptr, color: u32, width: f32) {
-    unsafe {
-        with(|u| {
-            u.canvas.line(
-                layer(list),
-                vec![point(p1), point(p2), point(p3)],
-                true,
-                color,
-                width,
-            )
-        })
-    }
-}
 pub(crate) unsafe fn ui_add_triangle_filled(list: Ptr, p1: Ptr, p2: Ptr, p3: Ptr, color: u32) {
     unsafe {
         with(|u| {
             u.canvas
                 .fill(layer(list), vec![point(p1), point(p2), point(p3)], color)
-        })
-    }
-}
-pub(crate) unsafe fn ui_path_arc_to(
-    list: Ptr,
-    center: Ptr,
-    radius: f32,
-    from: f32,
-    to: f32,
-    segments: i32,
-) {
-    unsafe {
-        with(|u| {
-            u.canvas
-                .arc(layer(list), point(center), radius, from, to, segments)
-        })
-    }
-}
-pub(crate) unsafe fn ui_path_arc_to_fast(list: Ptr, center: Ptr, radius: f32, from: i32, to: i32) {
-    unsafe {
-        with(|u| {
-            u.canvas.arc(
-                layer(list),
-                point(center),
-                radius,
-                from as f32 * std::f32::consts::FRAC_PI_6,
-                to as f32 * std::f32::consts::FRAC_PI_6,
-                (to - from).max(1),
-            )
-        })
-    }
-}
-pub(crate) unsafe fn ui_path_bezier_cubic_curve_to(
-    list: Ptr,
-    cp1: Ptr,
-    cp2: Ptr,
-    end: Ptr,
-    segments: i32,
-) {
-    unsafe {
-        with(|u| {
-            u.canvas
-                .path_curve(layer(list), [point(cp1), point(cp2), point(end)], segments)
-        })
-    }
-}
-pub(crate) unsafe fn ui_path_rect(list: Ptr, start: Ptr, end: Ptr, radius: f32, flags: i32) {
-    unsafe {
-        with(|u| {
-            u.canvas
-                .path_rect(layer(list), rect(start, end), radius, flags)
         })
     }
 }
@@ -371,9 +213,6 @@ pub(crate) unsafe fn ui_begin_child_id(id: u32, size: Ptr, border: bool, flags: 
 pub(crate) unsafe extern "C" fn ui_begin_child_frame(id: u32, size: Ptr, flags: i32) -> bool {
     unsafe { with(|u| u.begin_child(id, v(size), true, flags)) }
 }
-pub(crate) unsafe fn ui_begin_combo(label: Ptr, preview: Ptr, flags: i32) -> bool {
-    unsafe { with(|u| u.begin_combo(&text(label), &text(preview), flags)) }
-}
 pub(crate) fn ui_begin_disabled(disabled: bool) {
     with(|u| u.begin_disabled(disabled))
 }
@@ -399,12 +238,6 @@ pub(crate) unsafe fn ui_begin_popup(name: Ptr, flags: i32) -> bool {
 }
 pub(crate) unsafe fn ui_begin_popup_context_item(name: Ptr, flags: i32) -> bool {
     unsafe { with(|u| u.context_popup(optional(name).as_deref(), flags, 0)) }
-}
-pub(crate) unsafe fn ui_begin_popup_context_void(name: Ptr, flags: i32) -> bool {
-    unsafe { with(|u| u.context_popup(optional(name).as_deref(), flags, 2)) }
-}
-pub(crate) unsafe fn ui_begin_popup_context_window(name: Ptr, flags: i32) -> bool {
-    unsafe { with(|u| u.context_popup(optional(name).as_deref(), flags, 1)) }
 }
 pub(crate) unsafe fn ui_begin_popup_modal(name: Ptr, open: Ptr, flags: i32) -> bool {
     unsafe {
@@ -463,27 +296,8 @@ pub(crate) fn ui_capture_mouse_from_app(capture: bool) {
 pub(crate) unsafe fn ui_checkbox(name: Ptr, checked: Ptr) -> bool {
     unsafe { set_boolean(checked, |v| with(|u| u.check(&text(name), v, false))) }
 }
-pub(crate) unsafe fn ui_checkbox_flags(name: Ptr, slot: Ptr, bits: u32) -> bool {
-    unsafe { toggle_bits(name, slot, bits) }
-}
 pub(crate) extern "C" fn ui_close_current_popup() {
     with(|u| u.close_popup())
-}
-pub(crate) unsafe fn ui_collapsing_header(name: Ptr, opened: Ptr, flags: i32) -> bool {
-    unsafe {
-        with(|u| {
-            u.tree(
-                u.id(text(name).as_bytes()),
-                &text(name),
-                flags,
-                true,
-                opened.cast::<bool>().as_mut(),
-            )
-        })
-    }
-}
-pub(crate) unsafe fn ui_collapsing_header_label(name: Ptr, flags: i32) -> bool {
-    unsafe { with(|u| u.tree(u.id(text(name).as_bytes()), &text(name), flags, true, None)) }
 }
 pub(crate) unsafe fn ui_color_button(name: Ptr, color: Ptr, _flags: i32, size: Pair) -> bool {
     unsafe { with(|u| u.color_button(&text(name), rgba(color), size.vec())) }
@@ -511,20 +325,8 @@ pub(crate) unsafe extern "C" fn ui_color_convert_rgbto_hsv(
 ) {
     unsafe { convert(red, green, blue, hue, saturation, value, true) }
 }
-pub(crate) fn ui_color_convert_u32_to_float4(color: u32) -> Vec4 {
-    ui::unpack(color).into()
-}
 pub(crate) unsafe fn ui_color_edit3(name: Ptr, value: Ptr, _flags: i32) -> bool {
     unsafe { color_edit(name, value, false, false) }
-}
-pub(crate) unsafe fn ui_color_edit4(name: Ptr, value: Ptr, _flags: i32) -> bool {
-    unsafe { color_edit(name, value, true, false) }
-}
-pub(crate) unsafe fn ui_color_picker3(name: Ptr, value: Ptr, _flags: i32) -> bool {
-    unsafe { color_edit(name, value, false, true) }
-}
-pub(crate) unsafe fn ui_color_picker4(name: Ptr, value: Ptr, _flags: i32, _reference: Ptr) -> bool {
-    unsafe { color_edit(name, value, true, true) }
 }
 pub(crate) fn ui_columns(count: i32, _id: Ptr, border: bool) {
     with(|u| u.legacy_columns(count, border))
@@ -587,30 +389,6 @@ pub(crate) unsafe fn ui_drag_float3(
         )
     }
 }
-pub(crate) unsafe fn ui_drag_float_range2(
-    name: Ptr,
-    min_value: Ptr,
-    max_value: Ptr,
-    speed: f32,
-    min: f32,
-    max: f32,
-    format: Ptr,
-    _format_max: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        drag_pair(
-            name,
-            8,
-            min_value,
-            max_value,
-            speed,
-            min.into(),
-            max.into(),
-            format,
-        )
-    }
-}
 pub(crate) unsafe fn ui_drag_int(
     name: Ptr,
     dst: Ptr,
@@ -630,153 +408,6 @@ pub(crate) unsafe fn ui_drag_int(
                 speed: speed.into(),
                 min: min.into(),
                 max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_drag_int2(
-    name: Ptr,
-    dst: Ptr,
-    speed: f32,
-    min: i32,
-    max: i32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            4,
-            dst,
-            2,
-            Numeric::Drag {
-                speed: speed.into(),
-                min: min.into(),
-                max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_drag_int3(
-    name: Ptr,
-    dst: Ptr,
-    speed: f32,
-    min: i32,
-    max: i32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            4,
-            dst,
-            3,
-            Numeric::Drag {
-                speed: speed.into(),
-                min: min.into(),
-                max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_drag_int4(
-    name: Ptr,
-    dst: Ptr,
-    speed: f32,
-    min: i32,
-    max: i32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            4,
-            dst,
-            4,
-            Numeric::Drag {
-                speed: speed.into(),
-                min: min.into(),
-                max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_drag_int_range2(
-    name: Ptr,
-    min_value: Ptr,
-    max_value: Ptr,
-    speed: f32,
-    min: i32,
-    max: i32,
-    format: Ptr,
-    _format_max: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        drag_pair(
-            name,
-            4,
-            min_value,
-            max_value,
-            speed,
-            min.into(),
-            max.into(),
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_drag_scalar(
-    name: Ptr,
-    kind: i32,
-    dst: Ptr,
-    speed: f32,
-    min: Ptr,
-    max: Ptr,
-    format: Ptr,
-    _power: f32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            kind,
-            dst,
-            1,
-            Numeric::Drag {
-                speed: speed.into(),
-                min: scalar(kind, min),
-                max: scalar(kind, max),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_drag_scalar_n(
-    name: Ptr,
-    kind: i32,
-    dst: Ptr,
-    count: i32,
-    speed: f32,
-    min: Ptr,
-    max: Ptr,
-    format: Ptr,
-    _power: f32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            kind,
-            dst,
-            count,
-            Numeric::Drag {
-                speed: speed.into(),
-                min: scalar(kind, min),
-                max: scalar(kind, max),
             },
             format,
         )
@@ -893,9 +524,6 @@ pub(crate) extern "C" fn ui_get_frame_height() -> f32 {
 pub(crate) extern "C" fn ui_get_frame_height_with_spacing() -> f32 {
     with(|u| u.frame_height() + u.style.spacing().y)
 }
-pub(crate) unsafe fn ui_get_id(label: Ptr) -> u32 {
-    unsafe { with(|u| u.id(text(label).as_bytes())) }
-}
 pub(crate) extern "C" fn ui_get_id_address(addr: Ptr) -> u32 {
     with(|u| u.id(addr.addr().to_le_bytes()))
 }
@@ -949,11 +577,6 @@ pub(crate) fn ui_get_style_color_name(index: i32) -> Ptr {
         .as_ptr()
         .cast_mut()
         .cast()
-}
-pub(crate) fn ui_get_style_color_vec4(index: i32) -> Ptr {
-    with(|u| {
-        std::ptr::from_mut(&mut u.style.colors[(index as usize).min(ui::NAMES.len() - 1)]).cast()
-    })
 }
 pub(crate) extern "C" fn ui_get_text_line_height() -> f32 {
     with(|u| u.line_height())
@@ -1009,88 +632,8 @@ pub(crate) unsafe fn ui_image(
         })
     }
 }
-pub(crate) unsafe fn ui_image_button(
-    texture: Ptr,
-    size: Ptr,
-    uv_min: Ptr,
-    uv_max: Ptr,
-    padding: i32,
-    background: Ptr,
-    tint: Ptr,
-) -> bool {
-    unsafe {
-        with(|u| {
-            u.image(
-                texture.addr() as u64,
-                v(size),
-                rect(uv_min, uv_max),
-                rgba(tint),
-                rgba(background),
-                Some(padding),
-            )
-        })
-    }
-}
 pub(crate) extern "C" fn ui_indent(width: f32) {
     with(|u| u.indent(width, true))
-}
-pub(crate) unsafe fn ui_input_float(
-    name: Ptr,
-    dst: Ptr,
-    step: f32,
-    fast: f32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            8,
-            dst,
-            1,
-            Numeric::Input {
-                step: step.into(),
-                fast: fast.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_input_float2(name: Ptr, dst: Ptr, format: Ptr, _flags: i32) -> bool {
-    unsafe {
-        numeric(
-            name,
-            8,
-            dst,
-            2,
-            Numeric::Input { step: 0., fast: 0. },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_input_float3(name: Ptr, dst: Ptr, format: Ptr, _flags: i32) -> bool {
-    unsafe {
-        numeric(
-            name,
-            8,
-            dst,
-            3,
-            Numeric::Input { step: 0., fast: 0. },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_input_float4(name: Ptr, dst: Ptr, format: Ptr, _flags: i32) -> bool {
-    unsafe {
-        numeric(
-            name,
-            8,
-            dst,
-            4,
-            Numeric::Input { step: 0., fast: 0. },
-            format,
-        )
-    }
 }
 pub(crate) unsafe fn ui_input_int(name: Ptr, dst: Ptr, step: i32, fast: i32, _flags: i32) -> bool {
     unsafe {
@@ -1127,9 +670,6 @@ pub(crate) unsafe fn ui_input_text_multiline(
     data: Ptr,
 ) -> bool {
     unsafe { edit_text(name, dst, capacity, Some(v(size)), flags, callback, data) }
-}
-pub(crate) unsafe fn ui_invisible_button(name: Ptr, size: Ptr, flags: i32) -> bool {
-    unsafe { with(|u| u.button(&text(name), v(size), true, false, flags)) }
 }
 pub(crate) extern "C" fn ui_is_any_item_active() -> bool {
     with(|u| u.state.active_id != 0)
@@ -1200,15 +740,6 @@ pub(crate) fn ui_is_window_focused(flags: i32) -> bool {
 pub(crate) fn ui_is_window_hovered(flags: i32) -> bool {
     with(|u| u.hovered(flags))
 }
-pub(crate) unsafe fn ui_list_box(
-    name: Ptr,
-    index: Ptr,
-    items: Ptr,
-    count: i32,
-    height: i32,
-) -> bool {
-    unsafe { choose_box(name, index, items, count, height, true) }
-}
 pub(crate) unsafe fn ui_menu_item(name: Ptr, shortcut: Ptr, checked: Ptr, enabled: bool) -> bool {
     unsafe {
         if checked.is_null() {
@@ -1242,15 +773,6 @@ pub(crate) extern "C" fn ui_next_column() {
 pub(crate) unsafe fn ui_open_popup(name: Ptr, _flags: i32) {
     unsafe { with(|u| u.open_popup(u.id(text(name).as_bytes()), u.input.at)) }
 }
-pub(crate) unsafe fn ui_open_popup_on_item_click(name: Ptr, flags: i32) {
-    unsafe {
-        with(|u| {
-            if u.last.hovered && u.input.button(flags & 31).press.released {
-                u.open_popup(u.context_id(optional(name).as_deref(), 0), u.input.at);
-            }
-        })
-    }
-}
 pub(crate) unsafe fn ui_plot_histogram(
     label: Ptr,
     getter: Ptr,
@@ -1265,23 +787,6 @@ pub(crate) unsafe fn ui_plot_histogram(
     unsafe {
         plots(
             label, getter, data, count, offset, overlay, min, max, size, 0, true,
-        )
-    }
-}
-pub(crate) unsafe fn ui_plot_histogram_slice(
-    label: Ptr,
-    data: Ptr,
-    count: i32,
-    offset: i32,
-    overlay: Ptr,
-    min: f32,
-    max: f32,
-    size: Pair,
-    stride: i32,
-) {
-    unsafe {
-        plots(
-            label, NULL, data, count, offset, overlay, min, max, size, stride, true,
         )
     }
 }
@@ -1345,9 +850,6 @@ pub(crate) extern "C" fn ui_pop_text_wrap_pos() {
         u.wraps.pop();
     })
 }
-pub(crate) unsafe fn ui_progress_bar(amount: f32, size: Ptr, label: Ptr) {
-    unsafe { with(|u| u.progress(amount, v(size), optional(label).as_deref())) }
-}
 pub(crate) fn ui_push_allow_keyboard_focus(allow: bool) {
     with(|u| u.push_flag(8, !allow))
 }
@@ -1384,9 +886,6 @@ pub(crate) extern "C" fn ui_push_style_var_scalar(index: i32, value: f32) {
 pub(crate) extern "C" fn ui_push_text_wrap_pos(width: f32) {
     with(|u| u.wraps.push(width))
 }
-pub(crate) unsafe fn ui_radio_button(name: Ptr, checked: bool) -> bool {
-    unsafe { with(|u| u.check(&text(name), checked, true)) }
-}
 pub(crate) unsafe fn ui_radio_button_int(name: Ptr, current: Ptr, value: i32) -> bool {
     unsafe { radio(name, current, value) }
 }
@@ -1403,17 +902,6 @@ pub(crate) extern "C" fn ui_reset_mouse_drag_delta(button: i32) {
 }
 pub(crate) extern "C" fn ui_same_line(offset: f32, spacing: f32) {
     with(|u| u.same_line(offset, spacing))
-}
-pub(crate) unsafe fn ui_selectable(name: Ptr, selected: Ptr, flags: i32, size: Ptr) -> bool {
-    unsafe {
-        if selected.is_null() {
-            with(|u| u.selectable(&text(name), false, flags, v(size)))
-        } else {
-            set_boolean(selected, |value| {
-                with(|u| u.selectable(&text(name), value, flags, v(size)))
-            })
-        }
-    }
 }
 pub(crate) unsafe fn ui_selectable_value(name: Ptr, selected: bool, flags: i32, size: Ptr) -> bool {
     unsafe { with(|u| u.selectable(&text(name), selected, flags, v(size))) }
@@ -1513,22 +1001,8 @@ pub(crate) extern "C" fn ui_set_scroll_y_here(y: f32) {
 pub(crate) fn ui_set_window_collapsed(collapsed: bool, cond: i32) {
     with(|u| u.set_collapsed(u.current(), collapsed, cond))
 }
-pub(crate) unsafe fn ui_set_window_collapsed_named(name: Ptr, collapsed: bool, cond: i32) {
-    unsafe { with(|u| u.set_collapsed(u.window_id(Some(&text(name))), collapsed, cond)) }
-}
 pub(crate) extern "C" fn ui_set_window_focus() {
     with(|u| u.focus(u.current()))
-}
-pub(crate) unsafe fn ui_set_window_focus_named(name: Ptr) {
-    unsafe {
-        with(|u| {
-            u.focus(if name.is_null() {
-                0
-            } else {
-                u.window_id(Some(&text(name)))
-            })
-        })
-    }
 }
 pub(crate) extern "C" fn ui_set_window_font_scale(factor: f32) {
     with(|u| u.scale(factor))
@@ -1536,27 +1010,8 @@ pub(crate) extern "C" fn ui_set_window_font_scale(factor: f32) {
 pub(crate) unsafe extern "C" fn ui_set_window_pos(at: Ptr, cond: i32) {
     unsafe { with(|u| u.set_pos(u.current(), point(at), cond)) }
 }
-pub(crate) unsafe fn ui_set_window_pos_named(name: Ptr, at: Ptr, cond: i32) {
-    unsafe { with(|u| u.set_pos(u.window_id(Some(&text(name))), point(at), cond)) }
-}
 pub(crate) unsafe extern "C" fn ui_set_window_size(size: Ptr, cond: i32) {
     unsafe { with(|u| u.set_size(u.current(), v(size), cond)) }
-}
-pub(crate) unsafe fn ui_set_window_size_named(name: Ptr, size: Ptr, cond: i32) {
-    unsafe { with(|u| u.set_size(u.window_id(Some(&text(name))), v(size), cond)) }
-}
-pub(crate) unsafe fn ui_show_demo_window(show: Ptr) {
-    unsafe { with(|u| u.demo(show.cast::<bool>().as_mut().unwrap_or(&mut true))) }
-}
-pub(crate) unsafe fn ui_slider_angle(
-    name: Ptr,
-    dst: Ptr,
-    min: f32,
-    max: f32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe { angle_slider(name, dst, min, max, format) }
 }
 pub(crate) unsafe fn ui_slider_float(
     name: Ptr,
@@ -1597,119 +1052,6 @@ pub(crate) unsafe fn ui_slider_int(
             Numeric::Slider {
                 min: min.into(),
                 max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_slider_int2(
-    name: Ptr,
-    dst: Ptr,
-    min: i32,
-    max: i32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            4,
-            dst,
-            2,
-            Numeric::Slider {
-                min: min.into(),
-                max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_slider_int3(
-    name: Ptr,
-    dst: Ptr,
-    min: i32,
-    max: i32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            4,
-            dst,
-            3,
-            Numeric::Slider {
-                min: min.into(),
-                max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_slider_int4(
-    name: Ptr,
-    dst: Ptr,
-    min: i32,
-    max: i32,
-    format: Ptr,
-    _flags: i32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            4,
-            dst,
-            4,
-            Numeric::Slider {
-                min: min.into(),
-                max: max.into(),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_slider_scalar(
-    name: Ptr,
-    kind: i32,
-    dst: Ptr,
-    min: Ptr,
-    max: Ptr,
-    format: Ptr,
-    _power: f32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            kind,
-            dst,
-            1,
-            Numeric::Slider {
-                min: scalar(kind, min),
-                max: scalar(kind, max),
-            },
-            format,
-        )
-    }
-}
-pub(crate) unsafe fn ui_slider_scalar_n(
-    name: Ptr,
-    kind: i32,
-    dst: Ptr,
-    count: i32,
-    min: Ptr,
-    max: Ptr,
-    format: Ptr,
-    _power: f32,
-) -> bool {
-    unsafe {
-        numeric(
-            name,
-            kind,
-            dst,
-            count,
-            Numeric::Slider {
-                min: scalar(kind, min),
-                max: scalar(kind, max),
             },
             format,
         )
@@ -1763,9 +1105,6 @@ pub(crate) unsafe fn ui_tree_node_ex(label: Ptr, flags: i32) -> bool {
 }
 pub(crate) extern "C" fn ui_tree_pop() {
     with(|u| u.tree_pop())
-}
-pub(crate) unsafe fn ui_tree_push(name: Ptr) {
-    unsafe { with(|u| u.tree_push(u.id(text(name).as_bytes()))) }
 }
 pub(crate) fn ui_tree_push_address(addr: Ptr) {
     with(|u| u.tree_push(u.id(addr.addr().to_le_bytes())))

@@ -35,7 +35,7 @@ pub(in crate::physics) struct World {
 type W = *mut World;
 const _: () = assert!(size_of::<World>() == 256 && std::mem::offset_of!(World, rays) == 224);
 #[unsafe(export_name = "gDbvtMargin")]
-static mut MARGIN: f32 = 0.05;
+static MARGIN: crate::physics::tuning::Float = crate::physics::tuning::Float::new(0.05);
 unsafe fn reset_counts(p: W) {
     unsafe {
         (*p).deferred = false;
@@ -314,7 +314,7 @@ extern "C" fn move_leaf(ctx: Raw, v: *const [f32; 3]) -> i32 {
         (*p).calls = (*p).calls.wrapping_add(1);
         if v.is_null() {
             api::update(&mut (*p).trees[0], (*q).leaf, &mut b)
-        } else if !(*p).trees[0].change((*q).leaf, &mut b, v, &raw const MARGIN) {
+        } else if !(*p).trees[0].change((*q).leaf, &mut b, v, &MARGIN.get()) {
             return 0;
         }
         (*p).updates = (*p).updates.wrapping_add(1);

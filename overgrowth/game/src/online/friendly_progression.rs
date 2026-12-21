@@ -11,6 +11,36 @@ pub(crate) mod state;
 #[rustfmt::skip]
 #[path = "bindings/friendly_progression.rs"]
 mod ffi;
+
+thread_local! {
+    static NEXT_SEND: std::cell::Cell<f64> = const { std::cell::Cell::new(0.) };
+    static NEXT_SAMPLE: std::cell::Cell<f64> = const { std::cell::Cell::new(0.) };
+    static NEXT_ACTION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+
+const SHOP_TIMERS: [i32; 6] = [0, 10, 15, 30, 60, 120];
+
+
+const TRAINING_NAMES: [&std::ffi::CStr; 3] = [
+    c"Hardcore AI",
+    c"Expert AI",
+    c"Nightmare AI",
+];
+
+
+const REGIONS: [&std::ffi::CStr; 9] = [
+    c"Chest",
+    c"Back",
+    c"Head",
+    c"Left forearm",
+    c"Right forearm",
+    c"Left shoulder",
+    c"Right shoulder",
+    c"Left thigh",
+    c"Right thigh",
+];
+
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 use crate::{economy, online::races};
 
@@ -806,8 +836,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_publish
                 ffi::init_basic_string(dst, c_text(c"progression"));
             }));
         }
-        *ffi::global_dirty().cast::<bool>() = false;
-        *ffi::global_next_send().cast::<f64>() = ffi::online_clock_ms() + 150_f64;
+        ffi::DIRTY.set(false);
+        NEXT_SEND.set(ffi::online_clock_ms() + 150_f64);
     }
 }
 
@@ -1428,7 +1458,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_sample_
                                 ),
                                 scale,
                             );
-                            *ffi::global_dirty().cast::<bool>() = true;
+                            ffi::DIRTY.set(true);
                         }
                     }
                 }
@@ -2253,7 +2283,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_commit_
                 ffi::rb_tree_iterator_next_3(begin2_2);
             }
         }
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 
@@ -2414,7 +2444,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
                 view::advance_cursor(begin2, 8);
             }
         }
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 
@@ -2576,7 +2606,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_apply_h
                 });
             }
         }
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 // FriendlyProgression::(anonymous namespace)::TeamTier::Add
@@ -4257,8 +4287,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                                         tmp_34.create(|dst| {
                                             ffi::std_add(dst, material, c_text(c" / "));
                                         }),
-                                        *(array_element::<8>(ffi::global_regions(), i as isize))
-                                            .cast::<Ptr>(),
+                                        c_text(REGIONS[i as usize]),
                                     );
                                 }),
                                 tmp_37.create(|dst| {
@@ -4579,8 +4608,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                     tmp_43.create(|dst| {
                         ffi::init_basic_string(
                             dst,
-                            *(array_element::<8>(ffi::global_training_names(), training as isize))
-                                .cast::<Ptr>(),
+                            c_text(TRAINING_NAMES[training as usize]),
                         );
                     }),
                     tmp_45.create(|dst| {
@@ -5153,7 +5181,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_finish_
                             }),
                         );
                     }
-                    *ffi::global_dirty().cast::<bool>() = true;
+                    ffi::DIRTY.set(true);
                 }
             }
         }
@@ -5691,7 +5719,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_roll_ch
                 deal_reward(seat);
             }
         }
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 
@@ -6424,7 +6452,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_upgrade_catalog(output: Ptr
                                                              c_text(c" / ")
                                                         );
                                                     }),
-                                                     *(array_element::<8>(ffi::global_regions(), region as isize)).cast::<Ptr>()
+                                                     c_text(REGIONS[region as usize])
                                                 );
                                                 ffi::init_basic_string_2(dst.add(UPGRADE_DEFINITION_ARTWORK), artwork);
                                                 ffi::init_basic_string_2(dst.add(UPGRADE_DEFINITION_PREREQUISITE), prerequisite);
@@ -6553,11 +6581,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_upgrade_catalog(output: Ptr
                                     );
                                     ffi::init_basic_string(
                                         dst.add(UPGRADE_DEFINITION_LABEL),
-                                        *(array_element::<8>(
-                                            ffi::global_training_names(),
-                                            tier_3.wrapping_sub(2i32) as isize,
-                                        ))
-                                        .cast::<Ptr>(),
+                                        c_text(TRAINING_NAMES[tier_3.wrapping_sub(2i32) as usize]),
                                     );
                                     ffi::std_add(
                                         dst.add(UPGRADE_DEFINITION_ARTWORK),
@@ -6643,7 +6667,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_capture_map_upgrades() {
                 }
             }
         }
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 
@@ -6896,7 +6920,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_apply_race(
                         *account.add(ACCOUNT_RACE).cast::<i32>(),
                         avatar,
                     );
-                *ffi::global_dirty().cast::<bool>() = true;
+                ffi::DIRTY.set(true);
             }
             race = if *account.add(ACCOUNT_EQUIPPED_RACE).cast::<i32>() >= 0i32 {
                 *account.add(ACCOUNT_EQUIPPED_RACE).cast::<i32>()
@@ -6951,7 +6975,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_apply_race(
                                     }),
                                 );
                             }
-                            *ffi::global_dirty().cast::<bool>() = true;
+                            ffi::DIRTY.set(true);
                         }
                     }
                     slot_2 = slot_2.wrapping_add(1i32);
@@ -7048,7 +7072,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_shop_seconds() -> 
             return 1i32.wrapping_neg();
         }
         if (index > 0i32) && (index < 6i32) {
-            *(array_element::<4>(ffi::global_timers(), index as isize)).cast::<i32>()
+            SHOP_TIMERS[index as usize]
         } else {
             0i32
         }
@@ -7294,16 +7318,13 @@ pub(crate) unsafe extern "C" fn friendly_progression_new_session(keep_slot_handi
             }
         }
         ffi::run_assign(ffi::global_run(), ffi::std_move_3(fresh));
-        *ffi::global_restore_sales().cast::<bool>() = false;
+        ffi::RESTORE_SALES.set(false);
         ffi::map_clear_4(ffi::global_spawns());
         ffi::map_clear_5(ffi::global_last_action());
-        *ffi::global_next_action().cast::<u32>() = 0i32 as u32;
-        *ffi::global_dirty().cast::<bool>() = false;
-        *ffi::global_next_sample().cast::<f64>() = {
-            let place = ffi::global_next_send();
-            *place.cast::<f64>() = 0i32 as f64;
-            *place.cast::<f64>()
-        };
+        NEXT_ACTION.set(0i32 as u32);
+        ffi::DIRTY.set(false);
+        NEXT_SAMPLE.set(0.);
+        NEXT_SEND.set(0.);
         ffi::map_clear(ffi::global_stats_cache());
     }
 }
@@ -7455,7 +7476,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_forget_player(mut id: u32) 
                 ffi::rb_tree_iterator_next_2(begin1_2);
             }
         }
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 
@@ -7531,7 +7552,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_reset_attempt() {
             let place = ffi::global_run().add(RUN_ATTEMPT);
             *place.cast::<u32>() = (*place.cast::<u32>()).wrapping_add(1u32);
         };
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 
@@ -7542,7 +7563,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_new_world() {
         ffi::map_clear_4(ffi::global_spawns());
         ffi::map_clear(ffi::global_stats_cache());
         ffi::map_clear_6(ffi::global_run().add(RUN_XP_SCALES));
-        *ffi::global_next_sample().cast::<f64>() = 0i32 as f64;
+        NEXT_SAMPLE.set(0i32 as f64);
         if !(ffi::online_is_hosting(ffi::friendly_progression_anonymous_namespace_net())) {
             return;
         }
@@ -7561,7 +7582,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_new_world() {
         };
         ffi::map_clear_7(ffi::global_run().add(RUN_CHECKPOINTS));
         ffi::map_clear_8(ffi::global_run().add(RUN_SOLD_AUTHORED));
-        *ffi::global_restore_sales().cast::<bool>() = false;
+        ffi::RESTORE_SALES.set(false);
         ffi::set_clear_3(ffi::global_run().add(RUN_SURVIVAL_CLEARS));
         *ffi::global_run().add(RUN_SURVIVAL_BATTERY).cast::<i32>() = 0i32;
         *ffi::global_run().add(RUN_DEADLINE_MS).cast::<f64>() = 0i32 as f64;
@@ -7787,7 +7808,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_record_profile_clear(
             },
             winners,
         );
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
     }
 }
 
@@ -7829,7 +7850,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_arena_win(
             return;
         }
         *completed.cast::<bool>() = true;
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
         if !match_value {
             ffi::run_complete_round(ffi::global_run());
             ffi::friendly_progression_anonymous_namespace_commit_pooled_xp();
@@ -8098,7 +8119,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_clear(
         if new_wave {
             ffi::run_complete_round(ffi::global_run());
         }
-        *ffi::global_dirty().cast::<bool>() = true;
+        ffi::DIRTY.set(true);
         ffi::friendly_progression_pay_win(paid, match_value);
         if match_value {
             {
@@ -8554,7 +8575,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_begin_shop(final_value: boo
             && (index >= 0i32))
             && (index < 6i32)
         {
-            *(array_element::<4>(ffi::global_timers(), index as isize)).cast::<i32>()
+            SHOP_TIMERS[index as usize]
         } else {
             0i32
         };
@@ -8626,7 +8647,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_update() {
         }
         prepare_accounts();
         ffi::friendly_progression_anonymous_namespace_finish_remote_restores();
-        if ((*ffi::global_restore_sales().cast::<bool>()
+        if ((ffi::RESTORE_SALES.get()
             && *ffi::friendly_progression_anonymous_namespace_net()
                 .add(ONLINE_HOST_STARTED_LEVEL)
                 .cast::<bool>())
@@ -8690,7 +8711,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_update() {
                     ffi::rb_tree_iterator_next_5(begin2);
                 }
             }
-            *ffi::global_restore_sales().cast::<bool>() = false;
+            ffi::RESTORE_SALES.set(false);
         }
         let now: f64 = ffi::online_clock_ms();
         if *ffi::global_run().add(RUN_OPEN).cast::<bool>() {
@@ -8761,13 +8782,13 @@ pub(crate) unsafe extern "C" fn friendly_progression_update() {
                 ffi::friendly_progression_finish_shop();
             }
         } else {
-            if ((now >= *ffi::global_next_sample().cast::<f64>())
+            if ((now >= NEXT_SAMPLE.get())
                 && *ffi::friendly_progression_anonymous_namespace_net()
                     .add(ONLINE_HOST_STARTED_LEVEL)
                     .cast::<bool>())
                 && ffi::engine_is_level_loaded(ffi::engine_instance())
             {
-                *ffi::global_next_sample().cast::<f64>() = now + 350_f64;
+                NEXT_SAMPLE.set(now + 350_f64);
                 let graph: Ptr = ffi::engine_get_scene_graph(ffi::engine_instance());
                 if !graph.is_null() {
                     let present_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
@@ -8858,7 +8879,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_update() {
                 }
             }
         }
-        if *ffi::global_dirty().cast::<bool>() && (now >= *ffi::global_next_send().cast::<f64>()) {
+        if ffi::DIRTY.get() && (now >= NEXT_SEND.get()) {
             ffi::friendly_progression_anonymous_namespace_publish();
         }
     }
@@ -11610,9 +11631,9 @@ unsafe fn dispatch_order(
                 ffi::value_at_2(m, c_text(c"seq")),
                 tmp_9.create(|dst| {
                     ffi::init_value_6(dst, {
-                        let place = ffi::global_next_action();
-                        *place.cast::<u32>() = (*place.cast::<u32>()).wrapping_add(1u32);
-                        *place.cast::<u32>()
+                        let seq = NEXT_ACTION.get().wrapping_add(1);
+                        NEXT_ACTION.set(seq);
+                        seq
                     });
                 }),
             );
@@ -14931,8 +14952,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
         if !validate_only {
             ffi::map_clear_3(ffi::global_pending_restores());
             ffi::run_assign(ffi::global_run(), ffi::std_move_3(next));
-            *ffi::global_restore_sales().cast::<bool>() =
-                !(ffi::map_empty_2(ffi::global_run().add(RUN_SOLD_AUTHORED)));
+            ffi::RESTORE_SALES.set(!(ffi::map_empty_2(ffi::global_run().add(RUN_SOLD_AUTHORED))));
         }
         true
     }

@@ -34,7 +34,8 @@ mod obj;
 mod obj_reader;
 mod order;
 mod vertices;
-use crate::{NULL, OnceValue, Ptr, Storage, c_text, view, zero_bytes};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, Ptr, Storage, c_text, view, zero_bytes};
 
 const MODEL_VERTICES: usize = 8;
 const MODEL_NORMALS: usize = 32;
@@ -2680,32 +2681,14 @@ pub(crate) unsafe extern "C" fn draw_model_verts(
             ffi::model_create_vbo(model);
         }
         // Overgrowth Online (GL 4.6 stage 2.4): positions only, a layout per input name
-        static ONCE_LAYOUTS: OnceValue<48> = OnceValue::new(Some(ffi::drop_map_2));
-        let layouts = ONCE_LAYOUTS.get(|dst| {
-            ffi::init_map_2(dst);
-        });
-        let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let layout: Ptr = ffi::map_at_7(
-            layouts,
-            tmp.create(|dst| {
-                ffi::init_basic_string(dst, vert_attrib_str);
-            }),
+        let layout = crate::graphics::vertex_layout::positions(
+            std::ffi::CStr::from_ptr(vert_attrib_str.cast()),
         );
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, vert_attrib_str, 0i32 as u32, 3i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = model.add(MODEL_VBO_VERTICES);
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        vertex_layout::begin(
             graphics,
             layout,
             shader,
-            vbos,
+            &[VertexSource::model(model.add(MODEL_VBO_VERTICES))],
             ffi::vbo_container_id(model.add(MODEL_VBO_FACES)),
         );
         ffi::graphics_draw_elements(
@@ -2716,9 +2699,6 @@ pub(crate) unsafe extern "C" fn draw_model_verts(
             NULL,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
-        ffi::graphics_bind_element_vbo(graphics, 0i32);
     }
 }
 
@@ -3038,8 +3018,6 @@ pub(crate) unsafe extern "C" fn model_create_vbo(this: Ptr) {
             view::elements::<4>(this.add(MODEL_FACES)).get(0i32 as u64),
         );
         let graphics: Ptr = ffi::graphics_instance();
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
-        ffi::graphics_bind_element_vbo(graphics, 0i32);
         *this.add(MODEL_VBO_LOADED).cast::<bool>() = true;
     }
 }

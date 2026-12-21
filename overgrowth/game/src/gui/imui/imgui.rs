@@ -60,7 +60,6 @@ const IMGUI_FOREGROUNDS: usize = 120;
 const IMGUI_BACKGROUNDS: usize = 96;
 const IMGUI_MESSAGE_QUEUE: usize = 72;
 const IMGUI_REPORTED_ERRORS: usize = 24;
-const TIMER_GAME_TIME: usize = 16;
 const SCREEN_METRICS_RENDER_OFFSET: usize = 24;
 const SCREEN_METRICS_GU_ITO_SCREEN_X_SCALE: usize = 32;
 const IMGUI_MOUSE_POSITION: usize = 60;
@@ -111,11 +110,10 @@ pub(crate) unsafe fn initialize_imgui_imgui(this: Ptr) {
                 }),
             );
         }
-        {
-            let place = ffi::global_guicount();
-            *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-        };
-        *this.add(IMGUI_GUIID).cast::<i32>() = *ffi::global_guicount().cast::<i32>();
+        static NEXT_GUI: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+        this.add(IMGUI_GUIID)
+            .cast::<i32>()
+            .write(NEXT_GUI.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
         {
             let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
             view::Components::<2>::load(tmp_2.create(|dst| {
@@ -1302,15 +1300,15 @@ pub(crate) unsafe extern "C" fn imgui_update(this: Ptr) {
         // If we haven't updated yet, set the time
         if *this.add(IMGUI_LAST_UPDATE_TIME).cast::<u64>() == (0i32 as u64) {
             *this.add(IMGUI_LAST_UPDATE_TIME).cast::<u64>() =
-                (*ffi::global_ui_timer().add(TIMER_GAME_TIME).cast::<f32>() * 1000_f32) as u64;
+                (crate::internal::timer::UI.time.get() * 1000_f32) as u64;
         }
         // Calculate the delta time
-        let delta: u64 = ((*ffi::global_ui_timer().add(TIMER_GAME_TIME).cast::<f32>() * 1000_f32)
+        let delta: u64 = ((crate::internal::timer::UI.time.get() * 1000_f32)
             as u64)
             .wrapping_sub(*this.add(IMGUI_LAST_UPDATE_TIME).cast::<u64>());
         // Update the time
         *this.add(IMGUI_LAST_UPDATE_TIME).cast::<u64>() =
-            (*ffi::global_ui_timer().add(TIMER_GAME_TIME).cast::<f32>() * 1000_f32) as u64;
+            (crate::internal::timer::UI.time.get() * 1000_f32) as u64;
         // Get the input from the engine
         ffi::imui_context_update_controls(*this.add(IMGUI_IMGUI_IMUI_CONTEXT).cast::<Ptr>());
         let engine_mouse_pos_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -1953,8 +1951,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_3.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -1987,8 +1985,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                     }),
                     tmp_6.create(|dst| {
                         (view::Components::<2>([
-                            *ffi::global_undefinedsize().cast::<f32>(),
-                            *ffi::global_undefinedsize().cast::<f32>(),
+                            crate::gui::imui::UNDEFINED_SIZE,
+                            crate::gui::imui::UNDEFINED_SIZE,
                         ]))
                         .store(dst);
                     }),
@@ -2011,8 +2009,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                         }),
                         tmp_9.create(|dst| {
                             (view::Components::<2>([
-                                *ffi::global_undefinedsize().cast::<f32>(),
-                                *ffi::global_undefinedsize().cast::<f32>(),
+                                crate::gui::imui::UNDEFINED_SIZE,
+                                crate::gui::imui::UNDEFINED_SIZE,
                             ]))
                             .store(dst);
                         }),
@@ -2038,8 +2036,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                         }),
                         tmp_12.create(|dst| {
                             (view::Components::<2>([
-                                *ffi::global_undefinedsize().cast::<f32>(),
-                                *ffi::global_undefinedsize().cast::<f32>(),
+                                crate::gui::imui::UNDEFINED_SIZE,
+                                crate::gui::imui::UNDEFINED_SIZE,
                             ]))
                             .store(dst);
                         }),
@@ -2062,8 +2060,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_15.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2089,8 +2087,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_18.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2116,8 +2114,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_21.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2145,8 +2143,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                     }),
                     tmp_24.create(|dst| {
                         (view::Components::<2>([
-                            *ffi::global_undefinedsize().cast::<f32>(),
-                            *ffi::global_undefinedsize().cast::<f32>(),
+                            crate::gui::imui::UNDEFINED_SIZE,
+                            crate::gui::imui::UNDEFINED_SIZE,
                         ]))
                         .store(dst);
                     }),
@@ -2168,8 +2166,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                         }),
                         tmp_27.create(|dst| {
                             (view::Components::<2>([
-                                *ffi::global_undefinedsize().cast::<f32>(),
-                                *ffi::global_undefinedsize().cast::<f32>(),
+                                crate::gui::imui::UNDEFINED_SIZE,
+                                crate::gui::imui::UNDEFINED_SIZE,
                             ]))
                             .store(dst);
                         }),
@@ -2193,8 +2191,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                         }),
                         tmp_30.create(|dst| {
                             (view::Components::<2>([
-                                *ffi::global_undefinedsize().cast::<f32>(),
-                                *ffi::global_undefinedsize().cast::<f32>(),
+                                crate::gui::imui::UNDEFINED_SIZE,
+                                crate::gui::imui::UNDEFINED_SIZE,
                             ]))
                             .store(dst);
                         }),
@@ -2217,8 +2215,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_33.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2244,8 +2242,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_36.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2271,8 +2269,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_39.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2300,8 +2298,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                     }),
                     tmp_42.create(|dst| {
                         (view::Components::<2>([
-                            *ffi::global_undefinedsize().cast::<f32>(),
-                            *ffi::global_undefinedsize().cast::<f32>(),
+                            crate::gui::imui::UNDEFINED_SIZE,
+                            crate::gui::imui::UNDEFINED_SIZE,
                         ]))
                         .store(dst);
                     }),
@@ -2324,8 +2322,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                         }),
                         tmp_45.create(|dst| {
                             (view::Components::<2>([
-                                *ffi::global_undefinedsize().cast::<f32>(),
-                                *ffi::global_undefinedsize().cast::<f32>(),
+                                crate::gui::imui::UNDEFINED_SIZE,
+                                crate::gui::imui::UNDEFINED_SIZE,
                             ]))
                             .store(dst);
                         }),
@@ -2351,8 +2349,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                         }),
                         tmp_48.create(|dst| {
                             (view::Components::<2>([
-                                *ffi::global_undefinedsize().cast::<f32>(),
-                                *ffi::global_undefinedsize().cast::<f32>(),
+                                crate::gui::imui::UNDEFINED_SIZE,
+                                crate::gui::imui::UNDEFINED_SIZE,
                             ]))
                             .store(dst);
                         }),
@@ -2375,8 +2373,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_51.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2402,8 +2400,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_54.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2429,8 +2427,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                             }),
                             tmp_57.create(|dst| {
                                 (view::Components::<2>([
-                                    *ffi::global_undefinedsize().cast::<f32>(),
-                                    *ffi::global_undefinedsize().cast::<f32>(),
+                                    crate::gui::imui::UNDEFINED_SIZE,
+                                    crate::gui::imui::UNDEFINED_SIZE,
                                 ]))
                                 .store(dst);
                             }),
@@ -2469,8 +2467,8 @@ pub(crate) unsafe extern "C" fn imgui_render(this: Ptr) {
                                 }),
                                 tmp_60.create(|dst| {
                                     (view::Components::<2>([
-                                        *ffi::global_undefinedsize().cast::<f32>(),
-                                        *ffi::global_undefinedsize().cast::<f32>(),
+                                        crate::gui::imui::UNDEFINED_SIZE,
+                                        crate::gui::imui::UNDEFINED_SIZE,
                                     ]))
                                     .store(dst);
                                 }),
@@ -2553,9 +2551,9 @@ pub(crate) unsafe extern "C" fn imgui_draw_box(
         }
         if (should_clip
             && (*current_clip_size.wrapping_add(0).cast::<f32>()
-                != *ffi::global_undefinedsize().cast::<f32>()))
+                != crate::gui::imui::UNDEFINED_SIZE))
             && (*current_clip_size.wrapping_add(4).cast::<f32>()
-                != *ffi::global_undefinedsize().cast::<f32>())
+                != crate::gui::imui::UNDEFINED_SIZE)
         {
             let screen_clip_pos_storage = std::pin::pin!(Storage::<8>::new(None));
             let screen_clip_pos = {

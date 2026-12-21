@@ -5,9 +5,9 @@
 #include <cstring>
 #include <limits>
 #ifndef AUTHORITY_HEALTH
-// std::vector<Bone> in the test driver needs a value copy. Internal Rust
-// helpers deliberately have no C++ symbol, so let the compiler copy the
-// four components on the fixture side.
+// std::vector<Bone> in the test driver needs identity construction and
+// value copies. The internal Rust helpers have no C++ symbols.
+quaternion::quaternion() : entries{0.f, 0.f, 0.f, 1.f} {}
 quaternion::quaternion(const quaternion&) = default;
 #endif
 using namespace CharSnapshot;

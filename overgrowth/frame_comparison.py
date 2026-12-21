@@ -72,11 +72,16 @@ def sample(bridge, game, camera, paused, windows):
                 elapsed_ms_per_frame=1000 * elapsed / frames)
 
 
-def compare(out, level, windows, width, height, bots):
+def compare(out, level, windows, width, height, bots, baseline=None):
     instance.RUN_DIR = str(out)
-    reference = Path(os.getenv("OVERDONE_BUILD", FORK / "Build")) / "OvergrowthOnline.bin.x86_64"
+    reference = baseline.resolve() if baseline else (
+        Path(os.getenv("OVERDONE_BUILD", FORK / "Build")) / "OvergrowthOnline.bin.x86_64"
+    )
+    reference_name = "Baseline" if baseline else "Overdone"
     if not reference.is_file() or not CLIENT.is_file():
         raise FileNotFoundError(f"Build both {reference} and {CLIENT} first")
+    if reference.samefile(CLIENT):
+        raise ValueError("Choose two distinct executable files to compare")
     settings = dict(renderer="vulkan", vk_validation="0", test_start_paused="1",
                     jobs="3", frame_timers="1", multisample="1", rt_gi="0",
                     rt_ao="0", rt_shadows="0", rt_reflections="0", rt_rr="0")
@@ -91,8 +96,9 @@ def compare(out, level, windows, width, height, bots):
     os.environ.pop("LICH_CHECK_CULLING", None)
     for run, binary in enumerate((reference, CLIENT, CLIENT, reference)):
         original = binary == reference
-        name = "Overdone" if original else "Lichenthrope"
-        os.environ.update(OGMP_EXE=str(binary), OGMP_WINDOW_ISOLATION="1" if original else "0")
+        name = reference_name if original else "Lichenthrope"
+        needs_sdl = original and baseline is None
+        os.environ.update(OGMP_EXE=str(binary), OGMP_WINDOW_ISOLATION="1" if needs_sdl else "0")
         context = scenarios.Context(str(out))
         try:
             label = f"{run}-{name}"
@@ -125,10 +131,11 @@ def compare(out, level, windows, width, height, bots):
         finally:
             context.close()
     report = dict(level=level, bots=bots, camera=camera, size=[width, height],
+                  executables={reference_name: str(reference), "Lichenthrope": str(CLIENT)},
                   settings=settings, runs=results)
     (out / "timing.json").write_text(json.dumps(report, indent=2))
     for phase in ("paused", "active"):
-        for name in ("Overdone", "Lichenthrope"):
+        for name in (reference_name, "Lichenthrope"):
             runs = [r for r in results if r["client"] == name and r["phase"] == phase]
             print(phase, name, f"{mean(r['elapsed_ms_per_frame'] for r in runs):.3f} ms/frame")
 
@@ -136,6 +143,8 @@ def compare(out, level, windows, width, height, bots):
 if __name__ == "__main__":
     scenes = dict(render_suite.RENDER_SCENES)
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", type=Path, metavar="CLIENT",
+                        help="Compare an earlier Lichenthrope executable against the current client")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--scene", choices=scenes, default="slaver_landing")
     selection.add_argument("--deathmatch", type=int, metavar="BOTS",
@@ -155,4 +164,5 @@ if __name__ == "__main__":
     directory = Path(tempfile.mkdtemp(dir=root, prefix="comparison-"))
     print("Comparing clients in", directory, flush=True)
     level = ARENA_MAP if args.deathmatch else scenes[args.scene]
-    compare(directory, level, args.windows, args.width, args.height, args.deathmatch or 0)
+    compare(directory, level, args.windows, args.width, args.height, args.deathmatch or 0,
+            args.baseline)

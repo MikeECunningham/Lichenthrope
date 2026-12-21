@@ -27,9 +27,7 @@
 #[path = "bindings/assetmanager.rs"]
 mod ffi;
 pub(crate) mod index;
-mod loading;
 pub(crate) mod sync;
-use super::assetmanagerthreadhandler as workers;
 use crate::{NULL, Ptr, Storage, array_element, c_text, view};
 
 const ASSET_MANAGER_LOAD_WARNING_ACTIVATED: usize = 0;
@@ -38,10 +36,6 @@ const ASSET_MANAGER_ASSET_ID_COUNTER: usize = 352;
 const ASSET_MANAGER_ASSET_LIST: usize = 360;
 const ASSET_MANAGER_ASSET_LIST_COUNT: usize = 368;
 const ASSET_MANAGER_ASSET_LIST_SIZE: usize = 376;
-const ASSET_MANAGER_LOAD_ID_COUNTER: usize = 384;
-const ASSET_MANAGER_LOADING_INSTANCES: usize = 392;
-const ASSET_MANAGER_IO_THREAD_MANAGER: usize = 416;
-const ASSET_MANAGER_LOADING_THREAD_MANAGER: usize = 512;
 const ASSET_MANAGER_ASSET_WARNING_COUNT: usize = 736;
 const ASSET_MANAGER_ASSET_HOLD_COUNT: usize = 740;
 const ASSET_MANAGER_ASSET_TYPE_COUNT: usize = 608;
@@ -94,9 +88,6 @@ const UNKNOWN: u32 = 0u32;
 const ERROR: u32 = 16u32;
 const OK_CANCEL_RETRY: u32 = 0u32;
 const RETRY: u32 = 0u32;
-const ASSET_LOADER_DISK_IO: u32 = 0u32;
-const ASSET_LOADER_ASYNC_JOB: u32 = 1u32;
-const ASSET_LOADER_SYNC_JOB: u32 = 2u32;
 const ASSET_LOADING_LOADED: u32 = 2u32;
 
 // AssetManager::AssetManager
@@ -110,10 +101,9 @@ pub(crate) unsafe extern "C" fn initialize_asset_manager_asset_manager(this: Ptr
         *this.add(ASSET_MANAGER_ASSET_LIST).cast::<Ptr>() = NULL;
         *this.add(ASSET_MANAGER_ASSET_LIST_COUNT).cast::<u64>() = 0i32 as u64;
         *this.add(ASSET_MANAGER_ASSET_LIST_SIZE).cast::<u64>() = 0i32 as u64;
-        *this.add(ASSET_MANAGER_LOAD_ID_COUNTER).cast::<u32>() = 1i32 as u32;
-        loading::init(this.add(ASSET_MANAGER_LOADING_INSTANCES));
-        workers::init(this.add(ASSET_MANAGER_IO_THREAD_MANAGER));
-        workers::init(this.add(ASSET_MANAGER_LOADING_THREAD_MANAGER));
+        // The old loading vector and two worker records occupied these
+        // reserved bytes. Keep the following counters at their ABI offsets.
+        this.add(384).write_bytes(0, ASSET_MANAGER_ASSET_TYPE_COUNT - 384);
         *this.add(ASSET_MANAGER_ASSET_WARNING_COUNT).cast::<i32>() = 0i32;
         *this.add(ASSET_MANAGER_ASSET_HOLD_COUNT).cast::<i32>() = 0i32;
         if !((ASSET_TYPE_FINAL as i32) < 32i32) {
@@ -134,9 +124,6 @@ pub(crate) unsafe extern "C" fn initialize_asset_manager_asset_manager(this: Ptr
 // AssetManager::~AssetManager
 pub(crate) unsafe extern "C" fn destroy_asset_manager_asset_manager(this: Ptr) {
     unsafe {
-        workers::close(this.add(ASSET_MANAGER_IO_THREAD_MANAGER));
-        workers::close(this.add(ASSET_MANAGER_LOADING_THREAD_MANAGER));
-        loading::cancel_pending(this.add(ASSET_MANAGER_LOADING_INSTANCES));
         ffi::free(*this.add(ASSET_MANAGER_ASSET_LIST).cast::<Ptr>());
         *this.add(ASSET_MANAGER_ASSET_LIST).cast::<Ptr>() = NULL;
         *this.add(ASSET_MANAGER_ASSET_LIST_COUNT).cast::<u64>() = 0i32 as u64;
@@ -225,9 +212,6 @@ pub(crate) unsafe extern "C" fn asset_manager_deallocate_asset(
 // AssetManager::Dispose
 pub(crate) unsafe extern "C" fn asset_manager_dispose(this: Ptr) {
     unsafe {
-        workers::close(this.add(ASSET_MANAGER_IO_THREAD_MANAGER));
-        workers::close(this.add(ASSET_MANAGER_LOADING_THREAD_MANAGER));
-        loading::cancel_pending(this.add(ASSET_MANAGER_LOADING_INSTANCES));
         ffi::asset_manager_dump_load_warning_data(this, c_text(c"asset_manager_warnings.xml"));
         {
             crate::logging::Line::new(INFO, b"__", b"assetmanager.cpp", 169)
@@ -702,7 +686,6 @@ pub(crate) unsafe extern "C" fn asset_manager_load_sync(
 pub(crate) unsafe extern "C" fn asset_manager_update(this: Ptr) {
     unsafe {
         ffi::asset_manager_unload_unreferenced(this, 1i32, 60i32.wrapping_mul(20i32) as u32);
-        loading::update(this);
     }
 }
 

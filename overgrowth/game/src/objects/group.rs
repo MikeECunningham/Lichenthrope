@@ -107,81 +107,33 @@ pub(crate) unsafe extern "C" fn group_get_children(this: Ptr, ret_children: Ptr)
     }
 }
 
-// Group::GetBottomUpCompleteChildren
-pub(crate) unsafe extern "C" fn group_get_bottom_up_complete_children(
-    this: Ptr,
-    ret_children: Ptr,
-) {
+// Validation must be able to report an empty child slot. Include its
+// sentinel in the returned list without trying to dispatch through it.
+unsafe fn direct_children(group: Ptr) -> impl Iterator<Item = Ptr> {
+    let children = unsafe { view::elements::<48>(group.add(GROUP_CHILDREN)) };
+    children
+        .iter()
+        .map(|slot| unsafe { slot.add(CHILD_DIRECT_PTR).cast::<Ptr>().read() })
+}
+
+pub(crate) unsafe extern "C" fn group_get_bottom_up_complete_children(this: Ptr, out: Ptr) {
     unsafe {
-        {
-            let range1: Ptr = this.add(GROUP_CHILDREN);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let i: Ptr = view::cursor(begin1);
-                    {
-                        let mut obj: Ptr = *i.add(CHILD_DIRECT_PTR).cast::<Ptr>();
-                        ffi::object_get_bottom_up_complete_children(obj, ret_children);
-                        ffi::vector_push_back(ret_children, (&raw mut obj).cast::<u8>());
-                    }
-                }
-                view::advance_cursor(begin1, 48);
+        for mut child in direct_children(this) {
+            if !child.is_null() {
+                ffi::object_get_bottom_up_complete_children(child, out);
             }
+            ffi::vector_push_back(out, (&raw mut child).cast());
         }
     }
 }
 
-// Group::GetTopDownCompleteChildren
-pub(crate) unsafe extern "C" fn group_get_top_down_complete_children(this: Ptr, ret_children: Ptr) {
+pub(crate) unsafe extern "C" fn group_get_top_down_complete_children(this: Ptr, out: Ptr) {
     unsafe {
-        {
-            let range1: Ptr = this.add(GROUP_CHILDREN);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let i: Ptr = view::cursor(begin1);
-                    {
-                        let mut obj: Ptr = *i.add(CHILD_DIRECT_PTR).cast::<Ptr>();
-                        ffi::vector_push_back(ret_children, (&raw mut obj).cast::<u8>());
-                    }
-                }
-                view::advance_cursor(begin1, 48);
-            }
+        for mut child in direct_children(this) {
+            ffi::vector_push_back(out, (&raw mut child).cast());
         }
-        {
-            let range1_2: Ptr = this.add(GROUP_CHILDREN);
-            let begin1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1_2 = begin1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1_2).first);
-            });
-            let end1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1_2 = end1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1_2).last);
-            });
-            while view::cursor(begin1_2) != view::cursor(end1_2) {
-                {
-                    let i_2: Ptr = view::cursor(begin1_2);
-                    {
-                        let obj_2: Ptr = *i_2.add(CHILD_DIRECT_PTR).cast::<Ptr>();
-                        ffi::object_get_top_down_complete_children(obj_2, ret_children);
-                    }
-                }
-                view::advance_cursor(begin1_2, 48);
-            }
+        for child in direct_children(this).filter(|child| !child.is_null()) {
+            ffi::object_get_top_down_complete_children(child, out);
         }
     }
 }
@@ -512,7 +464,7 @@ pub(crate) unsafe extern "C" fn group_init_shape(this: Ptr) {
             }
         }
         // Get bounding box points of children
-        static mut max_points: i32 = 800i32;
+        let max_points: i32 = 800i32;
         let mut num_points: i32 = 0i32;
         let points_storage = std::pin::pin!(Storage::<9600>::new(None));
         let points = points_storage.create(|dst| crate::math::values::clear::<2400>(dst));
@@ -653,7 +605,7 @@ pub(crate) unsafe extern "C" fn group_init_shape(this: Ptr) {
         // Inflate scale so nested groups are within each other instead of overlapping
         // (if InitShape() is called in order from child to parent)
         // Also avoids scale[i] == 0.0 which can cause divide-by-zero elsewhere
-        static mut scale_inflate: f32 = 0.01_f32;
+        let scale_inflate: f32 = 0.01_f32;
         {
             let mut i_4: i32 = 0i32;
             while i_4 < 3i32 {
@@ -695,7 +647,7 @@ pub(crate) unsafe fn resolve_placement(this: Ptr) {
 // Group::PreDrawFrame
 pub(crate) unsafe extern "C" fn group_pre_draw_frame(this: Ptr, curr_game_time: f32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_group_pre_draw_frame().cast::<bool>() {
+        if crate::graphics::passes::Pass::GroupPreDrawFrame.disabled() {
             return;
         }
         if !crate::main::scenegraph::placements::controlled() {
@@ -904,7 +856,7 @@ pub(crate) unsafe extern "C" fn group_propagate_transforms_down(this: Ptr, deep:
 // Group::PreDrawCamera
 pub(crate) unsafe extern "C" fn group_pre_draw_camera(this: Ptr, curr_game_time: f32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_group_pre_draw_camera().cast::<bool>() {
+        if crate::graphics::passes::Pass::GroupPreDrawCamera.disabled() {
             return;
         }
         {
@@ -1165,117 +1117,50 @@ pub(crate) unsafe extern "C" fn group_remap_references(this: Ptr, id_map: Ptr) {
 // Group::GetSanity
 pub(crate) unsafe extern "C" fn group_get_sanity(this: Ptr) -> crate::dispatch::values::Sanity {
     unsafe {
-        let mut sanity_flags: u32 = 0i32 as u32;
-        if view::elements::<48>(this.add(GROUP_CHILDREN)).len() == (0i32 as u64) {
-            sanity_flags = sanity_flags | (4i32 as u32);
-        }
-        {
-            let range1: Ptr = this.add(GROUP_CHILDREN);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<48>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let i: Ptr = view::cursor(begin1);
-                    {
-                        if !(*i.add(CHILD_DIRECT_PTR).cast::<Ptr>()).is_null() {
-                        } else {
-                            sanity_flags = sanity_flags | (1i32 as u32);
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 48);
+        let mut flags = if view::elements::<48>(this.add(GROUP_CHILDREN)).is_empty() {
+            4
+        } else {
+            0
+        };
+        let storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
+        let all = storage.create(|dst| ffi::init_vector(dst));
+        ffi::group_get_top_down_complete_children(this, all);
+        let children = view::elements::<8>(all);
+        let child_ptr = |slot: Ptr| slot.cast::<Ptr>().read();
+        // Only groups with a connection need this lookup. Never ask a
+        // missing child for an ID or confuse it with an existing child.
+        let mut internal = None;
+        for child in children.iter().map(child_ptr) {
+            if child.is_null() {
+                flags |= 1;
+                continue;
             }
-        }
-        let all_children_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let all_children = all_children_storage.create(|dst| {
-            ffi::init_vector(dst);
-        });
-        ffi::group_get_top_down_complete_children(this, all_children);
-        {
-            let mut i_2: u32 = 0i32 as u32;
-            while (i_2 as u64) < view::elements::<8>(all_children).len() {
-                {
-                    let obj: Ptr =
-                        *(view::elements::<8>(all_children).get(i_2 as u64)).cast::<Ptr>();
-                    if !obj.is_null() {
-                        if {
-                            let tmp = std::pin::pin!(Storage::<12>::new(None));
-                            (ffi::object_sanity_state_ok(tmp.create(|dst| {
-                                ffi::object_get_sanity(dst, obj);
-                            })) as i32)
-                                == (false as i32)
-                        } {
-                            sanity_flags = sanity_flags | (2i32 as u32);
-                        }
-                        let connections_storage =
-                            std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-                        let connections = connections_storage.create(|dst| {
-                            ffi::init_vector_2(dst);
-                        });
-                        ffi::object_get_connection_i_ds(obj, connections);
-                        {
-                            let range3: Ptr = connections;
-                            let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin3 = begin3_storage.create(|dst| {
-                                view::set_pointer(dst, view::elements::<4>(range3).first);
-                            });
-                            let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end3 = end3_storage.create(|dst| {
-                                view::set_pointer(dst, view::elements::<4>(range3).last);
-                            });
-                            while view::cursor(begin3) != view::cursor(end3) {
-                                {
-                                    let connection: i32 = *view::cursor(begin3).cast::<i32>();
-                                    {
-                                        let mut internally_connected: bool = false;
-                                        {
-                                            let mut t: u32 = 0i32 as u32;
-                                            while (t as u64)
-                                                < view::elements::<8>(all_children).len()
-                                            {
-                                                {
-                                                    if !(*(view::elements::<8>(all_children)
-                                                        .get(i_2 as u64))
-                                                    .cast::<Ptr>())
-                                                    .is_null()
-                                                        && (ffi::object_get_id(
-                                                            *(view::elements::<8>(all_children)
-                                                                .get(t as u64))
-                                                            .cast::<Ptr>(),
-                                                        ) == connection)
-                                                    {
-                                                        internally_connected = true;
-                                                    }
-                                                }
-                                                t = t.wrapping_add(1u32);
-                                            }
-                                        }
-                                        if (internally_connected as i32) == (false as i32) {
-                                            // TODO: Specify what is externally connected
-                                            sanity_flags = sanity_flags | (8i32 as u32);
-                                        }
-                                    }
-                                }
-                                view::advance_cursor(begin3, 4);
-                            }
-                        }
-                    } else {
-                        sanity_flags = sanity_flags | (1i32 as u32);
-                    }
+            if crate::dispatch::values::sanity(child).flags != 0 {
+                flags |= 2;
+            }
+            let ids = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
+            let links = ids.create(|dst| ffi::init_vector_2(dst));
+            ffi::object_get_connection_i_ds(child, links);
+            for target in view::elements::<4>(links).iter() {
+                let ids = internal.get_or_insert_with(|| {
+                    let mut ids: Vec<_> = children
+                        .iter()
+                        .map(child_ptr)
+                        .filter(|p| !p.is_null())
+                        .map(|p| ffi::object_get_id(p))
+                        .collect();
+                    ids.sort_unstable();
+                    ids
+                });
+                if ids.binary_search(&target.cast::<i32>().read()).is_err() {
+                    flags |= 8;
                 }
-                i_2 = i_2.wrapping_add(1u32);
             }
         }
         crate::dispatch::values::Sanity {
             entity_type: ffi::group_get_type(this),
             id: ffi::object_get_id(this),
-            flags: sanity_flags,
+            flags,
         }
     }
 }

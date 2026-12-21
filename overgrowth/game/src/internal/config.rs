@@ -436,7 +436,7 @@ pub(crate) unsafe extern "C" fn config_get_possible_resolutions(output: Ptr, thi
             }
         }
         // Add at least this many resolutions to the list in case some user has some weird monitor
-        static mut min_resolution_count: i32 = 5i32;
+        let min_resolution_count: i32 = 5i32;
         {
             let mut i_2: i32 = view::elements::<8>(resolutions).len() as i32;
             while (view::elements::<8>(resolutions).len() < (min_resolution_count as u64))
@@ -683,8 +683,7 @@ pub(crate) unsafe extern "C" fn config_reload_static_settings(_this: Ptr) {
             );
         }
         {
-            *ffi::global_g_no_reflection_capture().cast::<bool>() =
-                crate::internal::config::lookup::boolean("no_reflection_capture");
+            crate::globals::NO_REFLECTION_CAPTURE.set(crate::internal::config::lookup::boolean("no_reflection_capture"));
         }
         {
             ffi::input_set_invert_x_mouse_look(

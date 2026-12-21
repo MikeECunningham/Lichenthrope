@@ -378,8 +378,6 @@ pub(crate) use crate::text::edit::decimal as std_to_string_v3;
 pub(crate) use crate::text::edit::decimal_float as std_to_string_v4;
 pub(crate) use crate::text::edit::equal_left_c as std_equal_v3;
 pub(crate) use crate::text::edit::insert as basic_string_insert_v2;
-pub(crate) use crate::text::edit::insert_c as basic_string_insert;
-pub(crate) use crate::text::edit::less as std_less;
 pub(crate) use crate::text::edit::pop as basic_string_pop_back;
 pub(crate) use crate::text::edit::prepend as std_add_v8;
 pub(crate) use crate::text::edit::prepend_literal as std_add_v4;

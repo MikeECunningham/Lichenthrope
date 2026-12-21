@@ -50,7 +50,6 @@ static_assert(sizeof(SoftIKBone)==104 && offsetof(SoftIKBone,bone_label)==0 &&
     offsetof(SoftIKBone,blend)==64 && offsetof(SoftIKBone,default_blend)==68 &&
     offsetof(SoftIKBone,angular_damping)==72 && offsetof(SoftIKBone,extra)==80 &&
     std::is_same<decltype(SoftIKBone::extra),std::vector<int>>::value,"secondary motion");
-static_assert(std::is_trivially_copyable<TimedSlowMotionLayer>::value,"clock data");
 using Revival = Online::PendingRevive;
 using Vitals = Online::SavedVitals;
 static_assert(std::is_trivially_destructible<Revival>::value && sizeof(Revival)==64 &&

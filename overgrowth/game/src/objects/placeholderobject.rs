@@ -220,7 +220,7 @@ pub(crate) unsafe extern "C" fn destroy_placeholder_object_placeholder_object(th
 // PlaceholderObject::Draw
 pub(crate) unsafe extern "C" fn placeholder_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_placeholder_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::PlaceholderObjectDraw.disabled() {
             return;
         }
         if (((!(ffi::map_editor_is_type_enabled(
@@ -264,7 +264,7 @@ pub(crate) unsafe extern "C" fn placeholder_object_draw(this: Ptr) {
                     true,
                 );
             }
-            let old_shadow_cache_dirty: bool = *ffi::global_shadow_cache_dirty().cast::<bool>();
+            let old_shadow_cache_dirty: bool = crate::globals::SHADOW_CACHE_DIRTY.get();
             {
                 let range2: Ptr = this.add(PLACEHOLDER_OBJECT_PREVIEW_OBJECTS);
                 let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -289,7 +289,7 @@ pub(crate) unsafe extern "C" fn placeholder_object_draw(this: Ptr) {
                     view::advance_cursor(begin2, 8);
                 }
             }
-            *ffi::global_shadow_cache_dirty().cast::<bool>() = old_shadow_cache_dirty;
+            crate::globals::SHADOW_CACHE_DIRTY.set(old_shadow_cache_dirty);
             if ffi::camera_get_flags(ffi::active_cameras_get()) == (K_EDITOR_CAMERA as i32) {
                 if ffi::asset_ref_valid(this.add(PLACEHOLDER_OBJECT_BILLBOARD_TEXTURE_REF)) {
                     {

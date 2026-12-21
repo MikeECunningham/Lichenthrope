@@ -19,10 +19,7 @@ use lichenthrope_storage::release as delete;
 use std::ptr::null_mut;
 use view::tree::{lookup::Key, mutation::Ops};
 
-#[repr(transparent)]
-struct Metadata<const N: usize>([*const (); N]);
-// All entries name immutable metadata or functions.
-unsafe impl<const N: usize> Sync for Metadata<N> {}
+use lichenthrope_storage::Metadata;
 
 macro_rules! base {
     ($mod:ident, $class:literal, $group:literal) => {

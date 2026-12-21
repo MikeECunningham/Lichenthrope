@@ -70,7 +70,6 @@ pub(super) use crate::text::byte_at as basic_string_find;
 pub(super) use crate::runtime::copy as memcpy;
 pub(super) use crate::globals::global_active_contexts;
 pub(super) use crate::globals::global_global_breakpoints;
-pub(super) use crate::globals::global_show_performance;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::input_instance;
 pub(super) use crate::internal::path::{

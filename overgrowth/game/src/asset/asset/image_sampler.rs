@@ -26,6 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/image_sampler.rs"]
 mod ffi;
+const SUFFIX: &std::ffi::CStr = c"_image_sample_cache";
 use crate::{NULL, Ptr, Storage, c_text, view};
 
 const IMAGE_SAMPLER_PIXELS: usize = 64;
@@ -124,7 +125,7 @@ pub(crate) unsafe extern "C" fn image_sampler_load(this: Ptr, path: Ptr, _load_f
             ffi::cache_file_check_for_cache(
                 this.add(ASSET_PATH),
                 tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, *ffi::global_suffix().cast::<Ptr>());
+                    ffi::init_basic_string_2(dst, crate::c_text(SUFFIX));
                 }),
                 load_path,
                 cache_modsource,
@@ -231,7 +232,7 @@ pub(crate) unsafe extern "C" fn image_sampler_load(this: Ptr, path: Ptr, _load_f
                     }))
                     .first,
                     view::characters(path).first,
-                    *ffi::global_suffix().cast::<Ptr>(),
+                    crate::c_text(SUFFIX),
                 );
             }
             ffi::mod_id_assign(this.add(IMAGE_SAMPLER_MODSOURCE), modsource);

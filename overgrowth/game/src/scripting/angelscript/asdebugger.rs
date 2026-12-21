@@ -1761,10 +1761,7 @@ pub(crate) unsafe extern "C" fn as_debugger_update_gui(this: Ptr) -> u32 {
                 IM_GUI_COND_FIRST_USE_EVER as i32,
             );
         }
-        ffi::im_gui_begin(
-            c_text(c"Angelscript debugger"),
-            ffi::global_show_performance(),
-        );
+        crate::gui::controls::begin_window("Angelscript debugger", &crate::globals::SHOW_PERFORMANCE, 0);
         crate::gui::dimgui::format::text(format!(
             "Currently executing {}",
             crate::gui::controls::string(this.add(AS_DEBUGGER_CURRENT_FILE).add(PATH_RESOLVED))

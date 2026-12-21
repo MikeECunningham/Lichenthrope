@@ -219,16 +219,16 @@ impl Draw {
 
 pub(crate) unsafe fn vk_draw_draw(state: State, draw: Draw) {
     unsafe {
-        let counter = if input::INPUT
+        let drawn = input::INPUT
             .with_borrow(|slot| draw.submit(&state, slot.as_ref()?))
-            .is_some()
-        {
-            ffi::global_draws()
+            .is_some();
+        let mut stats = STATS.get();
+        if drawn {
+            stats.draws = stats.draws.wrapping_add(1);
         } else {
-            ffi::global_skipped()
-        };
-        let slot = counter.cast::<u64>();
-        slot.write(slot.read().wrapping_add(1));
+            stats.skipped = stats.skipped.wrapping_add(1);
+        }
+        STATS.set(stats);
     }
 }
 

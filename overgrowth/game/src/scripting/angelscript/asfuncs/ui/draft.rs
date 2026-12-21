@@ -50,19 +50,8 @@ impl Draft {
             (changed, size.and_then(|_| ui.selection(&self.text)))
         });
         if let Some((pos, a, b)) = selection {
-            // SAFETY: The VM registers these three i32 properties at fixed
-            // addresses. Only the UI thread accesses them during this call.
-            unsafe {
-                use crate::globals::*;
-                global_imgui_text_input_cursor_pos()
-                    .cast::<i32>()
-                    .write(pos);
-                global_imgui_text_input_selection_start()
-                    .cast::<i32>()
-                    .write(a);
-                global_imgui_text_input_selection_end()
-                    .cast::<i32>()
-                    .write(b);
+            for (slot, value) in super::super::INPUT_SELECTION.iter().zip([pos, a, b]) {
+                slot.store(value, std::sync::atomic::Ordering::Relaxed);
             }
         }
         changed

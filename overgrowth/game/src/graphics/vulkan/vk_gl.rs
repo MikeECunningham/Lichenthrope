@@ -67,44 +67,30 @@ fn uploaded(bytes: u64) {
     UPLOADS.set((count + 1, total + bytes));
 }
 
-unsafe fn create<T: 'static>(
-    store: &'static std::thread::LocalKey<Names<T>>,
-    count: i32,
-    output: Ptr,
-    make: impl Fn() -> T,
-) {
-    if count <= 0 || output.is_null() || !backend::ready() {
-        return;
+fn create<T: 'static>(store: &'static std::thread::LocalKey<Names<T>>, value: T) -> u32 {
+    if !backend::ready() {
+        return 0;
     }
     hook();
     store.with_borrow_mut(|table| {
-        for i in 0..count as usize {
-            let id = loop {
-                let id = next_render_id();
-                if let std::collections::hash_map::Entry::Vacant(v) = table.entry(id) {
-                    v.insert(make());
-                    break id;
-                }
-            };
-            unsafe { output.cast::<u32>().add(i).write_unaligned(id) };
+        loop {
+            let id = next_render_id();
+            // The asset table reserves these names for unloaded/invalid records.
+            if id < u32::MAX - 1
+                && let std::collections::hash_map::Entry::Vacant(v) = table.entry(id)
+            {
+                v.insert(value);
+                break id;
+            }
         }
-    });
+    })
 }
 
-unsafe fn delete<T: 'static>(
-    store: &'static std::thread::LocalKey<Names<T>>,
-    count: i32,
-    input: Ptr,
-) {
-    if count <= 0 || input.is_null() || !backend::ready() {
-        return;
+fn delete<T: 'static>(store: &'static std::thread::LocalKey<Names<T>>, id: u32) {
+    if id != 0 && backend::ready() {
+        // Release the table before dropping driver resources.
+        drop(store.with_borrow_mut(|table| table.remove(&id)));
     }
-    store.with_borrow_mut(|table| {
-        for i in 0..count as usize {
-            let name = unsafe { input.cast::<u32>().add(i).read_unaligned() };
-            table.remove(&name);
-        }
-    });
 }
 
 pub(crate) fn vkgl_next_texture_writable() {

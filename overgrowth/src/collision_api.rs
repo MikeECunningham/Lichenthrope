@@ -606,7 +606,7 @@ mod flat {
         unsafe { (*p.manifold.cast::<Manifold>()).count }
     }
     extern "C" fn perturbation(p: &Pair) -> f32 {
-        unsafe { api::BREAKING / method::<extern "C" fn(Object) -> f32>(p.shape, 4)(p.shape) }
+        unsafe { api::BREAKING.get() / method::<extern "C" fn(Object) -> f32>(p.shape, 4)(p.shape) }
     }
     extern "C" fn update(p: &Pair) {
         refresh(p.result)

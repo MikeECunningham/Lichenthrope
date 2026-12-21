@@ -5,9 +5,16 @@
 #[rustfmt::skip]
 #[path = "bindings/engine.rs"]
 mod ffi;
+
+const SHADOW_SIZES: [f32; 4] = [20., 60., 250., 1100.];
+static PREV_VIEW_TIME: crate::switch::Scalar = crate::switch::Scalar::new(0.);
+static SHUTDOWN_TIMER: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(100);
+
+const COLLISION_NORMAL_IDENTIFIER: &std::ffi::CStr = c"overgrowth_level_collision_normals";
 pub(crate) mod lifetime;
 pub(crate) mod state;
 pub(crate) mod voxel;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const DEBUG_DRAW_AUX_VISIBLE_SOUND_SPHERES: usize = 0;
@@ -107,7 +114,6 @@ const MOD_INSTANCE_VERSION: usize = 555;
 pub(crate) const ENGINE_SAVE_FILE: usize = 256;
 const CONFIG_SHADOW_MAP: usize = 48;
 const ENGINE_CHECK_SAVE_LEVEL_CHANGES_DIALOG_IS_SHOWING: usize = 83;
-const TIMER_TIMESTEP: usize = 8;
 const ENGINE_QUEUED_ENGINE_STATE: usize = 14968;
 const ENGINE_CHECK_SAVE_LEVEL_CHANGES_DIALOG_IS_FINISHED: usize = 85;
 const ENGINE_CHECK_SAVE_LEVEL_CHANGES_DIALOG_QUIT_IF_NOT_CANCELLED: usize = 84;
@@ -126,7 +132,6 @@ const ENGINE_GUI: usize = 320;
 const AS_DATA_GUI: usize = 8;
 const ENGINE_LATEST_MENU_PATH: usize = 10856;
 const ENGINE_QUEUED_LEVEL: usize = 16456;
-const TIMER_UPDATES_SINCE_LAST_FRAME: usize = 28;
 const ENGINE_QUITTING: usize = 46;
 const SCENE_GRAPH_LEVEL_PATH: usize = 712;
 const ENGINE_POPUP_MUTEX: usize = 15048;
@@ -135,16 +140,11 @@ const PAIR_FIRST_2: usize = 0;
 const PAIR_SECOND_2: usize = 32;
 const ENGINE_FINISHED_LOADING_TIME: usize = 16432;
 const ENGINE_LOAD_SCREEN_TIP: usize = 4600;
-const TIMER_TIMESTEP_ERROR: usize = 12;
-const TIMER_WALL_TIME: usize = 20;
-const TIMER_WALL_TICKS: usize = 24;
 const ENGINE_AVATAR_CONTROL_MANAGER: usize = 20664;
 const SCENE_GRAPH_FLARES: usize = 56;
-const TIMER_GAME_TIME: usize = 16;
 const SCENE_GRAPH_VISIBLE_STATIC_MESHES: usize = 13192;
 const SCENE_GRAPH_OBJECT_IDS_TO_DELETE: usize = 13552;
 const AS_CONTEXT_PROFILER: usize = 4392;
-const TIMER_TIME_SCALE: usize = 4;
 const ENGINE_CURRENT_GLOBAL_SCALE_MULT: usize = 20644;
 const ENGINE_LEVEL_UPDATED: usize = 16248;
 const ENGINE_TRACKED_LEVEL_FOCUS: usize = 45;
@@ -211,7 +211,6 @@ const ENGINE_LEVEL_SCREENSHOT: usize = 232;
 const ENGINE_LOADING_SCREEN_OG_LOGO: usize = 160;
 const ENGINE_FONT_RENDERER: usize = 16232;
 const TEXT_ATLAS_RENDERER_NUM_CHARACTERS: usize = 0;
-const NATIVE_LOADING_TEXT_BUF: usize = 40;
 const TEXT_METRICS_BOUNDS: usize = 8;
 const RECT_LEFT: usize = 0;
 const RECT_BOTTOM: usize = 4;
@@ -284,7 +283,6 @@ const GRAPHICS_RENDER_OUTPUT_DIMS: usize = 1764;
 const LIGHT_PROBE_COLLECTION_LIGHT_VOLUME_ENABLED: usize = 292;
 const SCENE_GRAPH_LIGHT_VOLUME_OBJECTS: usize = 13528;
 const LIGHT_VOLUME_OBJECT_DIRTY: usize = 648;
-const ALLOCATION_STACK: usize = 0;
 const LIGHT_PROBE_COLLECTION_AMBIENT_3D_TEX: usize = 4;
 const REFLECTION_CAPTURE_OBJECT_DIRTY: usize = 648;
 const REFLECTION_CAPTURE_OBJECT_AVG_COLOR: usize = 656;
@@ -296,11 +294,6 @@ const ENGINE_FRAME_TIME_LABEL_STR: usize = 16328;
 const ENGINE_FIRST_LEVEL_DRAWN: usize = 248;
 const ENGINE_PRINTED_RENDERING_ERROR_MESSAGE: usize = 20656;
 const SHADERS_SHADER_DIR_PATH: usize = 56;
-const ASSET_ALL_LEVELS: usize = 64;
-const ASSET_LEVEL_NAME: usize = 32;
-const ASSET_PATH: usize = 0;
-const ASSET_ASSET_TYPE: usize = 68;
-const ASSET_LOAD_FLAGS: usize = 72;
 const PHYSICS_GRAVITY: usize = 0;
 const SCENE_GRAPH_PLANT_BULLET_WORLD: usize = 33416;
 const ENGINE_LOADING_IN_PROGRESS: usize = 6744;
@@ -311,7 +304,6 @@ const ENGINE_LATEST_LEVEL_PATH: usize = 6748;
 const ENGINE_LOADING_SCREEN_OG_LOGO_CASUAL: usize = 176;
 const ENGINE_LOADING_SCREEN_OG_LOGO_HARDCORE: usize = 192;
 const ENGINE_LOADING_SCREEN_OG_LOGO_EXPERT: usize = 208;
-const TIMER_FRAME_COUNT: usize = 40;
 const ENGINE_MENU_PAUSED: usize = 81;
 const LIGHT_PROBE_COLLECTION_PROBE_LIGHTING_ENABLED: usize = 291;
 const PARTICLE_SYSTEM_PARTICLE_TYPES: usize = 0;
@@ -328,7 +320,6 @@ const MANIFEST_XML_PARSER_MANIFEST: usize = 8;
 const MANIFEST_BUILDER_RESULTS: usize = 0;
 const BUILDER_RESULT_TYPE: usize = 128;
 const BUILDER_RESULT_DEST: usize = 0;
-const TIMER_TARGET_TIME_SCALE: usize = 0;
 const SCRIPTABLE_UI_AS_CONTEXT: usize = 88;
 const CAMPAIGN_ID: usize = 0;
 const CAMPAIGN_MAIN_SCRIPT: usize = 644;
@@ -467,10 +458,10 @@ pub(crate) unsafe extern "C" fn pop_gpu_profile_range() {
 }
 
 // RequestLiveUpdate
-pub(crate) unsafe extern "C" fn request_live_update() {
-    unsafe {
-        *ffi::global_live_update_countdown().cast::<i32>() = 10i32;
-    }
+static LIVE_UPDATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+pub(crate) extern "C" fn request_live_update() {
+    LIVE_UPDATE.store(10, std::sync::atomic::Ordering::Relaxed);
 }
 
 // LiveUpdate
@@ -529,7 +520,7 @@ pub(crate) unsafe extern "C" fn live_update(
             }
         }
         ffi::mod_loading_reload(ffi::mod_loading_instance());
-        ffi::asset_preload_reload(ffi::asset_preload_instance());
+        crate::internal::assetpreload::reload();
         ffi::textures_reload(ffi::textures_instance());
         if !scenegraph.is_null() {
             if !(*scenegraph.add(SCENE_GRAPH_SKY).cast::<Ptr>()).is_null() {
@@ -635,58 +626,58 @@ pub(crate) unsafe extern "C" fn engine_dispose(this: Ptr) {
         ffi::mod_loading_dispose(ffi::mod_loading_instance());
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_state")),
-            *ffi::global_show_state().cast::<bool>(),
+            crate::globals::SHOW_STATE.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_performance")),
-            *ffi::global_show_performance().cast::<bool>(),
+            crate::globals::SHOW_PERFORMANCE.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_log")),
-            *ffi::global_show_log().cast::<bool>(),
+            crate::globals::SHOW_LOG.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_warnings")),
-            *ffi::global_show_warnings().cast::<bool>(),
+            crate::globals::SHOW_WARNINGS.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_save")),
-            *ffi::global_show_save().cast::<bool>(),
+            crate::globals::SHOW_SAVE.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_sound")),
-            *ffi::global_show_sound().cast::<bool>(),
+            crate::globals::SHOW_SOUND.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_mod_menu")),
-            *ffi::global_show_mod_menu().cast::<bool>(),
+            crate::globals::SHOW_MOD_MENU.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(
                 ffi::global_config(),
                 c_text(c"menu_show_asdebugger_contexts"),
             ),
-            *ffi::global_show_asdebugger_contexts().cast::<bool>(),
+            crate::globals::SHOW_ASDEBUGGER_CONTEXTS.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_asprofiler")),
-            *ffi::global_show_asprofiler().cast::<bool>(),
+            crate::globals::SHOW_ASPROFILER.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_mp_debug")),
-            *ffi::global_show_mp_debug().cast::<bool>(),
+            crate::globals::SHOW_MP_DEBUG.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_mp_info")),
-            *ffi::global_show_mp_info().cast::<bool>(),
+            crate::globals::SHOW_MP_INFO.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_input_debug")),
-            *ffi::global_show_input_debug().cast::<bool>(),
+            crate::globals::SHOW_INPUT_DEBUG.get(),
         );
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"menu_show_mp_settings")),
-            *ffi::global_show_mp_settings().cast::<bool>(),
+            crate::globals::SHOW_MP_SETTINGS.get(),
         );
         if !(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).is_null() {
             *((*((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_MAP_EDITOR))
@@ -768,14 +759,19 @@ pub(crate) unsafe extern "C" fn engine_dispose(this: Ptr) {
             }
             ffi::config_save(ffi::global_config(), config_path);
         }
-        *ffi::global_instance().cast::<Ptr>() = NULL;
-        ffi::asset_preload_dispose(ffi::asset_preload_instance());
+        let _ = INSTANCE.compare_exchange(
+            this, NULL, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire,
+        );
+        crate::internal::assetpreload::clear();
     }
 }
 
-// Engine::Instance
-pub(crate) unsafe extern "C" fn engine_instance() -> Ptr {
-    unsafe { *ffi::global_instance().cast::<Ptr>() }
+// A published address is valid for the active engine lifetime only.
+// Calling code still needs the engine's phase or thread ownership.
+static INSTANCE: std::sync::atomic::AtomicPtr<u8> = std::sync::atomic::AtomicPtr::new(NULL);
+
+pub(crate) extern "C" fn engine_instance() -> Ptr {
+    INSTANCE.load(std::sync::atomic::Ordering::Acquire)
 }
 
 // Engine::GetSound
@@ -842,7 +838,7 @@ pub(crate) unsafe extern "C" fn engine_update_controls(
                                 .bytes(b"User requested interrupt, shutting down loading")
                                 .newline();
                         }
-                        *ffi::global_interrupt_loading().cast::<bool>() = true;
+                        ffi::INTERRUPT_LOADING.set(true);
                         ffi::mutex_unlock(this.add(ENGINE_LOADING_MUTEX));
                     }
                 }
@@ -1290,20 +1286,20 @@ pub(crate) unsafe extern "C" fn engine_update_controls(
                     as u32,
             ) {
                 if crate::internal::config::lookup::boolean("level_load_stress") {
-                    if *ffi::global_runtime_level_load_stress().cast::<bool>() {
+                    if ffi::RUNTIME_LEVEL_LOAD_STRESS.get() {
                         {
                             crate::logging::Line::new(INFO, b"__", b"engine.cpp", 883)
                                 .bytes(b"Disabling level load stress.")
                                 .newline();
                         }
-                        *ffi::global_runtime_level_load_stress().cast::<bool>() = false;
+                        ffi::RUNTIME_LEVEL_LOAD_STRESS.set(false);
                     } else {
                         {
                             crate::logging::Line::new(INFO, b"__", b"engine.cpp", 886)
                                 .bytes(b"Enabling level load stress.")
                                 .newline();
                         }
-                        *ffi::global_runtime_level_load_stress().cast::<bool>() = true;
+                        ffi::RUNTIME_LEVEL_LOAD_STRESS.set(true);
                     }
                 } else {
                     {
@@ -1324,7 +1320,7 @@ pub(crate) unsafe extern "C" fn engine_update_controls(
                     KIMF_LEVEL_EDITOR_GENERAL,
                 )
             {
-                *ffi::global_show_load_item_search().cast::<bool>() = true;
+                crate::globals::SHOW_LOAD_ITEM_SEARCH.set(true);
             }
             if ((*this
                 .add(ENGINE_CURRENT_ENGINE_STATE)
@@ -2050,7 +2046,7 @@ pub(crate) unsafe extern "C" fn rasterize_tris_to_voxel_field(tri_verts: Ptr, fi
                 view::advance_cursor(begin1, 12);
             }
         }
-        static mut k_draw_bounds: bool = false;
+        let k_draw_bounds: bool = false;
         if k_draw_bounds {
             {
                 let tmp = std::pin::pin!(Storage::<12>::new(None));
@@ -2189,7 +2185,7 @@ pub(crate) unsafe extern "C" fn rasterize_tris_to_voxel_field(tri_verts: Ptr, fi
                             i = i.wrapping_add(1i32);
                         }
                     }
-                    static mut k_draw_tri_bounds: bool = false;
+                    let k_draw_tri_bounds: bool = false;
                     if k_draw_tri_bounds {
                         {
                             let tmp_6 = std::pin::pin!(Storage::<12>::new(None));
@@ -2549,7 +2545,7 @@ pub(crate) unsafe extern "C" fn rasterize_tris_to_voxel_field(tri_verts: Ptr, fi
                                                     ),
                                                     span,
                                                 );
-                                                static mut k_draw_spans: bool = false;
+                                                let k_draw_spans: bool = false;
                                                 if k_draw_spans {
                                                     let pos_storage =
                                                         std::pin::pin!(Storage::<12>::new(None));
@@ -5092,7 +5088,7 @@ unsafe fn stop_session(this: Ptr) {
 }
 
 unsafe extern "C" {
-    fn lich_transition_gate(scene: Ptr, timer: Ptr) -> i32;
+    fn lich_transition_gate(scene: Ptr) -> i32;
     fn lich_chain_film() -> bool;
     fn lich_chapter_begin(path: Ptr, level: Ptr);
     fn lich_chain_start(level: Ptr) -> bool;
@@ -5133,16 +5129,12 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
     unsafe {
         ffi::session_saves_update(driver.confirmed_chapter_ticks());
         ffi::update_local_lobby_input();
-        ffi::timer_update_wall_time(ffi::global_game_timer());
+        crate::internal::timer::GAME.update_wall_time();
         let _p2135 = crate::graphics::frame_timers::zone(c"Update");
         if awaiting_confirmation(this) {
             let scene = *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>();
             if !scene.is_null() && level_has_edits(scene) {
-                ffi::engine_update_controls(
-                    this,
-                    *ffi::global_ui_timer().add(TIMER_TIMESTEP).cast::<f32>(),
-                    false,
-                );
+                ffi::engine_update_controls(this, crate::internal::timer::UI.timestep.get(), false);
                 return;
             }
             // Mirror the non-interactive completion in the GUI. The queued
@@ -5161,10 +5153,7 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
             && crate::timeline::views::linked()
             && ffi::engine_is_state_queued(this)
         {
-            match lich_transition_gate(
-                *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                ffi::global_game_timer(),
-            ) {
+            match lich_transition_gate(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()) {
                 0 => return,
                 3 => stop_session(this),
                 2 => {
@@ -5686,7 +5675,7 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
                                         *this.add(ENGINE_SCRIPTABLE_MENU).cast::<Ptr>(),
                                         script_path,
                                         as_data,
-                                        *ffi::global_break_on_script_change().cast::<bool>(),
+                                        crate::globals::BREAK_ON_SCRIPT_CHANGE.get(),
                                     );
                                     ffi::path_assign(
                                         this.add(ENGINE_LATEST_MENU_PATH),
@@ -5772,11 +5761,7 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
                 ffi::deque_push_back(this.add(ENGINE_QUEUED_ENGINE_STATE), esa_4);
             }
         }
-        let num_ui_timesteps: i32 =
-            ffi::timer_get_steps_needed(ffi::global_ui_timer(), ffi::sdl_ts_get_ticks());
-        *ffi::global_ui_timer()
-            .add(TIMER_UPDATES_SINCE_LAST_FRAME)
-            .cast::<i32>() = num_ui_timesteps;
+        let num_ui_timesteps = crate::internal::timer::UI.begin_frame(ffi::sdl_ts_get_ticks());
         if ffi::input_was_quit_requested(ffi::input_instance()) {
             if !(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).is_null() {
                 if !(*this
@@ -5820,76 +5805,18 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
             }
             ffi::input_clear_quit_requested(ffi::input_instance());
         }
-        let mut frame = StepContext {
+        let frame = EngineFrame {
             engine: this,
-            saved_interp: 0.,
-            saved_time: 0.,
-            saved_ticks: 0,
-            saved_steps: 0,
-            saved_ui_time: None,
+            tick_phase: None,
         };
-        driver.run(num_ui_timesteps, move |request| {
-            use crate::EngineCall;
-            match request {
-                EngineCall::Step(action, index) => frame.execute::<D::Scene>(action, index as u64),
-                EngineCall::ReadActors(rows, posture, reports) => {
-                    observe::read_actors(
-                        *frame.engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                        rows,
-                        posture,
-                        reports,
-                    );
-                    0
-                }
-                EngineCall::ReplayLevel(map, level) => {
-                    // Resolve a path previously loaded by this viewer. Change
-                    // levels through the engine at the next frame boundary.
-                    let file = std::pin::pin!(Storage::<4108>::new(None));
-                    let path = file.create(|p| {
-                        ffi::find_file_path_3(p, map.as_ptr().cast_mut().cast());
-                    });
-                    let engine = frame.engine;
-                    let state = engine.add(ENGINE_CURRENT_ENGINE_STATE);
-                    if ffi::path_is_valid(path)
-                        && matches!(
-                            *state.add(ENGINE_STATE_TYPE).cast::<u32>(),
-                            K_ENGINE_LEVEL_STATE | K_ENGINE_EDITOR_LEVEL_STATE
-                        )
-                    {
-                        // Linear campaign scripts use the state ID, not the map
-                        // filename, to resolve the next destination.
-                        crate::text::assign_n(
-                            state.add(ENGINE_STATE_ID),
-                            level.as_ptr().cast_mut(),
-                            level.len() as u64,
-                        );
-                        ffi::path_assign(state.add(ENGINE_STATE_PATH), path);
-                        while !ffi::deque_empty(engine.add(ENGINE_QUEUED_ENGINE_STATE)) {
-                            ffi::deque_pop_front(engine.add(ENGINE_QUEUED_ENGINE_STATE));
-                        }
-                        engine_queue_level_to_load(engine, path);
-                        1
-                    } else {
-                        0
-                    }
-                }
-                EngineCall::Observe(rows) => {
-                    observe::sample(*frame.engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>(), rows);
-                    0
-                }
-            }
-        });
+        driver.run(num_ui_timesteps, frame);
         if {
             !ffi::engine_is_state_queued(this)
                 && crate::internal::config::lookup::boolean("quit_after_load")
         } {
-            if *ffi::global_shutdown_timer().cast::<i32>() < 0i32 {
+            if SHUTDOWN_TIMER.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) < 0 {
                 ffi::input_request_quit(ffi::input_instance());
             }
-            {
-                let place = ffi::global_shutdown_timer();
-                *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_sub(1i32);
-            };
         }
         ffi::asset_manager_update(this.add(ENGINE_ASSET_MANAGER));
         ffi::as_network_update(this.add(ENGINE_AS_NETWORK));
@@ -5928,9 +5855,8 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
                 ffi::online_late_update(net, ffi::engine_get_scene_graph(this));
             }
         }
-        static mut next_load_stress_level: i32 = 0i32;
-        if !(view::elements::<4108>(this.add(ENGINE_CACHE_GENERATION_PATHS)).is_empty())
-            && (*ffi::global_level_load_settle_frame_count().cast::<u64>() == (0i32 as u64))
+        let settling = stress::settling();
+        if !settling && !view::elements::<4108>(this.add(ENGINE_CACHE_GENERATION_PATHS)).is_empty()
         {
             *this.add(ENGINE_BACK_TO_MENU).cast::<bool>() = true;
             let mut new_state_storage =
@@ -5984,78 +5910,40 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
                     );
                 });
             }
-            *ffi::global_level_load_settle_frame_count().cast::<u64>() =
-                60i32.wrapping_mul(4i32) as u64;
-        } else {
-            if *ffi::global_level_load_settle_frame_count().cast::<u64>() > (0i32 as u64) {
-                {
-                    let place = ffi::global_level_load_settle_frame_count();
-                    *place.cast::<u64>() = (*place.cast::<u64>()).wrapping_sub(1u64);
-                };
+            stress::wait_for_load();
+        } else if !settling {
+            if ffi::RUNTIME_LEVEL_LOAD_STRESS.get() {
+                if !crate::internal::config::lookup::boolean("level_load_stress") {
+                    ffi::RUNTIME_LEVEL_LOAD_STRESS.set(false);
+                } else if ffi::deque_size(this.add(ENGINE_QUEUED_ENGINE_STATE)) == 0 {
+                    let mut storage = Box::pin(Storage::<4108>::new(None));
+                    let path = storage.as_mut().create(|dst| {
+                        ffi::find_file_path_3(dst, c_text(stress::next()));
+                    });
+                    if ffi::path_is_valid(path) {
+                        ffi::engine_queue_level_cache_generation(this, path);
+                    }
+                }
             } else {
-                if *ffi::global_runtime_level_load_stress().cast::<bool>() {
-                    if !(crate::internal::config::lookup::boolean("level_load_stress")) {
-                        *ffi::global_runtime_level_load_stress().cast::<bool>() = false;
-                    } else {
-                        if *(array_element::<8>(
-                            ffi::global_stress_levels(),
-                            next_load_stress_level as isize,
-                        ))
-                        .cast::<Ptr>()
-                            == NULL
-                        {
-                            next_load_stress_level = 0i32;
-                        }
-                        if *(array_element::<8>(
-                            ffi::global_stress_levels(),
-                            next_load_stress_level as isize,
-                        ))
-                        .cast::<Ptr>()
-                            != NULL
-                        {
-                            if ffi::deque_size(this.add(ENGINE_QUEUED_ENGINE_STATE))
-                                == (0i32 as u64)
-                            {
-                                let mut level_2_storage = Box::pin(Storage::<4108>::new(None));
-                                let level_2_storage = level_2_storage.as_mut();
-                                let level_2 = level_2_storage.create(|dst| {
-                                    ffi::find_file_path_3(
-                                        dst,
-                                        *(array_element::<8>(
-                                            ffi::global_stress_levels(),
-                                            next_load_stress_level as isize,
-                                        ))
-                                        .cast::<Ptr>(),
-                                    );
-                                });
-                                if ffi::path_is_valid(level_2) {
-                                    ffi::engine_queue_level_cache_generation(this, level_2);
-                                }
-                                next_load_stress_level = next_load_stress_level.wrapping_add(1i32);
-                            }
-                        }
-                    }
-                } else {
-                    if *this.add(ENGINE_BACK_TO_MENU).cast::<bool>() {
-                        ffi::vector_clear_3(this.add(ENGINE_CACHE_GENERATION_PATHS));
-                        let mut esa_5_storage =
-                            Box::pin(Storage::<4184>::new(Some(ffi::drop_engine_state_action)));
-                        let esa_5_storage = esa_5_storage.as_mut();
-                        let esa_5 = esa_5_storage.create(|dst| {
-                            ffi::init_engine_state_action_2(dst);
-                        });
-                        *esa_5.add(ENGINE_STATE_ACTION_TYPE).cast::<u32>() =
-                            K_ENGINE_STATE_ACTION_POP_UNTIL_TYPE;
-                        *esa_5
-                            .add(ENGINE_STATE_ACTION_ALLOW_GAME_EXIT)
-                            .cast::<bool>() = false;
-                        *esa_5
-                            .add(ENGINE_STATE_ACTION_STATE)
-                            .add(ENGINE_STATE_TYPE)
-                            .cast::<u32>() = K_ENGINE_SCRIPTABLE_UI_STATE;
-                        ffi::engine_queue_state(this, esa_5);
-                        *this.add(ENGINE_BACK_TO_MENU).cast::<bool>() = false;
-                    }
+                if *this.add(ENGINE_BACK_TO_MENU).cast::<bool>() {
+                    ffi::vector_clear_3(this.add(ENGINE_CACHE_GENERATION_PATHS));
+                    let mut esa_5_storage =
+                        Box::pin(Storage::<4184>::new(Some(ffi::drop_engine_state_action)));
+                    let esa_5_storage = esa_5_storage.as_mut();
+                    let esa_5 = esa_5_storage.create(|dst| {
+                        ffi::init_engine_state_action_2(dst);
+                    });
+                    *esa_5.add(ENGINE_STATE_ACTION_TYPE).cast::<u32>() =
+                        K_ENGINE_STATE_ACTION_POP_UNTIL_TYPE;
+                    *esa_5
+                        .add(ENGINE_STATE_ACTION_ALLOW_GAME_EXIT)
+                        .cast::<bool>() = false;
+                    *esa_5
+                        .add(ENGINE_STATE_ACTION_STATE)
+                        .add(ENGINE_STATE_TYPE)
+                        .cast::<u32>() = K_ENGINE_SCRIPTABLE_UI_STATE;
+                    ffi::engine_queue_state(this, esa_5);
+                    *this.add(ENGINE_BACK_TO_MENU).cast::<bool>() = false;
                 }
             }
         }
@@ -6066,12 +5954,12 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
             .cast::<u32>() as i32)
             != (K_ENGINE_LEVEL_STATE as i32)
         {
-            if (*ffi::global_live_update_countdown().cast::<i32>() > 0i32)
-                && ({
-                    let place = ffi::global_live_update_countdown();
-                    *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_sub(1i32);
-                    *place.cast::<i32>()
-                } == 0i32)
+            if LIVE_UPDATE
+                .try_update(
+                    std::sync::atomic::Ordering::Relaxed,
+                    std::sync::atomic::Ordering::Relaxed,
+                    |remaining| remaining.checked_sub(1),
+                ) == Ok(1)
             {
                 if {
                     crate::internal::config::lookup::boolean("enable_live_update")
@@ -6098,16 +5986,71 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
 }
 
 use crate::EngineOp;
-struct StepContext {
+/// Sole engine-side handle for the active update. This is neither cloneable
+/// nor transferable between threads. Only a trusted Driver gets ownership.
+pub struct EngineFrame {
     engine: Ptr,
-    saved_interp: f32,
-    saved_time: f32,
-    saved_ticks: u32,
-    saved_steps: i32,
-    saved_ui_time: Option<f32>,
+    tick_phase: Option<crate::internal::timer::TickPhase>,
 }
-impl StepContext {
-    fn execute<S: crate::SceneDriver>(&mut self, action: EngineOp, index: u64) -> i32 {
+impl EngineFrame {
+    pub fn dispatch(&mut self, request: crate::EngineCall<'_>) -> i32 {
+        // SAFETY: only engine_update constructs this handle. The Driver
+        // confines it to the owning update and orders requests for the
+        // current game state. Each call borrows its own output buffers.
+        unsafe {
+            use crate::EngineCall;
+            match request {
+                EngineCall::Step(action, index) => self.execute(action, index as u64),
+                EngineCall::ReadActors(rows, posture, reports) => {
+                    observe::read_actors(
+                        *self.engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
+                        rows,
+                        posture,
+                        reports,
+                    );
+                    0
+                }
+                EngineCall::ReplayLevel(map, level) => {
+                    // Resolve a path previously loaded by this viewer. Change
+                    // levels through the engine at the next frame boundary.
+                    let file = std::pin::pin!(Storage::<4108>::new(None));
+                    let path = file.create(|p| {
+                        ffi::find_file_path_3(p, map.as_ptr().cast_mut().cast());
+                    });
+                    let engine = self.engine;
+                    let state = engine.add(ENGINE_CURRENT_ENGINE_STATE);
+                    if ffi::path_is_valid(path)
+                        && matches!(
+                            *state.add(ENGINE_STATE_TYPE).cast::<u32>(),
+                            K_ENGINE_LEVEL_STATE | K_ENGINE_EDITOR_LEVEL_STATE
+                        )
+                    {
+                        // Linear campaign scripts use the state ID, not the map
+                        // filename, to resolve the next destination.
+                        crate::text::assign_n(
+                            state.add(ENGINE_STATE_ID),
+                            level.as_ptr().cast_mut(),
+                            level.len() as u64,
+                        );
+                        ffi::path_assign(state.add(ENGINE_STATE_PATH), path);
+                        while !ffi::deque_empty(engine.add(ENGINE_QUEUED_ENGINE_STATE)) {
+                            ffi::deque_pop_front(engine.add(ENGINE_QUEUED_ENGINE_STATE));
+                        }
+                        engine_queue_level_to_load(engine, path);
+                        1
+                    } else {
+                        0
+                    }
+                }
+                EngineCall::Observe(rows) => {
+                    observe::sample(*self.engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>(), rows);
+                    0
+                }
+            }
+        }
+    }
+
+    fn execute(&mut self, action: EngineOp, index: u64) -> i32 {
         // SAFETY: the frame is constructed only by engine_update and scoped
         // to that call. Driver upholds the game-state preconditions.
         unsafe {
@@ -6117,7 +6060,7 @@ impl StepContext {
                     EngineOp::Sound => {
                         ffi::threaded_sound_update_game_timestep(
                             this.add(ENGINE_SOUND),
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
                         );
                         ffi::threaded_sound_update(this.add(ENGINE_SOUND));
                     }
@@ -6161,12 +6104,12 @@ impl StepContext {
                     EngineOp::UiInput => {
                         ffi::engine_update_controls(
                             this,
-                            *ffi::global_ui_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::UI.timestep.get(),
                             false,
                         );
                     }
                     EngineOp::UiClock => {
-                        ffi::timer_update(ffi::global_ui_timer());
+                        crate::internal::timer::UI.update();
                     }
                     EngineOp::MenuActive => {
                         return (*this.add(ENGINE_SCRIPTABLE_MENU).cast::<Ptr>() != NULL) as i32;
@@ -6254,7 +6197,7 @@ impl StepContext {
                         return crate::internal::config::lookup::boolean("no_dialogues") as i32;
                     }
                     EngineOp::Interrupted => {
-                        return *ffi::global_interrupt_loading().cast::<bool>() as i32;
+                        return ffi::INTERRUPT_LOADING.get() as i32;
                     }
                     EngineOp::IsClient => {
                         return ffi::online_is_client(ffi::online_instance()) as i32;
@@ -6292,65 +6235,27 @@ impl StepContext {
                         return *this.add(ENGINE_PAUSED).cast::<bool>() as i32;
                     }
                     EngineOp::HasSlowMo => {
-                        return ffi::timer_has_timed_slow_motion(ffi::global_game_timer()) as i32;
+                        return crate::internal::timer::GAME.has_slow_motion() as i32;
                     }
                     EngineOp::AllowCinema => {
                         return ffi::online_allows_solo_cinematics(ffi::online_instance()) as i32;
                     }
                     EngineOp::CancelSlowMo => {
-                        ffi::timer_cancel_timed_slow_motion(ffi::global_game_timer());
+                        crate::internal::timer::GAME.cancel_slow_motion();
                     }
                     EngineOp::GameSteps => {
-                        return {
-                            let place =
-                                ffi::global_game_timer().add(TIMER_UPDATES_SINCE_LAST_FRAME);
-                            *place.cast::<i32>() = ffi::timer_get_steps_needed(
-                                ffi::global_game_timer(),
-                                ffi::sdl_ts_get_ticks(),
-                            );
-                            crate::spectator::read_clock(ffi::timer_get_interp_weight(
-                                ffi::global_game_timer(),
-                            ));
-                            *place.cast::<i32>()
-                        };
+                        let steps =
+                            crate::internal::timer::GAME.begin_frame(ffi::sdl_ts_get_ticks());
+                        crate::spectator::read_clock(crate::internal::timer::GAME.error.get());
+                        return steps;
                     }
                     EngineOp::BeginTick(script_tick) => {
-                        crate::timeline::watch::enter(script_tick);
-                        // AngelScript's ui_time is a reference to the UI timer.
-                        // Scripts such as Overhaul also read it from their camera
-                        // control loop. Give them one time for this tick (including
-                        // resimulation), without advancing or resetting the UI.
-                        debug_assert!(self.saved_ui_time.is_none());
-                        if let Some(tick) = script_tick {
-                            let time = ffi::global_ui_timer().add(TIMER_GAME_TIME).cast::<f32>();
-                            self.saved_ui_time = Some(time.replace((tick as f64 / 120.0) as f32));
-                        }
-                        self.saved_interp = *ffi::global_game_timer()
-                            .add(TIMER_TIMESTEP_ERROR)
-                            .cast::<f32>();
-                        self.saved_time =
-                            *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>();
-                        self.saved_ticks =
-                            *ffi::global_game_timer().add(TIMER_WALL_TICKS).cast::<u32>();
-                        self.saved_steps = *ffi::global_game_timer()
-                            .add(TIMER_UPDATES_SINCE_LAST_FRAME)
-                            .cast::<i32>();
-                        *ffi::global_game_timer()
-                            .add(TIMER_TIMESTEP_ERROR)
-                            .cast::<f32>() = 0i32 as f32;
-                        if !(ffi::online_is_active(ffi::online_instance()))
-                            || ffi::online_is_local_only_session(ffi::online_instance())
-                        {
-                            *ffi::global_game_timer().add(TIMER_WALL_TICKS).cast::<u32>() =
-                                ffi::lich_sim_millis(self.saved_ticks);
-                            *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>() =
-                                (*ffi::global_game_timer().add(TIMER_WALL_TICKS).cast::<u32>()
-                                    as f32)
-                                    * 0.001_f32;
-                        }
-                        *ffi::global_game_timer()
-                            .add(TIMER_UPDATES_SINCE_LAST_FRAME)
-                            .cast::<i32>() = 1i32;
+                        debug_assert!(self.tick_phase.is_none());
+                        let online = ffi::online_instance();
+                        let local = !ffi::online_is_active(online)
+                            || ffi::online_is_local_only_session(online);
+                        self.tick_phase =
+                            Some(crate::internal::timer::TickPhase::enter(script_tick, local));
                         // Auto camera changes the actor's head pose and steering.
                         // Command peers render disjoint local views and may skip
                         // draws entirely, so do this before any script samples it.
@@ -6428,15 +6333,11 @@ impl StepContext {
                     EngineOp::PredictionAnchor => {
                         return ffi::lich_prediction_anchor(
                             *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                            ffi::global_game_timer(),
                             index != (0i32 as u64),
                         ) as i32;
                     }
                     EngineOp::Checkpoint => {
-                        ffi::lich_checkpoint(
-                            *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                            ffi::global_game_timer(),
-                        );
+                        ffi::lich_checkpoint(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>());
                     }
                     EngineOp::Campaign => {
                         let campaign = ffi::engine_get_current_campaign(this);
@@ -6462,23 +6363,7 @@ impl StepContext {
                         );
                     }
                     EngineOp::EndTick => {
-                        crate::timeline::watch::leave();
-                        if let Some(ui_time) = self.saved_ui_time.take() {
-                            ffi::global_ui_timer()
-                                .add(TIMER_GAME_TIME)
-                                .cast::<f32>()
-                                .write(ui_time);
-                        }
-                        *ffi::global_game_timer()
-                            .add(TIMER_TIMESTEP_ERROR)
-                            .cast::<f32>() = self.saved_interp;
-                        *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>() =
-                            self.saved_time;
-                        *ffi::global_game_timer().add(TIMER_WALL_TICKS).cast::<u32>() =
-                            self.saved_ticks;
-                        *ffi::global_game_timer()
-                            .add(TIMER_UPDATES_SINCE_LAST_FRAME)
-                            .cast::<i32>() = self.saved_steps;
+                        drop(self.tick_phase.take());
                     }
                     EngineOp::Stop => stop_session(this),
                     EngineOp::Avatar => {
@@ -6487,46 +6372,47 @@ impl StepContext {
                     EngineOp::DebugDraw => {
                         ffi::debug_draw_update(
                             ffi::debug_draw_instance(),
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
                         );
                         ffi::debug_draw_aux_update(
                             ffi::debug_draw_aux_instance(),
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
                         );
                     }
                     EngineOp::GameClock => {
-                        ffi::timer_update(ffi::global_game_timer());
+                        crate::internal::timer::GAME.update();
                     }
                     EngineOp::Controls => {
                         ffi::engine_update_controls(
                             this,
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
                             false,
                         );
                     }
                     EngineOp::Flares => {
                         ffi::flares_update(
                             (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_FLARES),
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
                         );
                     }
-                    EngineOp::Scene => {
-                        super::scenegraph::tick::update::<S>(
+                    EngineOp::Scene(key) => {
+                        super::scenegraph::tick::update(
+                            key,
                             *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
-                            *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
+                            crate::internal::timer::GAME.time.get(),
                         );
                     }
                     EngineOp::Camera => {
                         ffi::camera_object_update(
                             ffi::camera_get_camera_object(ffi::active_cameras_get()),
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
                         );
                     }
                     EngineOp::UiCamera => {
                         ffi::camera_object_update(
                             ffi::camera_get_camera_object(ffi::active_cameras_get()),
-                            *ffi::global_ui_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::UI.timestep.get(),
                         );
                     }
                     EngineOp::SyncObjects => {
@@ -6552,7 +6438,7 @@ impl StepContext {
                                 {
                                     ffi::env_object_update(
                                         eo,
-                                        *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                                        crate::internal::timer::GAME.timestep.get(),
                                     );
                                 }
                             }
@@ -6586,7 +6472,7 @@ impl StepContext {
                     EngineOp::Effects => {
                         ffi::animation_effect_system_update(
                             this.add(ENGINE_PARTICLE_TYPES),
-                            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                            crate::internal::timer::GAME.timestep.get(),
                         );
                     }
                     EngineOp::Level => {
@@ -6691,7 +6577,7 @@ impl StepContext {
                         ffi::threaded_sound_update_game_timescale(
                             this.add(ENGINE_SOUND),
                             ffi::powf(
-                                *ffi::global_game_timer().add(TIMER_TIME_SCALE).cast::<f32>()
+                                crate::internal::timer::GAME.scale.get()
                                     / *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>(),
                                 0.5f32,
                             ),
@@ -6717,7 +6603,8 @@ pub(crate) unsafe extern "C" fn create_histogram(color_tex: Ptr) {
         let shaders: Ptr = ffi::shaders_instance();
         let textures: Ptr = ffi::textures_instance();
         let graphics: Ptr = ffi::graphics_instance();
-        static mut shader_id: i32 = 0i32;
+        thread_local! { static HISTOGRAM_PROGRAM: std::cell::Cell<i32> = const { std::cell::Cell::new(0) }; }
+        let mut shader_id = HISTOGRAM_PROGRAM.get();
         static ONCE_PIXEL_VBO: OnceValue<20> = OnceValue::new(Some(ffi::drop_vbo_container));
         let pixel_vbo = ONCE_PIXEL_VBO.get(|dst| {
             ffi::init_vbo_container(dst);
@@ -6747,43 +6634,18 @@ pub(crate) unsafe extern "C" fn create_histogram(color_tex: Ptr) {
                 );
             }
             ffi::shaders_set_program(shaders, shader_id);
-            let pixel_data_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_10)));
-            let pixel_data = pixel_data_storage.create(|dst| {
-                ffi::init_vector_11(dst);
-            });
-            ffi::vector_resize_5(
-                pixel_data,
-                128i32.wrapping_mul(128i32).wrapping_mul(2i32) as u64,
-            );
-            {
-                let mut i: i32 = 0i32;
-                let mut index: i32 = 0i32;
-                while i < 128i32 {
-                    {
-                        {
-                            let mut j: i32 = 0i32;
-                            while j < 128i32 {
-                                {
-                                    *(view::elements::<4>(pixel_data)
-                                        .get(index.wrapping_add(0i32) as u64))
-                                    .cast::<f32>() = ((j as f32) + 0.5f32) / 128_f32;
-                                    *(view::elements::<4>(pixel_data)
-                                        .get(index.wrapping_add(1i32) as u64))
-                                    .cast::<f32>() = ((i as f32) + 0.5f32) / 128_f32;
-                                    index = index.wrapping_add(2i32);
-                                }
-                                j = j.wrapping_add(1i32);
-                            }
-                        }
-                    }
-                    i = i.wrapping_add(1i32);
+            HISTOGRAM_PROGRAM.set(shader_id);
+            let mut pixels = Vec::with_capacity(128 * 128);
+            for row in 0..128 {
+                for column in 0..128 {
+                    pixels.push([(column as f32 + 0.5) / 128., (row as f32 + 0.5) / 128.]);
                 }
             }
             ffi::vbo_container_fill(
                 pixel_vbo,
-                ((K_VBO_FLOAT as i32) | (K_VBO_STATIC as i32)) as i8,
-                (view::elements::<4>(pixel_data).len()).wrapping_mul(4u64) as u32,
-                view::elements::<4>(pixel_data).get(0i32 as u64),
+                (K_VBO_FLOAT | K_VBO_STATIC) as i8,
+                std::mem::size_of_val(pixels.as_slice()) as u32,
+                pixels.as_mut_ptr().cast(),
             );
         }
         ffi::graphics_push_viewport(graphics);
@@ -6822,21 +6684,16 @@ pub(crate) unsafe extern "C" fn create_histogram(color_tex: Ptr) {
         }
         ffi::graphics_clear_color_only(graphics);
         // Overgrowth Online (GL 4.6 stage 2.4): one texel uv per point
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"pixel_uv", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"pixel_uv"), 0i32 as u32, 2i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = pixel_vbo;
-            };
-        });
-        ffi::graphics_begin_vertex_layout(graphics, layout, shader_id, vbos, 0i32 as u32);
+        vertex_layout::begin(
+            graphics,
+            layout,
+            shader_id,
+            &[VertexSource::model(pixel_vbo)],
+            0,
+        );
         ffi::graphics_set_point_size(graphics, 1.0f32);
         ffi::graphics_draw_arrays(
             graphics,
@@ -6845,8 +6702,6 @@ pub(crate) unsafe extern "C" fn create_histogram(color_tex: Ptr) {
             128i32.wrapping_mul(128i32) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
         ffi::graphics_pop_render_target(graphics);
         ffi::graphics_pop_viewport(graphics);
     }
@@ -6917,22 +6772,12 @@ pub(crate) unsafe extern "C" fn draw_histogram() {
         ffi::graphics_set_gl_state(graphics, gl_state);
         ffi::shaders_set_program(shaders, *shader_id.cast::<i32>());
         let uniform_mvp_id: i32 = {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_return_shader_variable(
-                shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp"));
-                }),
-                *shader_id.cast::<i32>(),
-            )
+            ffi::shaders_return_shader_variable(shaders, c"mvp", *shader_id.cast::<i32>())
         };
         let uniform_buckets_id: i32 = {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 shaders,
-                tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"num_buckets"));
-                }),
+                c"num_buckets",
                 *shader_id.cast::<i32>(),
             )
         };
@@ -6979,33 +6824,19 @@ pub(crate) unsafe extern "C" fn draw_histogram() {
         let mvp_mat = mvp_mat_storage.create(|dst| {
             ffi::init_tmat4x4_2(dst, proj_mat);
         });
-        ffi::shaders_set_uniform_int(shaders, uniform_buckets_id, {
-            static CONSTANT: i32 = 256i32;
-            (&raw const CONSTANT).cast_mut().cast::<u8>()
-        });
+        ffi::shaders_set_uniform_int(shaders, uniform_buckets_id, 256);
         ffi::shaders_set_uniform_mat4(shaders, uniform_mvp_id, mvp_mat);
         ffi::textures_bind_texture(textures, ffi::global_histogram_tex());
         // Overgrowth Online (GL 4.6 stage 2.4): the bucket lines' 2D ends
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"lines", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"lines"), 0i32 as u32, 2i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = vbo;
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        vertex_layout::begin(
             graphics,
             layout,
             *shader_id.cast::<i32>(),
-            vbos,
-            0i32 as u32,
+            &[VertexSource::model(vbo)],
+            0,
         );
         ffi::graphics_set_line_width(graphics, 1i32);
         ffi::graphics_draw_arrays(
@@ -7015,8 +6846,6 @@ pub(crate) unsafe extern "C" fn draw_histogram() {
             256i32.wrapping_mul(2i32) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
     }
 }
 
@@ -7027,46 +6856,14 @@ pub(crate) unsafe extern "C" fn begin_post_quad(
     quad_index_vbo: Ptr,
 ) {
     unsafe {
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_attrib", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 2i32);
-        }
-        let buffers_storage = std::pin::pin!(Storage::<4>::new(None));
-        let buffers = buffers_storage.create(|dst| {
-            {
-                zero_bytes(dst, 4);
-                *dst.add(0).cast::<u32>() = ffi::vbo_container_id(quad_vert_vbo);
-            };
-        });
-        let offsets_storage = std::pin::pin!(Storage::<8>::new(None));
-        let offsets = offsets_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<i64>() = 0i32 as i64;
-            };
-        });
-        let strides_storage = std::pin::pin!(Storage::<4>::new(None));
-        let strides = strides_storage.create(|dst| {
-            {
-                zero_bytes(dst, 4);
-                *dst.add(0).cast::<i32>() = (2i32 as u64).wrapping_mul(4u64) as i32;
-            };
-        });
-        ffi::graphics_begin_vertex_layout_2(
+        vertex_layout::begin(
             ffi::graphics_instance(),
             layout,
             shader_id,
-            if ffi::vbo_container_valid(quad_vert_vbo) {
-                1u32
-            } else {
-                0u32
-            },
-            buffers,
-            offsets,
-            strides,
+            &[VertexSource::model(quad_vert_vbo).interleaved(8)],
             ffi::vbo_container_id(quad_index_vbo),
         );
     }
@@ -7080,7 +6877,6 @@ pub(crate) unsafe extern "C" fn draw_quad(shader_id: i32, quad_vert_vbo: Ptr, qu
         ffi::begin_post_quad(shader_id, quad_vert_vbo, quad_index_vbo);
         ffi::graphics_draw_elements(graphics, 4i32 as u32, 6i32 as u32, 5125i32 as u32, NULL);
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
@@ -7222,7 +7018,6 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
         } else {
             if (post_effects_type as i32) == (K_FINAL as i32) {
                 let _p2893 = crate::graphics::frame_timers::gpu_zone(c"Full post effects");
-                static mut all_buffers: u32 = 17664u32;
                 static ONCE_ALL_ATTACHMENTS: OnceValue<12> = OnceValue::new(None);
                 let _all_attachments = ONCE_ALL_ATTACHMENTS.get(|dst| {
                     {
@@ -7272,8 +7067,8 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         *dst.add(24).cast::<Ptr>() = (&raw mut graphics).cast::<u8>();
                     };
                 });
-                let curr_time: f32 = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>()
-                    + (ffi::timer_get_interp_weight(ffi::global_game_timer()) / 120.0f32);
+                let curr_time: f32 = crate::internal::timer::GAME.time.get()
+                    + (crate::internal::timer::GAME.error.get() / 120.0f32);
                 if *graphics
                     .add(GRAPHICS_CONFIG)
                     .add(GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT)
@@ -7286,7 +7081,7 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         let temp_2 = temp_2_storage.create(|dst| {
                             ffi::camera_get_view_matrix(dst, camera);
                         });
-                        let dt = curr_time - *ffi::global_prev_view_time().cast::<f32>();
+                        let dt = curr_time - PREV_VIEW_TIME.get();
                         let matrix = temp_2.cast::<[f32; 16]>();
                         let history = ffi::active_cameras_get()
                             .add(CAMERA_PREV_VIEW_MAT)
@@ -7310,93 +7105,64 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         };
                         ffi::shaders_set_program(shaders, shader_id_2);
                         {
-                            let tmp_16 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
+                            ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_16.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS),
+                                c"screen_width",
+                                (graphics.add(GRAPHICS_RENDER_DIMS))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_17 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
+                            ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_17.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4),
+                                c"screen_height",
+                                (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_18 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             let tmp_19 = std::pin::pin!(Storage::<64>::new(None));
-                            ffi::shaders_set_uniform_mat4_2(
+                            ffi::shaders_set_uniform_mat4(
                                 shaders,
-                                tmp_18.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"proj_mat"));
-                                }),
+                                c"proj_mat",
                                 ffi::mat4_as_const_float(tmp_19.create(|dst| {
                                     ffi::camera_get_proj_matrix(dst, camera);
                                 })),
                             );
                         }
                         {
-                            let tmp_20 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_mat4_2(
+                            ffi::shaders_set_uniform_mat4(
                                 shaders,
-                                tmp_20.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"prev_view_mat"));
-                                }),
+                                c"prev_view_mat",
                                 ffi::mat4_as_const_float(temp_2),
                             );
                         }
                         {
-                            let tmp_21 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             let tmp_22 = std::pin::pin!(Storage::<64>::new(None));
-                            ffi::shaders_set_uniform_mat4_2(
+                            ffi::shaders_set_uniform_mat4(
                                 shaders,
-                                tmp_21.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"view_mat"));
-                                }),
+                                c"view_mat",
                                 ffi::mat4_as_const_float(tmp_22.create(|dst| {
                                     ffi::camera_get_view_matrix(dst, camera);
                                 })),
                             );
                         }
-                        if curr_time != *ffi::global_prev_view_time().cast::<f32>() {
+                        if curr_time != PREV_VIEW_TIME.get() {
                             {
-                                let tmp_23 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_24 = std::pin::pin!(Storage::<4>::new(None));
                                 ffi::shaders_set_uniform_float(
                                     shaders,
-                                    tmp_23.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"time_offset"));
-                                    }),
-                                    tmp_24.put(
-                                        curr_time - *ffi::global_prev_view_time().cast::<f32>(),
-                                    ),
+                                    c"time_offset",
+                                    curr_time - PREV_VIEW_TIME.get(),
                                 );
                             }
                         } else {
                             {
-                                let tmp_25 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
                                 ffi::shaders_set_uniform_float(
                                     shaders,
-                                    tmp_25.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"time_offset"));
-                                    }),
-                                    ffi::global_game_timer().add(TIMER_TIMESTEP),
+                                    c"time_offset",
+                                    crate::internal::timer::GAME.timestep.get(),
                                 );
                             }
                         }
@@ -7429,9 +7195,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         apply_post_effects_draw_quad(draw_quad);
                     }
                     {
-                        let mut intermediate_width: i32 =
+                        let intermediate_width: i32 =
                             (*graphics.add(GRAPHICS_RENDER_DIMS).cast::<i32>()).wrapping_div(4i32);
-                        let mut intermediate_height: i32 = (*graphics
+                        let intermediate_height: i32 = (*graphics
                             .add(GRAPHICS_RENDER_DIMS)
                             .wrapping_add(4)
                             .cast::<i32>())
@@ -7457,42 +7223,24 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                             };
                             ffi::shaders_set_program(shaders, shader_id_3);
                             {
-                                let tmp_28 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
+                                ffi::shaders_set_uniform_int(
                                     shaders,
-                                    tmp_28.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                    }),
-                                    graphics.add(GRAPHICS_RENDER_DIMS),
+                                    c"screen_width",
+                                    (graphics.add(GRAPHICS_RENDER_DIMS))
+                                        .cast::<i32>()
+                                        .read_unaligned(),
                                 );
                             }
                             {
-                                let tmp_29 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
+                                ffi::shaders_set_uniform_int(
                                     shaders,
-                                    tmp_29.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                    }),
-                                    graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4),
+                                    c"screen_height",
+                                    (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
+                                        .cast::<i32>()
+                                        .read_unaligned(),
                                 );
                             }
-                            {
-                                let tmp_30 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_31 = std::pin::pin!(Storage::<4>::new(None));
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    tmp_30.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                    }),
-                                    tmp_31.put(0.0f32),
-                                );
-                            }
+                            ffi::shaders_set_uniform_float(shaders, c"src_lod", 0.0f32);
                             {
                                 let tmp_32 =
                                     std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
@@ -7522,9 +7270,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                             apply_post_effects_draw_quad(draw_quad);
                         }
                         // Downsample bloom again
-                        let mut downsampled_width: i32 =
+                        let downsampled_width: i32 =
                             (*graphics.add(GRAPHICS_RENDER_DIMS).cast::<i32>()).wrapping_div(16i32);
-                        let mut downsampled_height: i32 = (*graphics
+                        let downsampled_height: i32 = (*graphics
                             .add(GRAPHICS_RENDER_DIMS)
                             .wrapping_add(4)
                             .cast::<i32>())
@@ -7549,43 +7297,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                                 )
                             };
                             ffi::shaders_set_program(shaders, shader_id_4);
-                            {
-                                let tmp_35 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
-                                    shaders,
-                                    tmp_35.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                    }),
-                                    (&raw mut intermediate_width).cast::<u8>(),
-                                );
-                            }
-                            {
-                                let tmp_36 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
-                                    shaders,
-                                    tmp_36.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                    }),
-                                    (&raw mut intermediate_height).cast::<u8>(),
-                                );
-                            }
-                            {
-                                let tmp_37 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_38 = std::pin::pin!(Storage::<4>::new(None));
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    tmp_37.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                    }),
-                                    tmp_38.put(0.0f32),
-                                );
-                            }
+                            ffi::shaders_set_uniform_int(shaders, c"screen_width", intermediate_width);
+                            ffi::shaders_set_uniform_int(shaders, c"screen_height", intermediate_height);
+                            ffi::shaders_set_uniform_float(shaders, c"src_lod", 0.0f32);
                             {
                                 let tmp_39 =
                                     std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
@@ -7628,43 +7342,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                                 )
                             };
                             ffi::shaders_set_program(shaders, shader_id_5);
-                            {
-                                let tmp_42 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
-                                    shaders,
-                                    tmp_42.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                    }),
-                                    (&raw mut downsampled_width).cast::<u8>(),
-                                );
-                            }
-                            {
-                                let tmp_43 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
-                                    shaders,
-                                    tmp_43.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                    }),
-                                    (&raw mut downsampled_height).cast::<u8>(),
-                                );
-                            }
-                            {
-                                let tmp_44 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_45 = std::pin::pin!(Storage::<4>::new(None));
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    tmp_44.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                    }),
-                                    tmp_45.put(4.0f32),
-                                );
-                            }
+                            ffi::shaders_set_uniform_int(shaders, c"screen_width", downsampled_width);
+                            ffi::shaders_set_uniform_int(shaders, c"screen_height", downsampled_height);
+                            ffi::shaders_set_uniform_float(shaders, c"src_lod", 4.0f32);
                             ffi::textures_bind_texture(textures, temp_texture);
                             {
                                 let tmp_46 =
@@ -7692,43 +7372,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                                 )
                             };
                             ffi::shaders_set_program(shaders, shader_id_6);
-                            {
-                                let tmp_48 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
-                                    shaders,
-                                    tmp_48.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                    }),
-                                    (&raw mut downsampled_width).cast::<u8>(),
-                                );
-                            }
-                            {
-                                let tmp_49 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_int_2(
-                                    shaders,
-                                    tmp_49.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                    }),
-                                    (&raw mut downsampled_height).cast::<u8>(),
-                                );
-                            }
-                            {
-                                let tmp_50 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_51 = std::pin::pin!(Storage::<4>::new(None));
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    tmp_50.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                    }),
-                                    tmp_51.put(4.0f32),
-                                );
-                            }
+                            ffi::shaders_set_uniform_int(shaders, c"screen_width", downsampled_width);
+                            ffi::shaders_set_uniform_int(shaders, c"screen_height", downsampled_height);
+                            ffi::shaders_set_uniform_float(shaders, c"src_lod", 4.0f32);
                             ffi::textures_bind_texture(textures, final_texture);
                             {
                                 let tmp_52 =
@@ -7771,50 +7417,39 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         };
                         ffi::shaders_set_program(shaders, shader_id_7);
                         {
-                            let tmp_54 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
+                            ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_54.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS),
+                                c"screen_width",
+                                (graphics.add(GRAPHICS_RENDER_DIMS))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_55 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
+                            ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_55.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4),
+                                c"screen_height",
+                                (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_56 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_57 = std::pin::pin!(Storage::<4>::new(None));
                             ffi::shaders_set_uniform_float(
                                 shaders,
-                                tmp_56.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"time_offset"));
-                                }),
-                                tmp_57.put(curr_time - *ffi::global_prev_view_time().cast::<f32>()),
+                                c"time_offset",
+                                curr_time - PREV_VIEW_TIME.get(),
                             );
                         }
                         {
-                            let tmp_58 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_float(
                                 shaders,
-                                tmp_58.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"motion_blur_mult"));
-                                }),
-                                graphics
+                                c"motion_blur_mult",
+                                (graphics
                                     .add(GRAPHICS_CONFIG)
-                                    .add(GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT),
+                                    .add(GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT))
+                                .cast::<f32>()
+                                .read_unaligned(),
                             );
                         }
                         ffi::textures_bind_texture(textures, final_texture);
@@ -7882,102 +7517,82 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                     };
                     ffi::shaders_set_program(shaders, shader_id_8);
                     {
-                        let tmp_62 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_62.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"screen_width"));
-                            }),
-                            graphics.add(GRAPHICS_RENDER_DIMS),
+                            c"screen_width",
+                            (graphics.add(GRAPHICS_RENDER_DIMS))
+                                .cast::<i32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_63 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_63.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"screen_height"));
-                            }),
-                            graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4),
+                            c"screen_height",
+                            (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
+                                .cast::<i32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_64 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_64.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"time"));
-                            }),
-                            ffi::global_game_timer().add(TIMER_GAME_TIME),
+                            c"time",
+                            crate::internal::timer::GAME.time.get(),
                         );
                     }
                     {
-                        let tmp_65 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_65.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"near_blur_amount"));
-                            }),
-                            camera.add(CAMERA_NEAR_BLUR_AMOUNT),
+                            c"near_blur_amount",
+                            (camera.add(CAMERA_NEAR_BLUR_AMOUNT))
+                                .cast::<f32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_66 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_66.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"far_blur_amount"));
-                            }),
-                            camera.add(CAMERA_FAR_BLUR_AMOUNT),
+                            c"far_blur_amount",
+                            (camera.add(CAMERA_FAR_BLUR_AMOUNT))
+                                .cast::<f32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_67 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_67.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"near_sharp_dist"));
-                            }),
-                            camera.add(CAMERA_NEAR_SHARP_DIST),
+                            c"near_sharp_dist",
+                            (camera.add(CAMERA_NEAR_SHARP_DIST))
+                                .cast::<f32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_68 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_68.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"far_sharp_dist"));
-                            }),
-                            camera.add(CAMERA_FAR_SHARP_DIST),
+                            c"far_sharp_dist",
+                            (camera.add(CAMERA_FAR_SHARP_DIST))
+                                .cast::<f32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_69 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_69.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"near_blur_transition_size"));
-                            }),
-                            camera.add(CAMERA_NEAR_BLUR_TRANSITION_SIZE),
+                            c"near_blur_transition_size",
+                            (camera.add(CAMERA_NEAR_BLUR_TRANSITION_SIZE))
+                                .cast::<f32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_70 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_70.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"far_blur_transition_size"));
-                            }),
-                            camera.add(CAMERA_FAR_BLUR_TRANSITION_SIZE),
+                            c"far_blur_transition_size",
+                            (camera.add(CAMERA_FAR_BLUR_TRANSITION_SIZE))
+                                .cast::<f32>()
+                                .read_unaligned(),
                         );
                     }
                     ffi::textures_bind_texture(textures, final_texture);
@@ -8037,39 +7652,30 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                     };
                     ffi::shaders_set_program(shaders, shader_id_9);
                     {
-                        let tmp_75 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_75.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"screen_width"));
-                            }),
-                            graphics.add(GRAPHICS_RENDER_DIMS),
+                            c"screen_width",
+                            (graphics.add(GRAPHICS_RENDER_DIMS))
+                                .cast::<i32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_76 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_76.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"screen_height"));
-                            }),
-                            graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4),
+                            c"screen_height",
+                            (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
+                                .cast::<i32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_77 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         let tmp_78 =
                             std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_79 = std::pin::pin!(Storage::<4>::new(None));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_77.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"saturation"));
-                            }),
-                            tmp_79.put(ffi::script_params_as_get_float(
+                            c"saturation",
+                            ffi::script_params_as_get_float(
                                 ffi::level_script_params(
                                     *((ffi::engine_get_scene_graph(ffi::engine_instance()))
                                         .add(SCENE_GRAPH_LEVEL))
@@ -8078,77 +7684,37 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                                 tmp_78.create(|dst| {
                                     ffi::init_basic_string(dst, c_text(c"Saturation"));
                                 }),
-                            )),
+                            ),
                         );
                     }
-                    if *ffi::global_g_albedo_only().cast::<bool>() {
-                        {
-                            let tmp_80 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_81 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_80.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"black_point"));
-                                }),
-                                tmp_81.put(0.0f32),
-                            );
-                        }
-                        {
-                            let tmp_82 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_83 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_82.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"white_point"));
-                                }),
-                                tmp_83.put(1.0f32),
-                            );
-                        }
+                    if crate::globals::ALBEDO_ONLY.get() {
+                        ffi::shaders_set_uniform_float(shaders, c"black_point", 0.0f32);
+                        ffi::shaders_set_uniform_float(shaders, c"white_point", 1.0f32);
                     } else {
                         {
-                            let tmp_84 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_float(
                                 shaders,
-                                tmp_84.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"black_point"));
-                                }),
-                                graphics.add(GRAPHICS_HDR_BLACK_POINT),
+                                c"black_point",
+                                (graphics.add(GRAPHICS_HDR_BLACK_POINT))
+                                    .cast::<f32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_85 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_float(
                                 shaders,
-                                tmp_85.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"white_point"));
-                                }),
-                                graphics.add(GRAPHICS_HDR_WHITE_POINT),
+                                c"white_point",
+                                (graphics.add(GRAPHICS_HDR_WHITE_POINT))
+                                    .cast::<f32>()
+                                    .read_unaligned(),
                             );
                         }
                     }
+                    ffi::shaders_set_uniform_vec3(shaders, c"tint", camera.add(CAMERA_TINT));
                     {
-                        let tmp_86 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_vec3(
                             shaders,
-                            tmp_86.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"tint"));
-                            }),
-                            camera.add(CAMERA_TINT),
-                        );
-                    }
-                    {
-                        let tmp_87 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_vec3(
-                            shaders,
-                            tmp_87.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"vignette_tint"));
-                            }),
+                            c"vignette_tint",
                             camera.add(CAMERA_VIGNETTE_TINT),
                         );
                     }
@@ -8177,9 +7743,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                 }
                 if *graphics.add(GRAPHICS_HDR_BLOOM_MULT).cast::<f32>() > 0.0f32 {
                     let _p3072 = crate::graphics::frame_timers::gpu_zone(c"Bloom");
-                    let mut intermediate_width_2: i32 =
+                    let intermediate_width_2: i32 =
                         (*graphics.add(GRAPHICS_RENDER_DIMS).cast::<i32>()).wrapping_div(4i32);
-                    let mut intermediate_height_2: i32 = (*graphics
+                    let intermediate_height_2: i32 = (*graphics
                         .add(GRAPHICS_RENDER_DIMS)
                         .wrapping_add(4)
                         .cast::<i32>())
@@ -8208,103 +7774,56 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         };
                         ffi::shaders_set_program(shaders, shader_id_10);
                         {
-                            let tmp_90 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
+                            ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_90.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS),
+                                c"screen_width",
+                                (graphics.add(GRAPHICS_RENDER_DIMS))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_91 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
+                            ffi::shaders_set_uniform_int(
                                 shaders,
-                                tmp_91.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                }),
-                                graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4),
+                                c"screen_height",
+                                (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
+                                    .cast::<i32>()
+                                    .read_unaligned(),
                             );
                         }
-                        if *ffi::global_g_albedo_only().cast::<bool>() {
-                            {
-                                let tmp_92 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_93 = std::pin::pin!(Storage::<4>::new(None));
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    tmp_92.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"black_point"));
-                                    }),
-                                    tmp_93.put(0.0f32),
-                                );
-                            }
-                            {
-                                let tmp_94 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_95 = std::pin::pin!(Storage::<4>::new(None));
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    tmp_94.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"white_point"));
-                                    }),
-                                    tmp_95.put(1.0f32),
-                                );
-                            }
+                        if crate::globals::ALBEDO_ONLY.get() {
+                            ffi::shaders_set_uniform_float(shaders, c"black_point", 0.0f32);
+                            ffi::shaders_set_uniform_float(shaders, c"white_point", 1.0f32);
                         } else {
                             {
-                                let tmp_96 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
                                 ffi::shaders_set_uniform_float(
                                     shaders,
-                                    tmp_96.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"black_point"));
-                                    }),
-                                    graphics.add(GRAPHICS_HDR_BLACK_POINT),
+                                    c"black_point",
+                                    (graphics.add(GRAPHICS_HDR_BLACK_POINT))
+                                        .cast::<f32>()
+                                        .read_unaligned(),
                                 );
                             }
                             {
-                                let tmp_97 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
                                 ffi::shaders_set_uniform_float(
                                     shaders,
-                                    tmp_97.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"white_point"));
-                                    }),
-                                    graphics.add(GRAPHICS_HDR_WHITE_POINT),
+                                    c"white_point",
+                                    (graphics.add(GRAPHICS_HDR_WHITE_POINT))
+                                        .cast::<f32>()
+                                        .read_unaligned(),
                                 );
                             }
                         }
                         {
-                            let tmp_98 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_float(
                                 shaders,
-                                tmp_98.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"bloom_mult"));
-                                }),
-                                graphics.add(GRAPHICS_HDR_BLOOM_MULT),
+                                c"bloom_mult",
+                                (graphics.add(GRAPHICS_HDR_BLOOM_MULT))
+                                    .cast::<f32>()
+                                    .read_unaligned(),
                             );
                         }
-                        {
-                            let tmp_99 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_100 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_99.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                }),
-                                tmp_100.put(0.0f32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_float(shaders, c"src_lod", 0.0f32);
                         ffi::textures_bind_texture(textures, final_texture);
                         {
                             let tmp_101 =
@@ -8331,52 +7850,10 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                             )
                         };
                         ffi::shaders_set_program(shaders, shader_id_11);
-                        {
-                            let tmp_103 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_103.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                }),
-                                (&raw mut intermediate_width_2).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_104 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_104.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                }),
-                                (&raw mut intermediate_width_2).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_105 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_106 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_105.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                }),
-                                tmp_106.put(2.0f32),
-                            );
-                        }
-                        {
-                            let tmp_107 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_108 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_107.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"horz"));
-                                }),
-                                tmp_108.put(1i32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_int(shaders, c"screen_width", intermediate_width_2);
+                        ffi::shaders_set_uniform_int(shaders, c"screen_height", intermediate_width_2);
+                        ffi::shaders_set_uniform_float(shaders, c"src_lod", 2.0f32);
+                        ffi::shaders_set_uniform_int(shaders, c"horz", 1i32);
                         ffi::textures_bind_texture(textures, temp_texture);
                         {
                             let tmp_109 =
@@ -8390,18 +7867,7 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                             );
                         }
                         apply_post_effects_draw_quad(draw_quad);
-                        {
-                            let tmp_110 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_111 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_110.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"horz"));
-                                }),
-                                tmp_111.put(0i32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_int(shaders, c"horz", 0i32);
                         ffi::textures_bind_texture(textures, final_texture);
                         {
                             let tmp_112 =
@@ -8417,9 +7883,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         apply_post_effects_draw_quad(draw_quad);
                     }
                     // Downsample bloom again
-                    let mut downsampled_width_2: i32 =
+                    let downsampled_width_2: i32 =
                         (*graphics.add(GRAPHICS_RENDER_DIMS).cast::<i32>()).wrapping_div(16i32);
-                    let mut downsampled_height_2: i32 = (*graphics
+                    let downsampled_height_2: i32 = (*graphics
                         .add(GRAPHICS_RENDER_DIMS)
                         .wrapping_add(4)
                         .cast::<i32>())
@@ -8443,40 +7909,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                             )
                         };
                         ffi::shaders_set_program(shaders, shader_id_12);
-                        {
-                            let tmp_114 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_114.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                }),
-                                (&raw mut intermediate_width_2).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_115 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_115.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                }),
-                                (&raw mut intermediate_height_2).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_116 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_117 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_116.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                }),
-                                tmp_117.put(0.0f32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_int(shaders, c"screen_width", intermediate_width_2);
+                        ffi::shaders_set_uniform_int(shaders, c"screen_height", intermediate_height_2);
+                        ffi::shaders_set_uniform_float(shaders, c"src_lod", 0.0f32);
                         {
                             let tmp_118 =
                                 std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
@@ -8513,52 +7948,10 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                             )
                         };
                         ffi::shaders_set_program(shaders, shader_id_13);
-                        {
-                            let tmp_121 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_121.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                }),
-                                (&raw mut downsampled_width_2).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_122 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_122.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                }),
-                                (&raw mut downsampled_height_2).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_123 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_124 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_123.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                }),
-                                tmp_124.put(4.0f32),
-                            );
-                        }
-                        {
-                            let tmp_125 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_126 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_125.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"horz"));
-                                }),
-                                tmp_126.put(1i32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_int(shaders, c"screen_width", downsampled_width_2);
+                        ffi::shaders_set_uniform_int(shaders, c"screen_height", downsampled_height_2);
+                        ffi::shaders_set_uniform_float(shaders, c"src_lod", 4.0f32);
+                        ffi::shaders_set_uniform_int(shaders, c"horz", 1i32);
                         ffi::textures_bind_texture(textures, temp_texture);
                         {
                             let tmp_127 =
@@ -8572,18 +7965,7 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                             );
                         }
                         apply_post_effects_draw_quad(draw_quad);
-                        {
-                            let tmp_128 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_129 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_128.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"horz"));
-                                }),
-                                tmp_129.put(0i32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_int(shaders, c"horz", 0i32);
                         ffi::textures_bind_texture(textures, final_texture);
                         {
                             let tmp_130 =
@@ -8698,40 +8080,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         }
                         level = level.wrapping_add(1i32);
                         ffi::graphics_set_viewport(graphics, 0i32, 0i32, width, height);
-                        {
-                            let tmp_139 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_139.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_width"));
-                                }),
-                                (&raw mut width).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_140 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_int_2(
-                                shaders,
-                                tmp_140.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"screen_height"));
-                                }),
-                                (&raw mut height).cast::<u8>(),
-                            );
-                        }
-                        {
-                            let tmp_141 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_142 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_141.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"src_lod"));
-                                }),
-                                tmp_142.put(level.wrapping_sub(1i32) as f32),
-                            );
-                        }
+                        ffi::shaders_set_uniform_int(shaders, c"screen_width", width);
+                        ffi::shaders_set_uniform_int(shaders, c"screen_height", height);
+                        ffi::shaders_set_uniform_float(shaders, c"src_lod", level.wrapping_sub(1i32) as f32);
                         {
                             let tmp_143 =
                                 std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
@@ -8764,7 +8115,7 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                 {
                     let _p3198 = crate::graphics::frame_timers::gpu_zone(c"Final pass");
                     let mut shader_id_16: i32 = 0i32;
-                    if *ffi::global_g_gamma_correct_final_output().cast::<bool>() {
+                    if crate::globals::GAMMA_CORRECT_FINAL_OUTPUT.get() {
                         {
                             let tmp_145 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -8842,125 +8193,64 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         *temp_viewport_dims.wrapping_add(12).cast::<i32>(),
                     );
                     {
-                        let tmp_147 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_148 = std::pin::pin!(Storage::<4>::new(None));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_147.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"screen_width"));
-                            }),
-                            tmp_148.put(ffi::graphics_config_screen_width(
-                                graphics.add(GRAPHICS_CONFIG),
-                            )),
+                            c"screen_width",
+                            ffi::graphics_config_screen_width(graphics.add(GRAPHICS_CONFIG)),
                         );
                     }
                     {
-                        let tmp_149 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_150 = std::pin::pin!(Storage::<4>::new(None));
-                        ffi::shaders_set_uniform_int_2(
+                        ffi::shaders_set_uniform_int(
                             shaders,
-                            tmp_149.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"screen_height"));
-                            }),
-                            tmp_150.put(ffi::graphics_config_screen_height(
-                                graphics.add(GRAPHICS_CONFIG),
-                            )),
+                            c"screen_height",
+                            ffi::graphics_config_screen_height(graphics.add(GRAPHICS_CONFIG)),
                         );
                     }
-                    if *ffi::global_g_albedo_only().cast::<bool>() {
-                        {
-                            let tmp_151 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_152 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_151.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"black_point"));
-                                }),
-                                tmp_152.put(0.0f32),
-                            );
-                        }
-                        {
-                            let tmp_153 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_154 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                tmp_153.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"white_point"));
-                                }),
-                                tmp_154.put(1.0f32),
-                            );
-                        }
+                    if crate::globals::ALBEDO_ONLY.get() {
+                        ffi::shaders_set_uniform_float(shaders, c"black_point", 0.0f32);
+                        ffi::shaders_set_uniform_float(shaders, c"white_point", 1.0f32);
                     } else {
                         {
-                            let tmp_155 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_float(
                                 shaders,
-                                tmp_155.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"black_point"));
-                                }),
-                                graphics.add(GRAPHICS_HDR_BLACK_POINT),
+                                c"black_point",
+                                (graphics.add(GRAPHICS_HDR_BLACK_POINT))
+                                    .cast::<f32>()
+                                    .read_unaligned(),
                             );
                         }
                         {
-                            let tmp_156 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::shaders_set_uniform_float(
                                 shaders,
-                                tmp_156.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"white_point"));
-                                }),
-                                graphics.add(GRAPHICS_HDR_WHITE_POINT),
+                                c"white_point",
+                                (graphics.add(GRAPHICS_HDR_WHITE_POINT))
+                                    .cast::<f32>()
+                                    .read_unaligned(),
                             );
                         }
                     }
                     {
-                        let tmp_157 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_157.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"hdr_bloom_mult"));
-                            }),
-                            graphics.add(GRAPHICS_HDR_BLOOM_MULT),
+                            c"hdr_bloom_mult",
+                            (graphics.add(GRAPHICS_HDR_BLOOM_MULT))
+                                .cast::<f32>()
+                                .read_unaligned(),
                         );
                     }
                     {
-                        let tmp_158 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_158.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"time"));
-                            }),
-                            ffi::global_game_timer().add(TIMER_GAME_TIME),
+                            c"time",
+                            crate::internal::timer::GAME.time.get(),
                         );
                     }
+                    ffi::shaders_set_uniform_vec3(shaders, c"tint", camera.add(CAMERA_TINT));
                     {
-                        let tmp_159 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::shaders_set_uniform_vec3(
-                            shaders,
-                            tmp_159.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"tint"));
-                            }),
-                            camera.add(CAMERA_TINT),
-                        );
-                    }
-                    {
-                        let tmp_160 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_162 = std::pin::pin!(Storage::<4>::new(None));
                         ffi::shaders_set_uniform_float(
                             shaders,
-                            tmp_160.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"brightness"));
-                            }),
-                            tmp_162.put(crate::internal::config::lookup::float("brightness")),
+                            c"brightness",
+                            crate::internal::config::lookup::float("brightness"),
                         );
                     }
                     if view::elements::<12>(ffi::global_sphere_points()).is_empty() {
@@ -8990,13 +8280,9 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         }
                     }
                     {
-                        let tmp_164 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::shaders_set_uniform_vec3_array(
                             shaders,
-                            tmp_164.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"sphere_points"));
-                            }),
+                            c"sphere_points",
                             ffi::global_sphere_points(),
                         );
                     }
@@ -9016,7 +8302,6 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                 }
                 ffi::graphics_end_vertex_layout(graphics);
                 ffi::graphics_pop_viewport(graphics);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics);
             }
         }
     }
@@ -9154,7 +8439,7 @@ unsafe fn draw_lit_scene(
             // Overgrowth Online (TAA): a screen's final frame drawn jittered, its motion kept
             if (((post_effects_type as i32) == (K_FINAL as i32))
                 && ((drawing_viewport as i32) == (K_SCREEN as i32)))
-                && *ffi::global_temporal_one_screen().cast::<bool>()
+                && ffi::TEMPORAL_ONE_SCREEN.get()
             {
                 ffi::temporal_begin_scene(
                     view_cam,
@@ -9187,7 +8472,7 @@ unsafe fn draw_lit_scene(
                 }))
                 .store(ffi::active_cameras_get().add(CAMERA_VIGNETTE_TINT));
             }
-            let predraw_time: f32 = ffi::timer_get_render_time(ffi::global_game_timer());
+            let predraw_time: f32 = crate::internal::timer::GAME.render_time();
             // By index: a character's PreDrawCamera script makes its blob shadows
             // the first time (CreateObject), which can grow objects_ mid-loop (a
             // range-for then read freed memory: a user's crash, 2026-10-19)
@@ -9212,7 +8497,7 @@ unsafe fn draw_lit_scene(
                 }
             }
         }
-        if !(*ffi::global_g_no_decals().cast::<bool>()) {
+        if !(crate::globals::NO_DECALS.get()) {
             // Cluster the scene at its render resolution, before upscaling.
             lighting.prepare(
                 *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
@@ -9266,7 +8551,7 @@ unsafe fn draw_lit_scene(
                 // the prepass's depth (a single screen's final frame)
                 if (((post_effects_type as i32) == (K_FINAL as i32))
                     && ((drawing_viewport as i32) == (K_SCREEN as i32)))
-                    && *ffi::global_temporal_one_screen().cast::<bool>()
+                    && ffi::TEMPORAL_ONE_SCREEN.get()
                 {
                     ffi::raytrace_trace_lighting(
                         &mut lighting.rays,
@@ -9344,7 +8629,7 @@ unsafe fn draw_lit_scene(
         let mut temp_black_point: f32 = 0.0f32;
         if ffi::scene_graph_is_collision_nav_mesh_visible(
             *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-        ) || *ffi::global_g_draw_collision().cast::<bool>()
+        ) || crate::globals::DRAW_COLLISION.get()
         {
             temp_white_point = *graphics.add(GRAPHICS_HDR_WHITE_POINT).cast::<f32>();
             temp_black_point = *graphics.add(GRAPHICS_HDR_BLACK_POINT).cast::<f32>();
@@ -9413,7 +8698,7 @@ unsafe fn draw_lit_scene(
         }
         if ffi::scene_graph_is_collision_nav_mesh_visible(
             *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-        ) || *ffi::global_g_draw_collision().cast::<bool>()
+        ) || crate::globals::DRAW_COLLISION.get()
         {
             *graphics.add(GRAPHICS_HDR_WHITE_POINT).cast::<f32>() = temp_white_point;
             *graphics.add(GRAPHICS_HDR_BLACK_POINT).cast::<f32>() = temp_black_point;
@@ -9431,22 +8716,21 @@ pub(crate) unsafe extern "C" fn engine_load_screen_loop(this: Ptr, loading_in_pr
         }
         let _p3410 = crate::graphics::frame_timers::zone(c"Load screen loop");
         let num_time_steps: i32 =
-            ffi::timer_get_steps_needed(ffi::global_game_timer(), ffi::sdl_ts_get_ticks());
+            crate::internal::timer::GAME.steps_needed(ffi::sdl_ts_get_ticks());
         {
             let mut curr_step: i32 = 0i32;
             while curr_step < num_time_steps {
                 {
                     let _p3413 = crate::graphics::frame_timers::zone(c"Load screen step");
                     if !crate::timeline::active() {
-                        {
-                            let place = ffi::global_game_timer().add(TIMER_GAME_TIME);
-                            *place.cast::<f32>() = *place.cast::<f32>()
-                                + *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>();
-                        };
+                        crate::internal::timer::GAME.time.set(
+                            crate::internal::timer::GAME.time.get()
+                                + crate::internal::timer::GAME.timestep.get(),
+                        );
                     }
                     ffi::engine_update_controls(
                         this,
-                        *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                        crate::internal::timer::GAME.timestep.get(),
                         true,
                     );
                 }
@@ -9463,66 +8747,15 @@ pub(crate) unsafe extern "C" fn engine_load_screen_loop(this: Ptr, loading_in_pr
 // BeginTexturedQuad
 pub(crate) unsafe extern "C" fn begin_textured_quad(shader_id: i32, vert_vbo: Ptr, index_vbo: Ptr) {
     unsafe {
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float_at(c"vert_coord", 0, 2, 0);
+            layout.float_at(c"tex_coord", 0, 2, 8);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add_2(
-                layout,
-                c_text(c"vert_coord"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                0i32 as u32,
-            );
-            ffi::vertex_layout_add_2(
-                layout,
-                c_text(c"tex_coord"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                (2i32 as u64).wrapping_mul(4u64) as u32,
-            );
-        }
-        let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-        let buffers = buffers_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<u32>() = ffi::vbo_container_id(vert_vbo);
-                *dst.add(4).cast::<u32>() = ffi::vbo_container_id(vert_vbo);
-            };
-        });
-        let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-        let offsets = offsets_storage.create(|dst| {
-            {
-                zero_bytes(dst, 16);
-                *dst.add(0).cast::<i64>() = 0i32 as i64;
-                *dst.add(8).cast::<i64>() = 0i32 as i64;
-            };
-        });
-        let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-        let strides = strides_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                *dst.add(4).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-            };
-        });
-        ffi::graphics_begin_vertex_layout_2(
+        vertex_layout::begin(
             ffi::graphics_instance(),
             layout,
             shader_id,
-            if ffi::vbo_container_valid(vert_vbo) {
-                3u32
-            } else {
-                0u32
-            },
-            buffers,
-            offsets,
-            strides,
+            &[VertexSource::model(vert_vbo).interleaved(16)],
             ffi::vbo_container_id(index_vbo),
         );
     }
@@ -9588,17 +8821,13 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                                 .wrapping_add(4)
                                 .cast::<i32>() as f32)
                                 / 2.0f32)
-                                + (ffi::sinf(
-                                    *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>(),
-                                ) * 20.0f32)),
+                                + (ffi::sinf(crate::internal::timer::GAME.time.get()) * 20.0f32)),
                             (0i32 as f32),
                         ]))
                         .store(dst);
                     }),
                     512.0f32
-                        + ((ffi::sinf(
-                            *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() * 2.0f32,
-                        ) - 1.0f32)
+                        + ((ffi::sinf(crate::internal::timer::GAME.time.get() * 2.0f32) - 1.0f32)
                             * 20_f32),
                 );
             }
@@ -9621,24 +8850,10 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                 };
                 ffi::shaders_create_program(shaders, shader_id);
                 let uniform_mvp_mat: i32 = {
-                    let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_return_shader_variable(
-                        shaders,
-                        tmp_7.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                        }),
-                        shader_id,
-                    )
+                    ffi::shaders_return_shader_variable(shaders, c"mvp_mat", shader_id)
                 };
                 let uniform_color: i32 = {
-                    let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_return_shader_variable(
-                        shaders,
-                        tmp_8.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"color"));
-                        }),
-                        shader_id,
-                    )
+                    ffi::shaders_return_shader_variable(shaders, c"color", shader_id)
                 };
                 ffi::shaders_set_program(shaders, shader_id);
                 let gl_state_storage = std::pin::pin!(Storage::<20>::new(None));
@@ -9920,8 +9135,9 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                 let index_vbo = ONCE_INDEX_VBO.get(|dst| {
                     ffi::init_vbo_container(dst);
                 });
-                static mut vbo_filled: bool = false;
-                if !vbo_filled {
+                if !crate::graphics::vbocontainer::vbo_container_valid(vert_vbo)
+                    || !crate::graphics::vbocontainer::vbo_container_valid(index_vbo)
+                {
                     ffi::vbo_container_fill(
                         vert_vbo,
                         ((K_VBO_FLOAT as i32) | (K_VBO_STATIC as i32)) as i8,
@@ -9934,7 +9150,6 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                         24u64 as u32,
                         indices,
                     );
-                    vbo_filled = true;
                 }
                 ffi::begin_textured_quad(shader_id, vert_vbo, index_vbo);
                 let num_indices: i32 = 6i32;
@@ -9965,9 +9180,6 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                     NULL,
                 );
                 ffi::graphics_end_vertex_layout(graphics_2);
-                ffi::graphics_bind_element_vbo(graphics_2, 0i32);
-                ffi::graphics_bind_array_vbo(graphics_2, 0i32);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics_2);
             }
             {
                 // no coloring
@@ -9987,34 +9199,13 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                 };
                 ffi::shaders_create_program(shaders_2, shader_id_2);
                 let uniform_mvp_mat_2: i32 = {
-                    let tmp_38 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_return_shader_variable(
-                        shaders_2,
-                        tmp_38.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                        }),
-                        shader_id_2,
-                    )
+                    ffi::shaders_return_shader_variable(shaders_2, c"mvp_mat", shader_id_2)
                 };
                 let uniform_color_2: i32 = {
-                    let tmp_39 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_return_shader_variable(
-                        shaders_2,
-                        tmp_39.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"color"));
-                        }),
-                        shader_id_2,
-                    )
+                    ffi::shaders_return_shader_variable(shaders_2, c"color", shader_id_2)
                 };
                 let uniform_time: i32 = {
-                    let tmp_40 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_return_shader_variable(
-                        shaders_2,
-                        tmp_40.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"time"));
-                        }),
-                        shader_id_2,
-                    )
+                    ffi::shaders_return_shader_variable(shaders_2, c"time", shader_id_2)
                 };
                 ffi::shaders_set_program(shaders_2, shader_id_2);
                 let gl_state_2_storage = std::pin::pin!(Storage::<20>::new(None));
@@ -10261,8 +9452,9 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                 let index_vbo_2 = ONCE_INDEX_VBO_2.get(|dst| {
                     ffi::init_vbo_container(dst);
                 });
-                static mut vbo_filled_2: bool = false;
-                if !vbo_filled_2 {
+                if !crate::graphics::vbocontainer::vbo_container_valid(vert_vbo_2)
+                    || !crate::graphics::vbocontainer::vbo_container_valid(index_vbo_2)
+                {
                     ffi::vbo_container_fill(
                         vert_vbo_2,
                         ((K_VBO_FLOAT as i32) | (K_VBO_STATIC as i32)) as i8,
@@ -10275,15 +9467,10 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                         24u64 as u32,
                         indices_2,
                     );
-                    vbo_filled_2 = true;
                 }
                 ffi::begin_textured_quad(shader_id_2, vert_vbo_2, index_vbo_2);
                 let num_indices_2: i32 = 6i32;
-                ffi::shaders_set_uniform_mat4(
-                    ffi::shaders_instance(),
-                    uniform_mvp_mat_2,
-                    mvp_mat_2,
-                );
+                ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), uniform_mvp_mat_2, mvp_mat_2);
                 let color_2_storage = std::pin::pin!(Storage::<16>::new(None));
                 let color_2 = color_2_storage.create(|dst| {
                     ({
@@ -10298,11 +9485,10 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                     color_2.wrapping_offset((0i32 as isize).wrapping_mul(4)),
                 );
                 {
-                    let tmp_67 = std::pin::pin!(Storage::<4>::new(None));
-                    ffi::shaders_set_uniform_float_2(
+                    ffi::shaders_set_uniform_float(
                         ffi::shaders_instance(),
                         uniform_time,
-                        tmp_67.put((ffi::sdl_get_ticks() as f32) / 1000.0f32),
+                        (ffi::sdl_get_ticks() as f32) / 1000.0f32,
                     );
                 }
                 {
@@ -10326,9 +9512,6 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                     NULL,
                 );
                 ffi::graphics_end_vertex_layout(graphics_3);
-                ffi::graphics_bind_element_vbo(graphics_3, 0i32);
-                ffi::graphics_bind_array_vbo(graphics_3, 0i32);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics_3);
             }
         }
         // Draw technical loading text
@@ -10343,59 +9526,52 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                 INFO_HEIGHT,
             ))
             .wrapping_div(64i32);
-            {
-                let mut i: i32 = 0i32;
-                while i < 20i32 {
+            let messages = crate::gui::widgetframework::snapshot();
+            for (i, line) in messages.lines().enumerate() {
+                let i = i as i32;
+                let pos_storage = std::pin::pin!(Storage::<8>::new(None));
+                let pos = pos_storage.create(|dst| {
                     {
-                        let pos_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let pos = pos_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 8);
-                                *dst.add(0).cast::<i32>() = 20i32;
-                                *dst.add(4).cast::<i32>() = ((*graphics
-                                    .add(GRAPHICS_WINDOW_DIMS)
-                                    .wrapping_add(4)
-                                    .cast::<i32>())
-                                .wrapping_sub(20i32))
-                                .wrapping_sub(font_height.wrapping_mul(i));
-                            };
-                        });
-                        *ffi::global_g_text_atlas_renderer()
-                            .add(TEXT_ATLAS_RENDERER_NUM_CHARACTERS)
-                            .cast::<i32>() = 0i32;
-                        ffi::text_atlas_renderer_add_text(
-                            ffi::global_g_text_atlas_renderer(),
-                            array_element::<40>(
-                                ffi::global_g_text_atlas(),
-                                K_TEXT_ATLAS_MONO as isize,
-                            ),
-                            array_element::<1>(
-                                ffi::global_native_loading_text().add(NATIVE_LOADING_TEXT_BUF),
-                                256i32.wrapping_mul(i) as isize,
-                            ),
-                            pos,
-                            this.add(ENGINE_FONT_RENDERER),
-                            u32::MAX,
-                        );
-                        {
-                            let tmp_69 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::text_atlas_renderer_draw(
-                                ffi::global_g_text_atlas_renderer(),
-                                array_element::<40>(
-                                    ffi::global_g_text_atlas(),
-                                    K_TEXT_ATLAS_MONO as isize,
-                                ),
-                                graphics,
-                                K_TEXT_SHADOW as i8,
-                                tmp_69.create(|dst| {
-                                    (view::Components::<4>::splat(1.0f32)).store(dst);
-                                }),
-                            );
-                        }
-                        ffi::textures_invalidate_bind_cache(ffi::textures_instance());
-                    }
-                    i = i.wrapping_add(1i32);
+                        zero_bytes(dst, 8);
+                        *dst.add(0).cast::<i32>() = 20i32;
+                        *dst.add(4).cast::<i32>() = ((*graphics
+                            .add(GRAPHICS_WINDOW_DIMS)
+                            .wrapping_add(4)
+                            .cast::<i32>())
+                        .wrapping_sub(20i32))
+                        .wrapping_sub(font_height.wrapping_mul(i));
+                    };
+                });
+                *ffi::global_g_text_atlas_renderer()
+                    .add(TEXT_ATLAS_RENDERER_NUM_CHARACTERS)
+                    .cast::<i32>() = 0i32;
+                ffi::text_atlas_renderer_add_text(
+                    ffi::global_g_text_atlas_renderer(),
+                    array_element::<40>(
+                        ffi::global_g_text_atlas(),
+                        K_TEXT_ATLAS_MONO as isize,
+                    ),
+                    line.as_ptr().cast_mut().cast(),
+                    pos,
+                    this.add(ENGINE_FONT_RENDERER),
+                    u32::MAX,
+                );
+                {
+                    let tmp_69 = std::pin::pin!(Storage::<16>::new(None));
+                    ffi::text_atlas_renderer_draw(
+                        ffi::global_g_text_atlas_renderer(),
+                        array_element::<40>(
+                            ffi::global_g_text_atlas(),
+                            K_TEXT_ATLAS_MONO as isize,
+                        ),
+                        graphics,
+                        K_TEXT_SHADOW as i8,
+                        tmp_69.create(|dst| {
+                            (view::Components::<4>::splat(1.0f32)).store(dst);
+                        }),
+                    );
                 }
+                ffi::textures_invalidate_bind_cache(ffi::textures_instance());
             }
         }
         {
@@ -10424,7 +9600,7 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                         dst,
                         ffi::global_g_as_text_context(),
                         tmp_73.create(|dst| {
-                            ffi::init_basic_string(dst, *ffi::global_font_path().cast::<Ptr>());
+                            ffi::init_basic_string(dst, crate::c_text(crate::globals::FONT_PATH));
                         }),
                         font_size,
                         0i32,
@@ -10462,7 +9638,7 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
                 ffi::as_text_context_as_draw_text_atlas(
                     ffi::global_g_as_text_context(),
                     tmp_75.create(|dst| {
-                        ffi::init_basic_string(dst, *ffi::global_font_path().cast::<Ptr>());
+                        ffi::init_basic_string(dst, crate::c_text(crate::globals::FONT_PATH));
                     }),
                     font_size,
                     0i32,
@@ -10944,35 +10120,21 @@ pub(crate) unsafe extern "C" fn draw_shadow_cache(proj_view_matrix: Ptr, special
         };
         ffi::shaders_set_program(shaders, shader_id);
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4_2(
+            ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"projection_view_mat"));
-                }),
+                c"projection_view_mat",
                 ffi::mat4_as_const_float(proj_view_matrix),
             );
         }
         // Overgrowth Online (GL 4.6 stage 2.4): the cache's positions
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert", 0, 3);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert"), 0i32 as u32, 3i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = ffi::global_shadow_cache_verts_vbo();
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        vertex_layout::begin(
             graphics,
             layout,
             shader_id,
-            vbos,
+            &[VertexSource::model(ffi::global_shadow_cache_verts_vbo())],
             ffi::vbo_container_id(ffi::global_shadow_cache_indices_vbo()),
         );
         ffi::graphics_draw_elements(
@@ -10983,7 +10145,6 @@ pub(crate) unsafe extern "C" fn draw_shadow_cache(proj_view_matrix: Ptr, special
             NULL,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
     }
 }
 
@@ -11097,7 +10258,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
         let k_max_updates_per_frame: i32 = 32i32;
         let mut max_updates_hit: bool = false;
         let mut current_update_count: i32 = 0i32;
-        if *ffi::global_shadow_cache_dirty_sun_moved().cast::<bool>() {
+        if crate::globals::SHADOW_CACHE_DIRTY_SUN_MOVED.get() {
             // Dirty all objects once, so iterative processing can clean them up
             {
                 let range2: Ptr =
@@ -11183,7 +10344,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                         if !(*lb_3
                             .add(SHADOW_CACHE_OBJECT_LIGHT_BOUNDS_IS_CALCULATED)
                             .cast::<bool>())
-                            || *ffi::global_shadow_cache_dirty_level_loaded().cast::<bool>()
+                            || crate::globals::SHADOW_CACHE_DIRTY_LEVEL_LOADED.get()
                         {
                             let env_model: Ptr = ffi::env_object_get_model(eo);
                             let model_to_world_transform: Ptr = ffi::object_get_transform(eo);
@@ -11207,7 +10368,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                             current_update_count = current_update_count.wrapping_add(1i32);
                         }
                     }
-                    if (!(*ffi::global_shadow_cache_dirty_level_loaded().cast::<bool>())
+                    if (!(crate::globals::SHADOW_CACHE_DIRTY_LEVEL_LOADED.get())
                         && (current_update_count == k_max_updates_per_frame))
                         && (i.wrapping_add(1i32 as u64) < len)
                     {
@@ -11234,7 +10395,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                     if !(*lb_4
                         .add(SHADOW_CACHE_OBJECT_LIGHT_BOUNDS_IS_CALCULATED)
                         .cast::<bool>())
-                        || *ffi::global_shadow_cache_dirty_level_loaded().cast::<bool>()
+                        || crate::globals::SHADOW_CACHE_DIRTY_LEVEL_LOADED.get()
                     {
                         let env_model_2: Ptr = ffi::terrain_object_get_model(to);
                         let model_to_world_transform_2: Ptr = ffi::object_get_transform(to);
@@ -11257,7 +10418,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                             .cast::<bool>() = true;
                         current_update_count = current_update_count.wrapping_add(1i32);
                     }
-                    if (!(*ffi::global_shadow_cache_dirty_level_loaded().cast::<bool>())
+                    if (!(crate::globals::SHADOW_CACHE_DIRTY_LEVEL_LOADED.get())
                         && (current_update_count == k_max_updates_per_frame))
                         && (i_2.wrapping_add(1i32 as u64) < len_2)
                     {
@@ -11268,7 +10429,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                 i_2 = i_2.wrapping_add(1u64);
             }
         }
-        if *ffi::global_shadow_cache_dirty_level_loaded().cast::<bool>() || !max_updates_hit {
+        if crate::globals::SHADOW_CACHE_DIRTY_LEVEL_LOADED.get() || !max_updates_hit {
             {
                 let range2_3: Ptr =
                     scenegraph.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES_SHADOW_CACHE_BOUNDS);
@@ -11588,7 +10749,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                     as u32,
                 view::elements::<4>(ffi::global_shadow_cache_indices()).get(0i32 as u64),
             );
-            let mut render_size: i32 = 2048i32;
+            let render_size: i32 = 2048i32;
             ffi::graphics_push_render_target(graphics);
             ffi::graphics_push_viewport(graphics);
             ffi::graphics_set_blend_func(graphics, 775i32, 774i32);
@@ -11734,11 +10895,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                                         f32::ceil(
                                             (*(array_element::<4>(size, j_4 as isize))
                                                 .cast::<f32>()
-                                                / *(array_element::<4>(
-                                                    ffi::global_shadow_sizes(),
-                                                    cascade as isize,
-                                                ))
-                                                .cast::<f32>())
+                                                / SHADOW_SIZES[cascade as usize])
                                                 * (*graphics.add(GRAPHICS_SHADOW_RES).cast::<u32>()
                                                     as f32),
                                         ) as i32;
@@ -11796,28 +10953,16 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                                                         (view::Components::<3>([
                                                             (*bounds.cast::<f32>()
                                                                 + (((x as f32) + 0.5f32)
-                                                                    * *(array_element::<4>(
-                                                                        ffi::global_shadow_sizes(),
-                                                                        cascade as isize,
-                                                                    ))
-                                                                    .cast::<f32>())),
+                                                                    * SHADOW_SIZES[cascade as usize])),
                                                             (*bounds.wrapping_add(4).cast::<f32>()
                                                                 + (((y as f32) + 0.5f32)
-                                                                    * *(array_element::<4>(
-                                                                        ffi::global_shadow_sizes(),
-                                                                        cascade as isize,
-                                                                    ))
-                                                                    .cast::<f32>())),
+                                                                    * SHADOW_SIZES[cascade as usize])),
                                                             0.0f32,
                                                         ]))
                                                         .store(dst);
                                                     });
                                                 // Snap center to nearest texel to improve frame-to-frame coherency
-                                                let texel_size_2: f32 = (*(array_element::<4>(
-                                                    ffi::global_shadow_sizes(),
-                                                    cascade as isize,
-                                                ))
-                                                .cast::<f32>()
+                                                let texel_size_2: f32 = (SHADOW_SIZES[cascade as usize]
                                                     * 2.0f32)
                                                     / (*graphics
                                                         .add(GRAPHICS_SHADOW_RES)
@@ -11912,11 +11057,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                                                         tmp_25.create(|dst| {
                                                             copy_bytes(shadow_center_2, dst, 12);
                                                         }),
-                                                        *(array_element::<4>(
-                                                            ffi::global_shadow_sizes(),
-                                                            cascade as isize,
-                                                        ))
-                                                        .cast::<f32>(),
+                                                        SHADOW_SIZES[cascade as usize],
                                                         proj_2,
                                                         view_2,
                                                     );
@@ -11987,70 +11128,22 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                                                     shaders,
                                                     tri_visible_shader_id,
                                                 );
-                                                {
-                                                    let tmp_27 =
-                                                        std::pin::pin!(Storage::<32>::new(Some(
-                                                            ffi::drop_basic_string,
-                                                        )));
-                                                    ffi::shaders_set_uniform_int_2(
-                                                        shaders,
-                                                        tmp_27.create(|dst| {
-                                                            ffi::init_basic_string(
-                                                                dst,
-                                                                c_text(c"output_width"),
-                                                            );
-                                                        }),
-                                                        (&raw mut render_size).cast::<u8>(),
-                                                    );
-                                                }
-                                                {
-                                                    let tmp_28 =
-                                                        std::pin::pin!(Storage::<32>::new(Some(
-                                                            ffi::drop_basic_string,
-                                                        )));
-                                                    ffi::shaders_set_uniform_int_2(
-                                                        shaders,
-                                                        tmp_28.create(|dst| {
-                                                            ffi::init_basic_string(
-                                                                dst,
-                                                                c_text(c"output_height"),
-                                                            );
-                                                        }),
-                                                        (&raw mut render_size).cast::<u8>(),
-                                                    );
-                                                }
+                                                ffi::shaders_set_uniform_int(shaders, c"output_width", render_size);
+                                                ffi::shaders_set_uniform_int(shaders, c"output_height", render_size);
                                                 ffi::textures_bind_texture(
                                                     textures,
                                                     graphics.add(GRAPHICS_CASCADE_SHADOW_COLOR_REF),
                                                 );
                                                 // Overgrowth Online (GL 4.6 stage 2.4): one texel uv per point
-                                                static ONCE_LAYOUT: OnceValue<96> =
-                                                    OnceValue::new(Some(ffi::drop_vertex_layout));
-                                                let layout = ONCE_LAYOUT.get(|dst| {
-                                                    ffi::init_vertex_layout(dst);
+                                                let layout = crate::graphics::vertex_layout::cached!(layout, {
+                                                    layout.float(c"pixel_uv", 0, 2);
                                                 });
-                                                if ffi::vertex_layout_count(layout) == 0i32 {
-                                                    ffi::vertex_layout_add(
-                                                        layout,
-                                                        c_text(c"pixel_uv"),
-                                                        0i32 as u32,
-                                                        2i32,
-                                                    );
-                                                }
-                                                let vbos_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let vbos = vbos_storage.create(|dst| {
-                                                    {
-                                                        zero_bytes(dst, 8);
-                                                        *dst.add(0).cast::<Ptr>() = pixel_vbo;
-                                                    };
-                                                });
-                                                ffi::graphics_begin_vertex_layout(
+                                                vertex_layout::begin(
                                                     graphics,
                                                     layout,
                                                     tri_visible_shader_id,
-                                                    vbos,
-                                                    0i32 as u32,
+                                                    &[VertexSource::model(pixel_vbo)],
+                                                    0,
                                                 );
                                                 ffi::graphics_draw_arrays(
                                                     graphics,
@@ -12059,7 +11152,6 @@ pub(crate) unsafe extern "C" fn update_shadow_cache(scenegraph: Ptr) -> bool {
                                                     render_size.wrapping_mul(render_size) as u32,
                                                 );
                                                 ffi::graphics_end_vertex_layout(graphics);
-                                                ffi::graphics_reset_vertex_attrib_arrays(graphics);
                                             }
                                             y = y.wrapping_add(1i32);
                                         }
@@ -12348,13 +11440,12 @@ pub(crate) unsafe extern "C" fn update_shadow_cascades(scenegraph: Ptr) {
     unsafe {
         let _p4239 = crate::graphics::frame_timers::gpu_zone(c"Draw shadow cascades");
         let mut update_all: bool = false;
-        if *ffi::global_last_shadow_update_time().cast::<f32>()
-            > (*ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() - 1.0f32)
+        if crate::globals::LAST_SHADOW_UPDATE.get()
+            > (crate::internal::timer::GAME.time.get() - 1.0f32)
         {
         } else {
             update_all = true;
-            *ffi::global_last_shadow_update_time().cast::<f32>() =
-                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
+            crate::globals::LAST_SHADOW_UPDATE.set(crate::internal::timer::GAME.time.get());
         }
         let graphics: Ptr = ffi::graphics_instance();
         let camera: Ptr = ffi::active_cameras_get();
@@ -12862,8 +11953,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cascades(scenegraph: Ptr) {
                     let _p4359 =
                         crate::graphics::frame_timers::gpu_zone(c"Get shadow cascade params");
                     let shadow_size: f32 =
-                        *(array_element::<4>(ffi::global_shadow_sizes(), i_7 as isize))
-                            .cast::<f32>();
+                        SHADOW_SIZES[i_7 as usize];
                     let shadow_radius: f32 = (shadow_size / 1.414_213_5_f32) / 2.0f32;
                     let shadow_center_storage = std::pin::pin!(Storage::<12>::new(None));
                     let shadow_center = shadow_center_storage.create(|dst| {
@@ -13089,11 +12179,11 @@ pub(crate) unsafe extern "C" fn update_shadow_cascades(scenegraph: Ptr) {
             *graphics.add(GRAPHICS_CASCADE_SHADOW_RES).cast::<u32>() as i32,
         );
         ffi::graphics_set_scissor_test(ffi::graphics_instance(), true);
-        if *ffi::global_g_single_pass_shadow_cascade().cast::<bool>() {
+        if crate::globals::SINGLE_PASS_SHADOW_CASCADE.get() {
             ffi::graphics_bind_uniform_data(graphics, 2i32, shadow_params, 704u64);
             {
                 let _p4419 = crate::graphics::frame_timers::gpu_zone(c"Pre-draw camera");
-                let predraw_time: f32 = ffi::timer_get_render_time(ffi::global_game_timer());
+                let predraw_time: f32 = crate::internal::timer::GAME.render_time();
                 {
                     let range2: Ptr = scenegraph.add(SCENE_GRAPH_OBJECTS);
                     let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -13182,7 +12272,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cascades(scenegraph: Ptr) {
         } else {
             {
                 let _p4452 = crate::graphics::frame_timers::gpu_zone(c"Pre-draw camera");
-                let predraw_time_2: f32 = ffi::timer_get_render_time(ffi::global_game_timer());
+                let predraw_time_2: f32 = crate::internal::timer::GAME.render_time();
                 {
                     let mut i_9: i32 = 0i32;
                     while (i_9 as u64)
@@ -13502,7 +12592,7 @@ pub(crate) unsafe extern "C" fn engine_new_level() {
         let p = p_storage.create(|dst| {
             ffi::find_file_path_4(
                 dst,
-                *ffi::global_new_empty_level_path().cast::<Ptr>(),
+                crate::c_text(crate::globals::NEW_EMPTY_LEVEL_PATH),
                 K_ANY_PATH as i32,
             );
         });
@@ -13710,8 +12800,8 @@ pub(crate) unsafe extern "C" fn save_collision_normals(scenegraph: Ptr) {
         let file: Ptr = ffi::my_fopen(view::characters(temp_path).first, c_text(c"wb"));
         if !file.is_null() {
             ffi::fwrite(
-                *ffi::global_k_collision_normal_identifier().cast::<Ptr>(),
-                ffi::strlen(*ffi::global_k_collision_normal_identifier().cast::<Ptr>()),
+                crate::c_text(COLLISION_NORMAL_IDENTIFIER),
+                ffi::strlen(crate::c_text(COLLISION_NORMAL_IDENTIFIER)),
                 1i32 as u64,
                 file,
             );
@@ -13924,14 +13014,14 @@ pub(crate) unsafe extern "C" fn parse_collision_normals_file(scenegraph: Ptr, fi
         let mut index: i32 = 0i32;
         ffi::memread(
             header_buf,
-            ffi::strlen(*ffi::global_k_collision_normal_identifier().cast::<Ptr>()),
+            ffi::strlen(crate::c_text(COLLISION_NORMAL_IDENTIFIER)),
             1i32 as u64,
             file,
             (&raw mut index).cast::<u8>(),
         );
         if ffi::strcmp(
             header_buf,
-            *ffi::global_k_collision_normal_identifier().cast::<Ptr>(),
+            crate::c_text(COLLISION_NORMAL_IDENTIFIER),
         ) != 0i32
         {
             let k_buf_size: i32 = 512i32;
@@ -13942,7 +13032,7 @@ pub(crate) unsafe extern "C" fn parse_collision_normals_file(scenegraph: Ptr, fi
                 k_buf_size,
                 c_text(c"Collision normal header '%s' does not match expected '%s'"),
                 header_buf,
-                *ffi::global_k_collision_normal_identifier().cast::<Ptr>(),
+                crate::c_text(COLLISION_NORMAL_IDENTIFIER),
             );
             ffi::display_error(c_text(c"Error"), buf);
             return 1i32.wrapping_neg();
@@ -14127,114 +13217,13 @@ pub(crate) unsafe extern "C" fn load_collision_normals(scenegraph: Ptr) {
 
 // DrawShaderNotice
 
-// Overgrowth Online: while the menus compile shaders (Vulkan's warm-up), a
-// notice in the top right corner with its progress, then "ready" a moment
-pub(crate) unsafe extern "C" fn draw_shader_notice(graphics: Ptr) {
-    unsafe {
-        static ONCE_READY_UNTIL: OnceValue<4> = OnceValue::new(None);
-        let ready_until = ONCE_READY_UNTIL.get(|dst| {
-            *dst.cast::<u32>() = 0i32 as u32;
-        });
-        static ONCE_LAST_MENU_FRAME: OnceValue<4> = OnceValue::new(None);
-        let last_menu_frame = ONCE_LAST_MENU_FRAME.get(|dst| {
-            *dst.cast::<u32>() = 0i32 as u32;
-        });
-        static mut was_busy: bool = false;
-        let mut done: i32 = 0i32;
-        let mut total: i32 = 0i32;
-        let mut pipelines: bool = false;
-        let busy: bool = ffi::graphics_vulkan_warm_up_progress(
-            graphics,
-            (&raw mut done).cast::<u8>(),
-            (&raw mut total).cast::<u8>(),
-            (&raw mut pipelines).cast::<u8>(),
-        );
-        let now: u32 = ffi::sdl_get_ticks();
-        if now.wrapping_sub(*last_menu_frame.cast::<u32>()) > (1000i32 as u32) {
-            was_busy = false;
-        }
-        *last_menu_frame.cast::<u32>() = now;
-        if was_busy && !busy {
-            *ready_until.cast::<u32>() = now.wrapping_add(2000i32 as u32);
-        }
-        was_busy = busy;
-        if !busy && (now >= *ready_until.cast::<u32>()) {
-            return;
-        }
-        let scale: f32 = crate::gui::controls::with(|ui| ui.state.io.font_global_scale);
-        {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::im_gui_set_next_window_pos(
-                tmp.create(|dst| {
-                    ffi::init_im_vec2(
-                        dst,
-                        crate::gui::controls::display()[0] - (16.0f32 * scale),
-                        16.0f32 * scale,
-                    );
-                }),
-                IM_GUI_COND_ALWAYS as i32,
-                tmp_2.create(|dst| {
-                    ffi::init_im_vec2(dst, 1.0f32, 0.0f32);
-                }),
-            );
-        }
-        ffi::im_gui_set_next_window_bg_alpha(0.7_f32);
-        let flags: i32 = (((((IM_GUI_WINDOW_FLAGS_NO_DECORATION as i32)
-            | (IM_GUI_WINDOW_FLAGS_NO_INPUTS as i32))
-            | (IM_GUI_WINDOW_FLAGS_ALWAYS_AUTO_RESIZE as i32))
-            | (IM_GUI_WINDOW_FLAGS_NO_SAVED_SETTINGS as i32))
-            | (IM_GUI_WINDOW_FLAGS_NO_FOCUS_ON_APPEARING as i32))
-            | (IM_GUI_WINDOW_FLAGS_NO_NAV as i32);
-        if ffi::im_gui_begin(c_text(c"##shader_notice"), NULL, flags) {
-            if busy {
-                crate::gui::dimgui::format::text("Compiling shaders");
-                let overlay_storage = std::pin::pin!(Storage::<64>::new(None));
-                let overlay = overlay_storage.zeroed();
-                ffi::snprintf(
-                    overlay,
-                    64u64,
-                    if total > 0i32 {
-                        c_text(c"%s %d / %d")
-                    } else {
-                        c_text(c"%s")
-                    },
-                    if pipelines {
-                        c_text(c"pipelines")
-                    } else {
-                        c_text(c"programs")
-                    },
-                    done,
-                    total,
-                );
-                {
-                    let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-                    ffi::im_gui_progress_bar(
-                        if total > 0i32 {
-                            (done as f32) / (total as f32)
-                        } else {
-                            0.0f32
-                        },
-                        tmp_3.create(|dst| {
-                            ffi::init_im_vec2(dst, 280.0f32 * scale, 0.0f32);
-                        }),
-                        overlay,
-                    );
-                }
-            } else {
-                crate::gui::dimgui::format::text("Shaders ready");
-            }
-        }
-        ffi::im_gui_end();
-    }
-}
-
 pub(crate) mod render;
+mod shader_notice;
 
 // Engine::LoadConfigFile
 pub(crate) unsafe extern "C" fn engine_load_config_file(this: Ptr) {
     unsafe {
-        static mut k_buf_size: i32 = 512i32;
+        let k_buf_size: i32 = 512i32;
         let defaults_path_storage = std::pin::pin!(Storage::<512>::new(None));
         let defaults_path = defaults_path_storage.zeroed();
         if ffi::find_file_path_5(
@@ -14378,32 +13367,34 @@ pub(crate) unsafe extern "C" fn engine_load_config_file(this: Ptr) {
                 .cast::<bool>() = crate::internal::config::lookup::boolean("visible_sound_spheres");
         }
         {
-            *ffi::global_g_albedo_only().cast::<bool>() =
-                crate::internal::config::lookup::boolean("albedo_only");
+            crate::globals::ALBEDO_ONLY
+                .set(crate::internal::config::lookup::boolean("albedo_only"));
         }
         {
-            *ffi::global_g_disable_fog().cast::<bool>() =
-                crate::internal::config::lookup::integer("disable_fog") != 0i32;
+            crate::globals::DISABLE_FOG
+                .set(crate::internal::config::lookup::integer("disable_fog") != 0i32);
         }
         {
-            *ffi::global_g_no_reflection_capture().cast::<bool>() =
-                crate::internal::config::lookup::boolean("no_reflection_capture");
+            crate::globals::NO_REFLECTION_CAPTURE.set(crate::internal::config::lookup::boolean(
+                "no_reflection_capture",
+            ));
         }
         {
-            *ffi::global_g_no_decals().cast::<bool>() =
-                crate::internal::config::lookup::boolean("no_decals");
+            crate::globals::NO_DECALS.set(crate::internal::config::lookup::boolean("no_decals"));
         }
         {
-            *ffi::global_g_no_decal_elements().cast::<bool>() =
-                crate::internal::config::lookup::boolean("no_decal_elements");
+            crate::globals::NO_DECAL_ELEMENTS.set(crate::internal::config::lookup::boolean(
+                "no_decal_elements",
+            ));
         }
         {
-            *ffi::global_g_no_detailmaps().cast::<bool>() =
-                crate::internal::config::lookup::boolean("no_detailmaps");
+            crate::globals::NO_DETAILMAPS
+                .set(crate::internal::config::lookup::boolean("no_detailmaps"));
         }
         {
-            *ffi::global_g_single_pass_shadow_cascade().cast::<bool>() =
-                crate::internal::config::lookup::boolean("single_pass_shadow_cascade");
+            crate::globals::SINGLE_PASS_SHADOW_CASCADE.set(
+                crate::internal::config::lookup::boolean("single_pass_shadow_cascade"),
+            );
         }
         {
             ffi::threaded_sound_set_music_volume(
@@ -14503,72 +13494,31 @@ pub(crate) unsafe extern "C" fn engine_load_config_file(this: Ptr) {
 // Engine::PreloadAssets
 pub(crate) unsafe extern "C" fn engine_preload_assets(this: Ptr, level_path: Ptr) {
     unsafe {
-        // Release currently hold preloaded from previous level so they may get retagged.
-        ffi::asset_manager_release_asset_hold_load(
-            this.add(ENGINE_ASSET_MANAGER),
-            1u64.wrapping_shr(0i32 as u32) as u32,
-        );
-        let preload_files: Ptr =
-            ffi::asset_preload_get_preload_files(ffi::asset_preload_instance());
-        {
-            crate::logging::Line::new(INFO, b"__", b"engine.cpp", 5919)
-                .bytes(b"Starting Preloading for: ")
-                .path(&*(level_path).cast::<crate::AssetPath>())
-                .newline();
-        }
-        {
-            let range1: Ptr = preload_files;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<80>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<80>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let preload_file: Ptr = view::cursor(begin1);
-                    {
-                        if {
-                            let tmp_2 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            *preload_file.add(ASSET_ALL_LEVELS).cast::<bool>()
-                                || ffi::std_equal_2(
-                                    preload_file.add(ASSET_LEVEL_NAME),
-                                    tmp_2.create(|dst| {
-                                        ffi::path_get_original_path_str(dst, level_path);
-                                    }),
-                                )
-                        } {
-                            let p_storage = std::pin::pin!(Storage::<4108>::new(None));
-                            let p = p_storage.create(|dst| {
-                                ffi::find_file_path_6(
-                                    dst,
-                                    preload_file.add(ASSET_PATH),
-                                    K_ANY_PATH as i32,
-                                    false,
-                                );
-                            });
-                            if ffi::path_is_valid(p) {
-                                ffi::asset_manager_load_sync(
-                                    ffi::engine_get_asset_manager(this),
-                                    *preload_file.add(ASSET_ASSET_TYPE).cast::<u32>(),
-                                    preload_file.add(ASSET_PATH),
-                                    *preload_file.add(ASSET_LOAD_FLAGS).cast::<u32>(),
-                                    1u64.wrapping_shr(0i32 as u32) as u32,
-                                );
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 80);
+        let level = &*level_path.cast::<crate::AssetPath>();
+        let manager = this.add(ENGINE_ASSET_MANAGER);
+        ffi::asset_manager_release_asset_hold_load(manager, 1);
+        crate::logging::Line::new(INFO, b"__", b"engine.cpp", 5919)
+            .bytes(b"Starting Preloading for: ")
+            .path(level)
+            .newline();
+        // Snapshot before invoking loaders. A re-entrant asset or mod callback
+        // can publish a new manifest without invalidating this iteration.
+        let manifest = crate::internal::assetpreload::current();
+        for asset in manifest.selected(level.requested()) {
+            if !crate::internal::filesystem::locate(&asset.path, K_ANY_PATH as i32, false).valid() {
+                continue;
             }
+            let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let path = name.create(|dst| {
+                crate::EngineText::create(dst.cast(), asset.path.to_bytes());
+            });
+            ffi::asset_manager_load_sync(manager, asset.kind, path, asset.flags, 1);
         }
     }
 }
 
 mod loading;
+mod stress;
 
 // Engine::LoadLevelData. Only the loading loop publishes readiness.
 unsafe fn load_level_data(this: Ptr, level_path: Ptr) -> loading::Finished {
@@ -14699,7 +13649,7 @@ unsafe fn clear_for_transition(this: Ptr, advance: bool) {
         ffi::threaded_sound_clear_transient(this.add(ENGINE_SOUND));
         ffi::threaded_sound_update_game_timestep(
             this.add(ENGINE_SOUND),
-            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+            crate::internal::timer::GAME.timestep.get(),
         );
         ffi::threaded_sound_update_game_timescale(this.add(ENGINE_SOUND), 1.0f32);
         ffi::threaded_sound_update(this.add(ENGINE_SOUND));
@@ -14989,11 +13939,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                     }
                 }
                 if fixed_lobby || (crate::timeline::active() && !ffi::online_is_active(session)) {
-                    *ffi::global_game_timer()
-                        .add(TIMER_FRAME_COUNT)
-                        .cast::<u64>() = 0i32 as u64;
-                    *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>() = 0i32 as f32;
-                    ffi::timer_cancel_timed_slow_motion(ffi::global_game_timer());
+                    crate::internal::timer::GAME.reset_time();
                 }
                 *this.add(ENGINE_FORCED_SPLIT_SCREEN_MODE).cast::<u32>() = K_FORCED_MODE_NONE;
                 *this.add(ENGINE_PAUSED).cast::<bool>() = false;
@@ -15013,9 +13959,9 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 *this
                     .add(ENGINE_CHECK_SAVE_LEVEL_CHANGES_LAST_RESULT)
                     .cast::<bool>() = false;
-                *ffi::global_shadow_cache_dirty().cast::<bool>() = true;
-                *ffi::global_shadow_cache_dirty_sun_moved().cast::<bool>() = true;
-                *ffi::global_shadow_cache_dirty_level_loaded().cast::<bool>() = true;
+                crate::globals::SHADOW_CACHE_DIRTY.set(true);
+                crate::globals::SHADOW_CACHE_DIRTY_SUN_MOVED.set(true);
+                crate::globals::SHADOW_CACHE_DIRTY_LEVEL_LOADED.set(true);
                 if !(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>() == NULL) {
                     {
                         crate::logging::Line::new(FATAL, b"__", b"engine.cpp", 6116)
@@ -15098,8 +14044,6 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                     ),
                     u32::MAX,
                 );
-                *ffi::global_primary_light().cast::<Ptr>() =
-                    (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT);
                 {
                     let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -15127,7 +14071,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 *this.add(ENGINE_LOAD_SCREEN_TIP).cast::<i8>() = 0i8;
                 ffi::clear_file_lookups();
                 ffi::engine_load_screen_loop(this, true);
-                *ffi::global_interrupt_loading().cast::<bool>() = false;
+                ffi::INTERRUPT_LOADING.set(false);
                 loading::drive(this, level_path);
                 {
                     ffi::graphics_set_simple_shadows(
@@ -15135,12 +14079,11 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                         crate::internal::config::lookup::boolean("simple_shadows"),
                     );
                 }
-                if *ffi::global_interrupt_loading().cast::<bool>() {
+                if ffi::INTERRUPT_LOADING.get() {
                     ffi::engine_clear_loaded_level(this);
                     return;
                 }
-                if (*ffi::global_g_no_reflection_capture().cast::<bool>() as i32) == (false as i32)
-                {
+                if (crate::globals::NO_REFLECTION_CAPTURE.get() as i32) == (false as i32) {
                     ffi::scene_graph_load_reflection_capture_cubemaps(
                         *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
                     );
@@ -15188,7 +14131,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                             {
                                 let obj: Ptr = *view::cursor(begin3).cast::<Ptr>();
                                 {
-                                    static mut k_buf_size: i32 = 256i32;
+                                    let k_buf_size: i32 = 256i32;
                                     let msg_storage = std::pin::pin!(Storage::<256>::new(None));
                                     let msg = msg_storage.zeroed();
                                     ffi::format_string_6(
@@ -15337,7 +14280,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                             .cast::<u32>() = K_ENGINE_LEVEL_STATE;
                     }
                 }
-                ffi::native_loading_text_clear(ffi::global_native_loading_text());
+                crate::gui::widgetframework::clear();
                 ffi::edit_sync_reset(
                     ffi::online_instance().add(ONLINE_EDIT_SYNC),
                     *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
@@ -15395,7 +14338,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                         tmp_28.create(|dst| {
                             ffi::path_get_original_path_str(dst, level_path);
                         }),
-                        *ffi::global_new_empty_level_path().cast::<Ptr>(),
+                        crate::c_text(crate::globals::NEW_EMPTY_LEVEL_PATH),
                     )
                 } {
                     {
@@ -15766,22 +14709,13 @@ pub(crate) unsafe extern "C" fn engine_initialize(this: Ptr) {
         *this.add(ENGINE_CURRENT_MENU_PLAYER).cast::<i32>() = 1i32.wrapping_neg();
         *this.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>() = false;
         *this.add(ENGINE_BACK_TO_MENU).cast::<bool>() = false;
-        ffi::asset_preload_initialize(ffi::asset_preload_instance());
-        if *ffi::global_instance().cast::<Ptr>() != NULL {
-            {
-                crate::logging::Line::new(FATAL, b"__", b"engine.cpp", 6426)
-                    .bytes(b"Engine only supports one instance at any time, if this need changes, refactoring will be needed for all situations that refer to Engine::Instance()")
-                    .newline();
-            }
-        } else {
-            *ffi::global_instance().cast::<Ptr>() = this;
-        }
-        if !(*ffi::global_instance().cast::<Ptr>() != NULL) {
-            {
-                crate::logging::Line::new(FATAL, b"__", b"engine.cpp", 6431)
-                    .bytes(b"Failed assert \x22Engine::instance_ != NULL\x22")
-                    .newline();
-            }
+        crate::internal::assetpreload::initialize();
+        if INSTANCE.compare_exchange(
+            NULL, this, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire,
+        ).is_err() {
+            crate::logging::Line::new(FATAL, b"__", b"engine.cpp", 6426)
+                .bytes(b"Engine already has an active instance")
+                .newline();
         }
         *this.add(ENGINE_PAUSED).cast::<bool>() = false;
         *this.add(ENGINE_SCRIPTABLE_MENU).cast::<Ptr>() = NULL;
@@ -15897,90 +14831,99 @@ pub(crate) unsafe extern "C" fn engine_initialize(this: Ptr) {
             }
         }
         {
-            *ffi::global_show_state().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_state");
+            crate::globals::SHOW_STATE
+                .set(crate::internal::config::lookup::boolean("menu_show_state"));
         }
         {
-            *ffi::global_show_performance().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_performance");
+            crate::globals::SHOW_PERFORMANCE.set(crate::internal::config::lookup::boolean(
+                "menu_show_performance",
+            ));
         }
         {
-            *ffi::global_show_log().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_log");
+            crate::globals::SHOW_LOG.set(crate::internal::config::lookup::boolean("menu_show_log"));
         }
         {
-            *ffi::global_show_warnings().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_warnings");
+            crate::globals::SHOW_WARNINGS.set(crate::internal::config::lookup::boolean(
+                "menu_show_warnings",
+            ));
         }
         {
-            *ffi::global_show_save().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_save");
+            crate::globals::SHOW_SAVE
+                .set(crate::internal::config::lookup::boolean("menu_show_save"));
         }
         {
-            *ffi::global_show_sound().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_sound");
+            crate::globals::SHOW_SOUND
+                .set(crate::internal::config::lookup::boolean("menu_show_sound"));
         }
         {
-            *ffi::global_show_mod_menu().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_mod_menu");
+            crate::globals::SHOW_MOD_MENU.set(crate::internal::config::lookup::boolean(
+                "menu_show_mod_menu",
+            ));
         }
         {
-            *ffi::global_asdebugger_enabled().cast::<bool>() =
-                crate::internal::config::lookup::boolean("asdebugger_enabled");
+            crate::globals::ASDEBUGGER_ENABLED.set(crate::internal::config::lookup::boolean(
+                "asdebugger_enabled",
+            ));
         }
         {
-            *ffi::global_asprofiler_enabled().cast::<bool>() =
-                crate::internal::config::lookup::boolean("asprofiler_enabled");
+            crate::globals::ASPROFILER_ENABLED.set(crate::internal::config::lookup::boolean(
+                "asprofiler_enabled",
+            ));
         }
         {
-            *ffi::global_show_asdebugger_contexts().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_asdebugger_contexts");
+            crate::globals::SHOW_ASDEBUGGER_CONTEXTS.set(crate::internal::config::lookup::boolean(
+                "menu_show_asdebugger_contexts",
+            ));
         }
         {
-            *ffi::global_show_asprofiler().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_asprofiler");
+            crate::globals::SHOW_ASPROFILER.set(crate::internal::config::lookup::boolean(
+                "menu_show_asprofiler",
+            ));
         }
         {
-            *ffi::global_show_mp_debug().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_mp_debug");
+            crate::globals::SHOW_MP_DEBUG.set(crate::internal::config::lookup::boolean(
+                "menu_show_mp_debug",
+            ));
         }
         {
-            *ffi::global_show_input_debug().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_input_debug");
+            crate::globals::SHOW_INPUT_DEBUG.set(crate::internal::config::lookup::boolean(
+                "menu_show_input_debug",
+            ));
         }
         {
-            *ffi::global_show_mp_info().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_mp_info");
+            crate::globals::SHOW_MP_INFO.set(crate::internal::config::lookup::boolean(
+                "menu_show_mp_info",
+            ));
         }
         {
-            *ffi::global_show_mp_settings().cast::<bool>() =
-                crate::internal::config::lookup::boolean("menu_show_mp_settings");
+            crate::globals::SHOW_MP_SETTINGS.set(crate::internal::config::lookup::boolean(
+                "menu_show_mp_settings",
+            ));
         }
         {
-            *ffi::global_break_on_script_change().cast::<bool>() =
-                crate::internal::config::lookup::boolean("asdebugger_break_on_script_change");
+            crate::globals::BREAK_ON_SCRIPT_CHANGE.set(crate::internal::config::lookup::boolean(
+                "asdebugger_break_on_script_change",
+            ));
         }
-        if !(ffi::global_gl_version_4_0())
-            && *ffi::global_g_single_pass_shadow_cascade().cast::<bool>()
-        {
+        if !(ffi::global_gl_version_4_0()) && crate::globals::SINGLE_PASS_SHADOW_CASCADE.get() {
             {
                 crate::logging::Line::new(WARNING, b"__", b"engine.cpp", 6564)
                     .bytes(b"OpenGL 4.0 not found, disabling single-pass shadow cascade")
                     .newline();
             }
-            *ffi::global_g_single_pass_shadow_cascade().cast::<bool>() = false;
+            crate::globals::SINGLE_PASS_SHADOW_CASCADE.set(false);
             ffi::string_variant_assign(
                 ffi::config_get_ref(ffi::global_config(), c_text(c"single_pass_shadow_cascade")),
                 false,
             );
         }
-        ffi::timer_set_step_frequency(ffi::global_game_timer(), 120i32);
-        ffi::timer_set_step_frequency(ffi::global_ui_timer(), 120i32);
+        crate::internal::timer::GAME.set_frequency(120i32);
+        crate::internal::timer::UI.set_frequency(120i32);
         {
             let save_storage = std::pin::pin!(Storage::<2048>::new(None));
             let save = save_storage.zeroed();
             {
-                let mut i: i32 = *ffi::global_k_current_version().cast::<u16>() as i32;
+                let mut i: i32 = crate::game::savefile::CURRENT_VERSION as i32;
                 'cycle_1: while i >= 1i32 {
                     {
                         if i == 1i32 {
@@ -16059,7 +15002,7 @@ pub(crate) unsafe extern "C" fn engine_initialize(this: Ptr) {
                         ffi::get_write_path(dst, ffi::global_core_game_mod_id());
                     }))
                     .first,
-                    *ffi::global_k_current_version().cast::<u16>() as i32,
+                    crate::game::savefile::CURRENT_VERSION as i32,
                 );
             }
             {
@@ -16593,9 +15536,11 @@ pub(crate) unsafe extern "C" fn engine_initialize(this: Ptr) {
             );
         }
         {
-            *ffi::global_game_timer()
-                .add(TIMER_TARGET_TIME_SCALE)
-                .cast::<f32>() = crate::internal::config::lookup::float("global_time_scale_mult");
+            crate::internal::timer::GAME
+                .target
+                .set(crate::internal::config::lookup::float(
+                    "global_time_scale_mult",
+                ));
         }
         {
             *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>() =
@@ -16876,7 +15821,7 @@ pub(crate) unsafe extern "C" fn engine_get_shader_names(this: Ptr, preload_shade
             ))
             .cast::<i32>() = 0i32;
         }
-        if *ffi::global_g_gamma_correct_final_output().cast::<bool>() {
+        if crate::globals::GAMMA_CORRECT_FINAL_OUTPUT.get() {
             {
                 let tmp_16 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 *(ffi::map_at_5(
@@ -17155,9 +16100,11 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
             );
         }
         {
-            *ffi::global_game_timer()
-                .add(TIMER_TARGET_TIME_SCALE)
-                .cast::<f32>() = crate::internal::config::lookup::float("global_time_scale_mult");
+            crate::internal::timer::GAME
+                .target
+                .set(crate::internal::config::lookup::float(
+                    "global_time_scale_mult",
+                ));
         }
         {
             *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>() =
@@ -18067,22 +17014,23 @@ pub(crate) unsafe extern "C" fn engine_commit_pause(this: Ptr) {
                         this.add(ENGINE_PLAYER_MENUS),
                     )));
         }
-        *ffi::global_game_timer()
-            .add(TIMER_TARGET_TIME_SCALE)
-            .cast::<f32>() = if *this.add(ENGINE_PAUSED).cast::<bool>()
-            || *this.add(ENGINE_SLOW_MOTION).cast::<bool>()
-        {
-            0.1_f32
-        } else {
-            *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>()
-        };
+        crate::internal::timer::GAME.target.set(
+            if *this.add(ENGINE_PAUSED).cast::<bool>()
+                || *this.add(ENGINE_SLOW_MOTION).cast::<bool>()
+            {
+                0.1_f32
+            } else {
+                *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>()
+            },
+        );
         if (was_paused as i32) != (*this.add(ENGINE_PAUSED).cast::<bool>() as i32) {
-            *ffi::global_game_timer().add(TIMER_TIME_SCALE).cast::<f32>() =
-                if *this.add(ENGINE_PAUSED).cast::<bool>() {
+            crate::internal::timer::GAME
+                .scale
+                .set(if *this.add(ENGINE_PAUSED).cast::<bool>() {
                     *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>()
                 } else {
                     0.1_f32
-                };
+                });
         }
         let has_level_focus: bool = ((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>() != NULL)
             && (*((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_LEVEL))
@@ -18224,16 +17172,14 @@ pub(crate) unsafe extern "C" fn engine_inject_window_resize_event(
 pub(crate) unsafe extern "C" fn engine_follow_game_speed(this: Ptr, val: f32) {
     unsafe {
         if (val >= 0.1_f32) && (val != *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>()) {
-            {
-                let place = ffi::global_game_timer().add(TIMER_TARGET_TIME_SCALE);
-                *place.cast::<f32>() = *place.cast::<f32>()
-                    / *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>();
-            };
+            crate::internal::timer::GAME.target.set(
+                crate::internal::timer::GAME.target.get()
+                    / *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>(),
+            );
             *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>() = val;
-            {
-                let place = ffi::global_game_timer().add(TIMER_TARGET_TIME_SCALE);
-                *place.cast::<f32>() = *place.cast::<f32>() * val;
-            };
+            crate::internal::timer::GAME
+                .target
+                .set(crate::internal::timer::GAME.target.get() * val);
         }
     }
 }
@@ -18243,31 +17189,27 @@ pub(crate) unsafe extern "C" fn engine_set_game_speed(this: Ptr, val: f32, hard:
     unsafe {
         if val >= 0.1_f32 {
             if hard {
-                {
-                    let place = ffi::global_game_timer().add(TIMER_TIME_SCALE);
-                    *place.cast::<f32>() = *place.cast::<f32>()
-                        / *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>();
-                };
+                crate::internal::timer::GAME.scale.set(
+                    crate::internal::timer::GAME.scale.get()
+                        / *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>(),
+                );
             }
-            {
-                let place = ffi::global_game_timer().add(TIMER_TARGET_TIME_SCALE);
-                *place.cast::<f32>() = *place.cast::<f32>()
-                    / *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>();
-            };
+            crate::internal::timer::GAME.target.set(
+                crate::internal::timer::GAME.target.get()
+                    / *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>(),
+            );
             ffi::string_variant_assign_5(
                 ffi::config_get_ref(ffi::global_config(), c_text(c"global_time_scale_mult")),
                 val,
             );
             *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>() = val;
-            {
-                let place = ffi::global_game_timer().add(TIMER_TARGET_TIME_SCALE);
-                *place.cast::<f32>() = *place.cast::<f32>() * val;
-            };
+            crate::internal::timer::GAME
+                .target
+                .set(crate::internal::timer::GAME.target.get() * val);
             if hard {
-                {
-                    let place = ffi::global_game_timer().add(TIMER_TIME_SCALE);
-                    *place.cast::<f32>() = *place.cast::<f32>() * val;
-                };
+                crate::internal::timer::GAME
+                    .scale
+                    .set(crate::internal::timer::GAME.scale.get() * val);
             }
         } else {
             {
@@ -18283,7 +17225,7 @@ pub(crate) unsafe extern "C" fn engine_set_game_speed(this: Ptr, val: f32, hard:
 pub(crate) unsafe extern "C" fn engine_requested_interrupt_loading(this: Ptr) -> bool {
     unsafe {
         ffi::mutex_lock(this.add(ENGINE_LOADING_MUTEX));
-        let val: bool = *ffi::global_interrupt_loading().cast::<bool>();
+        let val: bool = ffi::INTERRUPT_LOADING.get();
         ffi::mutex_unlock(this.add(ENGINE_LOADING_MUTEX));
         val
     }
@@ -18291,3 +17233,31 @@ pub(crate) unsafe extern "C" fn engine_requested_interrupt_loading(this: Ptr) ->
 
 const HISTORY_FLAGS: view::element::Ops = view::element::Ops::plain(3);
 const LEVEL_PATHS: view::element::Ops = view::element::Ops::plain(4108);
+
+/// Use the scene at draw time. A cached pointer could still refer to
+/// the scene replaced by a level change or replay seek.
+///
+/// # Safety
+/// The caller must be drawing on the context thread with a bound shader.
+pub(crate) unsafe fn bind_primary_light(shaders: Ptr, name: &std::ffi::CStr) {
+    let engine = engine_instance();
+    if engine.is_null() {
+        return;
+    }
+    unsafe {
+        let scene = engine_get_scene_graph(engine);
+        if scene.is_null() {
+            return;
+        }
+        let [x, y, z, r, g, b, intensity] = scene
+            .add(SCENE_GRAPH_PRIMARY_LIGHT)
+            .cast::<[f32; 7]>()
+            .read();
+        crate::graphics::shaders::shaders_set_uniform_vec3(
+            shaders, name, [x, y, z].as_mut_ptr().cast(),
+        );
+        crate::graphics::shaders::shaders_set_uniform_vec4(
+            shaders, c"primary_light_color", [r, g, b, intensity].as_mut_ptr().cast(),
+        );
+    }
+}

@@ -21,7 +21,7 @@ def main():
                 ("control", [SOURCE / "Graphics/modelsurfacewalker.cpp",
                              SOURCE / "Math/vec2math.cpp", SOURCE / "Math/vec3math.cpp",
                              BUILD / "libOvergrowthLogging.a"]),
-                ("game", [HERE / "game/abi/graphics_modelsurfacewalker.cpp", "-DLICH_COMPARE_SURFACE", game_library(out, graphics=True)])):
+                ("game", [HERE / "game/abi/graphics_modelsurfacewalker.cpp", "-DLICH_COMPARE_SURFACE", game_library(out, reference=True)])):
             binary = out / name
             subprocess.run([*shlex.split(os.getenv("CXX", "c++")), "-std=c++17", "-I", SOURCE,
                             "-iquote", SOURCE / "Graphics", "-O3", "-ffp-contract=off",

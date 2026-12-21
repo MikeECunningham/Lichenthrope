@@ -34,13 +34,11 @@ fn main() {
     )
     .expect("write OpenGL bindings");
     println!("cargo:rustc-check-cfg=cfg(lich_nrd)");
+    dlss::configure();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        // These local SDK integrations load Linux shared objects. A Linux
-        // developer's SDK directory must not leak into a Windows package.
-        println!("cargo:rustc-check-cfg=cfg(lich_dlss)");
+        // NRD uses a Linux shared object.
         return;
     }
-    dlss::configure();
     println!("cargo:rerun-if-changed=../source_paths.rs");
     for key in [
         "LICH_RELOCATABLE",

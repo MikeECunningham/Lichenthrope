@@ -1,52 +1,21 @@
 // Rust implementation of the Bullet 2.89 default scheduler API.
 // Copyright Erwin Coumans and contributors. See ../BULLET-LICENSE.txt.
-//! Non-Bevy callers can use a small dedicated pool. The scheduler owns its
-//! workers, while the submitted closure belongs to its caller until the join.
+//! A standalone SDK scheduler owns a Bevy pool. The game adapter uses the
+//! engine's existing Bevy workers. Both borrow the task only until join.
 use super::*;
-use std::sync::mpsc::{Sender, channel};
-use std::thread::{JoinHandle, spawn};
+use bevy_tasks::{TaskPool, TaskPoolBuilder};
 
 bt_table!("17LichTaskScheduler","16btITaskScheduler";drop_in_place,destroy,maximum,count,resize,run,reduce_sum,hint,activate,deactivate);
 #[repr(C)]
 struct DefaultPool {
     header: Scheduler,
-    workers: Vec<Worker>,
+    workers: Option<TaskPool>,
 }
-struct Worker {
-    send: Option<Sender<Request>>,
-    task: Option<JoinHandle<()>>,
-}
-struct Request {
-    body: Body,
-    run: Run,
-    a: i32,
-    b: i32,
-    finished: Sender<()>,
-}
-// SAFETY: the caller partitions non-overlapping indices under Bullet's
-// parallelFor contract and waits for every request before releasing body.
-unsafe impl Send for Request {}
-impl Worker {
-    fn new() -> Self {
-        let (send, recv) = channel::<Request>();
-        let task = spawn(move || {
-            let _ = index();
-            for req in recv {
-                let _env = Floating::canonical();
-                unsafe { (req.run)(req.body, req.a, req.b) }
-                req.finished.send(()).unwrap()
-            }
-        });
-        Self {
-            send: Some(send),
-            task: Some(task),
-        }
-    }
-}
-impl Drop for Worker {
+
+struct Busy;
+impl Drop for Busy {
     fn drop(&mut self) {
-        self.send.take();
-        self.task.take().unwrap().join().unwrap();
+        leave();
     }
 }
 #[unsafe(export_name = "_Z11btSpinPausev")]
@@ -56,13 +25,8 @@ extern "C" fn pause() {
 #[unsafe(export_name = "_Z28btCreateDefaultTaskSchedulerv")]
 extern "C" fn create() -> This {
     let pool = DefaultPool {
-        header: Scheduler {
-            table: VIRTUALS,
-            name: c"Rust".as_ptr(),
-            active: false,
-            saved: 0,
-        },
-        workers: Vec::new(),
+        header: Scheduler::new(VIRTUALS, c"Rust".as_ptr()),
+        workers: None,
     };
     Box::into_raw(Box::new(pool)).cast()
 }
@@ -76,51 +40,56 @@ extern "C" fn maximum(_: This) -> i32 {
     64
 }
 extern "C" fn count(p: &DefaultPool) -> i32 {
-    p.workers.len() as i32 + 1
+    p.workers
+        .as_ref()
+        .map_or(1, |pool| pool.thread_num() as i32 + 1)
 }
 extern "C" fn resize(p: &mut DefaultPool, n: i32) {
-    p.workers
-        .resize_with(n.clamp(1, 64) as usize - 1, Worker::new)
+    let n = n.clamp(1, 64);
+    if n == count(p) {
+        return;
+    }
+    // Drain the previous pool before any new helper reserves a Bullet index.
+    p.workers = None;
+    if n > 1 {
+        p.workers = Some(
+            TaskPoolBuilder::new()
+                .num_threads((n - 1) as usize)
+                .thread_name("Bullet".to_owned())
+                .stack_size(8 * 1024 * 1024)
+                .on_thread_spawn(|| {
+                    index();
+                })
+                .build(),
+        );
+    }
 }
 unsafe extern "C" fn run(p: &DefaultPool, start: i32, end: i32, grain: i32, body: Body) {
     if start >= end {
         return;
     }
-    let invoke = unsafe { method::<Run>(body, 2) };
-    let grain = grain.max(1);
-    let blocks = (end - start - 1) / grain + 1;
-    let n = count(p).min(blocks);
-    if n < 2 || running() {
-        unsafe { invoke(body, start, end) };
-        return;
-    }
-    enter();
-    let (tx, rx) = channel();
-    let cut = |i: i32| {
-        (i64::from(start) + i64::from(blocks) * i64::from(i) / i64::from(n) * i64::from(grain))
-            .min(end.into()) as i32
+    let work = unsafe { Work::borrow(body) };
+    let grain = i64::from(grain.max(1));
+    let blocks = (i64::from(end) - i64::from(start) - 1) / grain + 1;
+    let n = i64::from(count(p)).min(blocks);
+    let Some(pool) = p.workers.as_ref().filter(|_| n > 1 && !running()) else {
+        return unsafe { work.process(start, end) };
     };
-    for i in 1..n {
-        let req = Request {
-            body,
-            run: invoke,
-            a: cut(i),
-            b: cut(i + 1),
-            finished: tx.clone(),
-        };
-        p.workers[i as usize - 1]
-            .send
-            .as_ref()
-            .unwrap()
-            .send(req)
-            .unwrap()
-    }
-    drop(tx);
-    unsafe { invoke(body, start, cut(1)) }
-    for _ in 1..n {
-        rx.recv().unwrap()
-    }
-    leave()
+    enter();
+    let _busy = Busy;
+    let cut = |i: i64| (i64::from(start) + (blocks * i / n) * grain).min(i64::from(end)) as i32;
+    let execute = |i| {
+        let _env = Floating::canonical();
+        // SAFETY: consecutive cuts partition start..end on grain boundaries.
+        unsafe { work.process(cut(i), cut(i + 1)) }
+    };
+    pool.scope_with_executor(false, None, |scope| {
+        for i in 1..n {
+            let execute = &execute;
+            scope.spawn(async move { execute(i) });
+        }
+        execute(0);
+    });
 }
 extern "C" fn reduce_sum(_: This, a: i32, b: i32, grain: i32, body: Body) -> f32 {
     super::sum(a, b, grain, body)

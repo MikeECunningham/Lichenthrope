@@ -5,7 +5,34 @@
 #[rustfmt::skip]
 #[path = "bindings/asfuncs.rs"]
 mod ffi;
+
+// The VM retains these writable property addresses. They are stable for
+// its lifetime. Scripts have exclusive access between native UI updates.
+static ZERO_CAMERA_ID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+static INVALID_SOCKET: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+static MAX_UINT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+static INPUT_SELECTION: [std::sync::atomic::AtomicI32; 3] =
+    [const { std::sync::atomic::AtomicI32::new(0) }; 3];
+
 mod parsed;
+mod simple_file;
+
+// The script APIs select the scene at attachment time. Publication alone
+// never authorizes accessing a scene on a worker: the owner must still
+// outlive each callback. A retiring level must not detach its successor.
+static SCRIPT_SCENE: std::sync::atomic::AtomicPtr<u8> = std::sync::atomic::AtomicPtr::new(NULL);
+
+fn script_scene() -> Ptr {
+    SCRIPT_SCENE.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub(crate) fn detach_scene(scene: Ptr) {
+    use std::sync::atomic::Ordering;
+    let _ = SCRIPT_SCENE.compare_exchange(scene, NULL, Ordering::AcqRel, Ordering::Acquire);
+}
+
+mod transforms;
+use crate::math::script::operand;
 mod settings;
 mod ui;
 use crate::scripting::angelscript::callable::HostCall;
@@ -17,7 +44,6 @@ const AS_S_MESSAGE_INFO_SECTION: usize = 0;
 const AS_S_MESSAGE_INFO_ROW: usize = 8;
 const AS_S_MESSAGE_INFO_COL: usize = 12;
 const AS_S_MESSAGE_INFO_MESSAGE: usize = 24;
-const ALLOCATION_STACK: usize = 0;
 const PLAYER_STATE_PING: usize = 60;
 const PLAYER_STATE_PLAYERNAME: usize = 24;
 const PLAYER_STATE_OBJECT_ID: usize = 56;
@@ -72,8 +98,6 @@ const GRAPHICS_HDR_BLACK_POINT: usize = 992;
 const GRAPHICS_HDR_BLOOM_MULT: usize = 996;
 const BONE_TRANSFORM_ROTATION: usize = 0;
 const BONE_TRANSFORM_ORIGIN: usize = 16;
-const MAT4_ENTRIES: usize = 0;
-const MAT3_ENTRIES: usize = 0;
 const VEC3_ENTRIES: usize = 0;
 const VEC2_ENTRIES: usize = 0;
 const VEC4_ENTRIES: usize = 0;
@@ -97,8 +121,6 @@ const SCENE_GRAPH_BULLET_WORLD: usize = 33400;
 const GRAPHICS_CONFIG: usize = 100;
 const MOVEMENT_OBJECT_CAMERA_ID: usize = 1212;
 const ENGINE_MENU_PAUSED: usize = 81;
-const TIMER_TIMESTEP: usize = 8;
-const TIMER_GAME_TIME: usize = 16;
 const PHYSICS_GRAVITY: usize = 0;
 const SOUND_PLAY_INFO_PATH: usize = 48;
 const SOUND_PLAY_INFO_FLAGS: usize = 45;
@@ -687,28 +709,27 @@ pub(crate) unsafe extern "C" fn as_destroy_socket_tcp(socket: u32) {
 // AS_SocketTCPSend
 pub(crate) unsafe extern "C" fn as_socket_tcp_send(socket: u32, array: Ptr) -> i32 {
     unsafe {
-        let datc: Ptr = ffi::stack_allocator_alloc(
-            ffi::global_alloc().add(ALLOCATION_STACK),
-            ffi::c_script_array_get_size(array) as u64,
-        );
-        {
-            let mut i: u32 = 0i32 as u32;
-            while i < ffi::c_script_array_get_size(array) {
-                {
-                    *(array_element::<1>(datc, i as isize)).cast::<u8>() =
-                        *ffi::c_script_array_at(array, i).cast::<u8>();
-                }
-                i = i.wrapping_add(1u32);
-            }
+        if array.is_null() {
+            return -1;
         }
-        let ret: i32 = ffi::as_network_socket_tcp_send(
-            ffi::engine_get_as_network(ffi::engine_instance()),
-            socket,
-            datc,
-            ffi::c_script_array_get_size(array) as u64,
-        );
-        ffi::stack_allocator_free(ffi::global_alloc().add(ALLOCATION_STACK), datc);
-        ret
+        let len = ffi::c_script_array_get_size(array);
+        if len > i32::MAX as u32 {
+            return -1;
+        }
+        // SocketTCPSend takes const array<uint8>&. The VM keeps the array
+        // rooted across this synchronous write and no script is reentered.
+        let bytes = if len == 0 {
+            &[]
+        } else {
+            let data = super::add_on::scriptarray::scriptarray::primitive_data(array.cast(), len, 1);
+            if data.is_null() {
+                return -1;
+            }
+            std::slice::from_raw_parts(data, len as usize)
+        };
+        ffi::as_network_socket_tcp_send(
+            ffi::engine_get_as_network(ffi::engine_instance()), socket, bytes,
+        )
     }
 }
 
@@ -892,7 +913,7 @@ pub(crate) unsafe extern "C" fn attach_as_network(context: Ptr) {
         ffi::as_context_register_global_property(
             context,
             c_text(c"uint SOCKET_ID_INVALID"),
-            ffi::global_socket_id_invalid(),
+            INVALID_SOCKET.as_ptr().cast(),
         );
         HostCall::Cdecl(self::as_create_socket_tcp as *const ()).function(
             context,
@@ -2590,7 +2611,7 @@ pub(crate) unsafe extern "C" fn attach_math_funcs(context: Ptr) {
         ffi::as_context_register_global_property(
             context,
             c_text(c"uint UINT32MAX"),
-            ffi::global_uint32max(),
+            MAX_UINT.as_ptr().cast(),
         );
         // Conversion between floating point and IEEE bits representations
         HostCall::Cdecl(self::fp_from_ieee as *const ()).function(
@@ -2713,115 +2734,39 @@ pub(crate) unsafe extern "C" fn attach_math_funcs(context: Ptr) {
     }
 }
 
-// quaternionDefaultConstructor
-pub(crate) unsafe extern "C" fn quaternion_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_quaternion(placement);
-            placement
-        };
-    }
-}
-
-// quaternionCopyConstructor
-pub(crate) unsafe extern "C" fn quaternion_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_quaternion_2(placement, other);
-            placement
-        };
-    }
-}
-
-// quaternionInitConstructor
-pub(crate) unsafe extern "C" fn quaternion_init_constructor(
-    x: f32,
-    y: f32,
-    z: f32,
-    w: f32,
-    self_value: Ptr,
+// The VM uses an erased argument table for generic calls. The four
+// registered products below all use POD operands, with a result copied
+// during SetReturnObject. Script stack entries need not be aligned.
+unsafe fn generic_product<A: Copy, B: Copy, R: Copy>(
+    call: Ptr,
+    method: bool,
+    product: impl FnOnce(A, B) -> R,
 ) {
     unsafe {
-        {
-            let placement = self_value;
-            ffi::init_quaternion_3(placement, x, y, z, w);
-            placement
+        let left = if method {
+            ffi::as_i_script_generic_get_object(call)
+        } else {
+            ffi::as_i_script_generic_get_arg_object(call, 0)
         };
-    }
-}
-
-// quaternionInitConstructor2
-pub(crate) unsafe extern "C" fn quaternion_init_constructor2(
-    mut vec: view::Components<4>,
-    self_value: Ptr,
-) {
-    let vec: Ptr = std::ptr::from_mut(&mut vec).cast();
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            {
-                let placement = self_value;
-                ffi::init_quaternion_4(
-                    placement,
-                    tmp.create(|dst| {
-                        copy_bytes(vec, dst, 16);
-                    }),
-                );
-                placement
-            };
+        let right = ffi::as_i_script_generic_get_arg_object(call, u32::from(!method));
+        if !left.is_null() && !right.is_null() {
+            let mut result = product(
+                left.cast::<A>().read_unaligned(),
+                right.cast::<B>().read_unaligned(),
+            );
+            ffi::as_i_script_generic_set_return_object(
+                call,
+                std::ptr::from_mut(&mut result).cast(),
+            );
         }
     }
 }
 
-// ASMult_Generic
-pub(crate) unsafe extern "C" fn as_mult_generic(gen_value: Ptr) {
+unsafe extern "C" fn as_mult_generic(call: Ptr) {
     unsafe {
-        let a: Ptr = ffi::as_i_script_generic_get_arg_object(gen_value, 0i32 as u32);
-        let b: Ptr = ffi::as_i_script_generic_get_arg_object(gen_value, 1i32 as u32);
-        let prod_storage = std::pin::pin!(Storage::<12>::new(None));
-        let prod = prod_storage.create(|dst| {
-            copy_bytes(b, dst, 12);
-        });
-        ffi::quaternion_multiply_vector(a, prod);
-        ffi::as_i_script_generic_set_return_object(gen_value, prod);
-    }
-}
-
-// quatquatmult
-pub(crate) unsafe extern "C" fn quatquatmult(output: Ptr, a: Ptr, b: Ptr) -> Ptr {
-    unsafe {
-        ffi::star(output, a, b);
-        output
-    }
-}
-
-// quatvecmult
-pub(crate) unsafe extern "C" fn quatvecmult(a: Ptr, b: Ptr) -> view::Components<3> {
-    unsafe {
-        let prod_storage = std::pin::pin!(Storage::<12>::new(None));
-        let prod = prod_storage.create(|dst| {
-            copy_bytes(b, dst, 12);
-        });
-        ffi::quaternion_multiply_vector(a, prod);
-        view::Components::load(prod)
-    }
-}
-
-// quatdestructor
-pub(crate) unsafe extern "C" fn quatdestructor(_: Ptr) {}
-
-// quatassign
-pub(crate) unsafe extern "C" fn quatassign(self_value: Ptr, other: Ptr) -> Ptr {
-    unsafe { ffi::quaternion_assign(self_value, other) }
-}
-
-// ASQuatMix
-pub(crate) unsafe extern "C" fn as_quat_mix(output: Ptr, a: Ptr, b: Ptr, alpha: f32) -> Ptr {
-    unsafe {
-        ffi::mix(output, a, b, alpha);
-        output
+        generic_product(call, false, |q, v| {
+            crate::quaternions::lich_q_rotate_point(&q, &v)
+        })
     }
 }
 
@@ -2861,35 +2806,35 @@ pub(crate) unsafe extern "C" fn attach_quaternion_funcs(context: Ptr) {
             (QUATERNION_ENTRIES + 12) as i32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::quaternion_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::origin::<f32, 4> as *const ()).behaviour(
             context,
             c"quaternion",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::quaternion_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[f32; 4]> as *const ()).behaviour(
             context,
             c"quaternion",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const quaternion &in)",
             None,
         );
-        HostCall::ObjectLast(self::quaternion_init_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::quad::<f32> as *const ()).behaviour(
             context,
             c"quaternion",
             AS_BEHAVE_CONSTRUCT,
             c"void f(float, float, float, float)",
             None,
         );
-        HostCall::ObjectLast(self::quaternion_init_constructor2 as *const ()).behaviour(
+        HostCall::ObjectLast(transforms::axis_angle as *const ()).behaviour(
             context,
             c"quaternion",
             AS_BEHAVE_CONSTRUCT,
             c"void f(vec4)",
             Some(c"Axis-angle (axis.x, axis.y, axis.z, angle_radians)"),
         );
-        HostCall::ObjectLast(self::quatdestructor as *const ()).behaviour(
+        HostCall::ObjectLast(transforms::destroy as *const ()).behaviour(
             context,
             c"quaternion",
             AS_BEHAVE_DESTRUCT,
@@ -2897,7 +2842,7 @@ pub(crate) unsafe extern "C" fn attach_quaternion_funcs(context: Ptr) {
             None,
         );
         // Register the operator overloads
-        HostCall::ObjectFirst(self::quatassign as *const ()).method(
+        HostCall::ObjectFirst(transforms::assign as *const ()).method(
             context,
             c"quaternion",
             c"quaternion &opAssign(const quaternion &in)",
@@ -2921,13 +2866,13 @@ pub(crate) unsafe extern "C" fn attach_quaternion_funcs(context: Ptr) {
             c"quaternion opAdd(const quaternion &in) const",
             None,
         );
-        HostCall::ObjectFirst(self::quatquatmult as *const ()).method(
+        HostCall::ObjectFirst(transforms::product as *const ()).method(
             context,
             c"quaternion",
             c"quaternion opMul(const quaternion &in) const",
             None,
         );
-        HostCall::ObjectFirst(self::quatvecmult as *const ()).method(
+        HostCall::ObjectFirst(transforms::rotate as *const ()).method(
             context,
             c"quaternion",
             c"vec3 opMul(const vec3 &in) const",
@@ -2940,7 +2885,7 @@ pub(crate) unsafe extern "C" fn attach_quaternion_funcs(context: Ptr) {
             c"vec3 Mult(quaternion, vec3)",
             Some(c"Applies a quaternion rotation to a vector"),
         );
-        HostCall::Cdecl(self::as_quat_mix as *const ()).function(
+        HostCall::Cdecl(transforms::interpolate as *const ()).function(
             context,
             c"quaternion mix(const quaternion &in a, const quaternion &in b, float alpha)",
             None,
@@ -2968,17 +2913,17 @@ pub(crate) unsafe extern "C" fn as_set_sun_position(mut pos: view::Components<3>
                 ffi::normalize(dst, pos);
             }))
             .store(
-                ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+                (script_scene().add(SCENE_GRAPH_PRIMARY_LIGHT))
                     .add(SCENE_LIGHT_POS),
             );
         }
         view::Components::<3>::load(
-            ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+            (script_scene().add(SCENE_GRAPH_PRIMARY_LIGHT))
                 .add(SCENE_LIGHT_POS),
         )
         .store(
             (*(view::elements::<8>(
-                ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_FLARES))
+                (script_scene().add(SCENE_GRAPH_FLARES))
                     .add(FLARES_FLARES),
             )
             .get(0i32 as u64))
@@ -2993,12 +2938,12 @@ pub(crate) unsafe extern "C" fn as_set_sun_color(mut color: view::Components<3>)
     let color: Ptr = std::ptr::from_mut(&mut color).cast();
     unsafe {
         view::Components::<3>::load(color).store(
-            ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+            (script_scene().add(SCENE_GRAPH_PRIMARY_LIGHT))
                 .add(SCENE_LIGHT_COLOR),
         );
         view::Components::<3>::load(color).store(
             (*(view::elements::<8>(
-                ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_FLARES))
+                (script_scene().add(SCENE_GRAPH_FLARES))
                     .add(FLARES_FLARES),
             )
             .get(0i32 as u64))
@@ -3011,7 +2956,7 @@ pub(crate) unsafe extern "C" fn as_set_sun_color(mut color: view::Components<3>)
 // ASSetSunAmbient
 pub(crate) unsafe extern "C" fn as_set_sun_ambient(ambient: f32) {
     unsafe {
-        *(((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+        *((script_scene().add(SCENE_GRAPH_PRIMARY_LIGHT))
             .add(SCENE_LIGHT_INTENSITY))
         .cast::<f32>() = ambient;
     }
@@ -3021,7 +2966,7 @@ pub(crate) unsafe extern "C" fn as_set_sun_ambient(ambient: f32) {
 pub(crate) unsafe extern "C" fn as_get_sun_position() -> view::Components<3> {
     unsafe {
         view::Components::load(
-            ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+            (script_scene().add(SCENE_GRAPH_PRIMARY_LIGHT))
                 .add(SCENE_LIGHT_POS),
         )
     }
@@ -3031,7 +2976,7 @@ pub(crate) unsafe extern "C" fn as_get_sun_position() -> view::Components<3> {
 pub(crate) unsafe extern "C" fn as_get_sun_color() -> view::Components<3> {
     unsafe {
         view::Components::load(
-            ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+            (script_scene().add(SCENE_GRAPH_PRIMARY_LIGHT))
                 .add(SCENE_LIGHT_COLOR),
         )
     }
@@ -3040,7 +2985,7 @@ pub(crate) unsafe extern "C" fn as_get_sun_color() -> view::Components<3> {
 // ASGetSunAmbient
 pub(crate) unsafe extern "C" fn as_get_sun_ambient() -> f32 {
     unsafe {
-        *(((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
+        *((script_scene().add(SCENE_GRAPH_PRIMARY_LIGHT))
             .add(SCENE_LIGHT_INTENSITY))
         .cast::<f32>()
     }
@@ -3051,7 +2996,7 @@ pub(crate) unsafe extern "C" fn as_set_sky_tint(mut color: view::Components<3>) 
     let color: Ptr = std::ptr::from_mut(&mut color).cast();
     unsafe {
         view::Components::<3>::load(color).store(
-            (*((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_SKY)).cast::<Ptr>())
+            (*(script_scene().add(SCENE_GRAPH_SKY)).cast::<Ptr>())
                 .add(SKY_SKY_TINT),
         );
     }
@@ -3061,7 +3006,7 @@ pub(crate) unsafe extern "C" fn as_set_sky_tint(mut color: view::Components<3>) 
 pub(crate) unsafe extern "C" fn as_get_sky_tint() -> view::Components<3> {
     unsafe {
         view::Components::load(
-            (*((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_SKY)).cast::<Ptr>())
+            (*(script_scene().add(SCENE_GRAPH_SKY)).cast::<Ptr>())
                 .add(SKY_SKY_TINT),
         )
     }
@@ -3071,7 +3016,7 @@ pub(crate) unsafe extern "C" fn as_get_sky_tint() -> view::Components<3> {
 pub(crate) unsafe extern "C" fn as_get_base_sky_tint() -> view::Components<3> {
     unsafe {
         view::Components::load(
-            (*((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_SKY)).cast::<Ptr>())
+            (*(script_scene().add(SCENE_GRAPH_SKY)).cast::<Ptr>())
                 .add(SKY_SKY_BASE_TINT),
         )
     }
@@ -3081,7 +3026,7 @@ pub(crate) unsafe extern "C" fn as_get_base_sky_tint() -> view::Components<3> {
 pub(crate) unsafe extern "C" fn as_set_flare_diffuse(diffuse: f32) {
     unsafe {
         *((*(view::elements::<8>(
-            ((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_FLARES))
+            (script_scene().add(SCENE_GRAPH_FLARES))
                 .add(FLARES_FLARES),
         )
         .get(0i32 as u64))
@@ -3232,281 +3177,6 @@ pub(crate) unsafe extern "C" fn attach_sky(context: Ptr) {
     }
 }
 
-// ASLoadFile
-pub(crate) unsafe extern "C" fn as_load_file(path: Ptr) -> bool {
-    unsafe {
-        let file_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_disk_file_descriptor)));
-        let file = file_storage.create(|dst| {
-            ffi::init_disk_file_descriptor(dst);
-        });
-        let abs_path_storage = std::pin::pin!(Storage::<2048>::new(None));
-        let abs_path = abs_path_storage.zeroed();
-        if 1i32.wrapping_neg()
-            == ffi::find_file_path(
-                view::characters(path).first,
-                abs_path,
-                2048i32,
-                ((((K_MOD_PATHS as i32) | (K_DATA_PATHS as i32)) | (K_ABS_PATH as i32))
-                    | (K_WRITE_DIR as i32))
-                    | (K_MOD_WRITE_DIRS as i32),
-            )
-        {
-            let k_buf_size: i32 = 512i32;
-            let err_storage = std::pin::pin!(Storage::<512>::new(None));
-            let err = err_storage.zeroed();
-            ffi::format_string(
-                err,
-                k_buf_size,
-                c_text(c"Could not find file: %s"),
-                view::characters(path).first,
-            );
-            ffi::display_error_2(c_text(c"Error"), err);
-            return false;
-        }
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            !(ffi::disk_file_descriptor_open(
-                file,
-                tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, abs_path);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"r"));
-                }),
-            ))
-        } {
-            let k_buf_size_2: i32 = 512i32;
-            let err_2_storage = std::pin::pin!(Storage::<512>::new(None));
-            let err_2 = err_2_storage.zeroed();
-            ffi::format_string_2(
-                err_2,
-                k_buf_size_2,
-                c_text(c"Could not open file: %s"),
-                abs_path,
-            );
-            ffi::display_error_2(c_text(c"Error"), err_2);
-            return false;
-        }
-        let file_size: i32 = ffi::disk_file_descriptor_get_size(file);
-        ffi::vector_resize(ffi::global_file_buf(), file_size as u64);
-        let bytes_read: i32 = ffi::disk_file_descriptor_read_bytes_partial(
-            file,
-            view::elements::<1>(ffi::global_file_buf()).get(0i32 as u64),
-            file_size,
-        );
-        ffi::vector_resize(ffi::global_file_buf(), bytes_read.wrapping_add(1i32) as u64);
-        *(view::elements::<1>(ffi::global_file_buf()).back()).cast::<i8>() = 0i8;
-        ffi::disk_file_descriptor_close(file);
-        *ffi::global_file_index().cast::<i32>() = 0i32;
-        true
-    }
-}
-
-// ASGetFileLine
-pub(crate) unsafe extern "C" fn as_get_file_line(output: Ptr) -> Ptr {
-    unsafe {
-        let ret_storage_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let ret = ret_storage_2.create(|dst| {
-            ffi::init_basic_string_3(dst);
-        });
-        let str_max: i32 = view::elements::<1>(ffi::global_file_buf()).len() as i32;
-        if (*ffi::global_file_index().cast::<i32>() == str_max)
-            || ((*(view::elements::<1>(ffi::global_file_buf())
-                .get(*ffi::global_file_index().cast::<i32>() as u64))
-            .cast::<i8>() as i32)
-                == (0i8 as i32))
-        {
-            ffi::init_basic_string_2(output, c_text(c"end"));
-            return output;
-        }
-        let mut str_end: i32 = *ffi::global_file_index().cast::<i32>();
-        {
-            let mut i: i32 = *ffi::global_file_index().cast::<i32>();
-            'cycle_1: while i < str_max {
-                {
-                    str_end = i;
-                    if (((*(view::elements::<1>(ffi::global_file_buf()).get(i as u64)).cast::<i8>()
-                        as i32)
-                        == (10i8 as i32))
-                        || ((*(view::elements::<1>(ffi::global_file_buf()).get(i as u64))
-                            .cast::<i8>() as i32)
-                            == (13i8 as i32)))
-                        || ((*(view::elements::<1>(ffi::global_file_buf()).get(i as u64))
-                            .cast::<i8>() as i32)
-                            == (0i8 as i32))
-                    {
-                        break 'cycle_1;
-                    }
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
-        ffi::basic_string_resize(
-            ret,
-            str_end.wrapping_sub(*ffi::global_file_index().cast::<i32>()) as u64,
-        );
-        {
-            let mut i_2: i32 = *ffi::global_file_index().cast::<i32>();
-            while i_2 < str_end {
-                {
-                    *(view::characters(ret)
-                        .get(i_2.wrapping_sub(*ffi::global_file_index().cast::<i32>()) as u64))
-                    .cast::<i8>() =
-                        *(view::elements::<1>(ffi::global_file_buf()).get(i_2 as u64)).cast::<i8>();
-                }
-                i_2 = i_2.wrapping_add(1i32);
-            }
-        }
-        *ffi::global_file_index().cast::<i32>() = str_end.wrapping_add(1i32);
-        ffi::init_basic_string_4(output, ret);
-        output
-    }
-}
-
-// ASStartWriteFile
-pub(crate) unsafe extern "C" fn as_start_write_file() {
-    unsafe {
-        ffi::vector_clear(ffi::global_file_buf());
-    }
-}
-
-// ASAddFileString
-pub(crate) unsafe extern "C" fn as_add_file_string(str_value: Ptr) {
-    unsafe {
-        let mut index: i32 = view::elements::<1>(ffi::global_file_buf()).len() as i32;
-        let str_len: i32 = view::characters(str_value).len() as i32;
-        ffi::vector_resize(ffi::global_file_buf(), index.wrapping_add(str_len) as u64);
-        {
-            let mut i: i32 = 0i32;
-            while i < str_len {
-                {
-                    *(view::elements::<1>(ffi::global_file_buf()).get(index as u64)).cast::<i8>() =
-                        *(view::characters(str_value).get(i as u64)).cast::<i8>();
-                    index = index.wrapping_add(1i32);
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
-    }
-}
-
-// ASWriteFile
-pub(crate) unsafe extern "C" fn as_write_file(path: Ptr) -> bool {
-    unsafe {
-        let file_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_disk_file_descriptor)));
-        let file = file_storage.create(|dst| {
-            ffi::init_disk_file_descriptor(dst);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            !(ffi::disk_file_descriptor_open(
-                file,
-                path,
-                tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"w"));
-                }),
-            ))
-        } {
-            return false;
-        }
-        ffi::disk_file_descriptor_write_bytes(
-            file,
-            view::elements::<1>(ffi::global_file_buf()).get(0i32 as u64),
-            view::elements::<1>(ffi::global_file_buf()).len() as i32,
-        );
-        ffi::disk_file_descriptor_close(file);
-        true
-    }
-}
-
-// ASWriteFileKeepBackup
-pub(crate) unsafe extern "C" fn as_write_file_keep_backup(path: Ptr) -> bool {
-    unsafe {
-        let file_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_disk_file_descriptor)));
-        let file = file_storage.create(|dst| {
-            ffi::init_disk_file_descriptor(dst);
-        });
-        ffi::create_backup(view::characters(path).first);
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            !(ffi::disk_file_descriptor_open(
-                file,
-                path,
-                tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"w"));
-                }),
-            ))
-        } {
-            return false;
-        }
-        ffi::disk_file_descriptor_write_bytes(
-            file,
-            view::elements::<1>(ffi::global_file_buf()).get(0i32 as u64),
-            view::elements::<1>(ffi::global_file_buf()).len() as i32,
-        );
-        ffi::disk_file_descriptor_close(file);
-        true
-    }
-}
-
-// ASWriteFileToWriteDir
-pub(crate) unsafe extern "C" fn as_write_file_to_write_dir(path: Ptr) -> bool {
-    unsafe {
-        let file_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_disk_file_descriptor)));
-        let file = file_storage.create(|dst| {
-            ffi::init_disk_file_descriptor(dst);
-        });
-        let full_path_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let full_path = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            full_path_storage.create(|dst| {
-                ffi::std_add_2(
-                    dst,
-                    tmp_3.create(|dst| {
-                        ffi::std_add(
-                            dst,
-                            tmp_2.create(|dst| {
-                                ffi::init_basic_string_2(
-                                    dst,
-                                    view::characters(tmp.create(|dst| {
-                                        ffi::get_write_path(dst, ffi::global_core_game_mod_id());
-                                    }))
-                                    .first,
-                                );
-                            }),
-                            c_text(c"/"),
-                        );
-                    }),
-                    path,
-                );
-            })
-        };
-        ffi::create_parent_dirs(full_path);
-        if {
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            !(ffi::disk_file_descriptor_open(
-                file,
-                full_path,
-                tmp_4.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"w"));
-                }),
-            ))
-        } {
-            return false;
-        }
-        ffi::disk_file_descriptor_write_bytes(
-            file,
-            view::elements::<1>(ffi::global_file_buf()).get(0i32 as u64),
-            view::elements::<1>(ffi::global_file_buf()).len() as i32,
-        );
-        ffi::disk_file_descriptor_close(file);
-        true
-    }
-}
-
 // ASGetLocalizedDialoguePath
 pub(crate) unsafe extern "C" fn as_get_localized_dialogue_path(output: Ptr, path: Ptr) -> Ptr {
     unsafe {
@@ -3573,37 +3243,37 @@ pub(crate) unsafe extern "C" fn as_get_localized_dialogue_path(output: Ptr, path
 // AttachSimpleFile
 pub(crate) unsafe extern "C" fn attach_simple_file(context: Ptr) {
     unsafe {
-        HostCall::Cdecl(self::as_load_file as *const ()).function(
+        HostCall::Cdecl(simple_file::as_load_file as *const ()).function(
             context,
             c"bool LoadFile(const string &in)",
             None,
         );
-        HostCall::Cdecl(self::as_get_file_line as *const ()).function(
+        HostCall::Cdecl(simple_file::as_get_file_line as *const ()).function(
             context,
             c"string GetFileLine()",
             None,
         );
-        HostCall::Cdecl(self::as_start_write_file as *const ()).function(
+        HostCall::Cdecl(simple_file::as_start_write_file as *const ()).function(
             context,
             c"void StartWriteFile()",
             None,
         );
-        HostCall::Cdecl(self::as_add_file_string as *const ()).function(
+        HostCall::Cdecl(simple_file::as_add_file_string as *const ()).function(
             context,
             c"void AddFileString(const string &in)",
             None,
         );
-        HostCall::Cdecl(self::as_write_file as *const ()).function(
+        HostCall::Cdecl(simple_file::as_write_file as *const ()).function(
             context,
             c"bool WriteFile(const string &in)",
             None,
         );
-        HostCall::Cdecl(self::as_write_file_keep_backup as *const ()).function(
+        HostCall::Cdecl(simple_file::as_write_file_keep_backup as *const ()).function(
             context,
             c"bool WriteFileKeepBackup(const string &in)",
             None,
         );
-        HostCall::Cdecl(self::as_write_file_to_write_dir as *const ()).function(
+        HostCall::Cdecl(simple_file::as_write_file_to_write_dir as *const ()).function(
             context,
             c"bool WriteFileToWriteDir(const string &in)",
             None,
@@ -3613,105 +3283,6 @@ pub(crate) unsafe extern "C" fn attach_simple_file(context: Ptr) {
             c"string GetLocalizedDialoguePath(const string &in)",
             None,
         );
-    }
-}
-
-// BoneTransformDefaultConstructor
-pub(crate) unsafe extern "C" fn bone_transform_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_bone_transform(placement);
-            placement
-        };
-    }
-}
-
-// BoneTransformCopyConstructor
-pub(crate) unsafe extern "C" fn bone_transform_copy_constructor(self_value: Ptr, other: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_bone_transform_2(placement, other);
-            placement
-        };
-    }
-}
-
-// BoneTransformCopyConstructor2
-pub(crate) unsafe extern "C" fn bone_transform_copy_constructor2(self_value: Ptr, other: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_bone_transform_3(placement, other);
-            placement
-        };
-    }
-}
-
-// BoneTransformOpMult
-pub(crate) unsafe extern "C" fn bone_transform_op_mult(
-    output: Ptr,
-    self_value: Ptr,
-    other: Ptr,
-) -> Ptr {
-    unsafe {
-        ffi::star_2(output, self_value, other);
-        output
-    }
-}
-
-// BoneTransformOpEquals
-pub(crate) unsafe extern "C" fn bone_transform_op_equals(self_value: Ptr, other: Ptr) -> bool {
-    unsafe { ffi::equal(self_value, other) }
-}
-
-// BoneTransformOpMultQuat
-pub(crate) unsafe extern "C" fn bone_transform_op_mult_quat(
-    output: Ptr,
-    self_value: Ptr,
-    other: Ptr,
-) -> Ptr {
-    unsafe {
-        ffi::star_3(output, self_value, other);
-        output
-    }
-}
-
-// BoneTransformOpMult2
-pub(crate) unsafe extern "C" fn bone_transform_op_mult2(
-    self_value: Ptr,
-    other: Ptr,
-) -> view::Components<3> {
-    let mut script_result = view::Components::<3>::splat(0.);
-    let output: Ptr = std::ptr::from_mut(&mut script_result).cast();
-    unsafe {
-        ffi::star_4(output, self_value, other);
-        script_result
-    }
-}
-
-// BoneTransformInvert
-pub(crate) unsafe extern "C" fn bone_transform_invert(output: Ptr, transform: Ptr) -> Ptr {
-    unsafe {
-        ffi::invert(output, transform);
-        output
-    }
-}
-
-// BoneTransformMix
-pub(crate) unsafe extern "C" fn bone_transform_mix(output: Ptr, a: Ptr, b: Ptr, alpha: f32) -> Ptr {
-    unsafe {
-        ffi::mix_2(output, a, b, alpha);
-        output
-    }
-}
-
-// BoneTransformGetMat4
-pub(crate) unsafe extern "C" fn bone_transform_get_mat4(output: Ptr, self_value: Ptr) -> Ptr {
-    unsafe {
-        ffi::bone_transform_get_mat4(output, self_value);
-        output
     }
 }
 
@@ -3739,21 +3310,21 @@ pub(crate) unsafe extern "C" fn attach_bone_transform(context: Ptr) {
             BONE_TRANSFORM_ORIGIN as i32,
         );
         // Register the constructors
-        HostCall::ObjectFirst(self::bone_transform_default_constructor as *const ()).behaviour(
+        HostCall::ObjectFirst(transforms::bone as *const ()).behaviour(
             context,
             c"BoneTransform",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectFirst(self::bone_transform_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectFirst(transforms::from_matrix as *const ()).behaviour(
             context,
             c"BoneTransform",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const mat4 &in)",
             None,
         );
-        HostCall::ObjectFirst(self::bone_transform_copy_constructor2 as *const ()).behaviour(
+        HostCall::ObjectFirst(transforms::bone_copy as *const ()).behaviour(
             context,
             c"BoneTransform",
             AS_BEHAVE_CONSTRUCT,
@@ -3761,43 +3332,43 @@ pub(crate) unsafe extern "C" fn attach_bone_transform(context: Ptr) {
             None,
         );
         // Register the operator overloads
-        HostCall::ObjectFirst(self::bone_transform_op_equals as *const ()).method(
+        HostCall::ObjectFirst(transforms::equal as *const ()).method(
             context,
             c"BoneTransform",
             c"bool opEquals(const BoneTransform &in) const",
             None,
         );
-        HostCall::ObjectFirst(self::bone_transform_op_mult as *const ()).method(
+        HostCall::ObjectFirst(transforms::compose as *const ()).method(
             context,
             c"BoneTransform",
             c"BoneTransform opMul(const BoneTransform &in) const",
             None,
         );
-        HostCall::ObjectFirst(self::bone_transform_op_mult_quat as *const ()).method(
+        HostCall::ObjectFirst(transforms::rotate_bone as *const ()).method(
             context,
             c"quaternion",
             c"BoneTransform opMul(const BoneTransform &in) const",
             None,
         );
-        HostCall::ObjectFirst(self::bone_transform_op_mult2 as *const ()).method(
+        HostCall::ObjectFirst(transforms::transform_point as *const ()).method(
             context,
             c"BoneTransform",
             c"vec3 opMul(const vec3 &in) const",
             None,
         );
-        HostCall::ObjectFirst(self::bone_transform_get_mat4 as *const ()).method(
+        HostCall::ObjectFirst(transforms::to_matrix as *const ()).method(
             context,
             c"BoneTransform",
             c"mat4 GetMat4() const",
             None,
         );
         ffi::as_context_docs_close_brace(context);
-        HostCall::Cdecl(self::bone_transform_invert as *const ()).function(
+        HostCall::Cdecl(transforms::invert_bone as *const ()).function(
             context,
             c"BoneTransform invert(const BoneTransform &in)",
             None,
         );
-        HostCall::Cdecl(self::bone_transform_mix as *const ()).function(
+        HostCall::Cdecl(transforms::blend as *const ()).function(
             context,
             c"BoneTransform mix(const BoneTransform &in a, const BoneTransform &in b, float alpha)",
             None,
@@ -3805,192 +3376,41 @@ pub(crate) unsafe extern "C" fn attach_bone_transform(context: Ptr) {
     }
 }
 
-// mat4DefaultConstructor
-pub(crate) unsafe extern "C" fn mat4_default_constructor(self_value: Ptr) {
+unsafe extern "C" fn mat4multgeneric(call: Ptr) {
     unsafe {
-        {
-            let placement = self_value;
-            ffi::init_mat4(placement);
-            placement
-        };
+        generic_product(call, true, |a, b| {
+            crate::graphics::transform::multiply(&a, &b)
+        })
     }
 }
 
-// mat4CopyConstructor
-pub(crate) unsafe extern "C" fn mat4_copy_constructor(other: Ptr, self_value: Ptr) {
+unsafe extern "C" fn mat4multvec3generic(call: Ptr) {
     unsafe {
-        {
-            let placement = self_value;
-            ffi::init_mat4_2(placement, other);
-            placement
-        };
+        generic_product(call, true, |m, [x, y, z]: [f32; 3]| {
+            let mut out = [0.; 4];
+            crate::graphics::transform::point(&mut out, &m, &[x, y, z, 1.]);
+            view::Components(out).xyz()
+        })
     }
 }
 
-// ASSetTranslationPart
-pub(crate) unsafe extern "C" fn as_set_translation_part(
-    mut val: view::Components<3>,
-    self_value: Ptr,
-) {
-    let val: Ptr = std::ptr::from_mut(&mut val).cast();
+unsafe extern "C" fn mat4multvec4generic(call: Ptr) {
     unsafe {
-        ffi::mat4_set_translation_part(self_value, val);
-    }
-}
-
-// ASGetTranslationPart
-pub(crate) unsafe extern "C" fn as_get_translation_part(self_value: Ptr) -> view::Components<3> {
-    let mut script_result = view::Components::<3>::splat(0.);
-    let output: Ptr = std::ptr::from_mut(&mut script_result).cast();
-    unsafe {
-        ffi::mat4_get_translation_part(self_value).store(output);
-        script_result
-    }
-}
-
-// ASSetRotationPart
-pub(crate) unsafe extern "C" fn as_set_rotation_part(val: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::mat4_set_rotation_part(
-                self_value,
-                tmp.create(|dst| {
-                    ffi::init_mat4_2(dst, val);
-                }),
-            );
-        }
-    }
-}
-
-// ASGetRotationPart
-pub(crate) unsafe extern "C" fn as_get_rotation_part(output: Ptr, self_value: Ptr) -> Ptr {
-    unsafe {
-        ffi::mat4_get_rotation_part(output, self_value);
-        output
-    }
-}
-
-// ASSetColumn
-pub(crate) unsafe extern "C" fn as_set_column(
-    which: i32,
-    mut val: view::Components<3>,
-    self_value: Ptr,
-) {
-    let val: Ptr = std::ptr::from_mut(&mut val).cast();
-    unsafe {
-        ffi::mat4_set_column(self_value, which, val);
-    }
-}
-
-// ASGetColumn
-pub(crate) unsafe extern "C" fn as_get_column(which: i32, self_value: Ptr) -> view::Components<3> {
-    let mut script_result = view::Components::<3>::splat(0.);
-    let output: Ptr = std::ptr::from_mut(&mut script_result).cast();
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            ffi::vec4_xyz(
-                output,
-                tmp.create(|dst| {
-                    ffi::mat4_get_column(self_value, which).store(dst);
-                }),
-            );
-            script_result
-        }
-    }
-}
-
-// AStranspose
-pub(crate) unsafe extern "C" fn a_stranspose(output: Ptr, mat: Ptr) -> Ptr {
-    unsafe {
-        ffi::transpose(output, mat);
-        output
-    }
-}
-
-// ASinvert
-pub(crate) unsafe extern "C" fn a_sinvert(output: Ptr, mat: Ptr) -> Ptr {
-    unsafe {
-        ffi::invert_2(output, mat);
-        output
-    }
-}
-
-// mat4multgeneric
-pub(crate) unsafe extern "C" fn mat4multgeneric(gen_value: Ptr) {
-    unsafe {
-        let a: Ptr = ffi::as_i_script_generic_get_object(gen_value);
-        let b: Ptr = ffi::as_i_script_generic_get_arg_object(gen_value, 0i32 as u32);
-        let prod_storage = std::pin::pin!(Storage::<64>::new(None));
-        let prod = prod_storage.create(|dst| {
-            ffi::mat4_star(dst, a, b);
-        });
-        ffi::as_i_script_generic_set_return_object(gen_value, prod);
-    }
-}
-
-// mat4multvec3generic
-pub(crate) unsafe extern "C" fn mat4multvec3generic(gen_value: Ptr) {
-    unsafe {
-        let a: Ptr = ffi::as_i_script_generic_get_object(gen_value);
-        let b: Ptr = ffi::as_i_script_generic_get_arg_object(gen_value, 0i32 as u32);
-        let prod_storage = std::pin::pin!(Storage::<12>::new(None));
-        let prod = prod_storage.create(|dst| {
-            ffi::mat4_star_2(a, b).store(dst);
-        });
-        ffi::as_i_script_generic_set_return_object(gen_value, prod);
-    }
-}
-
-// mat4multvec4generic
-pub(crate) unsafe extern "C" fn mat4multvec4generic(gen_value: Ptr) {
-    unsafe {
-        let a: Ptr = ffi::as_i_script_generic_get_object(gen_value);
-        let b: Ptr = ffi::as_i_script_generic_get_arg_object(gen_value, 0i32 as u32);
-        let prod_storage = std::pin::pin!(Storage::<16>::new(None));
-        let prod = prod_storage.create(|dst| {
-            ffi::mat4_star_3(a, b).store(dst);
-        });
-        ffi::as_i_script_generic_set_return_object(gen_value, prod);
-    }
-}
-
-// ASQuaternionFromMat4
-pub(crate) unsafe extern "C" fn as_quaternion_from_mat4(output: Ptr, mat: Ptr) -> Ptr {
-    unsafe {
-        ffi::quaternion_from_mat4(output, mat);
-        output
-    }
-}
-
-// ASMatrixMix
-pub(crate) unsafe extern "C" fn as_matrix_mix(output: Ptr, a: Ptr, b: Ptr, alpha: f32) -> Ptr {
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<64>::new(None));
-            ffi::mix_3(
-                output,
-                tmp.create(|dst| {
-                    ffi::init_mat4_2(dst, a);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::init_mat4_2(dst, b);
-                }),
-                alpha,
-            );
-            output
-        }
+        generic_product(call, true, |m, v| {
+            let mut out = [0.; 4];
+            crate::graphics::transform::point(&mut out, &m, &v);
+            // The original mat4 * vec4 overload returns vec3.
+            view::Components(out).xyz()
+        })
     }
 }
 
 // The engine returns a reference for indexed script values. Raise a
 // script exception before computing an out-of-bounds address. The VM
 // discards the reference when an exception is pending.
-unsafe fn checked_component(value: Ptr, index: usize, count: usize) -> Ptr {
+fn checked_component(value: Ptr, index: usize, count: usize) -> Ptr {
     if index < count {
-        return unsafe { value.add(index * 4) };
+        return value.wrapping_add(index * 4);
     }
     unsafe {
         let ctx = ffi::as_get_active_context();
@@ -4000,60 +3420,12 @@ unsafe fn checked_component(value: Ptr, index: usize, count: usize) -> Ptr {
     }
     NULL
 }
-unsafe extern "C" fn vector_index<const N: usize>(value: Ptr, index: i32) -> Ptr {
-    unsafe { checked_component(value, index as usize, N) }
+extern "C" fn vector_index<const N: usize>(value: Ptr, index: i32) -> Ptr {
+    checked_component(value, index as usize, N)
 }
 
-// mat4index
-pub(crate) unsafe extern "C" fn mat4index(which: u32, mat: Ptr) -> Ptr {
-    unsafe { checked_component(mat.add(MAT4_ENTRIES), which as usize, 16) }
-}
-
-// mat4indexconst
-pub(crate) unsafe extern "C" fn mat4indexconst(which: u32, mat: Ptr) -> Ptr {
-    unsafe { checked_component(mat.add(MAT4_ENTRIES), which as usize, 16) }
-}
-
-// mat3DefaultConstructor
-pub(crate) unsafe extern "C" fn mat3_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            crate::math::mat3::initialize_mat3_mat3_3(placement, 1.0);
-            placement
-        };
-    }
-}
-
-// mat3CopyConstructor
-pub(crate) unsafe extern "C" fn mat3_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            copy_bytes(other, placement, 36);
-            placement
-        };
-    }
-}
-
-// mat3index
-pub(crate) unsafe extern "C" fn mat3index(which: u32, mat: Ptr) -> Ptr {
-    unsafe { checked_component(mat.add(MAT3_ENTRIES), which as usize, 9) }
-}
-
-// mat3indexconst
-pub(crate) unsafe extern "C" fn mat3indexconst(which: u32, mat: Ptr) -> Ptr {
-    unsafe { checked_component(mat.add(MAT3_ENTRIES), which as usize, 9) }
-}
-
-// mat3multvec3
-pub(crate) unsafe extern "C" fn mat3multvec3(mat: Ptr, vec: Ptr) -> view::Components<3> {
-    let mut script_result = view::Components::<3>::splat(0.);
-    let output: Ptr = std::ptr::from_mut(&mut script_result).cast();
-    unsafe {
-        ffi::mat3_star(mat, vec).store(output);
-        script_result
-    }
+extern "C" fn matrix_index<const N: usize>(index: u32, value: Ptr) -> Ptr {
+    checked_component(value, index as usize, N)
 }
 
 // AttachMatrixFuncs
@@ -4068,14 +3440,14 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
                 | (AS_OBJ_APP_CLASS_ALLFLOATS as i32)) as u32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::mat4_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(transforms::mat4 as *const ()).behaviour(
             context,
             c"mat4",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::mat4_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[f32; 16]> as *const ()).behaviour(
             context,
             c"mat4",
             AS_BEHAVE_CONSTRUCT,
@@ -4083,13 +3455,13 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
             None,
         );
         // Register the operator overloads
-        HostCall::ObjectLast(self::mat4index as *const ()).method(
+        HostCall::ObjectLast(matrix_index::<16> as *const ()).method(
             context,
             c"mat4",
             c"float &opIndex(uint)",
             None,
         );
-        HostCall::ObjectLast(self::mat4indexconst as *const ()).method(
+        HostCall::ObjectLast(matrix_index::<16> as *const ()).method(
             context,
             c"mat4",
             c"const float &opIndex(uint) const",
@@ -4113,25 +3485,25 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
             c"vec3 opMul(vec4) const",
             None,
         );
-        HostCall::ObjectLast(self::as_set_translation_part as *const ()).method(
+        HostCall::ObjectLast(transforms::set_translation as *const ()).method(
             context,
             c"mat4",
             c"void SetTranslationPart(vec3)",
             None,
         );
-        HostCall::ObjectLast(self::as_get_translation_part as *const ()).method(
+        HostCall::ObjectLast(transforms::get_translation as *const ()).method(
             context,
             c"mat4",
             c"vec3 GetTranslationPart() const",
             None,
         );
-        HostCall::ObjectLast(self::as_set_rotation_part as *const ()).method(
+        HostCall::ObjectLast(transforms::set_rotation as *const ()).method(
             context,
             c"mat4",
             c"void SetRotationPart(mat4)",
             None,
         );
-        HostCall::ObjectLast(self::as_get_rotation_part as *const ()).method(
+        HostCall::ObjectLast(transforms::get_rotation as *const ()).method(
             context,
             c"mat4",
             c"mat4 GetRotationPart() const",
@@ -4155,26 +3527,30 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
             c"void SetRotationZ(float)",
             None,
         );
-        HostCall::ObjectLast(self::as_set_column as *const ()).method(
+        HostCall::ObjectLast(transforms::set_column as *const ()).method(
             context,
             c"mat4",
             c"void SetColumn(int, vec3)",
             None,
         );
-        HostCall::ObjectLast(self::as_get_column as *const ()).method(
+        HostCall::ObjectLast(transforms::get_column as *const ()).method(
             context,
             c"mat4",
             c"vec3 GetColumn(int)",
             None,
         );
         ffi::as_context_docs_close_brace(context);
-        HostCall::Cdecl(self::a_stranspose as *const ()).function(
+        HostCall::Cdecl(transforms::transpose as *const ()).function(
             context,
             c"mat4 transpose(mat4)",
             None,
         );
-        HostCall::Cdecl(self::a_sinvert as *const ()).function(context, c"mat4 invert(mat4)", None);
-        HostCall::Cdecl(self::as_matrix_mix as *const ()).function(
+        HostCall::Cdecl(transforms::inverse as *const ()).function(
+            context,
+            c"mat4 invert(mat4)",
+            None,
+        );
+        HostCall::Cdecl(transforms::mix as *const ()).function(
             context,
             c"mat4 mix(const mat4 &in a, const mat4 &in b, float alpha)",
             None,
@@ -4188,14 +3564,14 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
                 | (AS_OBJ_APP_CLASS_ALLFLOATS as i32)) as u32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::mat3_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(transforms::mat3 as *const ()).behaviour(
             context,
             c"mat3",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::mat3_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[f32; 9]> as *const ()).behaviour(
             context,
             c"mat3",
             AS_BEHAVE_CONSTRUCT,
@@ -4203,19 +3579,19 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
             None,
         );
         // Register the operator overloads
-        HostCall::ObjectLast(self::mat3index as *const ()).method(
+        HostCall::ObjectLast(matrix_index::<9> as *const ()).method(
             context,
             c"mat3",
             c"float &opIndex(uint)",
             None,
         );
-        HostCall::ObjectLast(self::mat3indexconst as *const ()).method(
+        HostCall::ObjectLast(matrix_index::<9> as *const ()).method(
             context,
             c"mat3",
             c"const float &opIndex(uint) const",
             None,
         );
-        HostCall::ObjectFirst(self::mat3multvec3 as *const ()).method(
+        HostCall::ObjectFirst(transforms::mat3_point as *const ()).method(
             context,
             c"mat3",
             c"vec3 opMul(const vec3 &in) const",
@@ -4223,50 +3599,6 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
         );
         ffi::as_context_docs_close_brace(context);
         ffi::attach_bone_transform(context);
-    }
-}
-
-// vec3DefaultConstructor
-pub(crate) unsafe extern "C" fn vec3_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<3>::splat(0.0)).store(placement);
-            placement
-        };
-    }
-}
-
-// vec3CopyConstructor
-pub(crate) unsafe extern "C" fn vec3_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            copy_bytes(other, placement, 12);
-            placement
-        };
-    }
-}
-
-// vec3InitConstructor
-pub(crate) unsafe extern "C" fn vec3_init_constructor(x: f32, y: f32, z: f32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<3>([x, y, z])).store(placement);
-            placement
-        };
-    }
-}
-
-// vec3InitConstructor2
-pub(crate) unsafe extern "C" fn vec3_init_constructor2(val: f32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<3>::splat(val)).store(placement);
-            placement
-        };
     }
 }
 
@@ -4301,28 +3633,28 @@ pub(crate) unsafe extern "C" fn attach_vec3_funcs(context: Ptr) {
             (VEC3_ENTRIES + 8) as i32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::vec3_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::origin::<f32, 3> as *const ()).behaviour(
             context,
             c"vec3",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::vec3_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[f32; 3]> as *const ()).behaviour(
             context,
             c"vec3",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const vec3 &in)",
             None,
         );
-        HostCall::ObjectLast(self::vec3_init_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::triple::<f32> as *const ()).behaviour(
             context,
             c"vec3",
             AS_BEHAVE_CONSTRUCT,
             c"void f(float, float, float)",
             None,
         );
-        HostCall::ObjectLast(self::vec3_init_constructor2 as *const ()).behaviour(
+        HostCall::ObjectLast(operand::splat::<f32, 3> as *const ()).behaviour(
             context,
             c"vec3",
             AS_BEHAVE_CONSTRUCT,
@@ -4462,50 +3794,6 @@ pub(crate) unsafe extern "C" fn attach_vec3_funcs(context: Ptr) {
     }
 }
 
-// vec2DefaultConstructor
-pub(crate) unsafe extern "C" fn vec2_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<2>::splat(0.0)).store(placement);
-            placement
-        };
-    }
-}
-
-// vec2CopyConstructor
-pub(crate) unsafe extern "C" fn vec2_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            copy_bytes(other, placement, 8);
-            placement
-        };
-    }
-}
-
-// vec2InitConstructor
-pub(crate) unsafe extern "C" fn vec2_init_constructor(x: f32, y: f32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<2>([x, y])).store(placement);
-            placement
-        };
-    }
-}
-
-// vec2InitConstructor2
-pub(crate) unsafe extern "C" fn vec2_init_constructor2(val: f32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<2>::splat(val)).store(placement);
-            placement
-        };
-    }
-}
-
 // AttachVec2Funcs
 pub(crate) unsafe extern "C" fn attach_vec2_funcs(context: Ptr) {
     unsafe {
@@ -4531,28 +3819,28 @@ pub(crate) unsafe extern "C" fn attach_vec2_funcs(context: Ptr) {
             (VEC2_ENTRIES + 4) as i32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::vec2_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::origin::<f32, 2> as *const ()).behaviour(
             context,
             c"vec2",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::vec2_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[f32; 2]> as *const ()).behaviour(
             context,
             c"vec2",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const vec2 &in)",
             None,
         );
-        HostCall::ObjectLast(self::vec2_init_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::pair::<f32> as *const ()).behaviour(
             context,
             c"vec2",
             AS_BEHAVE_CONSTRUCT,
             c"void f(float, float)",
             None,
         );
-        HostCall::ObjectLast(self::vec2_init_constructor2 as *const ()).behaviour(
+        HostCall::ObjectLast(operand::splat::<f32, 2> as *const ()).behaviour(
             context,
             c"vec2",
             AS_BEHAVE_CONSTRUCT,
@@ -4671,72 +3959,9 @@ pub(crate) unsafe extern "C" fn attach_vec2_funcs(context: Ptr) {
     }
 }
 
-// vec4DefaultConstructor
-pub(crate) unsafe extern "C" fn vec4_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<4>([0.0, 0.0, 0.0, 1.0])).store(placement);
-            placement
-        };
-    }
-}
-
-// vec4CopyConstructor
-pub(crate) unsafe extern "C" fn vec4_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            copy_bytes(other, placement, 16);
-            placement
-        };
-    }
-}
-
-// vec4InitConstructor
-pub(crate) unsafe extern "C" fn vec4_init_constructor(
-    x: f32,
-    y: f32,
-    z: f32,
-    a: f32,
-    self_value: Ptr,
-) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<4>([x, y, z, a])).store(placement);
-            placement
-        };
-    }
-}
-
-// vec4InitConstructor2
-pub(crate) unsafe extern "C" fn vec4_init_constructor2(val: f32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            (view::Components::<4>::splat(val)).store(placement);
-            placement
-        };
-    }
-}
-
-// vec4InitConstructor3
-pub(crate) unsafe extern "C" fn vec4_init_constructor3(vec: Ptr, val: f32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ({
-                let v = view::Components::<3>::load(vec).0;
-                view::Components::<4>([v[0], v[1], v[2], val])
-            })
-            .store(placement);
-            placement
-        };
-    }
-}
-
-pub(crate) unsafe fn divide_by_zero() {
+pub(crate) fn divide_by_zero() {
+    // SAFETY: the VM returns its current live thread-local context or null.
+    // SetException copies the static message synchronously.
     unsafe {
         let ctx = ffi::as_get_active_context();
         if !ctx.is_null() {
@@ -4782,35 +4007,35 @@ pub(crate) unsafe extern "C" fn attach_vec4_funcs(context: Ptr) {
             (VEC4_ENTRIES + 12) as i32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::vec4_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::origin::<f32, 4> as *const ()).behaviour(
             context,
             c"vec4",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::vec4_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[f32; 4]> as *const ()).behaviour(
             context,
             c"vec4",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const vec4 &in)",
             None,
         );
-        HostCall::ObjectLast(self::vec4_init_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::quad::<f32> as *const ()).behaviour(
             context,
             c"vec4",
             AS_BEHAVE_CONSTRUCT,
             c"void f(float, float, float, float)",
             None,
         );
-        HostCall::ObjectLast(self::vec4_init_constructor3 as *const ()).behaviour(
+        HostCall::ObjectLast(operand::extend as *const ()).behaviour(
             context,
             c"vec4",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const vec3 &in, float)",
             None,
         );
-        HostCall::ObjectLast(self::vec4_init_constructor2 as *const ()).behaviour(
+        HostCall::ObjectLast(operand::splat::<f32, 4> as *const ()).behaviour(
             context,
             c"vec4",
             AS_BEHAVE_CONSTRUCT,
@@ -4830,50 +4055,6 @@ pub(crate) unsafe extern "C" fn attach_vec4_funcs(context: Ptr) {
             None,
         );
         ffi::as_context_docs_close_brace(context);
-    }
-}
-
-// ivec2DefaultConstructor
-pub(crate) unsafe extern "C" fn ivec2_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec2(placement);
-            placement
-        };
-    }
-}
-
-// ivec2CopyConstructor
-pub(crate) unsafe extern "C" fn ivec2_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            copy_bytes(other, placement, 8);
-            placement
-        };
-    }
-}
-
-// ivec2InitConstructor
-pub(crate) unsafe extern "C" fn ivec2_init_constructor(x: i32, y: i32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec2_2(placement, x, y);
-            placement
-        };
-    }
-}
-
-// ivec2InitConstructor2
-pub(crate) unsafe extern "C" fn ivec2_init_constructor2(val: i32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec2_3(placement, val);
-            placement
-        };
     }
 }
 
@@ -4902,28 +4083,28 @@ pub(crate) unsafe extern "C" fn attach_i_vec2_funcs(context: Ptr) {
             (IVEC2_ENTRIES + 4) as i32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::ivec2_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::origin::<i32, 2> as *const ()).behaviour(
             context,
             c"ivec2",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::ivec2_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[i32; 2]> as *const ()).behaviour(
             context,
             c"ivec2",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const ivec2 &in)",
             None,
         );
-        HostCall::ObjectLast(self::ivec2_init_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::pair::<i32> as *const ()).behaviour(
             context,
             c"ivec2",
             AS_BEHAVE_CONSTRUCT,
             c"void f(int, int)",
             None,
         );
-        HostCall::ObjectLast(self::ivec2_init_constructor2 as *const ()).behaviour(
+        HostCall::ObjectLast(operand::splat::<i32, 2> as *const ()).behaviour(
             context,
             c"ivec2",
             AS_BEHAVE_CONSTRUCT,
@@ -4988,50 +4169,6 @@ pub(crate) unsafe extern "C" fn attach_i_vec2_funcs(context: Ptr) {
     }
 }
 
-// ivec3DefaultConstructor
-pub(crate) unsafe extern "C" fn ivec3_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec3(placement);
-            placement
-        };
-    }
-}
-
-// ivec3CopyConstructor
-pub(crate) unsafe extern "C" fn ivec3_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            copy_bytes(other, placement, 12);
-            placement
-        };
-    }
-}
-
-// ivec3InitConstructor
-pub(crate) unsafe extern "C" fn ivec3_init_constructor(x: i32, y: i32, z: i32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec3_2(placement, x, y, z);
-            placement
-        };
-    }
-}
-
-// ivec3InitConstructor2
-pub(crate) unsafe extern "C" fn ivec3_init_constructor2(val: i32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec3_3(placement, val);
-            placement
-        };
-    }
-}
-
 // AttachIVec3Funcs
 pub(crate) unsafe extern "C" fn attach_i_vec3_funcs(context: Ptr) {
     unsafe {
@@ -5057,28 +4194,28 @@ pub(crate) unsafe extern "C" fn attach_i_vec3_funcs(context: Ptr) {
             (IVEC3_ENTRIES + 4) as i32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::ivec3_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::origin::<i32, 3> as *const ()).behaviour(
             context,
             c"ivec3",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::ivec3_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[i32; 3]> as *const ()).behaviour(
             context,
             c"ivec3",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const ivec3 &in)",
             None,
         );
-        HostCall::ObjectLast(self::ivec3_init_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::triple::<i32> as *const ()).behaviour(
             context,
             c"ivec3",
             AS_BEHAVE_CONSTRUCT,
             c"void f(int, int, int)",
             None,
         );
-        HostCall::ObjectLast(self::ivec3_init_constructor2 as *const ()).behaviour(
+        HostCall::ObjectLast(operand::splat::<i32, 3> as *const ()).behaviour(
             context,
             c"ivec3",
             AS_BEHAVE_CONSTRUCT,
@@ -5093,56 +4230,6 @@ pub(crate) unsafe extern "C" fn attach_i_vec3_funcs(context: Ptr) {
             None,
         );
         ffi::as_context_docs_close_brace(context);
-    }
-}
-
-// ivec4DefaultConstructor
-pub(crate) unsafe extern "C" fn ivec4_default_constructor(self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec4(placement);
-            placement
-        };
-    }
-}
-
-// ivec4CopyConstructor
-pub(crate) unsafe extern "C" fn ivec4_copy_constructor(other: Ptr, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            copy_bytes(other, placement, 16);
-            placement
-        };
-    }
-}
-
-// ivec4InitConstructor
-pub(crate) unsafe extern "C" fn ivec4_init_constructor(
-    x: i32,
-    y: i32,
-    z: i32,
-    w: i32,
-    self_value: Ptr,
-) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec4_2(placement, x, y, z, w);
-            placement
-        };
-    }
-}
-
-// ivec4InitConstructor2
-pub(crate) unsafe extern "C" fn ivec4_init_constructor2(val: i32, self_value: Ptr) {
-    unsafe {
-        {
-            let placement = self_value;
-            ffi::init_ivec4_3(placement, val);
-            placement
-        };
     }
 }
 
@@ -5171,28 +4258,28 @@ pub(crate) unsafe extern "C" fn attach_i_vec4_funcs(context: Ptr) {
             (IVEC4_ENTRIES + 4) as i32,
         );
         // Register the constructors
-        HostCall::ObjectLast(self::ivec4_default_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::origin::<i32, 4> as *const ()).behaviour(
             context,
             c"ivec4",
             AS_BEHAVE_CONSTRUCT,
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(self::ivec4_copy_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::copy::<[i32; 4]> as *const ()).behaviour(
             context,
             c"ivec4",
             AS_BEHAVE_CONSTRUCT,
             c"void f(const ivec4 &in)",
             None,
         );
-        HostCall::ObjectLast(self::ivec4_init_constructor as *const ()).behaviour(
+        HostCall::ObjectLast(operand::quad::<i32> as *const ()).behaviour(
             context,
             c"ivec4",
             AS_BEHAVE_CONSTRUCT,
             c"void f(int, int, int, int)",
             None,
         );
-        HostCall::ObjectLast(self::ivec4_init_constructor2 as *const ()).behaviour(
+        HostCall::ObjectLast(operand::splat::<i32, 4> as *const ()).behaviour(
             context,
             c"ivec4",
             AS_BEHAVE_CONSTRUCT,
@@ -5231,7 +4318,7 @@ pub(crate) unsafe extern "C" fn attach3_d_math_funcs(context: Ptr) {
             c"mat3 Mat3FromQuaternion(const quaternion &in)",
             None,
         );
-        HostCall::Cdecl(self::as_quaternion_from_mat4 as *const ()).function(
+        HostCall::Cdecl(transforms::rotation as *const ()).function(
             context,
             c"quaternion QuaternionFromMat4(const mat4 &in)",
             None,
@@ -5930,7 +5017,7 @@ pub(crate) unsafe extern "C" fn attach_movement_object_camera(context: Ptr, mo: 
             if !mo.is_null() {
                 mo.add(MOVEMENT_OBJECT_CAMERA_ID)
             } else {
-                ffi::global_zero_camera_id()
+                ZERO_CAMERA_ID.as_ptr().cast()
             },
         );
         HostCall::Cdecl(self::get_splitscreen as *const ()).function(
@@ -5987,9 +5074,7 @@ pub(crate) unsafe extern "C" fn as_timed_slow_motion(
         if !ffi::as_allows_solo_cinematics() {
             return;
         }
-        ffi::timer_add_timed_slow_motion_layer(
-            ffi::global_game_timer(),
-            target_time_scale,
+        crate::internal::timer::GAME.slow_motion(target_time_scale,
             how_long,
             delay,
         );
@@ -6026,19 +5111,19 @@ pub(crate) unsafe extern "C" fn attach_timer(context: Ptr) {
         ffi::as_context_register_global_property_2(
             context,
             c_text(c"float time_step"),
-            ffi::global_game_timer().add(TIMER_TIMESTEP),
+            crate::internal::timer::GAME.timestep.property(),
             c_text(c"Time in seconds between engine time steps"),
         );
         ffi::as_context_register_global_property_2(
             context,
             c_text(c"float the_time"),
-            ffi::global_game_timer().add(TIMER_GAME_TIME),
+            crate::internal::timer::GAME.time.property(),
             c_text(c"The current time in seconds since engine started (in-game time)"),
         );
         ffi::as_context_register_global_property_2(
             context,
             c_text(c"float ui_time"),
-            ffi::global_ui_timer().add(TIMER_GAME_TIME),
+            crate::internal::timer::UI.time.property(),
             c_text(c"The current time in seconds since engine started (absolute time)"),
         );
         HostCall::Cdecl(self::as_timed_slow_motion as *const ()).function(
@@ -7030,9 +6115,9 @@ pub(crate) unsafe extern "C" fn as_make_particle(
         {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             ffi::particle_system_make_particle(
-                *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PARTICLE_SYSTEM))
+                *(script_scene().add(SCENE_GRAPH_PARTICLE_SYSTEM))
                     .cast::<Ptr>(),
-                *ffi::global_the_scenegraph().cast::<Ptr>(),
+                script_scene(),
                 path,
                 pos,
                 vel,
@@ -7056,9 +6141,9 @@ pub(crate) unsafe extern "C" fn as_make_particle_color(
     let color: Ptr = std::ptr::from_mut(&mut color).cast();
     unsafe {
         ffi::particle_system_make_particle(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PARTICLE_SYSTEM))
+            *(script_scene().add(SCENE_GRAPH_PARTICLE_SYSTEM))
                 .cast::<Ptr>(),
-            *ffi::global_the_scenegraph().cast::<Ptr>(),
+            script_scene(),
             path,
             pos,
             vel,
@@ -7071,7 +6156,7 @@ pub(crate) unsafe extern "C" fn as_make_particle_color(
 pub(crate) unsafe extern "C" fn as_connect_particles(a: u32, b: u32) {
     unsafe {
         ffi::particle_system_connect_particles(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PARTICLE_SYSTEM))
+            *(script_scene().add(SCENE_GRAPH_PARTICLE_SYSTEM))
                 .cast::<Ptr>(),
             a,
             b,
@@ -7083,7 +6168,7 @@ pub(crate) unsafe extern "C" fn as_connect_particles(a: u32, b: u32) {
 pub(crate) unsafe extern "C" fn as_tint_particle(id: u32, color: Ptr) {
     unsafe {
         ffi::particle_system_tint_particle(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_PARTICLE_SYSTEM))
+            *(script_scene().add(SCENE_GRAPH_PARTICLE_SYSTEM))
                 .cast::<Ptr>(),
             id,
             color,
@@ -7851,7 +6936,7 @@ pub(crate) unsafe extern "C" fn object_exists() -> bool {
 pub(crate) unsafe extern "C" fn read_object_from_id(id: i32) -> Ptr {
     unsafe {
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), id);
+            ffi::scene_graph_get_object_from_id(script_scene(), id);
         if obj.is_null() {
             let callstack_storage =
                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -7961,7 +7046,7 @@ pub(crate) unsafe extern "C" fn as_get_enabled(obj: Ptr) -> bool {
 // ASDeselectAll
 pub(crate) unsafe extern "C" fn as_deselect_all() {
     unsafe {
-        ffi::map_editor_deselect_all(*ffi::global_the_scenegraph().cast::<Ptr>());
+        ffi::map_editor_deselect_all(script_scene());
     }
 }
 
@@ -7978,11 +7063,11 @@ pub(crate) unsafe extern "C" fn as_get_selected() -> Ptr {
         ffi::c_script_array_reserve(
             array,
             view::elements::<8>(
-                (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS),
+                script_scene().add(SCENE_GRAPH_OBJECTS),
             )
             .len() as u32,
         );
-        let objects: Ptr = (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS);
+        let objects: Ptr = script_scene().add(SCENE_GRAPH_OBJECTS);
         {
             let range1: Ptr = objects;
             let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -8132,11 +7217,11 @@ pub(crate) unsafe extern "C" fn as_get_object_id_array_type(type_value: i32) -> 
         ffi::c_script_array_reserve(
             array,
             view::elements::<8>(
-                (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS),
+                script_scene().add(SCENE_GRAPH_OBJECTS),
             )
             .len() as u32,
         );
-        let objects: Ptr = (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS);
+        let objects: Ptr = script_scene().add(SCENE_GRAPH_OBJECTS);
         {
             let range1: Ptr = objects;
             let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -8179,11 +7264,11 @@ pub(crate) unsafe extern "C" fn as_get_object_id_array() -> Ptr {
         ffi::c_script_array_reserve(
             array,
             view::elements::<8>(
-                (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS),
+                script_scene().add(SCENE_GRAPH_OBJECTS),
             )
             .len() as u32,
         );
-        let objects: Ptr = (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS);
+        let objects: Ptr = script_scene().add(SCENE_GRAPH_OBJECTS);
         {
             let range1: Ptr = objects;
             let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -8215,7 +7300,7 @@ pub(crate) unsafe extern "C" fn as_get_object_id_array() -> Ptr {
 pub(crate) unsafe extern "C" fn as_delete_object_id(val: i32) {
     unsafe {
         ffi::map_editor_delete_id(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MAP_EDITOR))
+            *(script_scene().add(SCENE_GRAPH_MAP_EDITOR))
                 .cast::<Ptr>(),
             val,
         );
@@ -8226,7 +7311,7 @@ pub(crate) unsafe extern "C" fn as_delete_object_id(val: i32) {
 pub(crate) unsafe extern "C" fn as_queue_delete_object_id(mut val: i32) {
     unsafe {
         ffi::vector_push_back_2(
-            (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_OBJECT_IDS_TO_DELETE),
+            script_scene().add(SCENE_GRAPH_OBJECT_IDS_TO_DELETE),
             (&raw mut val).cast::<u8>(),
         );
     }
@@ -8264,7 +7349,7 @@ pub(crate) unsafe fn create_script_part(
         ffi::actors_editor_load_entities_from_file(path, desc_list, file_type, source);
         for (i, part) in crate::main::scenegraph::roster::descriptors(desc_list, request) {
             let obj: Ptr = crate::editors::map_editor::add_description(
-                *ffi::global_the_scenegraph().cast::<Ptr>(),
+                script_scene(),
                 i,
                 false,
                 request,
@@ -8278,7 +7363,7 @@ pub(crate) unsafe fn create_script_part(
                 }
                 id = ffi::object_get_id(obj);
                 crate::main::scenegraph::roster::note(
-                    *ffi::global_the_scenegraph().cast::<Ptr>(),
+                    script_scene(),
                     obj,
                     part,
                     path,
@@ -8378,7 +7463,7 @@ pub(crate) unsafe extern "C" fn as_prepare_survival_object(path: Ptr, parking: P
         if id >= 0i32 {
             ffi::set_survival_staged(
                 ffi::scene_graph_get_object_from_id(
-                    *ffi::global_the_scenegraph().cast::<Ptr>(),
+                    script_scene(),
                     id,
                 ),
                 true,
@@ -8394,14 +7479,14 @@ pub(crate) unsafe extern "C" fn as_deploy_survival_object(id: i32, position: Ptr
         let net: Ptr = ffi::online_instance();
         if ((!ffi::online_is_hosting(net) || !ffi::online_is_survival_mode(net)) || (id < 0i32))
             || !(ffi::scene_graph_does_object_with_id_exist(
-                *ffi::global_the_scenegraph().cast::<Ptr>(),
+                script_scene(),
                 id,
             ))
         {
             return false;
         }
         let object: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), id);
+            ffi::scene_graph_get_object_from_id(script_scene(), id);
         let params: Ptr = ffi::object_get_script_params(object);
         if {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -8437,7 +7522,7 @@ pub(crate) unsafe extern "C" fn as_online_announce_object(id: i32, path: Ptr) {
     unsafe {
         let online: Ptr = ffi::online_instance();
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), id);
+            ffi::scene_graph_get_object_from_id(script_scene(), id);
         if ((ffi::online_is_hosting(online) && !ffi::online_shares_created_objects(online))
             && (obj != NULL))
             && (((ffi::object_get_type(obj) as i32) == (MOVEMENT_OBJECT as i32))
@@ -8470,7 +7555,7 @@ pub(crate) unsafe extern "C" fn as_create_object2(path: Ptr) -> i32 {
 pub(crate) unsafe extern "C" fn as_duplicate_object(obj: Ptr) -> i32 {
     unsafe {
         ffi::map_editor_duplicate_object(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MAP_EDITOR))
+            *(script_scene().add(SCENE_GRAPH_MAP_EDITOR))
                 .cast::<Ptr>(),
             obj,
         )
@@ -9631,14 +8716,14 @@ pub(crate) unsafe extern "C" fn attach_placeholder_object(context: Ptr) {
 pub(crate) unsafe extern "C" fn as_clear_temporary_decals() {
     unsafe {
         while !(ffi::deque_empty(
-            (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_DYNAMIC_DECALS),
+            script_scene().add(SCENE_GRAPH_DYNAMIC_DECALS),
         )) {
             let obj: Ptr = *(ffi::deque_front(
-                (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_DYNAMIC_DECALS),
+                script_scene().add(SCENE_GRAPH_DYNAMIC_DECALS),
             ))
             .cast::<Ptr>();
             ffi::object_set_parent(obj, NULL);
-            ffi::scene_graph_unlink_object(*ffi::global_the_scenegraph().cast::<Ptr>(), obj);
+            ffi::scene_graph_unlink_object(script_scene(), obj);
             ffi::decal_object_dispose(obj);
             ffi::delete_decal_object(obj);
         }
@@ -9659,7 +8744,7 @@ pub(crate) unsafe extern "C" fn attach_decals(context: Ptr) {
 // ResetLevel
 pub(crate) unsafe extern "C" fn reset_level() {
     unsafe {
-        ffi::scene_graph_queue_level_reset(*ffi::global_the_scenegraph().cast::<Ptr>());
+        ffi::scene_graph_queue_level_reset(script_scene());
     }
 }
 
@@ -9667,7 +8752,7 @@ pub(crate) unsafe extern "C" fn reset_level() {
 pub(crate) unsafe extern "C" fn as_get_num_characters() -> i32 {
     unsafe {
         view::elements::<8>(
-            (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MOVEMENT_OBJECTS),
+            script_scene().add(SCENE_GRAPH_MOVEMENT_OBJECTS),
         )
         .len() as i32
     }
@@ -9676,7 +8761,7 @@ pub(crate) unsafe extern "C" fn as_get_num_characters() -> i32 {
 // ASGetNumHotspots
 pub(crate) unsafe extern "C" fn as_get_num_hotspots() -> i32 {
     unsafe {
-        view::elements::<8>((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_HOTSPOTS))
+        view::elements::<8>(script_scene().add(SCENE_GRAPH_HOTSPOTS))
             .len() as i32
     }
 }
@@ -9710,7 +8795,7 @@ pub(crate) unsafe extern "C" fn as_read_character(which: i32) -> Ptr {
         if (which < 0i32)
             || (which
                 >= (view::elements::<8>(
-                    (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MOVEMENT_OBJECTS),
+                    script_scene().add(SCENE_GRAPH_MOVEMENT_OBJECTS),
                 )
                 .len() as i32))
         {
@@ -9730,7 +8815,7 @@ pub(crate) unsafe extern "C" fn as_read_character(which: i32) -> Ptr {
             );
         }
         *(view::elements::<8>(
-            (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MOVEMENT_OBJECTS),
+            script_scene().add(SCENE_GRAPH_MOVEMENT_OBJECTS),
         )
         .get(which as u64))
         .cast::<Ptr>()
@@ -9743,7 +8828,7 @@ pub(crate) unsafe extern "C" fn as_read_hotspot(which: i32) -> Ptr {
         if (which < 0i32)
             || (which
                 >= (view::elements::<8>(
-                    (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_HOTSPOTS),
+                    script_scene().add(SCENE_GRAPH_HOTSPOTS),
                 )
                 .len() as i32))
         {
@@ -9763,7 +8848,7 @@ pub(crate) unsafe extern "C" fn as_read_hotspot(which: i32) -> Ptr {
             );
         }
         *(view::elements::<8>(
-            (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_HOTSPOTS),
+            script_scene().add(SCENE_GRAPH_HOTSPOTS),
         )
         .get(which as u64))
         .cast::<Ptr>()
@@ -9791,7 +8876,7 @@ pub(crate) unsafe extern "C" fn as_read_character_id(which: i32) -> Ptr {
             return NULL;
         }
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), which);
+            ffi::scene_graph_get_object_from_id(script_scene(), which);
         if obj.is_null() || ((ffi::object_get_type(obj) as i32) != (MOVEMENT_OBJECT as i32)) {
             let callstack_2_storage =
                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -9819,7 +8904,7 @@ pub(crate) unsafe extern "C" fn as_read_character_id(which: i32) -> Ptr {
 pub(crate) unsafe extern "C" fn as_get_num_items() -> i32 {
     unsafe {
         view::elements::<8>(
-            (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_ITEM_OBJECTS),
+            script_scene().add(SCENE_GRAPH_ITEM_OBJECTS),
         )
         .len() as i32
     }
@@ -9831,7 +8916,7 @@ pub(crate) unsafe extern "C" fn as_read_item(which: i32) -> Ptr {
         if (which < 0i32)
             || (which
                 >= (view::elements::<8>(
-                    (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_ITEM_OBJECTS),
+                    script_scene().add(SCENE_GRAPH_ITEM_OBJECTS),
                 )
                 .len() as i32))
         {
@@ -9851,7 +8936,7 @@ pub(crate) unsafe extern "C" fn as_read_item(which: i32) -> Ptr {
             );
         }
         *(view::elements::<8>(
-            (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_ITEM_OBJECTS),
+            script_scene().add(SCENE_GRAPH_ITEM_OBJECTS),
         )
         .get(which as u64))
         .cast::<Ptr>()
@@ -9862,7 +8947,7 @@ pub(crate) unsafe extern "C" fn as_read_item(which: i32) -> Ptr {
 pub(crate) unsafe extern "C" fn as_read_item_id(which: i32) -> Ptr {
     unsafe {
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), which);
+            ffi::scene_graph_get_object_from_id(script_scene(), which);
         if obj.is_null() || ((ffi::object_get_type(obj) as i32) != (ITEM_OBJECT as i32)) {
             let callstack_storage =
                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -9887,7 +8972,7 @@ pub(crate) unsafe extern "C" fn as_read_item_id(which: i32) -> Ptr {
 pub(crate) unsafe extern "C" fn as_read_env_object_id(which: i32) -> Ptr {
     unsafe {
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), which);
+            ffi::scene_graph_get_object_from_id(script_scene(), which);
         if obj.is_null() || ((ffi::object_get_type(obj) as i32) != (ENV_OBJECT as i32)) {
             ffi::fatal_error_2(
                 c_text(c"Error"),
@@ -9903,7 +8988,7 @@ pub(crate) unsafe extern "C" fn as_read_env_object_id(which: i32) -> Ptr {
 pub(crate) unsafe extern "C" fn as_object_exists(which: i32) -> bool {
     unsafe {
         ffi::scene_graph_does_object_with_id_exist(
-            *ffi::global_the_scenegraph().cast::<Ptr>(),
+            script_scene(),
             which,
         )
     }
@@ -9913,7 +8998,7 @@ pub(crate) unsafe extern "C" fn as_object_exists(which: i32) -> bool {
 pub(crate) unsafe extern "C" fn as_movement_object_exists(id: i32) -> bool {
     unsafe {
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), id);
+            ffi::scene_graph_get_object_from_id(script_scene(), id);
         !obj.is_null() && ((ffi::object_get_type(obj) as i32) == (MOVEMENT_OBJECT as i32))
     }
 }
@@ -9922,7 +9007,7 @@ pub(crate) unsafe extern "C" fn as_movement_object_exists(id: i32) -> bool {
 pub(crate) unsafe extern "C" fn as_is_group_derived(id: i32) -> bool {
     unsafe {
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), id);
+            ffi::scene_graph_get_object_from_id(script_scene(), id);
         !obj.is_null() && ffi::object_is_group_derived(obj)
     }
 }
@@ -9940,7 +9025,7 @@ pub(crate) unsafe extern "C" fn get_characters_in_sphere(
             ffi::init_contact_info_callback(dst);
         });
         ffi::bullet_world_get_sphere_collisions(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
+            *(script_scene().add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
                 .cast::<Ptr>(),
             origin,
             radius,
@@ -9960,7 +9045,7 @@ pub(crate) unsafe extern "C" fn get_characters_in_sphere(
                     if ((!bo.is_null()
                         && !(*bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>()).is_null())
                         && ffi::scene_graph_is_object_sane(
-                            *ffi::global_the_scenegraph().cast::<Ptr>(),
+                            script_scene(),
                             *bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>(),
                         ))
                         && ((ffi::object_get_type(*bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>())
@@ -9983,7 +9068,7 @@ pub(crate) unsafe extern "C" fn get_characters(array: Ptr) {
     unsafe {
         {
             let range1: Ptr =
-                (*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MOVEMENT_OBJECTS);
+                script_scene().add(SCENE_GRAPH_MOVEMENT_OBJECTS);
             let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
             let begin1 = begin1_storage.create(|dst| {
                 view::set_pointer(dst, view::elements::<8>(range1).first);
@@ -10014,7 +9099,7 @@ pub(crate) unsafe extern "C" fn get_characters_in_hull(path: Ptr, transform: Ptr
             ffi::init_contact_info_callback(dst);
         });
         ffi::bullet_world_get_convex_hull_collisions(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
+            *(script_scene().add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
                 .cast::<Ptr>(),
             path,
             transform,
@@ -10034,7 +9119,7 @@ pub(crate) unsafe extern "C" fn get_characters_in_hull(path: Ptr, transform: Ptr
                     if ((!bo.is_null()
                         && !(*bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>()).is_null())
                         && ffi::scene_graph_is_object_sane(
-                            *ffi::global_the_scenegraph().cast::<Ptr>(),
+                            script_scene(),
                             *bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>(),
                         ))
                         && ((ffi::object_get_type(*bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>())
@@ -10062,7 +9147,7 @@ pub(crate) unsafe extern "C" fn get_objects_in_hull(path: Ptr, transform: Ptr, a
             ffi::init_contact_info_callback(dst);
         });
         ffi::bullet_world_get_convex_hull_collisions(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
+            *(script_scene().add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
                 .cast::<Ptr>(),
             path,
             transform,
@@ -10082,7 +9167,7 @@ pub(crate) unsafe extern "C" fn get_objects_in_hull(path: Ptr, transform: Ptr, a
                     if (!bo.is_null()
                         && !(*bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>()).is_null())
                         && ffi::scene_graph_is_object_sane(
-                            *ffi::global_the_scenegraph().cast::<Ptr>(),
+                            script_scene(),
                             *bo.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>(),
                         )
                     {
@@ -10115,7 +9200,7 @@ pub(crate) unsafe extern "C" fn create_custom_hull(key_value: Ptr, array: Ptr) {
             }
         }
         ffi::bullet_world_create_custom_hull_shape(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
+            *(script_scene().add(SCENE_GRAPH_ABSTRACT_BULLET_WORLD))
                 .cast::<Ptr>(),
             key_value,
             data,
@@ -10127,9 +9212,9 @@ pub(crate) unsafe extern "C" fn create_custom_hull(key_value: Ptr, array: Ptr) {
 pub(crate) unsafe extern "C" fn as_does_item_fit_in_item(a: i32, b: i32) -> bool {
     unsafe {
         let obj_a: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), a);
+            ffi::scene_graph_get_object_from_id(script_scene(), a);
         let obj_b: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), b);
+            ffi::scene_graph_get_object_from_id(script_scene(), b);
         if obj_a.is_null() || ((ffi::object_get_type(obj_a) as i32) != (ITEM_OBJECT as i32)) {
             let callstack_storage =
                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -10174,7 +9259,7 @@ pub(crate) unsafe extern "C" fn as_does_item_fit_in_item(a: i32, b: i32) -> bool
 // ASGetFriction
 pub(crate) unsafe extern "C" fn as_get_friction(pos: Ptr) -> f32 {
     unsafe {
-        ffi::scene_graph_get_material_friction(*ffi::global_the_scenegraph().cast::<Ptr>(), pos)
+        ffi::scene_graph_get_material_friction(script_scene(), pos)
     }
 }
 
@@ -10192,7 +9277,7 @@ pub(crate) unsafe extern "C" fn as_set_paused(paused: bool) {
 pub(crate) unsafe extern "C" fn as_find_first_character_in_group(id: i32) -> i32 {
     unsafe {
         let obj: Ptr =
-            ffi::scene_graph_get_object_from_id(*ffi::global_the_scenegraph().cast::<Ptr>(), id);
+            ffi::scene_graph_get_object_from_id(script_scene(), id);
         if !obj.is_null() && ffi::object_is_group_derived(obj) {
             let group: Ptr = obj;
             let children_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_8)));
@@ -10232,7 +9317,7 @@ pub(crate) unsafe extern "C" fn as_find_first_character_in_group(id: i32) -> i32
 // AttachScenegraph
 pub(crate) unsafe extern "C" fn attach_scenegraph(context: Ptr, scenegraph: Ptr) {
     unsafe {
-        *ffi::global_the_scenegraph().cast::<Ptr>() = scenegraph;
+        SCRIPT_SCENE.store(scenegraph, std::sync::atomic::Ordering::Release);
         if crate::timeline::active() {
             let descriptor = std::pin::pin!(Storage::<40>::new(None));
             ffi::as_context_register_global_function(
@@ -10388,7 +9473,7 @@ pub(crate) unsafe extern "C" fn attach_scenegraph(context: Ptr, scenegraph: Ptr)
 pub(crate) unsafe extern "C" fn as_clear_undo_history() {
     unsafe {
         ffi::map_editor_clear_undo_history(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MAP_EDITOR))
+            *(script_scene().add(SCENE_GRAPH_MAP_EDITOR))
                 .cast::<Ptr>(),
         );
     }
@@ -10455,7 +9540,7 @@ pub(crate) unsafe extern "C" fn attach_level(context: Ptr) {
         ffi::as_context_register_global_property(
             context,
             c_text(c"Level level"),
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_LEVEL)).cast::<Ptr>(),
+            *(script_scene().add(SCENE_GRAPH_LEVEL)).cast::<Ptr>(),
         );
         HostCall::Cdecl(self::as_clear_undo_history as *const ()).function(
             context,
@@ -10778,12 +9863,12 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"TextureAssetRef LoadTexture(const string &in name, uint32 texture_load_flags = 0)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin as *const ()).function(
             context,
             c"bool ImGui_Begin(const string &in name, int flags = 0)",
             Some(c"bool ImGui_Begin(const string &in name, ImGuiWindowFlags flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_begin2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin2 as *const ()).function(
             context,
             c"bool ImGui_Begin(const string &in name, bool &inout is_open, int flags = 0)",
             Some(c"bool ImGui_Begin(const string &in name, bool &inout is_open, ImGuiWindowFlags flags = 0)"),
@@ -10793,7 +9878,7 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_End()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_child as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_child as *const ()).function(
             context,
             c"bool ImGui_BeginChild(const string &in str_id, const vec2 &in size = vec2(0,0), bool border = false, int extra_flags = 0)",
             Some(c"bool ImGui_BeginChild(const string &in str_id, const vec2 &in size = vec2(0,0), bool border = false, ImGuiWindowFlags extra_flags = 0)"),
@@ -10923,22 +10008,22 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_SetWindowFocus()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_set_window_pos2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::set_window_pos2 as *const ()).function(
             context,
             c"void ImGui_SetWindowPos(const string &in name, const vec2 &in pos, int cond = 0)",
             Some(c"void ImGui_SetWindowPos(const string &in name, const vec2 &in pos, ImGuiSetCond cond = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_set_window_size2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::set_window_size2 as *const ()).function(
             context,
             c"void ImGui_SetWindowSize(const string &in name, const vec2 &in size, int cond = 0)",
             Some(c"void ImGui_SetWindowSize(const string &in name, const vec2 &in size, ImGuiSetCond cond = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_set_window_collapsed2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::set_window_collapsed2 as *const ()).function(
             context,
             c"void ImGui_SetWindowCollapsed(const string &in name, bool collapsed, int cond = 0)",
             Some(c"void ImGui_SetWindowCollapsed(const string &in name, bool collapsed, ImGuiSetCond cond = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_set_window_focus2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::set_window_focus2 as *const ()).function(
             context,
             c"void ImGui_SetWindowFocus(const string &in name)",
             None,
@@ -11281,7 +10366,7 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             None,
         );
         // ID scopes
-        HostCall::Cdecl(ui::as_im_gui_push_id as *const ()).function(
+        HostCall::Cdecl(ui::widgets::push_id as *const ()).function(
             context,
             c"void ImGui_PushID(const string &in str)",
             None,
@@ -11301,7 +10386,7 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_PopID()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_get_id as *const ()).function(
+        HostCall::Cdecl(ui::widgets::get_id as *const ()).function(
             context,
             c"uint ImGui_GetID(const string &in str_id)",
             None,
@@ -11312,27 +10397,27 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             None,
         );
         // Widgets: Text
-        HostCall::Cdecl(ui::as_im_gui_text as *const ()).function(
+        HostCall::Cdecl(ui::widgets::text as *const ()).function(
             context,
             c"void ImGui_Text(const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_text_colored as *const ()).function(
+        HostCall::Cdecl(ui::widgets::text_colored as *const ()).function(
             context,
             c"void ImGui_TextColored(const vec4 &in color, const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_text_disabled as *const ()).function(
+        HostCall::Cdecl(ui::widgets::text_disabled as *const ()).function(
             context,
             c"void ImGui_TextDisabled(const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_text_wrapped as *const ()).function(
+        HostCall::Cdecl(ui::widgets::text_wrapped as *const ()).function(
             context,
             c"void ImGui_TextWrapped(const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_label_text as *const ()).function(
+        HostCall::Cdecl(ui::widgets::label_text as *const ()).function(
             context,
             c"void ImGui_LabelText(const string &in str, const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
@@ -11342,23 +10427,23 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_Bullet()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_bullet_text as *const ()).function(
+        HostCall::Cdecl(ui::widgets::bullet_text as *const ()).function(
             context,
             c"void ImGui_BulletText(const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
         // Widgets: Main
-        HostCall::Cdecl(ui::as_im_gui_button as *const ()).function(
+        HostCall::Cdecl(ui::widgets::button as *const ()).function(
             context,
             c"bool ImGui_Button(const string &in, const vec2 &in size = vec2(0,0))",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_small_button as *const ()).function(
+        HostCall::Cdecl(ui::widgets::small_button as *const ()).function(
             context,
             c"bool ImGui_SmallButton(const string &in label)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_invisible_button as *const ()).function(
+        HostCall::Cdecl(ui::widgets::invisible_button as *const ()).function(
             context,
             c"bool ImGui_InvisibleButton(const string &in str_id, const vec2 &in size)",
             None,
@@ -11373,28 +10458,28 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"bool ImGui_ImageButton(const TextureAssetRef &in texture, const vec2 &in size, const vec2 &in uv0 = vec2(0,0), const vec2 &in uv1 = vec2(1,1), int frame_padding = -1, const vec4 &in background_color = vec4(0,0,0,0), const vec4 &in tint_color = vec4(1,1,1,1))",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_checkbox as *const ()).function(
+        HostCall::Cdecl(ui::widgets::checkbox as *const ()).function(
             context,
             c"bool ImGui_Checkbox(const string &in label, bool &inout value)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_checkbox_flags as *const ()).function(
+        HostCall::Cdecl(ui::widgets::checkbox_flags as *const ()).function(
             context,
             c"bool ImGui_CheckboxFlags(const string &in label, uint &inout flags, uint flags_value)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_radio_button as *const ()).function(
+        HostCall::Cdecl(ui::widgets::radio_button as *const ()).function(
             context,
             c"bool ImGui_RadioButton(const string &in label, bool active)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_radio_button2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::radio_button2 as *const ()).function(
             context,
             c"bool ImGui_RadioButton(const string &in label, int &inout value, int v_button)",
             None,
         );
         // Widgets: Combo box
-        HostCall::Cdecl(ui::as_im_gui_begin_combo as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_combo as *const ()).function(
             context,
             c"bool ImGui_BeginCombo(const string &in label, const string& in preview_value, int flags = 0)",
             Some(c"bool ImGui_BeginCombo(const string &in label, const string& in preview_value, ImGuiComboFlags flags = 0)"),
@@ -11404,7 +10489,7 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_EndCombo()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_combo as *const ()).function(
+        HostCall::Cdecl(ui::script_items::<false> as *const ()).function(
             context,
             c"bool ImGui_Combo(const string &in label, int &inout current_item, const array<string> &in items, int popup_max_height_in_items = -1)",
             None,
@@ -11415,62 +10500,62 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             None,
         );
         // Widgets: Drags
-        HostCall::Cdecl(ui::as_im_gui_drag_float as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_float::<1> as *const ()).function(
             context,
             c"bool ImGui_DragFloat(const string &in label, float &inout value, float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_float2_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_float::<2> as *const ()).function(
             context,
             c"bool ImGui_DragFloat2(const string &in label, vec2 &inout value, float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_float3_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_float::<3> as *const ()).function(
             context,
             c"bool ImGui_DragFloat3(const string &in label, vec3 &inout value, float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_float4_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_float::<4> as *const ()).function(
             context,
             c"bool ImGui_DragFloat4(const string &in label, vec4 &inout value, float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_float_range2_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::range::<f32> as *const ()).function(
             context,
             c"bool ImGui_DragFloatRange2(const string &in label, float &inout v_current_min, float &inout v_current_max, float v_speed = 1.0f, float v_min = 0.0f, float v_max = 0.0f, const string &in display_format = \x22%.3f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_float_range2_vector2 as *const ()).function(
+        HostCall::Cdecl(ui::values::float_pair as *const ()).function(
             context,
             c"bool ImGui_DragFloatRange2(const string &in label, float &inout v_current_min, float &inout v_current_max, float v_speed, float v_min, float v_max, const string &in display_format, const string &in display_format_max, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_int as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_int::<1> as *const ()).function(
             context,
             c"bool ImGui_DragInt(const string &in label, int &inout value, float v_speed = 1.0f, int v_min = 0, int v_max = 0, const string &in display_format = \x22%.0f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_int2_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_int::<2> as *const ()).function(
             context,
             c"bool ImGui_DragInt2(const string &in label, ivec2 &inout value, float v_speed = 1.0f, int v_min = 0, int v_max = 0, const string &in display_format = \x22%.0f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_int3_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_int::<3> as *const ()).function(
             context,
             c"bool ImGui_DragInt3(const string &in label, ivec3 &inout value, float v_speed = 1.0f, int v_min = 0, int v_max = 0, const string &in display_format = \x22%.0f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_int4_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::drag_int::<4> as *const ()).function(
             context,
             c"bool ImGui_DragInt4(const string &in label, ivec4 &inout value, float v_speed = 1.0f, int v_min = 0, int v_max = 0, const string &in display_format = \x22%.0f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_int_range2_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::range::<i32> as *const ()).function(
             context,
             c"bool ImGui_DragIntRange2(const string &in label, int &inout v_current_min, int &inout v_current_max, float v_speed = 1.0f, int v_min = 0.0f, int v_max = 0.0f, const string &in display_format = \x22%.3f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_drag_int_range2_vector2 as *const ()).function(
+        HostCall::Cdecl(ui::values::int_pair as *const ()).function(
             context,
             c"bool ImGui_DragIntRange2(const string &in label, int &inout v_current_min, int &inout v_current_max, float v_speed, int v_min, int v_max, const string &in display_format, const string &in display_format_max)",
             None,
@@ -11496,114 +10581,114 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"bool ImGui_InputTextMultiline(const string &in label, string &inout text_buffer, int buffer_size, const vec2 &in size = vec2(0,0), int flags = 0)",
             Some(c"bool ImGui_InputTextMultiline(const string &in label, string &inout text_buffer, int buffer_size, const vec2 &in size = vec2(0,0), ImGuiInputTextFlags flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_input_float as *const ()).function(
+        HostCall::Cdecl(ui::values::input_float as *const ()).function(
             context,
             c"bool ImGui_InputFloat(const string &in label, float &inout value, float step = 0.0f, float step_fast = 0.0f, int decimal_precision = -1, int extra_flags = 0)",
             Some(c"bool ImGui_InputFloat(const string &in label, float &inout value, float step = 0.0f, float step_fast = 0.0f, int decimal_precision = -1, ImGuiInputTextFlags extra_flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_input_float2_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::input_vector::<2> as *const ()).function(
             context,
             c"bool ImGui_InputFloat2(const string &in label, vec2 &inout value, int decimal_precision = -1, int extra_flags = 0)",
             Some(c"bool ImGui_InputFloat2(const string &in label, vec2 &inout value, int decimal_precision = -1, ImGuiInputTextFlags extra_flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_input_float3_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::input_vector::<3> as *const ()).function(
             context,
             c"bool ImGui_InputFloat3(const string &in label, vec3 &inout value, int decimal_precision = -1, int extra_flags = 0)",
             Some(c"bool ImGui_InputFloat3(const string &in label, vec3 &inout value, int decimal_precision = -1, ImGuiInputTextFlags extra_flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_input_float4_vector as *const ()).function(
+        HostCall::Cdecl(ui::values::input_vector::<4> as *const ()).function(
             context,
             c"bool ImGui_InputFloat4(const string &in label, vec4 &inout value, int decimal_precision = -1, int extra_flags = 0)",
             Some(c"bool ImGui_InputFloat4(const string &in label, vec4 &inout value, int decimal_precision = -1, ImGuiInputTextFlags extra_flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_input_int as *const ()).function(
+        HostCall::Cdecl(ui::values::input_int as *const ()).function(
             context,
             c"bool ImGui_InputInt(const string &in label, int &inout value, int step = 1, int step_fast = 100, int extra_flags = 0)",
             Some(c"bool ImGui_InputInt(const string &in label, int &inout value, int step = 1, int step_fast = 100, ImGuiInputTextFlags extra_flags = 0)"),
         );
         // Widgets:: Sliders
-        HostCall::Cdecl(ui::as_im_gui_slider_float as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_float::<1> as *const ()).function(
             context,
             c"bool ImGui_SliderFloat(const string &in label, float &inout v, float v_min, float v_max, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_float2 as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_float::<2> as *const ()).function(
             context,
             c"bool ImGui_SliderFloat2(const string &in label, vec2 &inout v, float v_min, float v_max, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_float3 as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_float::<3> as *const ()).function(
             context,
             c"bool ImGui_SliderFloat3(const string &in label, vec3 &inout v, float v_min, float v_max, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_float4 as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_float::<4> as *const ()).function(
             context,
             c"bool ImGui_SliderFloat4(const string &in label, vec4 &inout v, float v_min, float v_max, const string &in display_format = \x22%.3f\x22, float power = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_angle as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_angle as *const ()).function(
             context,
             c"bool ImGui_SliderAngle(const string &in label, float &inout v_rad, float v_degrees_min = -360.0f, float v_degrees_max = +360.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_int as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_int::<1> as *const ()).function(
             context,
             c"bool ImGui_SliderInt(const string &in label, int &inout v, int v_min, int v_max, const string &in display_format = \x22%.0f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_int2 as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_int::<2> as *const ()).function(
             context,
             c"bool ImGui_SliderInt2(const string &in label, ivec2 &inout v, int v_min, int v_max, const string &in display_format = \x22%.0f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_int3 as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_int::<3> as *const ()).function(
             context,
             c"bool ImGui_SliderInt3(const string &in label, ivec3 &inout v, int v_min, int v_max, const string &in display_format = \x22%.0f\x22)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_slider_int4 as *const ()).function(
+        HostCall::Cdecl(ui::values::slider_int::<4> as *const ()).function(
             context,
             c"bool ImGui_SliderInt4(const string &in label, ivec4 &inout v, int v_min, int v_max, const string &in display_format = \x22%.0f\x22)",
             None,
         );
         // Widgets: Color Editor/Picker
-        HostCall::Cdecl(ui::as_im_gui_color_edit3 as *const ()).function(
+        HostCall::Cdecl(ui::values::color::<3, false> as *const ()).function(
             context,
             c"bool ImGui_ColorEdit3(const string &in label, vec3 &inout color, int flags = 0)",
             Some(c"bool ImGui_ColorEdit3(const string &in label, vec3 &inout color, ImGuiColorEditFlags flags = 0"),
         );
-        HostCall::Cdecl(ui::as_im_gui_color_edit4 as *const ()).function(
+        HostCall::Cdecl(ui::values::color_edit_alpha as *const ()).function(
             context,
             c"bool ImGui_ColorEdit4(const string &in label, vec4 &inout color, bool show_alpha = true)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_color_edit4_2 as *const ()).function(
+        HostCall::Cdecl(ui::values::color::<4, false> as *const ()).function(
             context,
             c"bool ImGui_ColorEdit4(const string &in label, vec4 &inout color, int flags)",
             Some(c"void ImGui_ColorEdit4(const string in& label, vec4 &inout color, ImGuiColorEditFlags flags = 0"),
         );
-        HostCall::Cdecl(ui::as_im_gui_color_picker3 as *const ()).function(
+        HostCall::Cdecl(ui::values::color::<3, true> as *const ()).function(
             context,
             c"bool ImGui_ColorPicker3(const string &in label, vec3 &inout color, int flags = 0)",
             Some(c"bool ImGui_ColorPicker3(const string &in label, vec3 &inout color, ImGuiColorEditFlags flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_color_picker4 as *const ()).function(
+        HostCall::Cdecl(ui::values::color::<4, true> as *const ()).function(
             context,
             c"bool ImGui_ColorPicker4(const string &in label, vec4 &inout color, int flags = 0)",
             Some(c"bool ImGui_ColorPicker4(const string &in label, vec4 &inout color, ImGuiColorEditFlags flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_color_picker4_2 as *const ()).function(
+        HostCall::Cdecl(ui::values::color_reference as *const ()).function(
             context,
             c"bool ImGui_ColorPicker4(const string &in label, vec4 &inout color, int flags, vec4 ref_col)",
             Some(c"bool ImGui_ColorPicker4(const string &in label, vec4 &inout color, ImGuiColorEditFlags flags, const vec4 &in ref_color)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_color_button as *const ()).function(
+        HostCall::Cdecl(ui::values::color_button as *const ()).function(
             context,
             c"bool ImGui_ColorButton(const vec4 &in col, bool small_height = false, bool outline_border = true)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_color_button2 as *const ()).function(
+        HostCall::Cdecl(ui::values::color_button_sized as *const ()).function(
             context,
             c"bool ImGui_ColorButton(const string &in desc, const vec4 &in col, int flags = 0, const vec2 &in size = vec2(0, 0))",
             Some(c"bool ImGui_ColorButton(const string &in desc, const vec4 &in col, ImGuiColorEditFlags flags = 0, const vec2 &in size = vec2(0, 0)"),
@@ -11614,47 +10699,47 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             Some(c"void ImGui_ColorEditMode(ImGuiColorEditMode mode)"),
         );
         // Widgets: Trees
-        HostCall::Cdecl(ui::as_im_gui_tree_node as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_node as *const ()).function(
             context,
             c"bool ImGui_TreeNode(const string &in label)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_node2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_node2 as *const ()).function(
             context,
             c"bool ImGui_TreeNode(const string &in str_id, const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_node3 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_node3 as *const ()).function(
             context,
             c"bool ImGui_TreeNode(const ? &in ptr_id, const string &in label)",
             Some(c"Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_node_ex as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_node_ex as *const ()).function(
             context,
             c"bool ImGui_TreeNodeEx(const string &in label, int flags = 0)",
             Some(c"bool ImGui_TreeNodeEx(const string &in label, ImGuiTreeNodeFlags_ flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_node_ex2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_node_ex2 as *const ()).function(
             context,
             c"bool ImGui_TreeNodeEx(const string &in str_id, int flags, const string &in label)",
             Some(c"bool ImGui_TreeNodeEx(const string &in str_id, ImGuiTreeNodeFlags_ flags, const string &in label) - Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_node_ex3 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_node_ex3 as *const ()).function(
             context,
             c"bool ImGui_TreeNodeEx(const ? &in ptr_id, int flags, const string &in label)",
             Some(c"bool ImGui_TreeNodeEx(const ? &in ptr_id, ImGuiTreeNodeFlags_ flags, const string &in label) - Note: label is not a format string, unlike in Dear ImGui. Use string concatenation instead"),
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_push as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_push as *const ()).function(
             context,
             c"void ImGui_TreePush()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_push2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_push2 as *const ()).function(
             context,
             c"void ImGui_TreePush(const string &in str_id)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_tree_push3 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::tree_push3 as *const ()).function(
             context,
             c"void ImGui_TreePush(const ? &in ptr_id)",
             None,
@@ -11676,43 +10761,43 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_SetNextTreeNodeOpen(bool is_open, int cond = 0)",
             Some(c"void ImGui_SetNextTreeNodeOpen(bool is_open, ImGuiSetCond cond = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_collapsing_header as *const ()).function(
+        HostCall::Cdecl(ui::widgets::collapsing_header as *const ()).function(
             context,
             c"bool ImGui_CollapsingHeader(const string &in label, int flags = 0)",
             Some(c"bool ImGui_CollapsingHeader(const string &in label, ImGuiTreeNodeFlags flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_collapsing_header2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::collapsing_header2 as *const ()).function(
             context,
             c"bool ImGui_CollapsingHeader(const string &in label, bool &inout is_open, int flags = 0)",
             Some(c"bool ImGui_CollapsingHeader(const string &in label, bool &inout is_open, ImGuiTreeNodeFlags flags = 0)"),
         );
         // Widgets: Selectable / Lists
-        HostCall::Cdecl(ui::as_im_gui_selectable as *const ()).function(
+        HostCall::Cdecl(ui::widgets::selectable as *const ()).function(
             context,
             c"bool ImGui_Selectable(const string &in label, bool selected = false, int flags = 0, const vec2 &in size = vec2(0,0))",
             Some(c"ImGui_Selectable(const string &in label, bool selected = false, ImGuiSelectableFlags flags = 0, const vec2& size = vec2(0,0))"),
         );
-        HostCall::Cdecl(ui::as_im_gui_selectable_toggle as *const ()).function(
+        HostCall::Cdecl(ui::widgets::selectable_toggle as *const ()).function(
             context,
             c"bool ImGui_SelectableToggle(const string &in label, bool &inout selected, int flags = 0, const vec2 &in size = vec2(0,0))",
             Some(c"ImGui_SelectableToggle(const string &in label, bool &inout selected, ImGuiSelectableFlags flags = 0, const vec2& size = vec2(0,0))"),
         );
-        HostCall::Cdecl(ui::as_im_gui_list_box as *const ()).function(
+        HostCall::Cdecl(ui::script_items::<true> as *const ()).function(
             context,
             c"bool ImGui_ListBox(const string &in label, int &inout current_item, const array<string> &in items, int height_in_items = -1)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_list_box_header as *const ()).function(
+        HostCall::Cdecl(ui::widgets::list_box_header as *const ()).function(
             context,
             c"bool ImGui_ListBoxHeader(const string &in label)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_list_box_header2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::list_box_header2 as *const ()).function(
             context,
             c"bool ImGui_ListBoxHeader(const string &in label, const vec2 &in size)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_list_box_header3 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::list_box_header3 as *const ()).function(
             context,
             c"bool ImGui_ListBoxHeader(const string &in label, int items_count, int height_in_items = -1)",
             None,
@@ -11723,7 +10808,7 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             None,
         );
         // Tooltips
-        HostCall::Cdecl(ui::as_im_gui_set_tooltip as *const ()).function(
+        HostCall::Cdecl(ui::widgets::set_tooltip as *const ()).function(
             context,
             c"void ImGui_SetTooltip(const string &in text)",
             None,
@@ -11748,7 +10833,7 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_EndMenuBar()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_menu as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_menu as *const ()).function(
             context,
             c"bool ImGui_BeginMenu(const string &in label, bool enabled = true)",
             None,
@@ -11758,57 +10843,57 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_EndMenu()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_menu_item as *const ()).function(
+        HostCall::Cdecl(ui::widgets::menu_item as *const ()).function(
             context,
             c"bool ImGui_MenuItem(const string &in label, bool selected = false, bool enabled = true)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_open_popup as *const ()).function(
+        HostCall::Cdecl(ui::widgets::open_popup as *const ()).function(
             context,
             c"void ImGui_OpenPopup(const string &in popup_id)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_open_popup_on_item_click as *const ()).function(
+        HostCall::Cdecl(ui::widgets::open_popup_on_item_click as *const ()).function(
             context,
             c"void ImGui_OpenPopupOnItemClick(const string &in popup_id, int mouse_button = 1)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup as *const ()).function(
             context,
             c"bool ImGui_BeginPopup(const string &in popup_id)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup_modal as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup_modal as *const ()).function(
             context,
             c"bool ImGui_BeginPopupModal(const string &in name, int extra_flags = 0)",
             Some(c"bool ImGui_BeginPopupModal(const string &in name, ImGuiWindowFlags extra_flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup_modal2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup_modal2 as *const ()).function(
             context,
             c"bool ImGui_BeginPopupModal(const string &in name, bool &inout is_open, int extra_flags = 0)",
             Some(c"bool ImGui_BeginPopupModal(const string &in name, bool &inout is_open, ImGuiWindowFlags extra_flags = 0)"),
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup_context_item as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup_context_item as *const ()).function(
             context,
             c"bool ImGui_BeginPopupContextItem(const string &in popup_id, int mouse_button = 1)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup_context_window as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup_context_window as *const ()).function(
             context,
             c"bool ImGui_BeginPopupContextWindow(bool also_over_items = true, int mouse_button = 1)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup_context_window2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup_context_window2 as *const ()).function(
             context,
             c"bool ImGui_BeginPopupContextWindow(bool also_over_items, const string &in popup_id, int mouse_button = 1)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup_context_void as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup_context_void as *const ()).function(
             context,
             c"bool ImGui_BeginPopupContextVoid(int mouse_button = 1)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_begin_popup_context_void2 as *const ()).function(
+        HostCall::Cdecl(ui::widgets::begin_popup_context_void2 as *const ()).function(
             context,
             c"bool ImGui_BeginPopupContextVoid(const string &in popup_id, int mouse_button = 1)",
             None,
@@ -11818,12 +10903,12 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImGui_EndPopup()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_is_popup_open as *const ()).function(
+        HostCall::Cdecl(ui::widgets::is_popup_open as *const ()).function(
             context,
             c"bool ImGui_IsPopupOpen(const string &in str_id)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_gui_is_any_popup_open as *const ()).function(
+        HostCall::Cdecl(ui::widgets::is_any_popup_open as *const ()).function(
             context,
             c"bool ImGui_IsAnyPopupOpen()",
             None,
@@ -13163,57 +12248,57 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             IM_GUI_COND_APPEARING as i32,
         );
         // Primitives
-        HostCall::Cdecl(ui::as_im_draw_list_add_line as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_line as *const ()).function(
             context,
             c"void ImDrawList_AddLine(const vec2 &in a, const vec2 &in b, uint32 col, float thickness = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_rect as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_rect as *const ()).function(
             context,
             c"void ImDrawList_AddRect(const vec2 &in a, const vec2 &in b, uint32 col, float rounding = 0.0f, int rounding_corners_flags = 0xF, float thickness = 1.0f)",
             Some(c"void ImDrawList_AddRect(const vec2 &in a, const vec2 &in b, uint32 col, float rounding = 0.0f, int rounding_corners_flags = ImDrawCornerFlags_All, float thickness = 1.0f) - a: upper-left, b: lower-right, rounding_corners_flags: 4-bits corresponding to which corner to round"),
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_rect_filled as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_rect_filled as *const ()).function(
             context,
             c"void ImDrawList_AddRectFilled(const vec2 &in a, const vec2 &in b, uint32 col, float rounding = 0.0f, int rounding_corners_flags = 0xF)",
             Some(c"void ImDrawList_AddRectFilled(const vec2 &in a, const vec2 &in b, uint32 col, float rounding = 0.0f, int rounding_corners_flags = ImDrawCornerFlags_All) - a: upper-left, b: lower-right"),
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_rect_filled_multi_color as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_rect_filled_multi_color as *const ()).function(
             context,
             c"void ImDrawList_AddRectFilledMultiColor(const vec2 &in a, const vec2 &in b, uint32 col_upr_left, uint32 col_upr_right, uint32 col_bot_right, uint32 col_bot_left)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_quad as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_quad as *const ()).function(
             context,
             c"void ImDrawList_AddQuad(const vec2 &in a, const vec2 &in b, const vec2 &in c, const vec2 &in d, uint32 col, float thickness = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_quad_filled as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_quad_filled as *const ()).function(
             context,
             c"void ImDrawList_AddQuadFilled(const vec2 &in a, const vec2 &in b, const vec2 &in c, const vec2 &in d, uint32 col)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_triangle as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_triangle as *const ()).function(
             context,
             c"void ImDrawList_AddTriangle(const vec2 &in a, const vec2 &in b, const vec2 &in c, uint32 col, float thickness = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_triangle_filled as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_triangle_filled as *const ()).function(
             context,
             c"void ImDrawList_AddTriangleFilled(const vec2 &in a, const vec2 &in b, const vec2 &in c, uint32 col)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_circle as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_circle as *const ()).function(
             context,
             c"void ImDrawList_AddCircle(const vec2 &in center, float radius, uint32 col, int num_segments = 12, float thickness = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_circle_filled as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_circle_filled as *const ()).function(
             context,
             c"void ImDrawList_AddCircleFilled(const vec2 &in center, float radius, uint32 col, int num_segments = 12)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_text as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_text as *const ()).function(
             context,
             c"void ImDrawList_AddText(const vec2 &in pos, uint32 col, const string &in text)",
             None,
@@ -13233,53 +12318,53 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
             c"void ImDrawList_AddImageRounded(const TextureAssetRef &in texture, const vec2 &in a, const vec2 &in b, const vec2 &in uv_a, const vec2 &in uv_b, uint32 tint_color, float rounding, int rounding_corners = 0xF)",
             Some(c"void ImDrawList_AddImageRounded(const TextureAssetRef &in texture, const vec2 &in a, const vec2 &in b, const vec2 &in uv_a, const vec2 &in uv_b, uint32 tint_color, float rounding, int rounding_corners = ImDrawCornerFlags_All)"),
         );
-        HostCall::Cdecl(ui::as_im_draw_list_add_bezier_curve as *const ()).function(
+        HostCall::Cdecl(ui::draw::add_bezier_curve as *const ()).function(
             context,
             c"void ImDrawList_AddBezierCurve(const vec2 &in pos0, const vec2 &in cp0, const vec2 &in cp1, const vec2 &in pos1, uint32 col, float thickness, int num_segments = 0)",
             None,
         );
         // Stateful path API, add points then finish with PathFill() or PathStroke()
-        HostCall::Cdecl(ui::as_im_draw_list_path_clear as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_clear as *const ()).function(
             context,
             c"void ImDrawList_PathClear()",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_line_to as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_line_to as *const ()).function(
             context,
             c"void ImDrawList_PathLineTo(const vec2 &in pos)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_line_to_merge_duplicate as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_line_to_merge_duplicate as *const ()).function(
             context,
             c"void ImDrawList_PathLineToMergeDuplicate(const vec2 &in pos)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_fill_convex as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_fill_convex as *const ()).function(
             context,
             c"void ImDrawList_PathFillConvex(uint32 col)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_stroke as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_stroke as *const ()).function(
             context,
             c"void ImDrawList_PathStroke(uint32 col, bool closed, float thickness = 1.0f)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_arc_to as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_arc_to as *const ()).function(
             context,
             c"void ImDrawList_PathArcTo(const vec2 &in center, float radius, float a_min, float a_max, int num_segments = 10)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_arc_to_fast as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_arc_to_fast as *const ()).function(
             context,
             c"void ImDrawList_PathArcToFast(const vec2 &in center, float radius, int a_min_of_12, int a_max_of_12)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_bezier_curve_to as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_bezier_curve_to as *const ()).function(
             context,
             c"void ImDrawList_PathBezierCurveTo(const vec2 &in p1, const vec2 &in p2, const vec2 &in p3, int num_segments = 0)",
             None,
         );
-        HostCall::Cdecl(ui::as_im_draw_list_path_rect as *const ()).function(
+        HostCall::Cdecl(ui::draw::path_rect as *const ()).function(
             context,
             c"void ImDrawList_PathRect(const vec2 &in rect_min, const vec2 &in rect_max, float rounding = 0.0f, int rounding_corners_flags = 0xF)",
             Some(c"void ImDrawList_PathRect(const vec2 &in rect_min, const vec2 &in rect_max, float rounding = 0.0f, ImDrawCornerFlags rounding_corners_flags = ImDrawCornerFlags_All)"),
@@ -13354,17 +12439,17 @@ pub(crate) unsafe extern "C" fn attach_imgui(context: Ptr) {
         ffi::as_context_register_global_property(
             context,
             c_text(c"int imgui_text_input_CursorPos"),
-            ffi::global_imgui_text_input_cursor_pos(),
+            INPUT_SELECTION[0].as_ptr().cast(),
         );
         ffi::as_context_register_global_property(
             context,
             c_text(c"int imgui_text_input_SelectionStart"),
-            ffi::global_imgui_text_input_selection_start(),
+            INPUT_SELECTION[1].as_ptr().cast(),
         );
         ffi::as_context_register_global_property(
             context,
             c_text(c"int imgui_text_input_SelectionEnd"),
-            ffi::global_imgui_text_input_selection_end(),
+            INPUT_SELECTION[2].as_ptr().cast(),
         );
         // Phoenix engine custom functions
         HostCall::Cdecl(ui::as_im_gui_draw_settings as *const ()).function(
@@ -13406,10 +12491,10 @@ pub(crate) unsafe fn as_get_path2(
     exclusive_poly_flags: u16,
 ) -> Ptr {
     unsafe {
-        if !(ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>())).is_null() {
+        if !(ffi::scene_graph_get_nav_mesh(script_scene())).is_null() {
             ffi::nav_mesh_find_path(
                 output,
-                ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>()),
+                ffi::scene_graph_get_nav_mesh(script_scene()),
                 start,
                 end,
                 inclusive_poly_flags,
@@ -13486,9 +12571,9 @@ pub(crate) unsafe extern "C" fn as_nav_raycast(
     let mut script_result = view::Components::<3>::splat(0.);
     let output: Ptr = std::ptr::from_mut(&mut script_result).cast();
     unsafe {
-        if !(ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>())).is_null() {
+        if !(ffi::scene_graph_get_nav_mesh(script_scene())).is_null() {
             ffi::nav_mesh_ray_cast(
-                ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>()),
+                ffi::scene_graph_get_nav_mesh(script_scene()),
                 start,
                 end,
             )
@@ -13511,9 +12596,9 @@ pub(crate) unsafe extern "C" fn as_nav_raycast_slide(
     let mut script_result = view::Components::<3>::splat(0.);
     let output: Ptr = std::ptr::from_mut(&mut script_result).cast();
     unsafe {
-        if !(ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>())).is_null() {
+        if !(ffi::scene_graph_get_nav_mesh(script_scene())).is_null() {
             ffi::nav_mesh_ray_cast_slide(
-                ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>()),
+                ffi::scene_graph_get_nav_mesh(script_scene()),
                 start,
                 end,
                 depth,
@@ -13533,10 +12618,10 @@ pub(crate) unsafe extern "C" fn as_get_nav_point(
 ) -> Ptr {
     let point: Ptr = std::ptr::from_mut(&mut point).cast();
     unsafe {
-        if !(ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>())).is_null() {
+        if !(ffi::scene_graph_get_nav_mesh(script_scene())).is_null() {
             ffi::nav_mesh_get_nav_point(
                 output,
-                ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>()),
+                ffi::scene_graph_get_nav_mesh(script_scene()),
                 point,
             );
             output
@@ -13563,7 +12648,7 @@ pub(crate) unsafe extern "C" fn as_get_nav_point_pos(
     let mut script_result = view::Components::<3>::splat(0.);
     let output: Ptr = std::ptr::from_mut(&mut script_result).cast();
     unsafe {
-        if !(ffi::scene_graph_get_nav_mesh(*ffi::global_the_scenegraph().cast::<Ptr>())).is_null() {
+        if !(ffi::scene_graph_get_nav_mesh(script_scene())).is_null() {
             {
                 let tmp = std::pin::pin!(Storage::<16>::new(None));
                 ffi::nav_point_get_point(
@@ -13572,7 +12657,7 @@ pub(crate) unsafe extern "C" fn as_get_nav_point_pos(
                         ffi::nav_mesh_get_nav_point(
                             dst,
                             ffi::scene_graph_get_nav_mesh(
-                                *ffi::global_the_scenegraph().cast::<Ptr>(),
+                                script_scene(),
                             ),
                             point,
                         );
@@ -13603,7 +12688,7 @@ pub(crate) unsafe extern "C" fn as_get_reachable_nav_perimeter(
         let points = points_storage.create(|dst| {
             ffi::competitive_spawn_perimeter(
                 dst,
-                *ffi::global_the_scenegraph().cast::<Ptr>(),
+                script_scene(),
                 origin,
                 center,
                 half_extent,
@@ -13965,7 +13050,7 @@ pub(crate) unsafe extern "C" fn as_send_message(
     let vec_b: Ptr = std::ptr::from_mut(&mut vec_b).cast();
     unsafe {
         let obj: Ptr = ffi::scene_graph_get_object_from_id(
-            *ffi::global_the_scenegraph().cast::<Ptr>(),
+            script_scene(),
             target,
         );
         if obj.is_null() {
@@ -14010,7 +13095,7 @@ pub(crate) unsafe extern "C" fn as_send_message(
 pub(crate) unsafe extern "C" fn as_send_message_string(_type_value: i32, msg: Ptr) {
     unsafe {
         ffi::map_editor_receive_message(
-            *((*ffi::global_the_scenegraph().cast::<Ptr>()).add(SCENE_GRAPH_MAP_EDITOR))
+            *(script_scene().add(SCENE_GRAPH_MAP_EDITOR))
                 .cast::<Ptr>(),
             msg,
         );

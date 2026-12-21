@@ -55,8 +55,6 @@ pub(super) use crate::asset::asset::animation::return_animation_asset_ref as ret
 pub(super) use crate::asset::asset::animation::add_mix as add_mix;
 pub(super) use crate::asset::asset::animation::mix as mix;
 pub(super) use crate::math::values::assign_matrix as mat4_assign;
-pub(super) use crate::globals::global_animation_config;
-pub(super) use crate::globals::global_game_timer;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::assign as asset_ref_assign;
 pub(super) use crate::asset::assetref::valid as asset_ref_valid;

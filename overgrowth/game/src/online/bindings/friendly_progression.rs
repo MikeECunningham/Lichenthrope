@@ -547,17 +547,9 @@ pub(super) const array_end_2: unsafe extern "C" fn(Ptr) -> Ptr = crate::view::bo
 pub(super) const array_end_3: unsafe extern "C" fn(Ptr) -> Ptr = crate::view::borrow::end::<32>;
 pub(super) use crate::json::jsoncpp::api::as_text as value_as_string;
 
-unsafe extern "C" {
-}
 
-crate::globals::local!(global_dirty, bool, false);
-crate::globals::local!(global_next_send, f64, 0.0);
-crate::globals::local!(global_next_sample, f64, 0.0);
-crate::globals::local!(global_regions, [Ptr; 9], [c"Chest".as_ptr().cast_mut().cast(), c"Back".as_ptr().cast_mut().cast(), c"Head".as_ptr().cast_mut().cast(), c"Left forearm".as_ptr().cast_mut().cast(), c"Right forearm".as_ptr().cast_mut().cast(), c"Left shoulder".as_ptr().cast_mut().cast(), c"Right shoulder".as_ptr().cast_mut().cast(), c"Left thigh".as_ptr().cast_mut().cast(), c"Right thigh".as_ptr().cast_mut().cast()]);
-crate::globals::local!(global_training_names, [Ptr; 3], [c"Hardcore AI".as_ptr().cast_mut().cast(), c"Expert AI".as_ptr().cast_mut().cast(), c"Nightmare AI".as_ptr().cast_mut().cast()]);
-crate::globals::local!(global_timers, [i32; 6], [0, 10, 15, 30, 60, 120]);
-crate::globals::local!(global_restore_sales, bool, false);
-crate::globals::local!(global_next_action, u32, 0);
+pub(super) static DIRTY: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static RESTORE_SALES: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(super) use crate::text::destroy as drop_assigned_weapon;
 pub(super) use crate::view::release::carried_weapon as drop_carried_weapon;
 pub(super) use crate::view::release::upgrade_definition as drop_upgrade_definition;

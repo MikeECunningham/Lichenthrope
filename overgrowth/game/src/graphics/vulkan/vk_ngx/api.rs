@@ -1,9 +1,15 @@
-//! Declarations for the public NGX Vulkan C interface on Linux x86-64.
+//! Public NGX Vulkan C interface for x86-64 Linux and Windows.
 //! Only the image-view variant is used. No SDK helpers or C++ object layouts.
 // SPDX-License-Identifier: Apache-2.0
 #![allow(non_snake_case)]
 use ash::vk;
 use std::ffi::{CStr, c_char, c_void};
+
+// NGX uses wchar_t even for Vulkan data and search directories.
+#[cfg(windows)]
+pub type Wide = u16;
+#[cfg(not(windows))]
+pub type Wide = u32;
 
 #[allow(non_upper_case_globals)]
 pub(super) mod key {
@@ -23,7 +29,7 @@ pub const AUTO_EXPOSURE: u32 = 1 << 6;
 
 #[repr(C)]
 pub struct Common {
-    pub directories: *const *const u32,
+    pub directories: *const *const Wide,
     pub count: u32,
     pub reserved: *mut c_void,
     pub log: Option<extern "C" fn(*const c_char, u32, u32)>,
@@ -39,7 +45,7 @@ pub struct Discovery {
     pub project: *const c_char,
     pub engine: u32,
     pub engine_version: *const c_char,
-    pub data: *const u32,
+    pub data: *const Wide,
     pub common: *const Common,
 }
 
@@ -75,7 +81,7 @@ unsafe extern "C" {
         id: *const c_char,
         engine: u32,
         version: *const c_char,
-        data: *const u32,
+        data: *const Wide,
         instance: vk::Instance,
         physical: vk::PhysicalDevice,
         device: vk::Device,

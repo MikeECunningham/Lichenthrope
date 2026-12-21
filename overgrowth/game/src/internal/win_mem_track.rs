@@ -22,5 +22,5 @@
 //
 //-----------------------------------------------------------------------------
 
-#[unsafe(export_name = "mem_track_enable")]
-static mut TRACK: bool = false;
+// The legacy allocator hook is only referenced by the native comparison
+// harness. Rust builds use the process allocator directly.

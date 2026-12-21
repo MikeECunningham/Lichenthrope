@@ -7,24 +7,55 @@ mod perception;
 mod ticks;
 mod timing;
 use crate::combat::injuries::Injuries;
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{Schedule, World};
-use ticks::{Frame, Tick};
+use ticks::{Dispatch, Frame, Simulate, Tick};
 
-// The fixed schedule owns a separate timeline world. The frontend may
-// render once while this world advances zero, one or many times.
-pub(crate) struct GameLoop {
-    world: World,
-    steps: Schedule,
+/// Install the simulation in the main world. Its cadence is controlled
+/// by the recorded timeline, independently of presentation and FixedTime.
+pub(crate) struct Simulation;
+impl Plugin for Simulation {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Injuries>();
+        ticks::install(app.world_mut());
+        app.add_systems(Update, run_frame);
+    }
 }
-impl GameLoop {
-    pub(crate) fn new() -> Self {
-        let mut world = World::new();
-        world.init_resource::<Injuries>();
-        let steps = ticks::schedule(&mut world);
-        Self { world, steps }
+
+fn run_frame(world: &mut World) {
+    // Only this exclusive system can drive a simulation. Keep the runtime
+    // out of reach of other systems while its scene and clock are borrowed.
+    let mut runtime = world
+        .remove_non_send::<lichenthrope_game::Runtime>()
+        .expect("session owner");
+    world.schedule_scope(Simulate, |world, steps| {
+        runtime.update(&mut GameLoop { world, steps });
+    });
+    world.insert_non_send(runtime);
+}
+
+struct GameLoop<'w> {
+    world: &'w mut World,
+    steps: &'w mut Schedule,
+}
+
+impl GameLoop<'_> {
+    fn drive(&mut self, ui_steps: i32, dispatch: Dispatch) {
+        assert!(
+            !self.world.contains_non_send::<Frame>(),
+            "nested engine update"
+        );
+        self.world.insert_non_send(Frame {
+            dispatch,
+            timing: Default::default(),
+        });
+        let scope = ActiveFrame(self);
+        update(ui_steps, scope.0);
     }
     fn call(&mut self, op: EngineOp, index: usize) -> i32 {
-        (self.world.non_send_mut::<Frame>().0)(EngineCall::Step(op, index))
+        self.world
+            .non_send_mut::<Frame>()
+            .call(EngineCall::Step(op, index))
     }
     fn settle(&mut self) {
         crate::chronicle::settle(|| {
@@ -47,7 +78,7 @@ impl GameLoop {
     fn advance(&mut self, tick: Tick) -> bool {
         let profiling = timing::Sample::enabled();
         if profiling {
-            self.world.non_send_mut::<Frame>().1.begin(tick);
+            self.world.non_send_mut::<Frame>().timing.begin(tick);
         }
         *self.world.resource_mut::<Tick>() = tick;
         if tick.fixed {
@@ -60,34 +91,37 @@ impl GameLoop {
                     });
                 });
         } else {
-            self.steps.run(&mut self.world);
+            self.steps.run(self.world);
         }
         if profiling {
-            self.world.non_send_mut::<Frame>().1.finish();
+            self.world.non_send_mut::<Frame>().timing.finish();
         }
         self.world.resource::<ticks::Break>().0
     }
 }
 
-// SAFETY: the frame is owned by this update only. Frame is a non-send
-// resource, removed after the last tick and before returning to the engine.
-// The schedule balances BeginTick/EndTick, including prediction replay.
-unsafe impl Driver for GameLoop {
-    type Scene = crate::scene::Coordinator;
-    fn confirmed_chapter_ticks(&self) -> Option<u64> {
-        crate::chronicle::checkpoint::confirmed_chapter_ticks()
-    }
-    fn run(&mut self, ui_steps: i32, dispatch: impl FnMut(EngineCall<'_>) -> i32 + 'static) {
-        self.world
-            .insert_non_send(Frame(Box::new(dispatch), Default::default()));
-        update(ui_steps, self);
-        self.world
-            .remove_non_send::<Frame>()
-            .expect("active engine frame");
+// Removing the frame on unwind matters too. Its handle refers to the current
+// engine, which may be destroyed before the rest of the main world.
+struct ActiveFrame<'a, 'w>(&'a mut GameLoop<'w>);
+impl Drop for ActiveFrame<'_, '_> {
+    fn drop(&mut self) {
+        self.0.world.remove_non_send::<Frame>();
     }
 }
 
-fn update(ui_steps: i32, game: &mut GameLoop) {
+// SAFETY: ActiveFrame bounds access to this update. The Simulate schedule
+// balances BeginTick/EndTick, including prediction replay. The engine handle
+// is only read by main-thread systems, after checking the live menu and map.
+unsafe impl Driver for GameLoop<'_> {
+    fn confirmed_chapter_ticks(&self) -> Option<u64> {
+        crate::chronicle::checkpoint::confirmed_chapter_ticks()
+    }
+    fn run(&mut self, ui_steps: i32, frame: lichenthrope_game::EngineFrame) {
+        self.drive(ui_steps, Dispatch::Live(frame));
+    }
+}
+
+fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
     use EngineOp::*;
     macro_rules! run {
         ($op:ident) => {
@@ -219,7 +253,10 @@ fn update(ui_steps: i32, game: &mut GameLoop) {
                     run!(Checkpoint);
                 }
                 Navigation::Load(map, level) => {
-                    if (game.world.non_send_mut::<Frame>().0)(EngineCall::ReplayLevel(&map, &level))
+                    if game
+                        .world
+                        .non_send_mut::<Frame>()
+                        .call(EngineCall::ReplayLevel(&map, &level))
                         == 0
                     {
                         checkpoint::load_failed();
@@ -384,13 +421,25 @@ mod tests {
     ) -> Vec<(EngineOp, usize)> {
         let tape = Rc::new(RefCell::new(Vec::new()));
         let log = tape.clone();
-        GameLoop::new().run(steps, move |call| {
-            let EngineCall::Step(op, idx) = call else {
-                return 0;
-            };
-            log.borrow_mut().push((op, idx));
-            answer(op, idx)
+        let mut app = App::new();
+        app.add_plugins(Simulation);
+        app.world_mut().schedule_scope(Simulate, |world, schedule| {
+            GameLoop {
+                world,
+                steps: schedule,
+            }
+            .drive(
+                steps,
+                Dispatch::Test(Box::new(move |call| {
+                    let EngineCall::Step(op, idx) = call else {
+                        return 0;
+                    };
+                    log.borrow_mut().push((op, idx));
+                    answer(op, idx)
+                })),
+            );
         });
+        assert!(!app.world().contains_non_send::<Frame>());
         Rc::try_unwrap(tape)
             .expect("engine callback escaped the frame")
             .into_inner()
@@ -405,8 +454,50 @@ mod tests {
             matches!(op, Loaded | Waiting | IsClient | SkipPause) as i32
         });
         assert!(actions.contains(&Wait));
-        assert!(!actions.contains(&Scene));
+        assert!(!actions.contains(&Scene(None)));
         assert_eq!(actions.iter().filter(|&&op| op == UiClock).count(), 2);
+    }
+    #[test]
+    fn frame_is_unpublished_even_if_a_driver_call_panics() {
+        let mut app = App::new();
+        app.add_plugins(Simulation);
+        let owner = Rc::new(());
+        let live = owner.clone();
+        app.world_mut().schedule_scope(Simulate, |world, steps| {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let mock = Dispatch::Test(Box::new(move |_| {
+                    let _owner = &live;
+                    panic!("test interrupted frame");
+                }));
+                GameLoop { world, steps }.drive(1, mock);
+            }));
+            assert!(result.is_err());
+            assert!(!world.contains_non_send::<Frame>());
+            assert_eq!(Rc::strong_count(&owner), 1);
+        });
+    }
+
+    #[test]
+    fn multiple_simulation_ticks_use_the_main_world_without_repeating_update() {
+        use bevy_ecs::prelude::*;
+        #[derive(Resource, Default)]
+        struct Steps(u32);
+        let mut app = App::new();
+        app.add_plugins(Simulation)
+            .init_resource::<Steps>()
+            .add_systems(Simulate, |mut steps: ResMut<Steps>| steps.0 += 1);
+        // Supply the same menu/clock decisions as a busy presentation frame.
+        app.world_mut().schedule_scope(Simulate, |world, steps| {
+            let mock = Dispatch::Test(Box::new(|call| match call {
+                EngineCall::Step(Loaded | Playing, _) => 1,
+                EngineCall::Step(GameSteps, _) => 4,
+                _ => 0,
+            }));
+            GameLoop { world, steps }.drive(1, mock);
+        });
+        assert_eq!(app.world().resource::<Steps>().0, 4);
+        assert!(!app.world().contains_non_send::<Frame>());
+        assert!(app.world().contains_resource::<Injuries>());
     }
     #[test]
     fn pause_in_controls_stops_physics_immediately() {
@@ -418,7 +509,7 @@ mod tests {
             (matches!(op, Loaded | Playing | GameSteps) || op == Paused && paused) as i32
         });
         assert!(actions.contains(&GameClock) && actions.contains(&Camera));
-        assert!(!actions.contains(&Scene) && !actions.contains(&Effects));
+        assert!(!actions.contains(&Scene(None)) && !actions.contains(&Effects));
     }
     #[test]
     fn pause_at_end_of_step_stops_a_multistep_frame() {
@@ -433,7 +524,7 @@ mod tests {
             }
             _ => 0,
         });
-        for action in [GameClock, Scene, Level, Toggle] {
+        for action in [GameClock, Scene(None), Level, Toggle] {
             assert_eq!(actions.iter().filter(|&&op| op == action).count(), 1);
         }
     }

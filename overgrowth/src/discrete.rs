@@ -562,7 +562,7 @@ unsafe extern "C" fn activate(w: W, dt: f32) {
     unsafe {
         let debug = drawer(w);
         let off = if debug.is_null() {
-            rigid::DISABLE_DEACTIVATION
+            rigid::DISABLE_DEACTIVATION.load(crate::physics::tuning::ORDER)
         } else {
             collision::display::mode(debug) & 16 != 0
         };
@@ -570,7 +570,7 @@ unsafe extern "C" fn activate(w: W, dt: f32) {
             w.cast(),
             (*w).dynamic.len,
             dt,
-            rigid::DEACTIVATION_TIME,
+            rigid::DEACTIVATION_TIME.get(),
             off,
             read_sleep,
             sleep,

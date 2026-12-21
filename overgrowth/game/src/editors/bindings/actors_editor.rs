@@ -56,7 +56,6 @@ pub(super) use crate::main::scenegraph::scene_graph_line_check_collidable as sce
 pub(super) use crate::math::values::normalize as normalize;
 pub(super) use crate::math::values::scale as star;
 pub(super) use crate::globals::global_config;
-pub(super) use crate::globals::global_shadow_cache_dirty;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::rotation as object_get_rotation;
 pub(super) use crate::objects::object::scale as object_get_scale;

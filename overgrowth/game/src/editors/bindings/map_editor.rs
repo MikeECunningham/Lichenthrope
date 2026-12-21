@@ -27,7 +27,6 @@ pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as d
 pub(super) use crate::graphics::texture_passes::save_cube as textures_save_cube_map_mipmaps_hdr;
 pub(super) use crate::scripting::scriptparams::owned::drop_params as drop_script_params;
 pub(super) use crate::scripting::scriptparams::owned::init_params as init_script_params;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for Editors/map_editor. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -89,12 +88,10 @@ pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_
 pub(super) use crate::graphics::graphics::graphics_set_depth_func as graphics_set_depth_func;
 pub(super) use crate::math::mat4::mat4_set_scale as mat4_set_scale;
 pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_program;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4 as shaders_set_uniform_mat4;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4 as shaders_set_uniform_vec4;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout_2 as graphics_begin_vertex_layout;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
 pub(super) use crate::gui::imui::imui::imui_context_update_controls as imui_context_update_controls;
 pub(super) use crate::main::scenegraph::scene_graph_get_object_from_id as scene_graph_get_object_from_id;
 pub(super) use crate::editors::sky_editor::sky_editor_draw as sky_editor_draw;
@@ -292,19 +289,8 @@ pub(super) use crate::math::values::two_identity as init_array_mat4;
 pub(super) use crate::math::values::divide as div;
 pub(super) use crate::math::values::distance as distance;
 pub(super) use crate::math::values::assign_rotation as quaternion_assign;
-pub(super) use crate::globals::global_always_draw_hotspot_connections;
 pub(super) use crate::globals::global_config;
 pub(super) use crate::globals::global_core_game_mod_id;
-pub(super) use crate::globals::global_draw_group_and_prefab_boxes;
-pub(super) use crate::globals::global_g_no_reflection_capture;
-pub(super) use crate::globals::global_k_light_probe2pass;
-pub(super) use crate::globals::global_select_scenegraph_search;
-pub(super) use crate::globals::global_shadow_cache_dirty;
-pub(super) use crate::globals::global_show_color_picker;
-pub(super) use crate::globals::global_show_scenegraph;
-pub(super) use crate::globals::global_show_selected;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::rotation as object_get_rotation;
 pub(super) use crate::objects::object::scale as object_get_scale;
@@ -447,7 +433,6 @@ pub(super) use crate::calls::filename_in as find_file_path;
 pub(super) use crate::internal::path::assign as path_assign;
 pub(super) use crate::calls::debug_draw_add_line_2 as debug_draw_add_line;
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add;
 pub(super) use crate::calls::debug_draw_add_line as debug_draw_add_line_2;
 pub(super) const strmtch: unsafe extern "C" fn(Ptr,Ptr) -> bool = crate::text::matching::<false, false>;
 pub(super) use crate::internal::path::assign as path_assign_2;
@@ -517,7 +502,6 @@ pub(super) use crate::view::records::copy as init_entity_description_2;
 pub(super) use crate::view::allocations::lich_delete_scene_object as delete_object;
 pub(super) use crate::online::attachment::assign as attachment_slot_assign;
 
-crate::globals::local!(global_k_map_editor_mouse_ray_length, f32, 1000.0);
 pub(super) use crate::gui::imgui::same_line as im_gui_same_line;
 pub(super) use crate::gui::imgui::button as im_gui_button;
 pub(super) use crate::gui::imgui::set_next_window_pos_2 as im_gui_set_next_window_pos;

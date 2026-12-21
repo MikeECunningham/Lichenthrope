@@ -306,10 +306,7 @@ pub(super) unsafe fn before(actor: Ptr, dt: f32) -> bool {
         }
         if proxy(actor) {
             let blood = rig(actor).add(RIGGED_OBJECT_BLOOD_SURFACE);
-            if ffi::global_game_timer()
-                .add(TIMER_GAME_TIME)
-                .cast::<f32>()
-                .read()
+            if crate::internal::timer::GAME.time.get()
                 < blood.add(BLOOD_SURFACE_SLEEP_TIME).cast::<f32>().read()
             {
                 ffi::blood_surface_update(

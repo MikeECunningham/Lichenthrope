@@ -10,26 +10,11 @@
 use std::ptr;
 
 use lichenthrope_storage::{
-    DERIVED as DERIVED_TYPE, ROOT as ROOT_TYPE, abstract_method as __cxa_pure_virtual,
+    DERIVED as DERIVED_TYPE, Metadata, ROOT as ROOT_TYPE, abstract_method as __cxa_pure_virtual,
 };
 unsafe fn delete(p: *mut (), bytes: usize) {
     unsafe { lichenthrope_storage::release(p.cast(), bytes) }
 }
-#[repr(C)]
-struct TypeInfo<const BASES: usize> {
-    kind: *const (),
-    name: *const u8,
-    base: [*const (); BASES],
-}
-unsafe impl<const N: usize> Sync for TypeInfo<N> {}
-
-#[repr(C)]
-struct Table<const N: usize> {
-    top: isize,
-    info: *const (),
-    slots: [*const (); N],
-}
-unsafe impl<const N: usize> Sync for Table<N> {}
 
 const fn abstract_slots<const N: usize>() -> [*const (); N] {
     let mut slots = [__cxa_pure_virtual as *const (); N];
@@ -54,17 +39,14 @@ macro_rules! interface {
             .first_chunk::<LEN>()
             .unwrap();
         #[unsafe(export_name=concat!("_ZTI",$name))]
-        pub(super) static INFO: TypeInfo<$bases> = TypeInfo {
-            kind: (&raw const $type).cast::<usize>().wrapping_add(2).cast(),
-            name: NAME.as_ptr(),
-            base: $base,
-        };
+        pub(super) static INFO: Metadata<{ 2 + $bases }> = Metadata::prefixed::<$bases>(
+            (&raw const $type).cast::<usize>().wrapping_add(2).cast(),
+            NAME.as_ptr().cast(),
+            $base,
+        );
         #[unsafe(export_name=concat!("_ZTV",$name))]
-        static VTABLE: Table<$count> = Table {
-            top: 0,
-            info: (&raw const INFO).cast(),
-            slots: $slots,
-        };
+        static VTABLE: Metadata<{ 2 + $count }> =
+            Metadata::prefixed::<$count>(ptr::null(), (&raw const INFO).cast(), $slots);
         #[unsafe(export_name=concat!("_ZN",$name,"D1Ev"))]
         extern "C" fn destroy(_object: *mut ()) {}
         #[unsafe(export_name=concat!("_ZN",$name,"D2Ev"))]
@@ -87,7 +69,7 @@ macro_rules! algorithm {
         unsafe extern "C" fn construct(out: *mut Algorithm, info: *const *mut ()) {
             unsafe {
                 out.write(Algorithm {
-                    vptr: VTABLE.slots.as_ptr().cast(),
+                    vptr: VTABLE.0.as_ptr().wrapping_add(2).cast(),
                     dispatcher: info.read(),
                 })
             }
@@ -207,7 +189,7 @@ pub(super) fn depth_table() -> *const () {
 }
 mod gjk_depth {
     pub(super) fn table() -> *const () {
-        VTABLE.slots.as_ptr().cast()
+        VTABLE.0.as_ptr().wrapping_add(2).cast()
     }
     use super::*;
     interface!(

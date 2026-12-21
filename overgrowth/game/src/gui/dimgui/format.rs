@@ -33,11 +33,14 @@ pub(crate) fn tooltip(value: impl AsRef<str>) {
 }
 pub(crate) unsafe fn label(name: Ptr, value: impl AsRef<str>) {
     let name = unsafe { string(name) };
+    named(&name, value.as_ref());
+}
+pub(crate) fn named(name: &str, value: &str) {
     with(|u| {
-        u.label(value.as_ref(), None, false);
+        u.label(value, None, false);
         if !name.is_empty() {
             u.same_line(0., -1.);
-            u.label(&name, None, false)
+            u.label(name, None, false)
         }
     })
 }
@@ -52,9 +55,12 @@ pub(crate) unsafe fn tree_flags(key: Ptr, flags: i32, value: impl AsRef<str>) ->
     with(|u| u.tree(u.id(name.as_bytes()), value.as_ref(), flags, false, None))
 }
 pub(crate) fn tree_address_flags(address: Ptr, flags: i32, value: impl AsRef<str>) -> bool {
+    tree_number(address.addr(), flags, value)
+}
+pub(crate) fn tree_number(id: usize, flags: i32, value: impl AsRef<str>) -> bool {
     with(|u| {
         u.tree(
-            u.id(address.addr().to_le_bytes()),
+            u.id(id.to_le_bytes()),
             value.as_ref(),
             flags,
             false,

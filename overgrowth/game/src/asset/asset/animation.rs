@@ -107,7 +107,6 @@ const WEAP_ANIM_INFO_WEIGHT: usize = 8;
 const WEAP_ANIM_INFO_BONE_TRANSFORM: usize = 12;
 const WEAP_ANIM_INFO_RELATIVE_ID: usize = 0;
 const WEAP_ANIM_INFO_RELATIVE_WEIGHT: usize = 4;
-const ANIMATION_CONFIG_K_DISABLE_INTERPOLATION: usize = 3;
 const ANIM_OUTPUT_OLD_PATH: usize = 240;
 const ASSET_PATH: usize = 16;
 const ANIMATION_MODSOURCE: usize = 92;
@@ -201,6 +200,7 @@ pub(crate) unsafe extern "C" fn switch_string_rl(the_string: Ptr) {
 use std::collections::BTreeMap;
 use std::sync::RwLock;
 type SkeletonCache = BTreeMap<Vec<u8>, std::pin::Pin<Box<Storage<16>>>>;
+static PRELOADED: crate::switch::Switch = crate::switch::Switch::new(false);
 static SKELETONS: RwLock<SkeletonCache> = RwLock::new(BTreeMap::new());
 
 unsafe fn skeleton_data(asset: &Storage<16>) -> Ptr {
@@ -214,7 +214,7 @@ unsafe fn skeleton_data(asset: &Storage<16>) -> Ptr {
 /// synchronous fallback for content that references an unprepared rig.
 unsafe fn retarget_skeleton(path: Ptr) -> Ptr {
     let name = unsafe { view::characters(path) };
-    let key = unsafe { std::slice::from_raw_parts(name.first, name.len() as usize) };
+    let key = unsafe { name.read_slice::<u8>() };
     if let Some(asset) = SKELETONS.read().expect("rig cache").get(key) {
         return unsafe { skeleton_data(asset) };
     }
@@ -237,6 +237,7 @@ unsafe fn retarget_skeleton(path: Ptr) -> Ptr {
 /// # Safety
 /// Drain pose jobs and dispose all scenes before releasing these references.
 pub(crate) unsafe fn release_retarget_cache() {
+    PRELOADED.set(false);
     let cached = std::mem::take(&mut *SKELETONS.write().expect("rig cache"));
     drop(cached);
 }
@@ -244,34 +245,15 @@ pub(crate) unsafe fn release_retarget_cache() {
 // PrepareRetargetSkeletons
 pub(crate) unsafe extern "C" fn prepare_retarget_skeletons(retarget_new: Ptr) {
     unsafe {
-        static mut all_known: bool = false;
-        if !all_known {
-            all_known = true;
-            {
-                let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-                let range2: Ptr = tmp.create(|dst| {
-                    ffi::animation_retargeter_skeleton_files(
-                        dst,
-                        ffi::animation_retargeter_instance(),
-                    );
-                });
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let file: Ptr = view::cursor(begin2);
-                        {
-                            retarget_skeleton(file);
-                        }
-                    }
-                    view::advance_cursor(begin2, 32);
-                }
+        // The scene owner primes this list before it hands work to pose
+        // jobs. Mark first because loading an asset can re-enter preparation.
+        if !PRELOADED.get() && !PRELOADED.replace(true) {
+            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
+            let paths = tmp.create(|dst| {
+                ffi::animation_retargeter_skeleton_files(dst, ffi::animation_retargeter_instance())
+            });
+            for file in view::elements::<32>(paths).iter() {
+                retarget_skeleton(file);
             }
         }
         if !view::characters(retarget_new).is_empty() {
@@ -1913,9 +1895,7 @@ pub(crate) unsafe extern "C" fn animation_get_matrices(
                 local_time,
                 *this.add(ANIMATION_LENGTH).cast(),
                 *this.add(ANIMATION_LOOPING).cast(),
-                *ffi::global_animation_config()
-                    .add(ANIMATION_CONFIG_K_DISABLE_INTERPOLATION)
-                    .cast(),
+                crate::blend::settings::DISABLE_INTERPOLATION.get(),
             );
             let interp = sample.interp;
             let frames = sample.frames.map(|i| keys.get(i as u64));
@@ -2681,11 +2661,6 @@ pub(crate) unsafe extern "C" fn animation_absolute_time_from_normalized(
 pub(crate) unsafe extern "C" fn animation_new_loader(_this: Ptr) -> Ptr {
     unsafe { crate::asset::assetloaderbase::animation() }
 }
-
-// All animation switches begin disabled. Scripts can still change
-// these settings through the shared configuration object.
-#[unsafe(no_mangle)]
-static mut animation_config: [u8; 9] = [0; 9];
 
 mod abstract_animation {
     use crate::asset::{assetbase as base, assetinfobase::no_paths};

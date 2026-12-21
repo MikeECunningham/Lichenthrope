@@ -313,14 +313,14 @@ pub(crate) unsafe extern "C" fn hotspot_draw_im_gui_editor(this: Ptr) {
         ));
         ffi::im_gui_same_line();
         if ffi::im_gui_button(c_text(c"Preview script")) {
-            *ffi::global_show_script().cast::<bool>() = if ffi::std_equal(
+            crate::globals::SHOW_SCRIPT.set(if ffi::std_equal(
                 ffi::global_preview_script_name(),
                 this.add(HOTSPOT_M_SCRIPT_FILE),
             ) {
-                !(*ffi::global_show_script().cast::<bool>())
+                !(crate::globals::SHOW_SCRIPT.get())
             } else {
                 true
-            };
+            });
             ffi::basic_string_assign(
                 ffi::global_preview_script_name(),
                 this.add(HOTSPOT_M_SCRIPT_FILE),
@@ -898,7 +898,7 @@ pub(crate) unsafe extern "C" fn hotspot_update(this: Ptr, _timestep: f32) {
                 ffi::queue_pop(this.add(HOTSPOT_MESSAGE_QUEUE));
             }
             if fixed_transform(this) {
-                draw_callback(this, crate::internal::timer::game_time());
+                draw_callback(this, crate::internal::timer::GAME.time.get());
             }
             ffi::as_context_call_script_function(
                 *this.add(HOTSPOT_AS_CONTEXT).cast::<Ptr>(),
@@ -915,7 +915,7 @@ pub(crate) unsafe extern "C" fn hotspot_update(this: Ptr, _timestep: f32) {
 // Hotspot::PreDrawFrame
 pub(crate) unsafe extern "C" fn hotspot_pre_draw_frame(this: Ptr, curr_game_time: f32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_hotspot_pre_draw_frame().cast::<bool>()
+        if crate::graphics::passes::Pass::HotspotPreDrawFrame.disabled()
             || fixed_transform(this)
         {
             return;
@@ -943,7 +943,7 @@ unsafe fn draw_callback(this: Ptr, mut curr_game_time: f32) {
 // Hotspot::Draw
 pub(crate) unsafe extern "C" fn hotspot_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_hotspot_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::HotspotDraw.disabled() {
             return;
         }
         ffi::as_context_call_script_function(

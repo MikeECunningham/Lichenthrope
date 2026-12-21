@@ -63,7 +63,7 @@ const SPHERE: [Vector; SAMPLES] = [
 ];
 #[unsafe(export_name = "_ZN33btMinkowskiPenetrationDepthSolver24getPenetrationDirectionsEv")]
 extern "C" fn directions() -> *mut Vector {
-    static mut PUBLIC: [Vector; LIMIT] = {
+    const INITIAL: [Vector; LIMIT] = {
         let mut axes = [vector(ZERO); LIMIT];
         let mut i = 0;
         while i < SAMPLES {
@@ -72,7 +72,12 @@ extern "C" fn directions() -> *mut Vector {
         }
         axes
     };
-    (&raw mut PUBLIC).cast()
+    // The SDK appends preferred directions in the spare tail. Keep the
+    // returned pointer stable for this worker and private to its queries.
+    thread_local! {
+        static AXES: std::cell::Cell<[Vector; LIMIT]> = const { std::cell::Cell::new(INITIAL) };
+    }
+    AXES.with(|axes| axes.as_ptr().cast())
 }
 struct Context<'a> {
     solver: *mut Solver,

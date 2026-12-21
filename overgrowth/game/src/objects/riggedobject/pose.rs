@@ -10,8 +10,7 @@ use crate::{blend::output, graphics::frame_timers::zone, text};
 pub(super) unsafe fn prepare(rig: Ptr, dt: f32) {
     unsafe {
         let blood = rig.add(RIGGED_OBJECT_BLOOD_SURFACE);
-        let time = ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
-        if *time < *blood.add(BLOOD_SURFACE_SLEEP_TIME).cast::<f32>() {
+        if crate::internal::timer::GAME.time.get() < *blood.add(BLOOD_SURFACE_SLEEP_TIME).cast::<f32>() {
             let _zone = zone(c"Update blood surface");
             ffi::blood_surface_update(blood, *rig.add(OBJECT_SCENEGRAPH).cast::<Ptr>(), dt);
         }
@@ -35,7 +34,7 @@ pub(super) unsafe fn prepare(rig: Ptr, dt: f32) {
             *rig.add(RIGGED_OBJECT_STATIC_CHAR).cast::<bool>(),
             !view::elements::<28>(rig.add(RIGGED_OBJECT_CACHED_ANIMATION_FRAME_BONE_MATRICES))
                 .is_empty(),
-            transition::recent(*time, last_draw),
+            transition::recent(crate::internal::timer::GAME.time.get(), last_draw),
         );
         if !animated {
             ragdoll_items(rig, plan.twist);

@@ -19,9 +19,6 @@ pub(crate) unsafe fn insert(s: Ptr, at: u64, other: Ptr) -> Ptr {
 pub(crate) unsafe fn replace_c(s: Ptr, at: u64, count: u64, c: Ptr) -> Ptr {
     unsafe { splice(s, at as _, count as _, c, literal(c).len()) }
 }
-pub(crate) unsafe fn insert_c(s: Ptr, at: u64, c: Ptr) -> Ptr {
-    unsafe { replace_c(s, at, 0, c) }
-}
 pub(crate) unsafe fn push(s: Ptr, byte: i8) {
     unsafe {
         append_byte(s, byte);
@@ -46,9 +43,6 @@ pub(crate) unsafe fn resize(s: Ptr, len: u64) {
             n.saturating_sub(old),
         );
     }
-}
-pub(crate) unsafe fn less(a: Ptr, b: Ptr) -> bool {
-    unsafe { bytes(a) < bytes(b) }
 }
 pub(crate) unsafe fn equal_left_c(a: Ptr, b: Ptr) -> bool {
     unsafe { literal(a) == bytes(b) }

@@ -28,6 +28,7 @@
 mod ffi;
 pub(crate) mod active;
 pub mod spectator;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const CAMERA_FACING: usize = 4;
@@ -99,7 +100,6 @@ const CAMERA_INTERP_PROGRESS: usize = 560;
 const CAMERA_FLAGS: usize = 568;
 const CAMERA_JITTER: usize = 532;
 const CAMERA_AUTO_CAMERA: usize = 564;
-const TIMER_SIMULATIONS_PER_SECOND: usize = 32;
 const K_VBO_DYNAMIC: u32 = 8u32;
 const K_VBO_FLOAT: u32 = 2u32;
 
@@ -801,24 +801,12 @@ pub(crate) unsafe extern "C" fn camera_draw_safe_zone(this: Ptr) {
                 );
             })
         };
+        ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), c"mvp_mat", proj);
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4(
-                ffi::shaders_instance(),
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                }),
-                proj,
-            );
-        }
-        {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_9 = std::pin::pin!(Storage::<16>::new(None));
             ffi::shaders_set_uniform_vec4(
                 ffi::shaders_instance(),
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
+                c"color",
                 tmp_9.create(|dst| {
                     (view::Components::<4>::splat(1.0f32)).store(dst);
                 }),
@@ -846,31 +834,19 @@ pub(crate) unsafe extern "C" fn camera_draw_safe_zone(this: Ptr) {
             data,
         );
         // Overgrowth Online (GL 4.6 stage 2.4): the safe zone's lines (positions only)
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_coord", 0, 3);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 3i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = safe_zone_vbo;
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        vertex_layout::begin(
             ffi::graphics_instance(),
             layout,
             shader_id,
-            vbos,
-            0i32 as u32,
+            &[VertexSource::model(safe_zone_vbo)],
+            0,
         );
         ffi::graphics_draw_arrays(ffi::graphics_instance(), 1i32 as u32, 0i32, 16i32 as u32);
         ffi::graphics_draw_arrays(ffi::graphics_instance(), 1i32 as u32, 16i32, 2i32 as u32);
         ffi::graphics_end_vertex_layout(ffi::graphics_instance());
-        ffi::graphics_reset_vertex_attrib_arrays(ffi::graphics_instance());
     }
 }
 
@@ -1159,9 +1135,7 @@ pub(crate) unsafe extern "C" fn camera_get_auto_camera(this: Ptr) -> bool {
 // Camera::GetInterpWeight
 pub(crate) unsafe extern "C" fn camera_get_interp_weight(this: Ptr) -> f32 {
     unsafe {
-        ffi::timer_get_interp_weight_x(
-            ffi::global_game_timer(),
-            *this.add(CAMERA_INTERP_STEPS).cast::<i32>(),
+        crate::internal::timer::GAME.interp(*this.add(CAMERA_INTERP_STEPS).cast::<i32>(),
             *this.add(CAMERA_INTERP_PROGRESS).cast::<i32>(),
         )
     }
@@ -1177,9 +1151,7 @@ pub(crate) unsafe extern "C" fn camera_get_center_vel(this: Ptr) -> crate::view:
         ffi::lich_camera_velocity(
             this.add(CAMERA_OLD_POS).add(VEC3_ENTRIES),
             this.add(CAMERA_POS).add(VEC3_ENTRIES),
-            *ffi::global_game_timer()
-                .add(TIMER_SIMULATIONS_PER_SECOND)
-                .cast::<i32>() as f32,
+            crate::internal::timer::GAME.frequency() as f32,
             *this.add(CAMERA_INTERP_STEPS).cast::<i32>() as f32,
             velocity.add(VEC3_ENTRIES),
         );

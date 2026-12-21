@@ -23,7 +23,7 @@
 //-----------------------------------------------------------------------------
 
 use super::semantic;
-use crate::{Ptr, c_text, globals, text};
+use crate::{Ptr, c_text, text};
 use std::ffi::{CStr, CString};
 use std::mem::MaybeUninit;
 use std::sync::OnceLock;
@@ -76,52 +76,67 @@ fn component(index: usize) -> &'static [u8] {
         .unwrap_or_default()
 }
 
-unsafe fn build_text(ptr: Ptr) -> &'static [u8] {
-    // The build system exports read-only, process-lifetime C strings.
-    unsafe { CStr::from_ptr(ptr.cast()).to_bytes() }
+// Source builds have no build-server number. The Bevy host supplies its
+// package name once before startup. Never expose mutable global pointers to it.
+const BUILD_ID: i32 = -1;
+const ARCH: &CStr = c"amd64";
+const PLATFORM: &CStr = if cfg!(windows) { c"Windows" } else { c"Linux" };
+const TIMESTAMP: &CStr = c"source build";
+static CLIENT: OnceLock<&CStr> = OnceLock::new();
+
+pub fn set_client_build(name: &'static CStr) {
+    CLIENT.set(name).expect("client build is only set once");
 }
 
-pub(crate) unsafe extern "C" fn get_build_id() -> i32 {
-    unsafe { *globals::global_phoenix_build_id().cast::<i32>() }
+fn client_build() -> &'static CStr {
+    CLIENT.get().copied().unwrap_or(c"Lichenthrope")
 }
 
-pub(crate) unsafe extern "C" fn get_arch() -> Ptr {
-    unsafe { *globals::global_phoenix_arch().cast::<Ptr>() }
-}
-
-pub(crate) unsafe extern "C" fn get_platform() -> Ptr {
-    unsafe { *globals::global_phoenix_platform().cast::<Ptr>() }
-}
-
-pub(crate) unsafe extern "C" fn get_build_timestamp() -> Ptr {
-    unsafe { *globals::global_phoenix_build_timestamp().cast::<Ptr>() }
-}
-
-pub(crate) unsafe extern "C" fn get_upstream_build_version() -> Ptr {
-    unsafe { *globals::global_phoenix_git_version_string().cast::<Ptr>() }
-}
-
-pub(crate) unsafe extern "C" fn get_build_id_string() -> Ptr {
-    static ID: OnceLock<CString> = OnceLock::new();
-    match unsafe { get_build_id() } {
-        -1 => c_text(c"none"),
-        id => c_text(ID.get_or_init(|| CString::new(format!("build-{id}")).unwrap())),
-    }
-}
-
-pub(crate) unsafe extern "C" fn get_build_version() -> Ptr {
+fn display() -> &'static CStr {
     static DISPLAY: OnceLock<CString> = OnceLock::new();
-    c_text(DISPLAY.get_or_init(|| {
+    DISPLAY.get_or_init(|| {
         let short = &REVISION.to_str().unwrap()[..12];
         CString::new(with_metadata(&format!("git.{short}"))).unwrap()
-    }))
+    })
 }
 
-pub(crate) unsafe extern "C" fn get_fork_version() -> Ptr {
+pub fn version() -> String {
+    display().to_string_lossy().into_owned()
+}
+
+pub(crate) fn get_build_id() -> i32 {
+    BUILD_ID
+}
+
+pub(crate) fn get_arch() -> Ptr {
+    c_text(ARCH)
+}
+
+pub(crate) fn get_platform() -> Ptr {
+    c_text(PLATFORM)
+}
+
+pub(crate) fn get_build_timestamp() -> Ptr {
+    c_text(TIMESTAMP)
+}
+
+pub(crate) fn get_upstream_build_version() -> Ptr {
+    c_text(client_build())
+}
+
+pub(crate) fn get_build_id_string() -> Ptr {
+    c_text(c"none")
+}
+
+pub(crate) fn get_build_version() -> Ptr {
+    c_text(display())
+}
+
+pub(crate) fn get_fork_version() -> Ptr {
     c_text(FORK)
 }
 
-pub(crate) unsafe extern "C" fn get_network_version() -> Ptr {
+pub(crate) fn get_network_version() -> Ptr {
     static NETWORK: StaticText = OnceLock::new();
     reference(&NETWORK, || {
         with_metadata(&format!("local-lobby{PROTOCOL}")).into_bytes()
@@ -132,25 +147,25 @@ pub(crate) unsafe extern "C" fn compare_semantic_versions(a: Ptr, b: Ptr) -> i32
     unsafe { semantic::compare(text::bytes(a), text::bytes(b)) as i32 }
 }
 
-pub(crate) unsafe extern "C" fn get_full_build_string() -> Ptr {
+pub(crate) fn get_full_build_string() -> Ptr {
     static FULL: StaticText = OnceLock::new();
-    reference(&FULL, || unsafe {
+    reference(&FULL, || {
         [
-            build_text(get_build_version()),
+            display().to_bytes(),
             b"_source-",
             REVISION.to_bytes(),
             b"_git-describe-",
-            build_text(get_upstream_build_version()),
+            client_build().to_bytes(),
             b"_asset-api-",
             ASSETS.to_bytes(),
             b"_",
-            build_text(get_arch()),
+            ARCH.to_bytes(),
             b"_",
-            build_text(get_platform()),
+            PLATFORM.to_bytes(),
             b"_",
             get_build_id().to_string().as_bytes(),
             b"_",
-            build_text(get_build_timestamp()),
+            TIMESTAMP.to_bytes(),
         ]
         .concat()
     })
@@ -158,7 +173,7 @@ pub(crate) unsafe extern "C" fn get_full_build_string() -> Ptr {
 
 /// Manifest compatibility, distinct from semantic ordering or network identity.
 pub(crate) fn supports(entry: &[u8]) -> bool {
-    if entry == ASSETS.to_bytes() || entry == unsafe { build_text(get_build_version()) } {
+    if entry == ASSETS.to_bytes() || entry == display().to_bytes() {
         return true;
     }
     // std::getline doesn't emit an empty component after the last dot.

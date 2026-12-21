@@ -263,14 +263,10 @@ pub(super) const box_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::as
 pub(super) const box_assign_2: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<16>;
 pub(super) use crate::json::jsoncpp::api::as_text as value_as_string;
 
-crate::globals::local!(global_arena_score_frame, i32, -1);
-crate::globals::local!(global_arena_announcement_frame, i32, -1);
 pub(super) use crate::gui::imgui::is_mouse_clicked as im_gui_is_mouse_clicked;
 pub(super) use crate::view::release::button as drop_button;
 pub(super) use crate::view::globals::progression_thumbnails as global_thumbnails;
 pub(super) use crate::view::globals::progression_seats as global_seats;
-pub(super) use crate::view::globals::arena_score as global_arena_score;
-pub(super) use crate::view::globals::arena_announcement as global_arena_announcement;
 
 crate::globals::owned!(global_layout, 24, Some(crate::json::jsoncpp::api::destroy), crate::globals::empty_json);
 

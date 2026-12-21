@@ -68,6 +68,15 @@ impl<const N: usize> Format for Words<N> {
 pub(crate) type Word = Words<1>;
 
 pub(crate) struct Flag;
+impl Flag {
+    pub(crate) fn switch(value: &crate::switch::Switch, archive: &mut impl Archive) -> Result<()> {
+        let stored = archive.flag(value.get())?;
+        if archive.reading() {
+            value.set(stored);
+        }
+        Ok(())
+    }
+}
 impl Format for Flag {
     const SIZE: usize = 1;
     const ALIGN: usize = 1;

@@ -1,4 +1,4 @@
-//! Opt-in Linux DLSS and Ray Reconstruction. The C adapter only links in
+//! Opt-in DLSS and Ray Reconstruction. The C adapter only links in
 //! developer builds that explicitly select a local NVIDIA SDK.
 // SPDX-License-Identifier: Apache-2.0
 

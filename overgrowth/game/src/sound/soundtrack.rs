@@ -2818,8 +2818,8 @@ pub(crate) unsafe extern "C" fn soundtrack_transition_to_song(this: Ptr, name: P
         }
         loop {
             {
-                static mut once: bool = true;
-                if once {
+                static WARNED: crate::switch::Switch = crate::switch::Switch::new(false);
+                if !WARNED.get() && !WARNED.replace(true) {
                     {
                         crate::logging::Line::new(WARNING, b"__", b"soundtrack.cpp", 949)
                             .bytes(b"Did not find song \x22")
@@ -2827,7 +2827,6 @@ pub(crate) unsafe extern "C" fn soundtrack_transition_to_song(this: Ptr, name: P
                             .bytes(b"\x22")
                             .newline();
                     }
-                    once = false;
                 }
             }
             if !false {
@@ -3059,8 +3058,8 @@ pub(crate) unsafe extern "C" fn soundtrack_get_song(output: Ptr, this: Ptr, name
         }
         loop {
             {
-                static mut once: bool = true;
-                if once {
+                static WARNED: crate::switch::Switch = crate::switch::Switch::new(false);
+                if !WARNED.get() && !WARNED.replace(true) {
                     {
                         crate::logging::Line::new(WARNING, b"__", b"soundtrack.cpp", 1003)
                             .bytes(b"Did not find song \x22")
@@ -3068,7 +3067,6 @@ pub(crate) unsafe extern "C" fn soundtrack_get_song(output: Ptr, this: Ptr, name
                             .bytes(b"\x22")
                             .newline();
                     }
-                    once = false;
                 }
             }
             if !false {
@@ -3131,7 +3129,7 @@ pub(crate) unsafe extern "C" fn soundtrack_update(this: Ptr, buffer: Ptr) {
                 && *hbs.add(HIGH_RES_BUFFER_SEGMENT_CHANNELS).cast::<u64>() != 0
         };
         mix();
-        if *ffi::global_g_sound_enable_layered_soundtrack_limiter().cast::<bool>() {
+        if crate::globals::SOUND_ENABLE_LAYERED_SOUNDTRACK_LIMITER.get() {
             let limiter = this.add(SOUNDTRACK_LIMITER);
             let valid_input = has_samples();
             ffi::limiter_audio_filter_step(limiter, hbs);

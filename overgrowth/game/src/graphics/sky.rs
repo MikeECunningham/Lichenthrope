@@ -26,7 +26,8 @@
 #[rustfmt::skip]
 #[path = "bindings/sky.rs"]
 mod ffi;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const GRAPHICS_VENDOR: usize = 208;
 const SKY_SKY_DOME_MODEL: usize = 96;
@@ -513,14 +514,10 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
         ffi::graphics_push_render_target(graphics);
         // Overgrowth Online (GL 4.6 stage 2.4): the sky models' layout (dome, land,
         // horizon: position 3, tex coord 2, each in its own buffer)
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vert_coord", 0, 3);
+            layout.float(c"tex_coord", 1, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 3i32);
-            ffi::vertex_layout_add(layout, c_text(c"tex_coord"), 1i32 as u32, 2i32);
-        }
         {
             let mut i: i32 = 0i32;
             while i < 6i32 {
@@ -561,20 +558,15 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                     };
                     ffi::shaders_set_program(shaders, shader_id);
                     {
-                        let tmp_8 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         let tmp_9 = std::pin::pin!(Storage::<16>::new(None));
                         ffi::shaders_set_uniform_vec4(
                             shaders,
-                            tmp_8.create(|dst| {
-                                ffi::init_basic_string(dst, c_text(c"color"));
-                            }),
+                            c"color",
                             tmp_9.create(|dst| {
                                 (view::Components::<4>::splat(1.0f32)).store(dst);
                             }),
                         );
                     }
-                    ffi::graphics_bind_array_vbo(graphics, 0i32);
                     let temp_gl_state_storage = std::pin::pin!(Storage::<20>::new(None));
                     let temp_gl_state = temp_gl_state_storage.create(|dst| {
                         ffi::init_gl_state(dst);
@@ -670,39 +662,20 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                 );
                             })
                         };
-                        {
-                            let tmp_24 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::shaders_set_uniform_mat4(
-                                shaders,
-                                tmp_24.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                                }),
-                                mvp_mat,
-                            );
-                        }
+                        ffi::shaders_set_uniform_mat4(shaders, c"mvp_mat", mvp_mat);
                         ffi::textures_bind_texture(
                             ffi::textures_instance(),
                             this.add(SKY_SKY_TEXTURE_REF),
                         );
-                        let vbos_storage = std::pin::pin!(Storage::<16>::new(None));
-                        let vbos = vbos_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 16);
-                                *dst.add(0).cast::<Ptr>() =
-                                    this.add(SKY_SKY_DOME_MODEL).add(MODEL_VBO_VERTICES);
-                                *dst.add(8).cast::<Ptr>() =
-                                    this.add(SKY_SKY_DOME_MODEL).add(MODEL_VBO_TEX_COORDS);
-                            };
-                        });
-                        ffi::graphics_begin_vertex_layout(
+                        vertex_layout::begin(
                             graphics,
                             layout,
                             shader_id,
-                            vbos,
-                            ffi::vbo_container_id(
-                                this.add(SKY_SKY_DOME_MODEL).add(MODEL_VBO_FACES),
-                            ),
+                            &[
+                                VertexSource::model(this.add(SKY_SKY_DOME_MODEL).add(MODEL_VBO_VERTICES)),
+                                VertexSource::model(this.add(SKY_SKY_DOME_MODEL).add(MODEL_VBO_TEX_COORDS)),
+                            ],
+                            ffi::vbo_container_id(this.add(SKY_SKY_DOME_MODEL).add(MODEL_VBO_FACES)),
                         );
                         ffi::graphics_draw_elements(
                             graphics,
@@ -713,7 +686,6 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                             NULL,
                         );
                         ffi::graphics_end_vertex_layout(graphics);
-                        ffi::graphics_reset_vertex_attrib_arrays(graphics);
                     } else {
                         {
                             let tmp_25 = std::pin::pin!(Storage::<16>::new(None));
@@ -774,18 +746,7 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                     );
                                 })
                             };
-                            {
-                                let tmp_33 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_mat4(
-                                    shaders,
-                                    tmp_33.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                                    }),
-                                    mvp_mat_2,
-                                );
-                            }
+                            ffi::shaders_set_uniform_mat4(shaders, c"mvp_mat", mvp_mat_2);
                             if !land_texture_ref.is_null()
                                 && ffi::texture_ref_valid(land_texture_ref)
                             {
@@ -795,24 +756,16 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                 );
                             } else {
                                 {
-                                    let tmp_34 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
                                     let tmp_35 = std::pin::pin!(Storage::<12>::new(None));
                                     let tmp_36 = std::pin::pin!(Storage::<16>::new(None));
                                     ffi::shaders_set_uniform_vec4(
                                         shaders,
-                                        tmp_34.create(|dst| {
-                                            ffi::init_basic_string(dst, c_text(c"color"));
-                                        }),
+                                        c"color",
                                         tmp_36.create(|dst| {
                                             ({
-                                                let v = view::Components::<3>::load(tmp_35.create(
-                                                    |dst| {
-                                                        (view::Components::<3>::splat(0.5f32))
-                                                            .store(dst);
-                                                    },
-                                                ))
+                                                let v = view::Components::<3>::load(tmp_35.create(|dst| {
+                                                    (view::Components::<3>::splat(0.5f32)).store(dst);
+                                                }))
                                                 .0;
                                                 view::Components::<4>([v[0], v[1], v[2], 1.0f32])
                                             })
@@ -822,24 +775,15 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                 }
                                 ffi::textures_bind_blank_texture(ffi::textures_instance());
                             }
-                            let vbos_2_storage = std::pin::pin!(Storage::<16>::new(None));
-                            let vbos_2 = vbos_2_storage.create(|dst| {
-                                {
-                                    zero_bytes(dst, 16);
-                                    *dst.add(0).cast::<Ptr>() =
-                                        this.add(SKY_SKY_LAND_MODEL).add(MODEL_VBO_VERTICES);
-                                    *dst.add(8).cast::<Ptr>() =
-                                        this.add(SKY_SKY_LAND_MODEL).add(MODEL_VBO_TEX_COORDS);
-                                };
-                            });
-                            ffi::graphics_begin_vertex_layout(
+                            vertex_layout::begin(
                                 graphics,
                                 layout,
                                 shader_id,
-                                vbos_2,
-                                ffi::vbo_container_id(
-                                    this.add(SKY_SKY_LAND_MODEL).add(MODEL_VBO_FACES),
-                                ),
+                                &[
+                                    VertexSource::model(this.add(SKY_SKY_LAND_MODEL).add(MODEL_VBO_VERTICES)),
+                                    VertexSource::model(this.add(SKY_SKY_LAND_MODEL).add(MODEL_VBO_TEX_COORDS)),
+                                ],
+                                ffi::vbo_container_id(this.add(SKY_SKY_LAND_MODEL).add(MODEL_VBO_FACES)),
                             );
                             ffi::graphics_draw_elements(
                                 graphics,
@@ -850,7 +794,6 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                 NULL,
                             );
                             ffi::graphics_end_vertex_layout(graphics);
-                            ffi::graphics_reset_vertex_attrib_arrays(graphics);
                         }
                         if (flags & (DRAW_HORIZON as i32)) != 0i32 {
                             let _p301 = crate::graphics::frame_timers::gpu_zone(c"Draw horizon");
@@ -927,15 +870,10 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                             };
                             ffi::shaders_set_program(shaders, shader_id_2);
                             {
-                                let tmp_49 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
                                 let tmp_50 = std::pin::pin!(Storage::<16>::new(None));
                                 ffi::shaders_set_uniform_vec4(
                                     shaders,
-                                    tmp_49.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"color"));
-                                    }),
+                                    c"color",
                                     tmp_50.create(|dst| {
                                         (view::Components::<4>::splat(1.0f32)).store(dst);
                                     }),
@@ -954,30 +892,8 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                     );
                                 })
                             };
-                            {
-                                let tmp_52 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_mat4(
-                                    shaders,
-                                    tmp_52.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                                    }),
-                                    mvp_mat_3,
-                                );
-                            }
-                            {
-                                let tmp_53 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::shaders_set_uniform_mat4(
-                                    shaders,
-                                    tmp_53.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"model_mat"));
-                                    }),
-                                    model_mat_3,
-                                );
-                            }
+                            ffi::shaders_set_uniform_mat4(shaders, c"mvp_mat", mvp_mat_3);
+                            ffi::shaders_set_uniform_mat4(shaders, c"model_mat", model_mat_3);
                             ffi::textures_bind_texture(
                                 ffi::textures_instance(),
                                 this.add(SKY_HORIZON_TEXTURE_REF),
@@ -987,24 +903,15 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                 this.add(SKY_SPEC_CUBE_MAP_TEXTURE_REF),
                                 3i32,
                             );
-                            let vbos_3_storage = std::pin::pin!(Storage::<16>::new(None));
-                            let vbos_3 = vbos_3_storage.create(|dst| {
-                                {
-                                    zero_bytes(dst, 16);
-                                    *dst.add(0).cast::<Ptr>() =
-                                        this.add(SKY_HORIZON_MODEL).add(MODEL_VBO_VERTICES);
-                                    *dst.add(8).cast::<Ptr>() =
-                                        this.add(SKY_HORIZON_MODEL).add(MODEL_VBO_TEX_COORDS);
-                                };
-                            });
-                            ffi::graphics_begin_vertex_layout(
+                            vertex_layout::begin(
                                 graphics,
                                 layout,
                                 shader_id_2,
-                                vbos_3,
-                                ffi::vbo_container_id(
-                                    this.add(SKY_HORIZON_MODEL).add(MODEL_VBO_FACES),
-                                ),
+                                &[
+                                    VertexSource::model(this.add(SKY_HORIZON_MODEL).add(MODEL_VBO_VERTICES)),
+                                    VertexSource::model(this.add(SKY_HORIZON_MODEL).add(MODEL_VBO_TEX_COORDS)),
+                                ],
+                                ffi::vbo_container_id(this.add(SKY_HORIZON_MODEL).add(MODEL_VBO_FACES)),
                             );
                             ffi::graphics_draw_elements(
                                 graphics,
@@ -1015,7 +922,6 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                                 NULL,
                             );
                             ffi::graphics_end_vertex_layout(graphics);
-                            ffi::graphics_reset_vertex_attrib_arrays(graphics);
                         }
                     }
                 }
@@ -1055,7 +961,8 @@ pub(crate) unsafe extern "C" fn get_sky_gl_state(output: Ptr) -> Ptr {
 // Sky::Draw
 pub(crate) unsafe extern "C" fn sky_draw(this: Ptr, scenegraph: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_sky_draw().cast::<bool>() {
+        let shader_options = crate::graphics::suffix::current();
+        if crate::graphics::passes::Pass::SkyDraw.disabled() {
             return;
         }
         if *this.add(SKY_LOAD_RESOURCES_QUEUED).cast::<bool>() {
@@ -1101,7 +1008,7 @@ pub(crate) unsafe extern "C" fn sky_draw(this: Ptr, scenegraph: Ptr) {
             *shader_str.cast::<Ptr>(),
             k_shader_str_size,
             c_text(c"envobject #SKY %s"),
-            *ffi::global_global_shader_suffix().cast::<Ptr>(),
+            shader_options.ptr(),
         );
         if *this.add(SKY_DISPLAYING_YCOCG_SKY).cast::<bool>() {
             // YCOCG_SRGB is ignored when preloading beacuse the use-case is unclear.
@@ -1125,56 +1032,44 @@ pub(crate) unsafe extern "C" fn sky_draw(this: Ptr, scenegraph: Ptr) {
         };
         ffi::shaders_set_program(shaders, the_shader);
         {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_4 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"time"));
-                }),
-                tmp_4.put(ffi::timer_get_render_time(ffi::global_game_timer())),
+                c"time",
+                crate::internal::timer::GAME.render_time(),
             );
         }
         {
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_5.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"fog_amount"));
-                }),
-                scenegraph.add(SCENE_GRAPH_FOG_AMOUNT),
+                c"fog_amount",
+                (scenegraph.add(SCENE_GRAPH_FOG_AMOUNT))
+                    .cast::<f32>()
+                    .read_unaligned(),
             );
         }
         {
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_6.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"haze_mult"));
-                }),
-                scenegraph.add(SCENE_GRAPH_HAZE_MULT),
+                c"haze_mult",
+                (scenegraph.add(SCENE_GRAPH_HAZE_MULT))
+                    .cast::<f32>()
+                    .read_unaligned(),
             );
         }
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"ws_light"));
-                }),
+                c"ws_light",
                 scenegraph
                     .add(SCENE_GRAPH_PRIMARY_LIGHT)
                     .add(SCENE_LIGHT_POS),
             );
         }
         {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_9 = std::pin::pin!(Storage::<16>::new(None));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"primary_light_color"));
-                }),
+                c"primary_light_color",
                 tmp_9.create(|dst| {
                     ({
                         let v = view::Components::<3>::load(
@@ -1197,34 +1092,19 @@ pub(crate) unsafe extern "C" fn sky_draw(this: Ptr, scenegraph: Ptr) {
                 }),
             );
         }
+        ffi::shaders_set_uniform_vec3(shaders, c"tint", this.add(SKY_SKY_TINT));
         {
-            let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_vec3(
-                shaders,
-                tmp_10.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tint"));
-                }),
-                this.add(SKY_SKY_TINT),
-            );
-        }
-        {
-            let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_11.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"projection_view_mat"));
-                }),
+                c"projection_view_mat",
                 ffi::mat4_as_const_float(projection_view_mat),
             );
         }
         {
-            let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_13 = std::pin::pin!(Storage::<12>::new(None));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_12.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                }),
+                c"cam_pos",
                 tmp_13.create(|dst| {
                     ffi::camera_get_pos(ffi::active_cameras_get()).store(dst);
                 }),
@@ -1273,8 +1153,8 @@ pub(crate) unsafe extern "C" fn sky_draw(this: Ptr, scenegraph: Ptr) {
             let temp_shadow_matrix = temp_shadow_matrix_storage.create(|dst| {
                 ffi::init_vector_4(dst, shadow_matrix);
             });
-            if *ffi::global_g_simple_shadows().cast::<bool>()
-                || !(*ffi::global_g_level_shadows().cast::<bool>())
+            if crate::globals::SIMPLE_SHADOWS.get()
+                || !(crate::globals::LEVEL_SHADOWS.get())
             {
                 {
                     let tmp_15 = std::pin::pin!(Storage::<64>::new(None));
@@ -1290,19 +1170,10 @@ pub(crate) unsafe extern "C" fn sky_draw(this: Ptr, scenegraph: Ptr) {
                     );
                 }
             }
-            {
-                let tmp_16 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_mat4_array(
-                    shaders,
-                    tmp_16.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"shadow_matrix"));
-                    }),
-                    temp_shadow_matrix,
-                );
-            }
+            ffi::shaders_set_uniform_mat4_array(shaders, c"shadow_matrix", temp_shadow_matrix);
         }
-        if *ffi::global_g_simple_shadows().cast::<bool>()
-            || !(*ffi::global_g_level_shadows().cast::<bool>())
+        if crate::globals::SIMPLE_SHADOWS.get()
+            || !(crate::globals::LEVEL_SHADOWS.get())
         {
             ffi::textures_bind_texture_3(
                 ffi::textures_instance(),

@@ -4,6 +4,7 @@
 //! simulation step, including frames that only draw menus.
 // Portions copyright 2022 Wolfire Games LLC and Overgrowth Online contributors.
 // SPDX-License-Identifier: Apache-2.0
+mod volume;
 use super::*;
 use crate::graphics::frame_timers::GpuZone;
 use crate::main::{platform::Runtime, scenegraph::effects};
@@ -29,7 +30,7 @@ impl Drop for WorldViews {
         unsafe {
             ffi::active_cameras_set(0);
             ffi::pop_gpu_profile_range();
-            *ffi::global_g_simple_water().cast::<bool>() = self.previous_water;
+            crate::globals::SIMPLE_WATER.set(self.previous_water);
         }
     }
 }
@@ -69,11 +70,8 @@ pub(crate) unsafe fn displayed_frame() -> u64 {
 }
 
 /// Match the time interval consumed by the motion post-pass.
-pub(crate) unsafe fn display_delta() -> f32 {
-    unsafe {
-        ffi::timer_get_render_time(ffi::global_game_timer())
-            - ffi::global_prev_view_time().cast::<f32>().read()
-    }
+pub(crate) fn display_delta() -> f32 {
+    crate::internal::timer::GAME.render_time() - PREV_VIEW_TIME.get()
 }
 
 // One source of truth for the menu branch and the menu-only frame cap.
@@ -112,9 +110,7 @@ impl Runtime {
         // SAFETY: this moves exclusive ownership of the live graphics context
         // and engine to the frame until finish() or orderly destruction.
         unsafe {
-            let _phase = crate::internal::timer::DrawPhase::enter(
-                ffi::global_game_timer(),
-                crate::spectator::display_phase(),
+            let _phase = crate::internal::timer::DrawPhase::enter(crate::spectator::display_phase(),
             );
             let _mounts = crate::main::scenegraph::placements::Drawing::enter(
                 this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
@@ -126,8 +122,7 @@ impl Runtime {
                 let place = this.add(ENGINE_DRAW_FRAME);
                 *place.cast::<u64>() = (*place.cast::<u64>()).wrapping_add(1u64);
             };
-            *ffi::global_num_detail_object_draw_calls().cast::<i32>() = 0i32;
-            ffi::frame_timers_begin_frame();
+            crate::graphics::frame_timers::begin_frame();
             let _gpu = crate::graphics::frame_timers::gpu_frame(
                 *this.add(ENGINE_DRAW_FRAME).cast::<u64>() as i32,
             );
@@ -249,7 +244,11 @@ impl Runtime {
                     .cast::<bool>()
                     && !menu_pointer,
             );
-            ffi::frame_timers_draw_overlay();
+            if crate::job::measuring()
+                && crate::internal::config::lookup::boolean("frame_timers_overlay")
+            {
+                crate::graphics::frame_timers::draw_overlay();
+            }
 
             let world = if draws_menu(this) {
                 None
@@ -271,7 +270,7 @@ impl Runtime {
 
 unsafe fn world_views(this: Ptr) -> WorldViews {
     unsafe {
-        ffi::timer_report_frame_for_fps_count(ffi::global_game_timer());
+        crate::internal::timer::GAME.report_frame();
         ffi::push_gpu_profile_range(c_text(c"Draw"));
         crate::graphics::lightprobecollection::ensure(
             (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
@@ -346,12 +345,12 @@ unsafe fn world_views(this: Ptr) -> WorldViews {
             num_screens = crate::spectator::frame(targets, dialogue);
         }
         *this.add(ENGINE_RENDERED_VIEW_COUNT).cast::<u32>() = num_screens;
-        let old_simple_water: bool = *ffi::global_g_simple_water().cast::<bool>();
+        let old_simple_water: bool = crate::globals::SIMPLE_WATER.get();
         if num_screens > (1i32 as u32) {
-            *ffi::global_g_simple_water().cast::<bool>() = true;
+            crate::globals::SIMPLE_WATER.set(true);
         }
-        *ffi::global_temporal_one_screen().cast::<bool>() = num_screens == (1i32 as u32);
-        if !(*ffi::global_temporal_one_screen().cast::<bool>()) {
+        ffi::TEMPORAL_ONE_SCREEN.set(num_screens == (1i32 as u32));
+        if !(ffi::TEMPORAL_ONE_SCREEN.get()) {
             ffi::raytrace_release_targets();
         }
 
@@ -384,7 +383,7 @@ impl RenderFrame {
         // every callback, and never hide these mutations in a parallel loop.
         unsafe {
             let _zone = crate::graphics::frame_timers::gpu_zone(c"Pre-draw frame");
-            let time = ffi::timer_get_render_time(ffi::global_game_timer());
+            let time = crate::internal::timer::GAME.render_time();
             let mut i = 0;
             loop {
                 let graph = this.add(ENGINE_SCENEGRAPH).cast::<Ptr>().read();
@@ -606,7 +605,7 @@ impl RenderFrame {
                         view::advance_cursor(begin2_2, 8);
                     }
                 }
-                if (*ffi::global_g_no_reflection_capture().cast::<bool>() as i32) == (false as i32)
+                if (crate::globals::NO_REFLECTION_CAPTURE.get() as i32) == (false as i32)
                 {
                     if view::elements::<4>(textures).len() > (6i32 as u64) {
                         ffi::vector_resize_8(textures, 6i32 as u64);
@@ -853,16 +852,16 @@ impl RenderFrame {
         let this = self.runtime.engine.as_ptr();
         unsafe {
             let graphics = ffi::graphics_instance();
-            if *ffi::global_shadow_cache_dirty().cast::<bool>() {
+            if crate::globals::SHADOW_CACHE_DIRTY.get() {
                 let _p4969 = crate::graphics::frame_timers::gpu_zone(c"Update shadow cache");
                 if ffi::update_shadow_cache(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()) {
-                    *ffi::global_shadow_cache_dirty().cast::<bool>() = false;
+                    crate::globals::SHADOW_CACHE_DIRTY.set(false);
                 }
-                *ffi::global_shadow_cache_dirty_sun_moved().cast::<bool>() = false;
-                *ffi::global_shadow_cache_dirty_level_loaded().cast::<bool>() = false;
+                crate::globals::SHADOW_CACHE_DIRTY_SUN_MOVED.set(false);
+                crate::globals::SHADOW_CACHE_DIRTY_LEVEL_LOADED.set(false);
             }
-            if !(*ffi::global_g_simple_shadows().cast::<bool>())
-                && *ffi::global_g_level_shadows().cast::<bool>()
+            if !(crate::globals::SIMPLE_SHADOWS.get())
+                && crate::globals::LEVEL_SHADOWS.get()
             {
                 ffi::update_shadow_cascades(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>());
             }
@@ -1105,7 +1104,7 @@ impl RenderFrame {
                     }
                 }
                 // Finalize second bounce light probes
-                if *ffi::global_k_light_probe2pass().cast::<bool>()
+                if crate::globals::K_LIGHT_PROBE2PASS.get()
                     && ffi::queue_empty_3(
                         ((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
                             .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
@@ -1150,7 +1149,7 @@ impl RenderFrame {
                             view::advance_cursor(begin4, 164);
                         }
                     }
-                    *ffi::global_k_light_probe2pass().cast::<bool>() = false;
+                    crate::globals::K_LIGHT_PROBE2PASS.set(false);
                 }
                 ffi::light_probe_collection_update_texture_buffer(
                     (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
@@ -1209,7 +1208,7 @@ impl RenderFrame {
                 ffi::graphics_clear(graphics, true);
             }
             // Draw voxel spans
-            static mut k_draw_spans: bool = false;
+            let k_draw_spans: bool = false;
             if k_draw_spans {
                 {
                     let mut span_index: i32 = 0i32;
@@ -1377,242 +1376,33 @@ impl RenderFrame {
                         lvo,
                     ))
                 {
-                    let dims_storage = std::pin::pin!(Storage::<12>::new(None));
-                    let dims = dims_storage.create(|dst| {
-                        {
-                            zero_bytes(dst, 12);
-                            *dst.add(0).cast::<i32>() = 600i32;
-                            *dst.add(4).cast::<i32>() = 100i32;
-                            *dst.add(8).cast::<i32>() = 100i32;
-                        };
-                    });
-                    let pixels: Ptr = ffi::stack_allocator_alloc(
-                        ffi::global_alloc().add(ALLOCATION_STACK),
-                        ((((*dims.cast::<i32>()).wrapping_mul(*dims.wrapping_add(4).cast::<i32>()))
-                            .wrapping_mul(*dims.wrapping_add(8).cast::<i32>()))
-                        .wrapping_mul(4i32) as u64)
-                            .wrapping_mul(4u64),
+                    let scene = this.add(ENGINE_SCENEGRAPH).cast::<Ptr>().read();
+                    let collection = scene.add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION);
+                    let ambient = collection.add(LIGHT_PROBE_COLLECTION_AMBIENT_3D_TEX);
+                    let matrix = ffi::object_get_transform(lvo).cast::<[f32; 16]>().read();
+                    let field = crate::graphics::lightprobecollection::field(collection)
+                        .map(|(_, probes)| std::sync::Arc::clone(probes));
+                    let mut pixels = volume::bake(&matrix, field.as_deref());
+                    let [w, h, d] = volume::DIMS;
+                    let temp = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
+                    ffi::texture_ref_assign(
+                        ambient,
+                        temp.create(|dst| {
+                            ffi::textures_make3_d_texture(
+                                dst, ffi::textures_instance(), w, h, d, 34842, 32993,
+                                false, pixels.as_mut_ptr().cast(),
+                            );
+                        }),
                     );
-                    {
-                        let mut x: i32 = 0i32;
-                        while x < (*dims.cast::<i32>()).wrapping_div(6i32) {
-                            {
-                                {
-                                    let mut y: i32 = 0i32;
-                                    while y < *dims.wrapping_add(4).cast::<i32>() {
-                                        {
-                                            {
-                                                let mut z: i32 = 0i32;
-                                                while z < *dims.wrapping_add(8).cast::<i32>() {
-                                                    {
-                                                        let pos_2_storage = std::pin::pin!(
-                                                            Storage::<12>::new(None)
-                                                        );
-                                                        let pos_2 = pos_2_storage.create(|dst| {
-                                                            (view::Components::<3>([
-                                                                ((x as f32)
-                                                                    / ((*dims.cast::<i32>()
-                                                                        as f32)
-                                                                        / 6.0f32)),
-                                                                ((y as f32)
-                                                                    / (*dims
-                                                                        .wrapping_add(4)
-                                                                        .cast::<i32>()
-                                                                        as f32)),
-                                                                ((z as f32)
-                                                                    / (*dims
-                                                                        .wrapping_add(8)
-                                                                        .cast::<i32>()
-                                                                        as f32)),
-                                                            ]))
-                                                            .store(dst);
-                                                        });
-                                                        {
-                                                            let tmp_35 =
-                                                                std::pin::pin!(Storage::<12>::new(
-                                                                    None
-                                                                ));
-                                                            {
-                                                                let target = pos_2;
-                                                                view::Components::<3>::load(target).sub(view::Components::<3>::load(
-                                                                    tmp_35.create(|dst|{(view::Components::<3>::splat(0.5f32)).store(dst);})
-                                                                )).store(target)
-                                                            };
-                                                        }
-                                                        {
-                                                            let target = pos_2;
-                                                            view::Components::<3>::load(target)
-                                                                .mul(view::Components::<3>::splat(
-                                                                    2.0f32,
-                                                                ))
-                                                                .store(target)
-                                                        };
-                                                        {
-                                                            let tmp_36 =
-                                                                std::pin::pin!(Storage::<12>::new(
-                                                                    None
-                                                                ));
-                                                            view::Components::<3>::load(
-                                                                tmp_36.create(|dst| {
-                                                                    ffi::mat4_star_2(
-                                                                        ffi::object_get_transform(
-                                                                            lvo,
-                                                                        ),
-                                                                        pos_2,
-                                                                    )
-                                                                    .store(dst);
-                                                                }),
-                                                            )
-                                                            .store(pos_2);
-                                                        }
-                                                        let color_storage = std::pin::pin!(
-                                                            Storage::<72>::new(None)
-                                                        );
-                                                        let color = color_storage.create(|dst| {
-                                                            crate::math::values::clear::<18>(dst)
-                                                        });
-                                                        let tet:i32=ffi::light_probe_collection_get_tetrahedron(
-                                                            (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
-                                                             pos_2,
-                                                             color,
-                                                             1i32.wrapping_neg()
-                                                        );
-                                                        {
-                                                            let mut i_5: i32 = 0i32;
-                                                            while i_5 < 6i32 {
-                                                                {
-                                                                    let avg_storage = std::pin::pin!(
-                                                                        Storage::<12>::new(None)
-                                                                    );
-                                                                    let avg=avg_storage.create(|dst|{(view::Components::<3>::splat(0.0)).store(dst);});
-                                                                    let mut opac: f32 = 1.0f32;
-                                                                    if tet != 1i32.wrapping_neg() {
-                                                                        view::Components::<3>::load(array_element::<12>(color, i_5 as isize)).store(avg);
-                                                                    } else {
-                                                                        {
-                                                                            let tmp_37 = std::pin::pin!(
-                                                                                Storage::<12>::new(
-                                                                                    None,
-                                                                                )
-                                                                            );
-                                                                            view::Components::<3>::load(
-                                                                                tmp_37.create(|dst|{
-                                                                                    (view::Components::<3>([0.0f32, 0.0f32, 0.0f32])).store(dst);
-                                                                                })
-                                                                            ).store(avg);
-                                                                        }
-                                                                        opac = 0.0f32;
-                                                                    }
-                                                                    let index: i32 = ((((z
-                                                                        .wrapping_mul(
-                                                                            (*dims.cast::<i32>())
-                                                                                .wrapping_mul(
-                                                                                *dims
-                                                                                    .wrapping_add(4)
-                                                                                    .cast::<i32>(),
-                                                                            ),
-                                                                        ))
-                                                                    .wrapping_add(y.wrapping_mul(
-                                                                        *dims.cast::<i32>(),
-                                                                    )))
-                                                                    .wrapping_add(x))
-                                                                    .wrapping_add(
-                                                                        (i_5.wrapping_mul(
-                                                                            *dims.cast::<i32>(),
-                                                                        ))
-                                                                        .wrapping_div(6i32),
-                                                                    ))
-                                                                    .wrapping_mul(4i32);
-                                                                    *(array_element::<4>(
-                                                                        pixels,
-                                                                        index.wrapping_add(0i32)
-                                                                            as isize,
-                                                                    ))
-                                                                    .cast::<f32>() = *(avg
-                                                                        .wrapping_offset(
-                                                                            (2i32 as isize)
-                                                                                .wrapping_mul(4),
-                                                                        ))
-                                                                    .cast::<f32>();
-                                                                    *(array_element::<4>(
-                                                                        pixels,
-                                                                        index.wrapping_add(1i32)
-                                                                            as isize,
-                                                                    ))
-                                                                    .cast::<f32>() = *(avg
-                                                                        .wrapping_offset(
-                                                                            (1i32 as isize)
-                                                                                .wrapping_mul(4),
-                                                                        ))
-                                                                    .cast::<f32>();
-                                                                    *(array_element::<4>(
-                                                                        pixels,
-                                                                        index.wrapping_add(2i32)
-                                                                            as isize,
-                                                                    ))
-                                                                    .cast::<f32>() = *(avg
-                                                                        .wrapping_offset(
-                                                                            (0i32 as isize)
-                                                                                .wrapping_mul(4),
-                                                                        ))
-                                                                    .cast::<f32>();
-                                                                    *(array_element::<4>(
-                                                                        pixels,
-                                                                        index.wrapping_add(3i32)
-                                                                            as isize,
-                                                                    ))
-                                                                    .cast::<f32>() = opac;
-                                                                }
-                                                                i_5 = i_5.wrapping_add(1i32);
-                                                            }
-                                                        }
-                                                    }
-                                                    z = z.wrapping_add(1i32);
-                                                }
-                                            }
-                                        }
-                                        y = y.wrapping_add(1i32);
-                                    }
-                                }
-                            }
-                            x = x.wrapping_add(1i32);
-                        }
-                    }
-                    {
-                        let tmp_38 = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-                        ffi::texture_ref_assign(
-                            ((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
-                                .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
-                            .add(LIGHT_PROBE_COLLECTION_AMBIENT_3D_TEX),
-                            tmp_38.create(|dst| {
-                                ffi::textures_make3_d_texture(
-                                    dst,
-                                    ffi::textures_instance(),
-                                    *dims.cast::<i32>(),
-                                    *dims.wrapping_add(4).cast::<i32>(),
-                                    *dims.wrapping_add(8).cast::<i32>(),
-                                    34842i32,
-                                    32993i32,
-                                    false,
-                                    pixels,
-                                );
-                            }),
-                        );
-                    }
                     ffi::textures_set_texture_name(
-                        ffi::textures_instance(),
-                        ((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
-                            .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
-                        .add(LIGHT_PROBE_COLLECTION_AMBIENT_3D_TEX),
-                        c_text(c"Ambient Light Volume"),
+                        ffi::textures_instance(), ambient, c_text(c"Ambient Light Volume"),
                     );
-                    ffi::stack_allocator_free(ffi::global_alloc().add(ALLOCATION_STACK), pixels);
                     ffi::textures_delete_unused_textures(ffi::textures_instance());
                     *lvo.add(LIGHT_VOLUME_OBJECT_DIRTY).cast::<bool>() = false;
                 }
             }
             {
-                if (*ffi::global_g_no_reflection_capture().cast::<bool>() as i32) == (false as i32)
+                if (crate::globals::NO_REFLECTION_CAPTURE.get() as i32) == (false as i32)
                 {
                     let _p5134 = crate::graphics::frame_timers::gpu_zone(
                         c"Update reflection capture objects",
@@ -1809,7 +1599,7 @@ impl RenderFrame {
             let graphics = ffi::graphics_instance();
             // No level loaded, so draw menu instead
             ffi::graphics_vulkan_menu_warm_up(graphics);
-            ffi::draw_shader_notice(graphics);
+            super::shader_notice::draw();
             ffi::graphics_set_viewport(
                 graphics,
                 0i32,
@@ -2147,24 +1937,10 @@ impl RenderFrame {
                 };
                 ffi::shaders_create_program(shaders, shader_id);
                 let uniform_mvp_mat: i32 = {
-                    let tmp_58 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_return_shader_variable(
-                        shaders,
-                        tmp_58.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                        }),
-                        shader_id,
-                    )
+                    ffi::shaders_return_shader_variable(shaders, c"mvp_mat", shader_id)
                 };
                 let uniform_color: i32 = {
-                    let tmp_59 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_return_shader_variable(
-                        shaders,
-                        tmp_59.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"color"));
-                        }),
-                        shader_id,
-                    )
+                    ffi::shaders_return_shader_variable(shaders, c"color", shader_id)
                 };
                 ffi::shaders_set_program(shaders, shader_id);
                 let gl_state_storage = std::pin::pin!(Storage::<20>::new(None));
@@ -2446,8 +2222,9 @@ impl RenderFrame {
                 let index_vbo = ONCE_INDEX_VBO.get(|dst| {
                     ffi::init_vbo_container(dst);
                 });
-                static mut vbo_filled: bool = false;
-                if !vbo_filled {
+                if !crate::graphics::vbocontainer::vbo_container_valid(vert_vbo)
+                    || !crate::graphics::vbocontainer::vbo_container_valid(index_vbo)
+                {
                     ffi::vbo_container_fill(
                         vert_vbo,
                         ((K_VBO_FLOAT as i32) | (K_VBO_STATIC as i32)) as i8,
@@ -2460,7 +2237,6 @@ impl RenderFrame {
                         24u64 as u32,
                         indices,
                     );
-                    vbo_filled = true;
                 }
                 ffi::begin_textured_quad(shader_id, vert_vbo, index_vbo);
                 let num_indices: i32 = 6i32;
@@ -2495,9 +2271,6 @@ impl RenderFrame {
                     NULL,
                 );
                 ffi::graphics_end_vertex_layout(graphics_3);
-                ffi::graphics_bind_element_vbo(graphics_3, 0i32);
-                ffi::graphics_bind_array_vbo(graphics_3, 0i32);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics_3);
                 if *this.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>() {
                     // Draw loading screen tip
                     let font_size: i32 = {
@@ -2529,7 +2302,7 @@ impl RenderFrame {
                                 tmp_91.create(|dst| {
                                     ffi::init_basic_string(
                                         dst,
-                                        *ffi::global_font_path().cast::<Ptr>(),
+                                        crate::c_text(crate::globals::FONT_PATH),
                                     );
                                 }),
                                 font_size,
@@ -2571,7 +2344,7 @@ impl RenderFrame {
                         ffi::as_text_context_as_draw_text_atlas(
                             ffi::global_g_as_text_context(),
                             tmp_93.create(|dst| {
-                                ffi::init_basic_string(dst, *ffi::global_font_path().cast::<Ptr>());
+                                ffi::init_basic_string(dst, crate::c_text(crate::globals::FONT_PATH));
                             }),
                             font_size,
                             0i32,
@@ -2653,7 +2426,7 @@ impl RenderFrame {
                                     tmp_96.create(|dst| {
                                         ffi::init_basic_string(
                                             dst,
-                                            *ffi::global_font_path().cast::<Ptr>(),
+                                            crate::c_text(crate::globals::FONT_PATH),
                                         );
                                     }),
                                     font_size,
@@ -2681,7 +2454,7 @@ impl RenderFrame {
                         ffi::as_text_context_as_draw_text_atlas(
                             ffi::global_g_as_text_context(),
                             tmp_97.create(|dst| {
-                                ffi::init_basic_string(dst, *ffi::global_font_path().cast::<Ptr>());
+                                ffi::init_basic_string(dst, crate::c_text(crate::globals::FONT_PATH));
                             }),
                             font_size,
                             0i32,
@@ -2715,9 +2488,7 @@ impl RenderFrame {
         unsafe {
             ffi::decal_textures_draw(ffi::decal_textures_instance());
             ffi::active_cameras_update_prev_view_mats(ffi::active_cameras_instance());
-            *ffi::global_prev_view_time().cast::<f32>() =
-                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>()
-                    + (ffi::timer_get_interp_weight(ffi::global_game_timer()) / 120.0f32);
+            PREV_VIEW_TIME.set(crate::internal::timer::GAME.time.get() + crate::internal::timer::GAME.error.get() / 120.);
             {
                 let _p5409 = crate::graphics::frame_timers::gpu_zone(c"Error check");
                 if (*this

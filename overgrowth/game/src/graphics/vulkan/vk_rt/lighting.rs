@@ -93,7 +93,7 @@ impl LightingPass<'_> {
                 self.light_size.max(0.),
             ],
         };
-        let _zone = unsafe { gpu_zone(c"RT shadows") };
+        let _zone = gpu_zone(c"RT shadows");
         c.dispatch(pass.layout, &push, self.groups());
     }
     fn nrd(
@@ -289,7 +289,7 @@ impl Trace {
         let depth = &depth.info[0];
         v.shadows(&c, &self.passes, &world, depth, &views);
         let gi = {
-            let _zone = unsafe { gpu_zone(c"RT GI") };
+            let _zone = gpu_zone(c"RT GI");
             indirect.as_ref().and_then(|images| {
                 let state = self
                     .gi
@@ -299,7 +299,7 @@ impl Trace {
                 Some(images.views())
             })
         };
-        let _zone = unsafe { gpu_zone(c"RT denoise") };
+        let _zone = gpu_zone(c"RT denoise");
         let filtered = gi.as_ref().filter(|_| !v.gi_rr);
         if let Some(n) = v.nrd(&c, &mut self.passes, &views, filtered, ring) {
             self.dispatches = n;

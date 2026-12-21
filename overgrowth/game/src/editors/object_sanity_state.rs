@@ -23,214 +23,146 @@
 //
 //-----------------------------------------------------------------------------
 
-#[rustfmt::skip]
-#[path = "bindings/object_sanity_state.rs"]
-mod ffi;
-use crate::{Ptr, c_text};
+#![forbid(unsafe_code)]
+use crate::dispatch::values::Sanity;
+use std::borrow::Cow;
 
-const OBJECT_SANITY_STATE_TYPE: usize = 0;
-const OBJECT_SANITY_STATE_ID: usize = 4;
-const OBJECT_SANITY_STATE_STATE_FLAGS: usize = 8;
-const NO_TYPE: u32 = 1u32;
-const PLACEHOLDER_OBJECT: u32 = 35u32;
-const GROUP: u32 = 29u32;
-const PREFAB: u32 = 43u32;
+const PLACEHOLDER: u32 = 35;
+const GROUP: u32 = 29;
+const PREFAB: u32 = 43;
 
-// ObjectSanityState::ObjectSanityState
-pub(crate) unsafe extern "C" fn initialize_object_sanity_state_object_sanity_state(this: Ptr) {
-    unsafe {
-        *this.add(OBJECT_SANITY_STATE_TYPE).cast::<u32>() = NO_TYPE;
-        *this.add(OBJECT_SANITY_STATE_ID).cast::<i32>() = 1i32.wrapping_neg();
-        *this.add(OBJECT_SANITY_STATE_STATE_FLAGS).cast::<u32>() = !0u64 as u32;
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+pub(crate) struct Warnings([Sanity; 64]);
+
+const EMPTY: Sanity = Sanity {
+    entity_type: 1,
+    id: -1,
+    flags: u32::MAX,
+};
+const _: () = assert!(size_of::<Warnings>() == 64 * 12 && align_of::<Warnings>() == 4);
+
+impl Warnings {
+    pub const NEW: Self = Self([EMPTY; 64]);
+
+    // Retain the existing row order even if a slot before this one is free.
+    // A full panel may still update or clear an existing warning.
+    pub fn update(&mut self, state: Sanity) {
+        let mut free = None;
+        for (i, row) in self.0.iter_mut().enumerate() {
+            if row.id == state.id {
+                *row = if state.flags == 0 { EMPTY } else { state };
+                return;
+            }
+            if row.id == -1 && free.is_none() {
+                free = Some(i);
+            }
+        }
+        if state.flags != 0
+            && let Some(i) = free
+        {
+            self.0[i] = state;
+        }
+    }
+
+    pub fn remove(&mut self, id: i32) {
+        for row in &mut self.0 {
+            if row.id == id {
+                *row = EMPTY;
+            }
+        }
+    }
+
+    pub fn active(&self) -> impl Iterator<Item = Sanity> + '_ {
+        self.0.iter().copied().filter(|s| s.id >= 0 && s.flags != 0)
     }
 }
 
-// ObjectSanityState::Valid
-pub(crate) unsafe extern "C" fn object_sanity_state_valid(this: Ptr) -> bool {
-    unsafe { *this.add(OBJECT_SANITY_STATE_ID).cast::<i32>() >= 0i32 }
-}
-
-// ObjectSanityState::Ok
-pub(crate) unsafe extern "C" fn object_sanity_state_ok(this: Ptr) -> bool {
-    unsafe { *this.add(OBJECT_SANITY_STATE_STATE_FLAGS).cast::<u32>() == (0i32 as u32) }
-}
-
-// ObjectSanityState::GetID
-pub(crate) unsafe extern "C" fn object_sanity_state_get_id(this: Ptr) -> i32 {
-    unsafe { *this.add(OBJECT_SANITY_STATE_ID).cast::<i32>() }
-}
-
-// ObjectSanityState::GetErrorCount
-pub(crate) unsafe extern "C" fn object_sanity_state_get_error_count(this: Ptr) -> u32 {
-    unsafe {
-        let mut count: i32 = 0i32;
-        {
-            let mut i: i32 = 0i32;
-            while i < 32i32 {
-                {
-                    if ((*this.add(OBJECT_SANITY_STATE_STATE_FLAGS).cast::<u32>() as u64)
-                        & 1u64.wrapping_shl(i as u32))
-                        != 0u64
-                    {
-                        count = count.wrapping_add(1i32);
-                    }
-                }
-                i = i.wrapping_add(1i32);
+impl Sanity {
+    pub(crate) fn messages(self) -> impl Iterator<Item = Cow<'static, str>> {
+        let mut remaining = self.flags;
+        std::iter::from_fn(move || {
+            if remaining == 0 {
+                return None;
             }
-        }
-        count as u32
+            let bit = remaining & remaining.wrapping_neg();
+            remaining &= !bit;
+            Some(match (self.entity_type, bit) {
+                (PLACEHOLDER, 1) => "Connect ID is unset (no character tied to dialogue?)".into(),
+                (GROUP | PREFAB, 1) => "There is a child object which is a NULL pointer".into(),
+                (GROUP, 2) => "Some object in the group fails a sanity check".into(),
+                (PREFAB, 2) => "Some object in the prefab fails a sanity check".into(),
+                (GROUP, 4) => "Group is empty".into(),
+                (PREFAB, 4) => "Prefab is empty".into(),
+                (GROUP, 8) => {
+                    "There is a connection from inside the group to the outside world".into()
+                }
+                (PREFAB, 8) => {
+                    "There is a connection from inside the prefab to the outside world".into()
+                }
+                (kind, _) => {
+                    let name = match kind {
+                        PLACEHOLDER => " for _placeholder_object",
+                        GROUP => " for _group",
+                        PREFAB => " for _prefab",
+                        _ => "",
+                    };
+                    format!("Unknown error flag{name} {bit:x}\n").into()
+                }
+            })
+        })
     }
 }
 
-// ObjectSanityState::GetError
-pub(crate) unsafe extern "C" fn object_sanity_state_get_error(
-    this: Ptr,
-    errindex: u32,
-    outbuf: Ptr,
-    size: u32,
-) {
-    unsafe {
-        let mut index_count: i32 = 1i32.wrapping_neg();
-        let mut curr_flag: u32 = 0i32 as u32;
-        {
-            let mut i: i32 = 0i32;
-            while i < 32i32 {
-                {
-                    if ((*this.add(OBJECT_SANITY_STATE_STATE_FLAGS).cast::<u32>() as u64)
-                        & 1u64.wrapping_shl(i as u32))
-                        != 0u64
-                    {
-                        index_count = index_count.wrapping_add(1i32);
-                        if (index_count as u32) == errindex {
-                            curr_flag = 1u64.wrapping_shl(i as u32) as u32;
-                        }
-                    }
-                }
-                i = i.wrapping_add(1i32);
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validation_reuses_holes_without_moving_or_duplicating_live_rows() {
+        let mut rows = Warnings::NEW;
+        for id in 0..65 {
+            rows.update(Sanity {
+                entity_type: GROUP,
+                id,
+                flags: 4,
+            });
         }
-        if curr_flag == (0i32 as u32) {
-            ffi::format_string(
-                outbuf,
-                size as i32,
-                c_text(c"Out of bounds error index %d\x0a"),
-                errindex,
-            );
-        } else {
-            if (*this.add(OBJECT_SANITY_STATE_TYPE).cast::<u32>() as i32)
-                == (PLACEHOLDER_OBJECT as i32)
-            {
-                if curr_flag == (1i32 as u32) {
-                    ffi::format_string_2(
-                        outbuf,
-                        size as i32,
-                        c_text(c"Connect ID is unset (no character tied to dialogue?)"),
-                    );
-                } else {
-                    ffi::format_string(
-                        outbuf,
-                        size as i32,
-                        c_text(c"Unknown error flag for _placeholder_object %x\x0a"),
-                        curr_flag,
-                    );
-                }
-            } else {
-                if (*this.add(OBJECT_SANITY_STATE_TYPE).cast::<u32>() as i32) == (GROUP as i32) {
-                    {
-                        match curr_flag {
-                            key if key == (1i32 as u32) => {
-                                ffi::format_string_2(
-                                    outbuf,
-                                    size as i32,
-                                    c_text(c"There is a child object which is a NULL pointer"),
-                                );
-                            }
-                            key if key == (2i32 as u32) => {
-                                ffi::format_string_2(
-                                    outbuf,
-                                    size as i32,
-                                    c_text(c"Some object in the group fails a sanity check"),
-                                );
-                            }
-                            key if key == (4i32 as u32) => {
-                                ffi::format_string_2(
-                                    outbuf,
-                                    size as i32,
-                                    c_text(c"Group is empty"),
-                                );
-                            }
-                            key if key == (8i32 as u32) => {
-                                ffi::format_string_2(
-                                outbuf,
-                                 size as i32,
-                                 c_text(c"There is a connection from inside the group to the outside world")
-                            );
-                            }
-                            _ => {
-                                ffi::format_string(
-                                    outbuf,
-                                    size as i32,
-                                    c_text(c"Unknown error flag for _group %x\x0a"),
-                                    curr_flag,
-                                );
-                            }
-                        }
-                    }
-                } else {
-                    if (*this.add(OBJECT_SANITY_STATE_TYPE).cast::<u32>() as i32) == (PREFAB as i32)
-                    {
-                        {
-                            match curr_flag {
-                                key if key == (1i32 as u32) => {
-                                    ffi::format_string_2(
-                                        outbuf,
-                                        size as i32,
-                                        c_text(c"There is a child object which is a NULL pointer"),
-                                    );
-                                }
-                                key if key == (2i32 as u32) => {
-                                    ffi::format_string_2(
-                                        outbuf,
-                                        size as i32,
-                                        c_text(c"Some object in the prefab fails a sanity check"),
-                                    );
-                                }
-                                key if key == (4i32 as u32) => {
-                                    ffi::format_string_2(
-                                        outbuf,
-                                        size as i32,
-                                        c_text(c"Prefab is empty"),
-                                    );
-                                }
-                                key if key == (8i32 as u32) => {
-                                    ffi::format_string_2(
-                                    outbuf,
-                                     size as i32,
-                                     c_text(c"There is a connection from inside the prefab to the outside world")
-                                );
-                                }
-                                _ => {
-                                    ffi::format_string(
-                                        outbuf,
-                                        size as i32,
-                                        c_text(c"Unknown error flag for _prefab %x\x0a"),
-                                        curr_flag,
-                                    );
-                                }
-                            }
-                        }
-                    } else {
-                        if curr_flag != 0u32 {
-                            ffi::format_string(
-                                outbuf,
-                                size as i32,
-                                c_text(c"Unknown error flag %x\x0a"),
-                                curr_flag,
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        assert_eq!(rows.active().count(), 64);
+        rows.remove(0);
+        rows.update(Sanity {
+            entity_type: GROUP,
+            id: 63,
+            flags: 2,
+        });
+        assert_eq!(rows.active().last().unwrap().flags, 2);
+        rows.update(Sanity {
+            entity_type: GROUP,
+            id: 64,
+            flags: 8,
+        });
+        assert_eq!(rows.active().next().unwrap().id, 64);
+        rows.update(Sanity {
+            entity_type: GROUP,
+            id: 64,
+            flags: 0,
+        });
+        assert_eq!(rows.active().count(), 63);
+        assert_eq!(rows.active().next().unwrap().id, 1);
+    }
+    #[test]
+    fn flags_are_reported_including_the_high_bit_in_original_order() {
+        let state = Sanity {
+            entity_type: PREFAB,
+            id: 3,
+            flags: 0x80000006,
+        };
+        assert_eq!(
+            state.messages().collect::<Vec<_>>(),
+            [
+                "Some object in the prefab fails a sanity check",
+                "Prefab is empty",
+                "Unknown error flag for _prefab 80000000\n"
+            ]
+        );
     }
 }

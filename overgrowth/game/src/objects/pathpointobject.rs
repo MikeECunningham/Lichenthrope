@@ -482,7 +482,7 @@ pub(crate) unsafe extern "C" fn path_point_object_register_to_script(as_context:
 // PathPointObject::Draw
 pub(crate) unsafe extern "C" fn path_point_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_pathpoint_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::PathpointObjectDraw.disabled() {
             return;
         }
         if (ffi::map_editor_is_type_enabled(

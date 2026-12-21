@@ -36,9 +36,7 @@ fn scoped<T: Send>(load: impl FnOnce() -> T + Send, mut screen: impl FnMut()) ->
             // Match the engine's pthread stack for deep XML and scene trees.
             .stack_size(8 * 1024 * 1024)
             .spawn_scoped(scope, move || {
-                if let Some(enter) = enter {
-                    enter();
-                }
+                enter();
                 load()
             })
             .expect("could not start level loading thread");

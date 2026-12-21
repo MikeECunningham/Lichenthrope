@@ -11,19 +11,7 @@
 mod check;
 mod contract;
 pub(crate) use contract::build_tag;
-pub(crate) use lichenthrope_game::job::presenting;
-#[must_use]
-pub(crate) struct Presentation(lichenthrope_game::job::Presentation);
-pub(crate) fn presentation(on: bool) -> Presentation {
-    Presentation(lichenthrope_game::job::presentation(on))
-}
-impl Drop for Presentation {
-    fn drop(&mut self) {
-        if self.0.restore() {
-            rounding();
-        }
-    }
-}
+pub(crate) use lichenthrope_game::{job::presentation, rounding};
 
 pub(crate) fn begin_simulation() {
     lichenthrope_language::register_simulation_math(
@@ -40,21 +28,10 @@ fn enabled() -> bool {
     crate::precision::pinned()
 }
 
-#[cfg(target_arch = "x86_64")]
-unsafe fn set_sse(control: u32) {
-    // SAFETY: the caller supplies an MXCSR with no reserved bits set.
+#[cfg(all(test, target_arch = "x86_64"))]
+unsafe fn set_sse(word: u32) {
     unsafe {
-        core::arch::asm!("ldmxcsr [{0}]", in(reg) &control,options(nostack,preserves_flags,readonly));
-    }
-}
-
-#[inline]
-pub(crate) fn rounding() {
-    #[cfg(target_arch = "x86_64")]
-    if enabled() {
-        // SAFETY: this is the architecture's initial control word. Only
-        // the current worker is affected. No unmasked exceptions.
-        unsafe { set_sse(0x1f80) }
+        core::arch::asm!("ldmxcsr [{0}]", in(reg) &word, options(nostack,preserves_flags,readonly));
     }
 }
 

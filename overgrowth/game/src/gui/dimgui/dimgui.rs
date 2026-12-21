@@ -27,6 +27,12 @@
 #[rustfmt::skip]
 #[path = "bindings/dimgui.rs"]
 mod ffi;
+
+thread_local! {
+    static ASSET_HEADING: std::cell::Cell<(&'static str, u32)> = const { std::cell::Cell::new(("", 0)) };
+}
+
+use super::panels;
 mod graphs;
 mod preview;
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
@@ -53,7 +59,6 @@ const DEBUG_TEXT_ENTRY_DELETE_TIME: usize = 32;
 const DEBUG_TEXT_ENTRY_TEXT: usize = 0;
 const PAIR_SECOND_2: usize = 32;
 const PAIR_FIRST_2: usize = 0;
-const ALLOCATION_STACK: usize = 0;
 const ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_TYPE: usize = 96;
 const ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_MIRROR: usize = 120;
 const ITEM_OBJECT_SCRIPT_READER_OBJ: usize = 8;
@@ -189,7 +194,6 @@ const HALF_EDGE_TWIN: usize = 24;
 const ENV_OBJECT_LEDGE_LINES: usize = 1040;
 const ENGINE_WAITING_FOR_INPUT: usize = 6648;
 const ONLINE_HOST_STARTED_LEVEL: usize = 2728;
-const TIMER_GAME_TIME: usize = 16;
 const PLAYER_STATE_OBJECT_ID: usize = 56;
 const MOVEMENT_OBJECT_AS_CONTEXT: usize = 1056;
 const AS_CONTEXT_MODULE: usize = 4488;
@@ -224,7 +228,6 @@ const PAIR_FIRST_5: usize = 0;
 const PAIR_SECOND_6: usize = 32;
 const PAIR_FIRST_6: usize = 0;
 const PAIR_SECOND_7: usize = 32;
-const SCENE_GRAPH_SANITY_LIST: usize = 32544;
 const PAIR_FIRST_7: usize = 0;
 const PAIR_SECOND_8: usize = 32;
 const AS_CONTEXT_CURRENT_SCRIPT: usize = 12064;
@@ -416,10 +419,8 @@ pub(crate) unsafe extern "C" fn sub(output: Ptr, lhs: Ptr, rhs: Ptr) -> Ptr {
 // operator*
 
 // IsWritingOnlineChat
-pub(crate) unsafe extern "C" fn is_writing_online_chat() -> bool {
-    unsafe {
-        *ffi::global_show_chat().cast::<bool>() && *ffi::global_write_to_chat().cast::<bool>()
-    }
+pub(crate) extern "C" fn is_writing_online_chat() -> bool {
+    crate::globals::SHOW_CHAT.get() && ffi::WRITE_TO_CHAT.get()
 }
 
 // open_url
@@ -636,261 +637,48 @@ pub(crate) unsafe extern "C" fn draw_color_picker(
             }
         }
         ffi::im_gui_end_group();
-        // Show color picker if no objects are selected
-        let mut only_movement_objects_selected: bool = selected_count != (0i32 as u32);
+        // The caller's selection is a fixed array of object pointers. Keep
+        // palette labels owned while applying changes to multiple characters.
+        let actors: &[Ptr] = if selected_count == 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts(selected.cast(), selected_count as usize)
+        };
+        if !actors.is_empty()
+            && actors
+                .iter()
+                .all(|&obj| ffi::object_get_type(obj) as u32 == MOVEMENT_OBJECT)
         {
-            let mut selected_i: u32 = 0i32 as u32;
-            'cycle_2: while selected_i < selected_count {
-                {
-                    if (ffi::object_get_type(
-                        *(array_element::<8>(selected, selected_i as isize)).cast::<Ptr>(),
-                    ) as i32)
-                        != (MOVEMENT_OBJECT as i32)
-                    {
-                        only_movement_objects_selected = false;
-                        break 'cycle_2;
-                    }
+            let mut choices = panels::Palette::default();
+            for &actor in actors {
+                let palette = ffi::movement_object_get_palette(actor);
+                for entry in view::elements::<48>(palette).iter() {
+                    choices.add(crate::text::bytes(entry.add(LABELED_COLOR_LABEL)));
                 }
-                selected_i = selected_i.wrapping_add(1u32);
             }
-        }
-        let max_palettes: u64 = 24i32 as u64;
-        let labeled_colors_storage = std::pin::pin!(Storage::<192>::new(None));
-        let labeled_colors = labeled_colors_storage.zeroed();
-        let mut labeled_color_count: u32 = 0i32 as u32;
-        if only_movement_objects_selected {
-            static mut palette_index: i32 = 0i32;
-            let _max_palette_index: i32 = 0i32;
+            let Some(key) = choices.choose() else { return };
+            let find = |palette| {
+                view::elements::<48>(palette)
+                    .iter()
+                    .find(|&entry| crate::text::bytes(entry.add(LABELED_COLOR_LABEL)) == key)
+            };
+            if !color_changed
+                && let Some(entry) = actors
+                    .iter()
+                    .find_map(|&actor| find(ffi::movement_object_get_palette(actor)))
             {
-                let mut selected_i_2: u32 = 0i32 as u32;
-                while selected_i_2 < selected_count {
-                    {
-                        let mo: Ptr =
-                            *(array_element::<8>(selected, selected_i_2 as isize)).cast::<Ptr>();
-                        let palette: Ptr = ffi::movement_object_get_palette(mo);
-                        {
-                            let range3: Ptr = palette;
-                            let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin3 = begin3_storage.create(|dst| {
-                                view::set_pointer(dst, view::elements::<48>(range3).first);
-                            });
-                            let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end3 = end3_storage.create(|dst| {
-                                view::set_pointer(dst, view::elements::<48>(range3).last);
-                            });
-                            while view::cursor(begin3) != view::cursor(end3) {
-                                {
-                                    let i_2: Ptr = view::cursor(begin3);
-                                    {
-                                        let labeled_color: Ptr = i_2;
-                                        let mut found: bool = false;
-                                        {
-                                            let mut palette_i: u32 = 0i32 as u32;
-                                            'cycle_5: while palette_i < labeled_color_count {
-                                                {
-                                                    if ffi::strcmp(
-                                                        *(array_element::<8>(
-                                                            labeled_colors,
-                                                            palette_i as isize,
-                                                        ))
-                                                        .cast::<Ptr>(),
-                                                        view::characters(
-                                                            labeled_color.add(LABELED_COLOR_LABEL),
-                                                        )
-                                                        .first,
-                                                    ) == 0i32
-                                                    {
-                                                        found = true;
-                                                        break 'cycle_5;
-                                                    }
-                                                }
-                                                palette_i = palette_i.wrapping_add(1u32);
-                                            }
-                                        }
-                                        if !found {
-                                            if (labeled_color_count as u64) < max_palettes {
-                                                *(array_element::<8>(
-                                                    labeled_colors,
-                                                    labeled_color_count as isize,
-                                                ))
-                                                .cast::<Ptr>() = view::characters(
-                                                    labeled_color.add(LABELED_COLOR_LABEL),
-                                                )
-                                                .first;
-                                                labeled_color_count =
-                                                    labeled_color_count.wrapping_add(1u32);
-                                            }
-                                        }
-                                    }
-                                }
-                                view::advance_cursor(begin3, 48);
-                            }
-                        }
-                    }
-                    selected_i_2 = selected_i_2.wrapping_add(1u32);
-                }
+                ffi::vec4_assign(color, entry.add(LABELED_COLOR_COLOR));
             }
-            if labeled_color_count != (0i32 as u32) {
-                {
-                    palette_index = crate::math::scalar::minimum::<i32>(
-                        palette_index,
-                        (labeled_color_count as i32).wrapping_sub(1i32),
-                    );
+            if ffi::color_picker(color, NULL, false, false) || color_changed {
+                if !color_changed {
+                    ffi::map_editor_add_color_to_history(me, view::Components::<4>::load(color));
                 }
-                let dropdown_text_storage = std::pin::pin!(Storage::<512>::new(None));
-                let dropdown_text = dropdown_text_storage.zeroed();
-                let mut dropdown_text_length: u64 = 0i32 as u64;
-                {
-                    let mut i_3: u32 = 0i32 as u32;
-                    while i_3 < labeled_color_count {
-                        {
-                            ffi::strcpy(
-                                array_element::<1>(dropdown_text, dropdown_text_length as isize),
-                                *(array_element::<8>(labeled_colors, i_3 as isize)).cast::<Ptr>(),
-                            );
-                            dropdown_text_length = dropdown_text_length.wrapping_add(
-                                (ffi::strlen(
-                                    *(array_element::<8>(labeled_colors, i_3 as isize))
-                                        .cast::<Ptr>(),
-                                ))
-                                .wrapping_add(1i32 as u64),
-                            );
-                        }
-                        i_3 = i_3.wrapping_add(1u32);
-                    }
-                }
-                *(array_element::<1>(dropdown_text, dropdown_text_length as isize)).cast::<i8>() =
-                    0i8;
-                ffi::im_gui_combo(
-                    c_text(c"Palette"),
-                    (&raw mut palette_index).cast::<u8>(),
-                    dropdown_text,
-                );
-                'nested_palette_search: {
-                    if !color_changed {
-                        {
-                            let mut selected_i_3: u32 = 0i32 as u32;
-                            while selected_i_3 < selected_count {
-                                {
-                                    let mo_2: Ptr =
-                                        *(array_element::<8>(selected, selected_i_3 as isize))
-                                            .cast::<Ptr>();
-                                    let palette_2: Ptr = ffi::movement_object_get_palette(mo_2);
-                                    {
-                                        let range5: Ptr = palette_2;
-                                        let begin5_storage =
-                                            std::pin::pin!(Storage::<8>::new(None));
-                                        let begin5 = begin5_storage.create(|dst| {
-                                            view::set_pointer(
-                                                dst,
-                                                view::elements::<48>(range5).first,
-                                            );
-                                        });
-                                        let end5_storage = std::pin::pin!(Storage::<8>::new(None));
-                                        let end5 = end5_storage.create(|dst| {
-                                            view::set_pointer(
-                                                dst,
-                                                view::elements::<48>(range5).last,
-                                            );
-                                        });
-                                        while view::cursor(begin5) != view::cursor(end5) {
-                                            {
-                                                let i_4: Ptr = view::cursor(begin5);
-                                                {
-                                                    let labeled_color_2: Ptr = i_4;
-                                                    let _found_2: bool = false;
-                                                    if ffi::strcmp(
-                                                        *(array_element::<8>(
-                                                            labeled_colors,
-                                                            palette_index as isize,
-                                                        ))
-                                                        .cast::<Ptr>(),
-                                                        view::characters(
-                                                            labeled_color_2
-                                                                .add(LABELED_COLOR_LABEL),
-                                                        )
-                                                        .first,
-                                                    ) == 0i32
-                                                    {
-                                                        ffi::vec4_assign(
-                                                            color,
-                                                            labeled_color_2
-                                                                .add(LABELED_COLOR_COLOR),
-                                                        );
-                                                        break 'nested_palette_search;
-                                                    }
-                                                }
-                                            }
-                                            view::advance_cursor(begin5, 48);
-                                        }
-                                    }
-                                }
-                                selected_i_3 = selected_i_3.wrapping_add(1u32);
-                            }
-                        }
-                    }
-                }
-                if ffi::color_picker(
-                    color.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                    NULL,
-                    false,
-                    false,
-                ) || color_changed
-                {
-                    if !color_changed {
-                        {
-                            let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::map_editor_add_color_to_history(
-                                me,
-                                crate::view::Components::<4>::load(tmp_2.create(|dst| {
-                                    copy_bytes(color, dst, 16);
-                                })),
-                            );
-                        }
-                    }
-                    {
-                        let mut selected_i_4: u32 = 0i32 as u32;
-                        while selected_i_4 < selected_count {
-                            {
-                                let mo_3: Ptr =
-                                    *(array_element::<8>(selected, selected_i_4 as isize))
-                                        .cast::<Ptr>();
-                                let palette_3: Ptr = ffi::movement_object_get_palette(mo_3);
-                                let _found_3: bool = false;
-                                {
-                                    let mut i_5: u64 = 0i32 as u64;
-                                    let len: u64 = view::elements::<48>(palette_3).len();
-                                    'cycle_10: while i_5 < len {
-                                        {
-                                            let labeled_color_3: Ptr =
-                                                ffi::vector_at(palette_3, i_5);
-                                            if ffi::strcmp(
-                                                *(array_element::<8>(
-                                                    labeled_colors,
-                                                    palette_index as isize,
-                                                ))
-                                                .cast::<Ptr>(),
-                                                view::characters(
-                                                    labeled_color_3.add(LABELED_COLOR_LABEL),
-                                                )
-                                                .first,
-                                            ) == 0i32
-                                            {
-                                                {
-                                                    let tmp_3 =
-                                                        std::pin::pin!(Storage::<12>::new(None));
-                                                    view::Components::<3>::load(tmp_3.create(|dst|{ffi::vec4_xyz(dst, color);})).store(labeled_color_3.add(LABELED_COLOR_COLOR));
-                                                }
-                                                ffi::movement_object_apply_palette(mo_3, palette_3);
-                                                break 'cycle_10;
-                                            }
-                                        }
-                                        i_5 = i_5.wrapping_add(1u64);
-                                    }
-                                }
-                            }
-                            selected_i_4 = selected_i_4.wrapping_add(1u32);
-                        }
+                let rgb = view::Components::<3>::load(color);
+                for &actor in actors {
+                    let palette = ffi::movement_object_get_palette(actor);
+                    if let Some(entry) = find(palette) {
+                        rgb.store(entry.add(LABELED_COLOR_COLOR));
+                        ffi::movement_object_apply_palette(actor, palette);
                     }
                 }
             }
@@ -1271,7 +1059,7 @@ pub(crate) unsafe extern "C" fn draw_audio_debug() {
                 c_text(c"Layers"),
                 format!("Layers: {}", view::elements::<32>(layers).len() as i32),
             ) {
-                static mut v: f32 = 0.0f32;
+                let mut gain = panels::LAYER_GAIN.get();
                 static ONCE_SELECTED_LAYER_NAME: OnceValue<32> =
                     OnceValue::new(Some(ffi::drop_basic_string));
                 let selected_layer_name = ONCE_SELECTED_LAYER_NAME.get(|dst| {
@@ -1305,13 +1093,14 @@ pub(crate) unsafe extern "C" fn draw_audio_debug() {
                                         ffi::basic_string_assign(selected_layer_name, c_text(c""));
                                     } else {
                                         ffi::basic_string_assign_2(selected_layer_name, layer);
-                                        v = layer_gain;
+                                        gain = layer_gain;
+                                        panels::LAYER_GAIN.set(gain);
                                     }
                                 }
                                 if ffi::std_equal(selected_layer_name, layer) {
                                     if ffi::im_gui_drag_float(
                                         view::characters(layer).first,
-                                        (&raw mut v).cast::<u8>(),
+                                        (&raw mut gain).cast::<u8>(),
                                         0.01_f32,
                                         0.0f32,
                                         1.0f32,
@@ -1326,10 +1115,11 @@ pub(crate) unsafe extern "C" fn draw_audio_debug() {
                                             .bytes(b"Settings layer gain")
                                             .newline();
                                         }
+                                        panels::LAYER_GAIN.set(gain);
                                         ffi::threaded_sound_set_layer_gain(
                                             ffi::engine_get_sound(ffi::engine_instance()),
                                             layer,
-                                            v,
+                                            gain,
                                         );
                                     }
                                 }
@@ -1759,12 +1549,8 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                 .len()
                                                     < k_larger_buf_size
                                                 {
-                                                    let mut larger_buf: Ptr =
-                                                        ffi::stack_allocator_alloc(
-                                                            ffi::global_alloc()
-                                                                .add(ALLOCATION_STACK),
-                                                            k_larger_buf_size,
-                                                        );
+                                                    let mut edit = vec![0u8; k_larger_buf_size as usize];
+                                                    let larger_buf = edit.as_mut_ptr();
                                                     ffi::format_string(
                                                         larger_buf,
                                                         k_larger_buf_size as i32,
@@ -1796,10 +1582,6 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                         }
                                                         changed = true;
                                                     }
-                                                    ffi::stack_allocator_free(
-                                                        ffi::global_alloc().add(ALLOCATION_STACK),
-                                                        larger_buf,
-                                                    );
                                                 } else {
                                                     crate::gui::dimgui::format::wrapped(
                                                         "String is too large to display",
@@ -2049,12 +1831,8 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                 .len()
                                                     < k_larger_buf_size
                                                 {
-                                                    let mut larger_buf: Ptr =
-                                                        ffi::stack_allocator_alloc(
-                                                            ffi::global_alloc()
-                                                                .add(ALLOCATION_STACK),
-                                                            k_larger_buf_size,
-                                                        );
+                                                    let mut edit = vec![0u8; k_larger_buf_size as usize];
+                                                    let larger_buf = edit.as_mut_ptr();
                                                     ffi::format_string(
                                                         larger_buf,
                                                         k_larger_buf_size as i32,
@@ -2086,10 +1864,6 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                         }
                                                         changed = true;
                                                     }
-                                                    ffi::stack_allocator_free(
-                                                        ffi::global_alloc().add(ALLOCATION_STACK),
-                                                        larger_buf,
-                                                    );
                                                 } else {
                                                     crate::gui::dimgui::format::wrapped(
                                                         "String is too large to display",
@@ -2286,12 +2060,8 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                 .len()
                                                     < k_larger_buf_size
                                                 {
-                                                    let mut larger_buf: Ptr =
-                                                        ffi::stack_allocator_alloc(
-                                                            ffi::global_alloc()
-                                                                .add(ALLOCATION_STACK),
-                                                            k_larger_buf_size,
-                                                        );
+                                                    let mut edit = vec![0u8; k_larger_buf_size as usize];
+                                                    let larger_buf = edit.as_mut_ptr();
                                                     ffi::format_string(
                                                         larger_buf,
                                                         k_larger_buf_size as i32,
@@ -2323,10 +2093,6 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                         }
                                                         changed = true;
                                                     }
-                                                    ffi::stack_allocator_free(
-                                                        ffi::global_alloc().add(ALLOCATION_STACK),
-                                                        larger_buf,
-                                                    );
                                                 } else {
                                                     crate::gui::dimgui::format::wrapped(
                                                         "String is too large to display",
@@ -2428,12 +2194,8 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                 .len()
                                                     < k_larger_buf_size
                                                 {
-                                                    let larger_buf: Ptr =
-                                                        ffi::stack_allocator_alloc(
-                                                            ffi::global_alloc()
-                                                                .add(ALLOCATION_STACK),
-                                                            k_larger_buf_size,
-                                                        );
+                                                    let mut edit = vec![0u8; k_larger_buf_size as usize];
+                                                    let larger_buf = edit.as_mut_ptr();
                                                     ffi::format_string(
                                                         larger_buf,
                                                         k_larger_buf_size as i32,
@@ -2465,10 +2227,6 @@ pub(crate) unsafe extern "C" fn draw_script_params_editor(params: Ptr) -> bool {
                                                         }
                                                         changed = true;
                                                     }
-                                                    ffi::stack_allocator_free(
-                                                        ffi::global_alloc().add(ALLOCATION_STACK),
-                                                        larger_buf,
-                                                    );
                                                 } else {
                                                     crate::gui::dimgui::format::wrapped(
                                                         "String is too large to display",
@@ -3191,17 +2949,7 @@ pub(crate) unsafe extern "C" fn draw_object_info_flat(mut obj: Ptr) {
             match ffi::object_get_type(obj) as i32 {
                 key if key == (MOVEMENT_OBJECT as i32) => {
                     {
-                        static mut only_named: bool = false;
-                        crate::gui::dimgui::format::text("Connected objects");
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show only named items in available list"),
-                            (&raw mut only_named).cast::<u8>(),
-                        );
-                        static mut show_connected: bool = true;
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show items with connections in available list"),
-                            (&raw mut show_connected).cast::<u8>(),
-                        );
+                        let (only_named, show_connected) = panels::connection_filter(0);
                         let mov: Ptr = obj;
                         let text_storage =
                             std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
@@ -3614,17 +3362,7 @@ pub(crate) unsafe extern "C" fn draw_object_info_flat(mut obj: Ptr) {
                         break 'choice_1;
                     }
                     {
-                        static mut only_named_2: bool = false;
-                        crate::gui::dimgui::format::text("Connected objects");
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show only named items in available list"),
-                            (&raw mut only_named_2).cast::<u8>(),
-                        );
-                        static mut show_connected_2: bool = true;
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show items with connections in available list"),
-                            (&raw mut show_connected_2).cast::<u8>(),
-                        );
+                        let (only_named_2, show_connected_2) = panels::connection_filter(1);
                         let mut nav_con: Ptr = obj;
                         if ffi::im_gui_begin_list_box(c_text(c"Connected")) {
                             {
@@ -4026,17 +3764,7 @@ pub(crate) unsafe extern "C" fn draw_object_info_flat(mut obj: Ptr) {
                         break 'choice_1;
                     }
                     {
-                        static mut only_named_2: bool = false;
-                        crate::gui::dimgui::format::text("Connected objects");
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show only named items in available list"),
-                            (&raw mut only_named_2).cast::<u8>(),
-                        );
-                        static mut show_connected_2: bool = true;
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show items with connections in available list"),
-                            (&raw mut show_connected_2).cast::<u8>(),
-                        );
+                        let (only_named_2, show_connected_2) = panels::connection_filter(2);
                         let mut nav_con: Ptr = obj;
                         if ffi::im_gui_begin_list_box(c_text(c"Connected")) {
                             {
@@ -4386,17 +4114,7 @@ pub(crate) unsafe extern "C" fn draw_object_info_flat(mut obj: Ptr) {
                         break 'choice_1;
                     }
                     {
-                        static mut only_named_2: bool = false;
-                        crate::gui::dimgui::format::text("Connected objects");
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show only named items in available list"),
-                            (&raw mut only_named_2).cast::<u8>(),
-                        );
-                        static mut show_connected_2: bool = true;
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show items with connections in available list"),
-                            (&raw mut show_connected_2).cast::<u8>(),
-                        );
+                        let (only_named_2, show_connected_2) = panels::connection_filter(3);
                         let mut nav_con: Ptr = obj;
                         if ffi::im_gui_begin_list_box(c_text(c"Connected")) {
                             {
@@ -4631,17 +4349,7 @@ pub(crate) unsafe extern "C" fn draw_object_info_flat(mut obj: Ptr) {
                 }
                 key if key == (NAVMESH_CONNECTION_OBJECT as i32) => {
                     {
-                        static mut only_named_2: bool = false;
-                        crate::gui::dimgui::format::text("Connected objects");
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show only named items in available list"),
-                            (&raw mut only_named_2).cast::<u8>(),
-                        );
-                        static mut show_connected_2: bool = true;
-                        ffi::im_gui_checkbox(
-                            c_text(c"Show items with connections in available list"),
-                            (&raw mut show_connected_2).cast::<u8>(),
-                        );
+                        let (only_named_2, show_connected_2) = panels::connection_filter(4);
                         let nav_con: Ptr = obj;
                         if ffi::im_gui_begin_list_box(c_text(c"Connected")) {
                             {
@@ -5043,14 +4751,16 @@ pub(crate) unsafe extern "C" fn draw_object_info_flat(mut obj: Ptr) {
             ));
             ffi::im_gui_same_line_2();
             if ffi::im_gui_button(c_text(c"Preview script")) {
-                *ffi::global_show_script().cast::<bool>() = if ffi::std_equal(
-                    ffi::global_preview_script_name(),
-                    ffi::movement_object_get_current_control_script(mov_obj_3),
-                ) {
-                    !(*ffi::global_show_script().cast::<bool>())
-                } else {
-                    true
-                };
+                crate::globals::SHOW_SCRIPT.set(
+                    if ffi::std_equal(
+                        ffi::global_preview_script_name(),
+                        ffi::movement_object_get_current_control_script(mov_obj_3),
+                    ) {
+                        !(crate::globals::SHOW_SCRIPT.get())
+                    } else {
+                        true
+                    },
+                );
                 ffi::basic_string_assign_2(
                     ffi::global_preview_script_name(),
                     ffi::movement_object_get_current_control_script(mov_obj_3),
@@ -5142,22 +4852,24 @@ pub(crate) unsafe extern "C" fn draw_object_info_flat(mut obj: Ptr) {
                     {
                         let tmp_32 =
                             std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        *ffi::global_show_script().cast::<bool>() = if ffi::std_equal(
-                            ffi::global_preview_script_name(),
-                            tmp_32.create(|dst| {
-                                ffi::level_get_pc_script(
-                                    dst,
-                                    *((*mov_obj_3.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                                        .add(SCENE_GRAPH_LEVEL))
-                                    .cast::<Ptr>(),
-                                    mov_obj_3,
-                                );
-                            }),
-                        ) {
-                            !(*ffi::global_show_script().cast::<bool>())
-                        } else {
-                            true
-                        };
+                        crate::globals::SHOW_SCRIPT.set(
+                            if ffi::std_equal(
+                                ffi::global_preview_script_name(),
+                                tmp_32.create(|dst| {
+                                    ffi::level_get_pc_script(
+                                        dst,
+                                        *((*mov_obj_3.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                                            .add(SCENE_GRAPH_LEVEL))
+                                        .cast::<Ptr>(),
+                                        mov_obj_3,
+                                    );
+                                }),
+                            ) {
+                                !(crate::globals::SHOW_SCRIPT.get())
+                            } else {
+                                true
+                            },
+                        );
                     }
                     {
                         let tmp_33 =
@@ -6043,7 +5755,7 @@ pub(crate) unsafe extern "C" fn tree_scenegraph_element_visible(
         let k_buf_size: i32 = 512i32;
         if {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            (((*ffi::global_show_named_only_scenegraph().cast::<bool>() as i32) == (false as i32))
+            (((crate::globals::SHOW_NAMED_ONLY_SCENEGRAPH.get() as i32) == (false as i32))
                 || ((view::characters(tmp.create(|dst| {
                     ffi::object_get_name(dst, obj);
                 }))
@@ -6056,7 +5768,7 @@ pub(crate) unsafe extern "C" fn tree_scenegraph_element_visible(
                 if ffi::im_gui_text_filter_is_active(ffi::global_scenegraph_filter())
                     && !(ffi::im_gui_text_filter_pass_filter(ffi::global_scenegraph_filter(), buf))
                 {
-                    if *ffi::global_search_children_scenegraph().cast::<bool>()
+                    if crate::globals::SEARCH_CHILDREN_SCENEGRAPH.get()
                         && ffi::object_is_group_derived(obj)
                     {
                         let child_buf_storage = std::pin::pin!(Storage::<512>::new(None));
@@ -6112,7 +5824,6 @@ pub(crate) unsafe extern "C" fn draw_tree_scenegraph_element(
     force: bool,
 ) {
     unsafe {
-        static mut select_elements: bool = false;
         let k_buf_size: i32 = 512i32;
         let buf_storage = std::pin::pin!(Storage::<512>::new(None));
         let buf = buf_storage.zeroed();
@@ -6166,20 +5877,11 @@ pub(crate) unsafe extern "C" fn draw_tree_scenegraph_element(
             if ffi::im_gui_is_key_down(ffi::im_gui_get_key_index(IM_GUI_KEY_L_SHIFT as i32))
                 || ffi::im_gui_is_key_down(ffi::im_gui_get_key_index(IM_GUI_KEY_R_SHIFT as i32))
             {
-                if *ffi::global_select_start_index().cast::<i32>() == 1i32.wrapping_neg() {
-                    *ffi::global_select_start_index().cast::<i32>() = index;
-                    select_elements = ffi::object_selected(obj) != 0u32;
-                } else {
+                if let Some((anchor, select_elements)) = panels::SELECTION.get() {
                     let temp_buf_storage = std::pin::pin!(Storage::<512>::new(None));
                     let temp_buf = temp_buf_storage.zeroed();
-                    let low_index: i32 = crate::math::scalar::minimum::<i32>(
-                        (ffi::global_select_start_index()).cast::<i32>().read(),
-                        index,
-                    );
-                    let high_index: i32 = crate::math::scalar::maximum::<i32>(
-                        (ffi::global_select_start_index()).cast::<i32>().read(),
-                        index,
-                    );
+                    let low_index: i32 = crate::math::scalar::minimum::<i32>(anchor, index);
+                    let high_index: i32 = crate::math::scalar::maximum::<i32>(anchor, index);
                     {
                         let mut j: i32 = 0i32;
                         let len: i32 =
@@ -6204,10 +5906,11 @@ pub(crate) unsafe extern "C" fn draw_tree_scenegraph_element(
                             j = j.wrapping_add(1i32);
                         }
                     }
+                } else {
+                    panels::SELECTION.set(Some((index, ffi::object_selected(obj) != 0)));
                 }
             } else {
-                *ffi::global_select_start_index().cast::<i32>() = index;
-                select_elements = ffi::object_selected(obj) != 0u32;
+                panels::SELECTION.set(Some((index, ffi::object_selected(obj) != 0)));
             }
         }
         if node_open {
@@ -6727,31 +6430,29 @@ pub(crate) unsafe extern "C" fn init_im_gui() {
                 .add(GRAPHICS_SDL_WINDOW)
                 .cast::<Ptr>(),
         );
-        *ffi::global_run_parse_spawner_flag().cast::<bool>() = true;
+        ffi::RUN_PARSE_SPAWNER_FLAG.set(true);
         ffi::initialize_mod_menu();
-        *ffi::global_imgui_scale().cast::<f32>() = 1.0f32
+        crate::gui::dimgui::SCALE.set(1.0f32
             + (ffi::string_variant_to_number(ffi::config_get_ref(
                 ffi::global_config(),
                 c_text(c"imgui_scale"),
-            )) / 4.0f32);
+            )) / 4.0f32));
     }
 }
 
 // UpdateImGui
 pub(crate) unsafe extern "C" fn update_im_gui() {
     unsafe {
-        if *ffi::global_run_parse_spawner_flag().cast::<bool>() {
+        if ffi::RUN_PARSE_SPAWNER_FLAG.get() {
             ffi::parse_spawner();
-            *ffi::global_run_parse_spawner_flag().cast::<bool>() = false;
+            ffi::RUN_PARSE_SPAWNER_FLAG.set(false);
         }
     }
 }
 
 // ReloadImGui
-pub(crate) unsafe extern "C" fn reload_im_gui() {
-    unsafe {
-        *ffi::global_run_parse_spawner_flag().cast::<bool>() = true;
-    }
+pub(crate) extern "C" fn reload_im_gui() {
+    ffi::RUN_PARSE_SPAWNER_FLAG.set(true);
 }
 
 // DisposeImGui
@@ -7042,8 +6743,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui_camera_preview(
 // ResizeCallback
 pub(crate) unsafe extern "C" fn resize_callback(data: Ptr) {
     unsafe {
-        static mut last_x: f32 = 0.0f32;
-        static mut last_y: f32 = 0.0f32;
+        let [last_x, last_y] = panels::POPUP_SIZE.get();
         let max_height: f32 = {
             let tmp = std::pin::pin!(Storage::<4>::new(None));
             *(ffi::std_min_2(
@@ -7085,14 +6785,8 @@ pub(crate) unsafe extern "C" fn resize_callback(data: Ptr) {
                 }),
             );
         }
-        last_x = *data
-            .add(IM_GUI_SIZE_CALLBACK_DATA_DESIRED_SIZE)
-            .add(IM_VEC2_X)
-            .cast::<f32>();
-        last_y = *data
-            .add(IM_GUI_SIZE_CALLBACK_DATA_DESIRED_SIZE)
-            .add(IM_VEC2_Y)
-            .cast::<f32>();
+        let desired = data.add(IM_GUI_SIZE_CALLBACK_DATA_DESIRED_SIZE);
+        panels::POPUP_SIZE.set(desired.cast::<[f32; 2]>().read_unaligned());
     }
 }
 
@@ -7321,7 +7015,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
 ) {
     unsafe {
         let online: Ptr = ffi::online_instance();
-        let scale = *ffi::global_imgui_scale().cast::<f32>();
+        let scale = crate::gui::dimgui::SCALE.get();
         crate::gui::controls::with(|ui| ui.state.io.font_global_scale = scale);
         ffi::im_gui_impl_sdl_gl3_new_frame(
             *graphics.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>(),
@@ -7735,8 +7429,8 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         ) {ffi::map_editor_reload_all_prefabs(me);}
                         ffi::im_gui_separator();
                         if ffi::im_gui_menu_item(c_text(c"Set Level Params...")) {
-                            *ffi::global_show_scenegraph().cast::<bool>() = true;
-                            *ffi::global_select_scenegraph_level_params().cast::<bool>() = true;
+                            crate::globals::SHOW_SCENEGRAPH.set(true);
+                            crate::globals::SELECT_SCENEGRAPH_LEVEL_PARAMS.set(true);
                         }
                         if ffi::im_gui_menu_item(c_text(c"Set Level Script...")) {
                             {
@@ -7906,7 +7600,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             });
                             if ffi::std_equal_2(
                                 pc_script,
-                                *ffi::global_default_player_script().cast::<Ptr>(),
+                                crate::c_text(crate::globals::DEFAULT_PLAYER_SCRIPT),
                             ) {
                                 crate::gui::dimgui::format::text(format!(
                                     "{} (default)",
@@ -7994,7 +7688,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                     }
                                     if ffi::std_different_7(
                                         script_name_2,
-                                        *ffi::global_default_player_script().cast::<Ptr>(),
+                                        crate::c_text(crate::globals::DEFAULT_PLAYER_SCRIPT),
                                     ) {
                                         ffi::level_set_pc_script(
                                             *scenegraph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>(),
@@ -8064,7 +7758,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                                         .is_empty()
                                                         {
                                                             tmp_17.create(|dst|{
-                                                                ffi::init_basic_string(dst, *ffi::global_default_player_script().cast::<Ptr>());
+                                                                ffi::init_basic_string(dst, crate::c_text(crate::globals::DEFAULT_PLAYER_SCRIPT));
                                                             })
                                                         } else {
                                                             tmp_18.create(|dst|{
@@ -8096,7 +7790,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             });
                             if ffi::std_equal_2(
                                 npc_script,
-                                *ffi::global_default_enemy_script().cast::<Ptr>(),
+                                crate::c_text(crate::globals::DEFAULT_ENEMY_SCRIPT),
                             ) {
                                 crate::gui::dimgui::format::text(format!(
                                     "{} (default)",
@@ -8189,7 +7883,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                     }
                                     if ffi::std_different_7(
                                         script_name_3,
-                                        *ffi::global_default_enemy_script().cast::<Ptr>(),
+                                        crate::c_text(crate::globals::DEFAULT_ENEMY_SCRIPT),
                                     ) {
                                         ffi::level_set_npc_script(
                                             *scenegraph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>(),
@@ -8259,7 +7953,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                                         .is_empty()
                                                         {
                                                             tmp_21.create(|dst|{
-                                                                ffi::init_basic_string(dst, *ffi::global_default_enemy_script().cast::<Ptr>());
+                                                                ffi::init_basic_string(dst, crate::c_text(crate::globals::DEFAULT_ENEMY_SCRIPT));
                                                             })
                                                         } else {
                                                             tmp_22.create(|dst|{
@@ -8385,9 +8079,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         ) {
                             ffi::scene_graph_set_collision_nav_mesh_visible(scenegraph, temp_5);
                         }
-                        ffi::im_gui_checkbox(
-                            c_text(c"Collision paint visualization"),
-                            ffi::global_g_draw_collision(),
+                        crate::gui::controls::checkbox(
+                            "Collision paint visualization",
+                            &crate::globals::DRAW_COLLISION,
                         );
                         ffi::im_gui_separator();
                         ffi::im_gui_begin_disabled(!ffi::map_editor_gameplay_objects_enabled(me));
@@ -8417,17 +8111,17 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         }
                         ffi::im_gui_end_disabled();
                         ffi::im_gui_separator();
-                        ffi::im_gui_checkbox(
-                            c_text(c"Invisible objects"),
-                            ffi::global_g_make_invisible_visible(),
+                        crate::gui::controls::checkbox(
+                            "Invisible objects",
+                            &crate::globals::MAKE_INVISIBLE_VISIBLE,
                         );
-                        ffi::im_gui_checkbox(
-                            c_text(c"Draw boxes around groups and prefabs"),
-                            ffi::global_draw_group_and_prefab_boxes(),
+                        crate::gui::controls::checkbox(
+                            "Draw boxes around groups and prefabs",
+                            &crate::globals::DRAW_GROUP_AND_PREFAB_BOXES,
                         );
-                        ffi::im_gui_checkbox(
-                            c_text(c"Always show hotspot connections"),
-                            ffi::global_always_draw_hotspot_connections(),
+                        crate::gui::controls::checkbox(
+                            "Always show hotspot connections",
+                            &crate::globals::ALWAYS_DRAW_HOTSPOT_CONNECTIONS,
                         );
                         ffi::im_gui_end_menu();
                     }
@@ -9234,76 +8928,68 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 }
                 if ffi::im_gui_begin_menu(c_text(c"Windows")) {
                     if !scenegraph.is_null() {
-                        if ffi::im_gui_menu_item_4(
-                            c_text(c"Scenegraph"),
-                            ffi::key_command_get_display_text(K_SCENEGRAPH as i32),
-                            ffi::global_show_scenegraph(),
-                        ) {}
-                        if ffi::im_gui_menu_item_4(
-                            c_text(c"Selected"),
-                            ffi::key_command_get_display_text(K_EDIT_SCRIPT_PARAMS as i32),
-                            ffi::global_show_selected(),
-                        ) {}
-                        if ffi::im_gui_menu_item_4(
-                            c_text(c"ColorPicker"),
-                            ffi::key_command_get_display_text(K_EDIT_COLOR as i32),
-                            ffi::global_show_color_picker(),
-                        ) {}
-                        if ffi::im_gui_menu_item_4(
-                            c_text(c"Collision Paint"),
-                            c_text(c""),
-                            ffi::global_show_paintbrush(),
-                        ) {}
+                        crate::gui::controls::menu_switch(
+                            "Scenegraph",
+                            &crate::gui::controls::text(ffi::key_command_get_display_text(
+                                K_SCENEGRAPH as i32,
+                            )),
+                            &crate::globals::SHOW_SCENEGRAPH,
+                        );
+                        crate::gui::controls::menu_switch(
+                            "Selected",
+                            &crate::gui::controls::text(ffi::key_command_get_display_text(
+                                K_EDIT_SCRIPT_PARAMS as i32,
+                            )),
+                            &crate::globals::SHOW_SELECTED,
+                        );
+                        crate::gui::controls::menu_switch(
+                            "ColorPicker",
+                            &crate::gui::controls::text(ffi::key_command_get_display_text(
+                                K_EDIT_COLOR as i32,
+                            )),
+                            &crate::globals::SHOW_COLOR_PICKER,
+                        );
+                        crate::gui::controls::menu_switch(
+                            "Collision Paint",
+                            "",
+                            &crate::globals::SHOW_PAINTBRUSH,
+                        );
                     } else {
-                        if ffi::im_gui_menu_item_4(
-                            c_text(c"Mods"),
-                            NULL,
-                            ffi::global_show_mod_menu(),
-                        ) {}
+                        crate::gui::controls::menu_switch(
+                            "Mods",
+                            "",
+                            &crate::globals::SHOW_MOD_MENU,
+                        );
                     }
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Multiplayer debug"),
-                        c_text(c""),
-                        ffi::global_show_mp_debug(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Multiplayer settings"),
-                        c_text(c""),
-                        ffi::global_show_mp_settings(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Performance"),
-                        c_text(c""),
-                        ffi::global_show_performance(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(c_text(c"Log"), c_text(c""), ffi::global_show_log())
-                    {
-                    }
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Warnings"),
-                        c_text(c""),
-                        ffi::global_show_warnings(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Save"),
-                        c_text(c""),
-                        ffi::global_show_save(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"State"),
-                        c_text(c""),
-                        ffi::global_show_state(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Sound"),
-                        c_text(c""),
-                        ffi::global_show_sound(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Input"),
-                        c_text(c""),
-                        ffi::global_show_input_debug(),
-                    ) {}
+                    crate::gui::controls::menu_switch(
+                        "Multiplayer debug",
+                        "",
+                        &crate::globals::SHOW_MP_DEBUG,
+                    );
+                    crate::gui::controls::menu_switch(
+                        "Multiplayer settings",
+                        "",
+                        &crate::globals::SHOW_MP_SETTINGS,
+                    );
+                    crate::gui::controls::menu_switch(
+                        "Performance",
+                        "",
+                        &crate::globals::SHOW_PERFORMANCE,
+                    );
+                    if crate::gui::controls::menu_switch("Log", "", &crate::globals::SHOW_LOG) {}
+                    crate::gui::controls::menu_switch(
+                        "Warnings",
+                        "",
+                        &crate::globals::SHOW_WARNINGS,
+                    );
+                    crate::gui::controls::menu_switch("Save", "", &crate::globals::SHOW_SAVE);
+                    crate::gui::controls::menu_switch("State", "", &crate::globals::SHOW_STATE);
+                    crate::gui::controls::menu_switch("Sound", "", &crate::globals::SHOW_SOUND);
+                    crate::gui::controls::menu_switch(
+                        "Input",
+                        "",
+                        &crate::globals::SHOW_INPUT_DEBUG,
+                    );
                     let mut val_2: bool =
                         { crate::internal::config::lookup::boolean("debug_draw_window") };
                     if ffi::im_gui_menu_item_4(
@@ -9316,48 +9002,40 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             val_2,
                         );
                     }
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"View scripts"),
-                        c_text(c""),
-                        ffi::global_show_select_script(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Test pose"),
-                        c_text(c""),
-                        ffi::global_show_pose(),
-                    ) {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"ImGUI Demo"),
-                        c_text(c""),
-                        ffi::global_show_test_window(),
-                    ) {}
+                    crate::gui::controls::menu_switch(
+                        "View scripts",
+                        "",
+                        &crate::globals::SHOW_SELECT_SCRIPT,
+                    );
+                    crate::gui::controls::menu_switch("Test pose", "", &crate::globals::SHOW_POSE);
+                    crate::gui::controls::menu_switch(
+                        "ImGUI Demo",
+                        "",
+                        &crate::globals::SHOW_TEST_WINDOW,
+                    );
                     ffi::im_gui_end_menu();
                 }
                 if ffi::im_gui_begin_menu(c_text(c"Debug")) {
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Events"),
-                        c_text(c""),
-                        ffi::global_show_events(),
-                    ) {}
-                    if *ffi::global_asdebugger_enabled().cast::<bool>()
-                        && ffi::im_gui_menu_item_4(
-                            c_text(c"AS debugger contexts"),
-                            c_text(c""),
-                            ffi::global_show_asdebugger_contexts(),
+                    crate::gui::controls::menu_switch("Events", "", &crate::globals::SHOW_EVENTS);
+                    if crate::globals::ASDEBUGGER_ENABLED.get()
+                        && crate::gui::controls::menu_switch(
+                            "AS debugger contexts",
+                            "",
+                            &crate::globals::SHOW_ASDEBUGGER_CONTEXTS,
                         )
                     {}
-                    if *ffi::global_asprofiler_enabled().cast::<bool>()
-                        && ffi::im_gui_menu_item_4(
-                            c_text(c"AS profiler"),
-                            c_text(c""),
-                            ffi::global_show_asprofiler(),
+                    if crate::globals::ASPROFILER_ENABLED.get()
+                        && crate::gui::controls::menu_switch(
+                            "AS profiler",
+                            "",
+                            &crate::globals::SHOW_ASPROFILER,
                         )
                     {}
-                    if ffi::im_gui_menu_item_4(
-                        c_text(c"Graphics Debug Disable"),
-                        c_text(c""),
-                        ffi::global_show_graphics_debug_disable_menu(),
-                    ) {}
+                    crate::gui::controls::menu_switch(
+                        "Graphics Debug Disable",
+                        "",
+                        &ffi::SHOW_GRAPHICS_DEBUG_DISABLE_MENU,
+                    );
                     ffi::im_gui_end_menu();
                 }
                 if ffi::im_gui_begin_menu(c_text(c"Help")) {
@@ -9376,16 +9054,12 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         ffi::im_gui_end_menu();
                     }
                     if ffi::im_gui_begin_menu(c_text(c"Hardware Info")) {
-                        static mut first: bool = true;
                         static ONCE_OUTPUT_2: OnceValue<32> =
                             OnceValue::new(Some(ffi::drop_basic_string));
                         let output_2 = ONCE_OUTPUT_2.get(|dst| {
                             ffi::init_basic_string_4(dst);
+                            ffi::print_gpu(dst, true);
                         });
-                        if first {
-                            ffi::print_gpu(output_2, true);
-                            first = false;
-                        }
                         crate::gui::dimgui::format::text(crate::gui::controls::string(
                             view::characters(output_2).first,
                         ));
@@ -9504,9 +9178,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 }
                 ffi::im_gui_end_main_menu_bar();
             }
-            if *ffi::global_show_load_item_search().cast::<bool>() {
+            if crate::globals::SHOW_LOAD_ITEM_SEARCH.get() {
                 ffi::im_gui_open_popup(c_text(c"loaditemsearch"));
-                *ffi::global_show_load_item_search().cast::<bool>() = false;
+                crate::globals::SHOW_LOAD_ITEM_SEARCH.set(false);
             }
             {
                 let tmp_50 = std::pin::pin!(Storage::<8>::new(None));
@@ -9538,12 +9212,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     crate::gui::dimgui::dimgui::resize_callback as *const () as Ptr,
                 );
             }
-            // This stupid counter has to be here, because otherwise the SetKeyboardFocusHere
-            // call does nothing the first time the popup is opened if it isn't called
-            // like 30 times
-            static mut counter: i32 = 0i32;
+            // Reassert initial keyboard focus while the popup is opening.
+            let (counter, available_numbers) = panels::LOAD_SEARCH.get();
             if ffi::im_gui_begin_popup(c_text(c"loaditemsearch")) {
-                static mut available_numbers: i32 = 0i32;
                 let mut pressed_number: i32 = 1i32.wrapping_neg();
                 {
                     let mut i_7: i32 = SDLK_1 as i32;
@@ -9818,17 +9489,16 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             }
                         }
                     }
-                    available_numbers = items_2.wrapping_add(1i32);
+                    panels::LOAD_SEARCH.set((counter.saturating_add(1), items_2.saturating_add(1)));
                 }
                 if item_clicked {
                     ffi::im_gui_close_current_popup();
                 }
                 ffi::im_gui_end_popup();
-                counter = counter.wrapping_add(1i32);
             } else {
-                counter = 0i32;
+                panels::LOAD_SEARCH.set((0, 0));
             }
-            if !scenegraph.is_null() && *ffi::global_show_scenegraph().cast::<bool>() {
+            if !scenegraph.is_null() && crate::globals::SHOW_SCENEGRAPH.get() {
                 {
                     let tmp_57 = std::pin::pin!(Storage::<8>::new(None));
                     ffi::im_gui_set_next_window_size(
@@ -9838,8 +9508,12 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         IM_GUI_COND_FIRST_USE_EVER as i32,
                     );
                 }
-                ffi::im_gui_begin_2(c_text(c"Scenegraph"), ffi::global_show_scenegraph());
-                if *ffi::global_select_scenegraph_level_params().cast::<bool>() {
+                crate::gui::controls::begin_window(
+                    "Scenegraph",
+                    &crate::globals::SHOW_SCENEGRAPH,
+                    0,
+                );
+                if crate::globals::SELECT_SCENEGRAPH_LEVEL_PARAMS.get() {
                     ffi::im_gui_set_next_item_open(true);
                 }
                 if ffi::im_gui_tree_node_2(c_text(c"Level")) {
@@ -9855,25 +9529,13 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         .first,
                         2048i32 as u64,
                     );
-                    static ONCE_LAST_CHECKED_SCREENSHOT_PATH: OnceValue<2048> =
-                        OnceValue::new(None);
-                    let last_checked_screenshot_path =
-                        ONCE_LAST_CHECKED_SCREENSHOT_PATH.get(|_dst| {});
-                    static mut last_checked_screenshot_path_color: i32 = 0i32;
-                    if (ffi::strmtch(last_checked_screenshot_path, input_text_buf) as i32)
-                        == (false as i32)
-                    {
-                        if ffi::file_exists_2(
+                    let path = std::ffi::CStr::from_ptr(input_text_buf.cast()).to_bytes();
+                    if panels::path_exists(path, || {
+                        ffi::file_exists_2(
                             input_text_buf,
                             (K_MOD_PATHS as i32) | (K_DATA_PATHS as i32),
-                        ) {
-                            last_checked_screenshot_path_color = 1i32;
-                        } else {
-                            last_checked_screenshot_path_color = 2i32;
-                        }
-                        ffi::strscpy(last_checked_screenshot_path, input_text_buf, 2048i32 as u64);
-                    }
-                    if last_checked_screenshot_path_color == 1i32 {
+                        )
+                    }) {
                         {
                             let tmp_58 = std::pin::pin!(Storage::<16>::new(None));
                             ffi::im_gui_push_style_color(
@@ -9935,8 +9597,8 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                 }),
                             );
                         }
-                        *ffi::global_shadow_cache_dirty().cast::<bool>() = true;
-                        *ffi::global_shadow_cache_dirty_sun_moved().cast::<bool>() = true;
+                        crate::globals::SHADOW_CACHE_DIRTY.set(true);
+                        crate::globals::SHADOW_CACHE_DIRTY_SUN_MOVED.set(true);
                     }
                     let mut color: f32 =
                         *((*((*scenegraph.add(SCENE_GRAPH_MAP_EDITOR).cast::<Ptr>())
@@ -9986,24 +9648,24 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             1.0f32,
                         );
                     }
-                    if *ffi::global_select_scenegraph_level_params().cast::<bool>() {
+                    if crate::globals::SELECT_SCENEGRAPH_LEVEL_PARAMS.get() {
                         ffi::im_gui_set_scroll_here_y();
                         ffi::im_gui_set_next_item_open(true);
-                        *ffi::global_select_scenegraph_level_params().cast::<bool>() = false;
+                        crate::globals::SELECT_SCENEGRAPH_LEVEL_PARAMS.set(false);
                     }
-                    if ffi::im_gui_checkbox(
-                        c_text(c"Enable dynamic shadows for this level"),
-                        ffi::global_g_level_shadows(),
+                    if crate::gui::controls::checkbox(
+                        "Enable dynamic shadows for this level",
+                        &crate::globals::LEVEL_SHADOWS,
                     ) {
                         ffi::graphics_set_simple_shadows(
                             ffi::graphics_instance(),
-                            *ffi::global_g_simple_shadows().cast::<bool>(),
+                            crate::globals::SIMPLE_SHADOWS.get(),
                         );
                         ffi::level_set_meta_data_dirty(
                             *scenegraph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>(),
                         );
                     }
-                    if *ffi::global_g_simple_shadows().cast::<bool>() {
+                    if crate::globals::SIMPLE_SHADOWS.get() {
                         crate::gui::dimgui::format::text(
                             "Note: disable \x22Simple shadows\x22 in the settings menu to see dynamic shadows",
                         );
@@ -10408,9 +10070,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     ffi::im_gui_tree_pop();
                 }
                 ffi::im_gui_separator();
-                if *ffi::global_select_scenegraph_search().cast::<bool>() {
+                if crate::globals::SELECT_SCENEGRAPH_SEARCH.get() {
                     ffi::im_gui_set_keyboard_focus_here_2();
-                    *ffi::global_select_scenegraph_search().cast::<bool>() = false;
+                    crate::globals::SELECT_SCENEGRAPH_SEARCH.set(false);
                 }
                 if ffi::im_gui_input_text(
                     c_text(c""),
@@ -10419,18 +10081,18 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_INPUT_TEXT_FLAGS_AUTO_SELECT_ALL as i32,
                 ) {
                     ffi::im_gui_text_filter_build(ffi::global_scenegraph_filter());
-                    *ffi::global_select_start_index().cast::<i32>() = 1i32.wrapping_neg();
+                    panels::SELECTION.set(None);
                 }
-                ffi::im_gui_checkbox(c_text(c"Flat"), ffi::global_show_flat_scenegraph());
-                ffi::im_gui_checkbox(
-                    c_text(c"Search children"),
-                    ffi::global_search_children_scenegraph(),
+                crate::gui::controls::checkbox("Flat", &crate::globals::SHOW_FLAT_SCENEGRAPH);
+                crate::gui::controls::checkbox(
+                    "Search children",
+                    &crate::globals::SEARCH_CHILDREN_SCENEGRAPH,
                 );
-                ffi::im_gui_checkbox(
-                    c_text(c"Named Only"),
-                    ffi::global_show_named_only_scenegraph(),
+                crate::gui::controls::checkbox(
+                    "Named Only",
+                    &crate::globals::SHOW_NAMED_ONLY_SCENEGRAPH,
                 );
-                if *ffi::global_show_flat_scenegraph().cast::<bool>() {
+                if crate::globals::SHOW_FLAT_SCENEGRAPH.get() {
                     {
                         let range4_2: Ptr = scenegraph.add(SCENE_GRAPH_OBJECTS);
                         let begin4_2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -10452,7 +10114,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                         let tmp_88 = std::pin::pin!(Storage::<32>::new(Some(
                                             ffi::drop_basic_string
                                         )));
-                                        (((*ffi::global_show_named_only_scenegraph().cast::<bool>()
+                                        (((crate::globals::SHOW_NAMED_ONLY_SCENEGRAPH.get()
                                             as i32)
                                             == (false as i32))
                                             || ((view::characters(tmp_88.create(|dst| {
@@ -10471,9 +10133,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                             buf_5,
                                         )) {
                                             let mut pass: bool = false;
-                                            if *ffi::global_search_children_scenegraph()
-                                                .cast::<bool>()
-                                            {
+                                            if crate::globals::SEARCH_CHILDREN_SCENEGRAPH.get() {
                                                 if ffi::object_is_group_derived(obj_5) {
                                                     let child_buf_storage =
                                                         std::pin::pin!(Storage::<512>::new(None));
@@ -10591,7 +10251,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 }
                 ffi::im_gui_end();
             }
-            if !scenegraph.is_null() && *ffi::global_show_selected().cast::<bool>() {
+            if !scenegraph.is_null() && crate::globals::SHOW_SELECTED.get() {
                 {
                     let tmp_90 = std::pin::pin!(Storage::<8>::new(None));
                     ffi::im_gui_set_next_window_size(
@@ -10601,7 +10261,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         IM_GUI_COND_FIRST_USE_EVER as i32,
                     );
                 }
-                ffi::im_gui_begin_2(c_text(c"Selected"), ffi::global_show_selected());
+                crate::gui::controls::begin_window("Selected", &crate::globals::SHOW_SELECTED, 0);
                 let selected_3_storage =
                     std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_8)));
                 let selected_3 = selected_3_storage.create(|dst| {
@@ -10801,16 +10461,22 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         i_9 = i_9.wrapping_add(1u64);
                     }
                 }
-                *ffi::global_select_object_script_params().cast::<bool>() = false;
+                crate::globals::SELECT_OBJECT_SCRIPT_PARAMS.set(false);
                 ffi::im_gui_end();
             }
-            if !scenegraph.is_null() && *ffi::global_show_paintbrush().cast::<bool>() {
-                ffi::im_gui_begin(
-                    c_text(c"Collision"),
-                    ffi::global_show_paintbrush(),
+            if !scenegraph.is_null() && crate::globals::SHOW_PAINTBRUSH.get() {
+                crate::gui::controls::begin_window(
+                    "Collision",
+                    &crate::globals::SHOW_PAINTBRUSH,
                     IM_GUI_WINDOW_FLAGS_ALWAYS_AUTO_RESIZE as i32,
                 );
-                static mut paint_type: i32 = 0i32;
+                let panels::Brush {
+                    target: mut paint_type,
+                    mut spread,
+                    threshold: mut spread_threshold,
+                    material: mut paintbrush_type,
+                    size: mut brush_size,
+                } = panels::BRUSH.get();
                 ffi::im_gui_radio_button(
                     c_text(c"Per-object"),
                     (&raw mut paint_type).cast::<u8>(),
@@ -10822,11 +10488,6 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     (&raw mut paint_type).cast::<u8>(),
                     1i32,
                 );
-                static mut spread: i32 = 1i32;
-                static ONCE_SPREAD_THRESHOLD: OnceValue<4> = OnceValue::new(None);
-                let spread_threshold = ONCE_SPREAD_THRESHOLD.get(|dst| {
-                    *dst.cast::<f32>() = 0.0f64 as f32;
-                });
                 if paint_type == 1i32 {
                     ffi::im_gui_radio_button(
                         c_text(c"Don't spread"),
@@ -10846,7 +10507,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     if spread == 2i32 {
                         ffi::im_gui_drag_float(
                             c_text(c"Range"),
-                            spread_threshold,
+                            (&raw mut spread_threshold).cast(),
                             0.01_f32,
                             -1.0f32,
                             1.0f32,
@@ -10861,7 +10522,6 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     ffi::load_collision_normals(scenegraph);
                 }
                 ffi::im_gui_separator();
-                static mut paintbrush_type: i32 = 0i32;
                 crate::gui::dimgui::format::text("Floor:");
                 ffi::im_gui_radio_button(
                     c_text(c"Walkable"),
@@ -10928,6 +10588,13 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     (&raw mut paintbrush_type).cast::<u8>(),
                     9i32,
                 );
+                panels::BRUSH.set(panels::Brush {
+                    target: paint_type,
+                    spread,
+                    threshold: spread_threshold,
+                    material: paintbrush_type,
+                    size: brush_size,
+                });
                 if paintbrush_type == 9i32 {
                     if ffi::im_gui_button(c_text(c"Apply 'no climb' to all unlabeled surfaces")) {
                         {
@@ -11014,12 +10681,15 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     }
                 }
                 let k_enable_brush_size: bool = false;
-                static mut brush_size: f32 = 10.0f32;
                 if k_enable_brush_size {
                     ffi::im_gui_drag_float_3(c_text(c"Size"), (&raw mut brush_size).cast::<u8>());
                     if brush_size < 1.0f32 {
                         brush_size = 1.0f32;
                     }
+                    panels::BRUSH.set(panels::Brush {
+                        size: brush_size,
+                        ..panels::BRUSH.get()
+                    });
                     let cam: Ptr = ffi::active_cameras_get();
                     let cam_facing_storage = std::pin::pin!(Storage::<12>::new(None));
                     let cam_facing = cam_facing_storage.create(|dst| {
@@ -11776,8 +11446,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                                                 )
                                                                 .dot(view::Components::<3>::load(
                                                                     curr_norm,
-                                                                )) > *spread_threshold
-                                                                    .cast::<f32>();
+                                                                )) > spread_threshold;
                                                         }
                                                     }
                                                     if (actually_painting
@@ -11978,17 +11647,17 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     }
                 }
             }
-            if *ffi::global_show_mod_menu().cast::<bool>() {
-                *ffi::global_show_mod_menu_previous().cast::<bool>() = true;
+            if crate::globals::SHOW_MOD_MENU.get() {
+                crate::globals::SHOW_MOD_MENU_PREVIOUS.set(true);
                 ffi::draw_mod_menu(engine);
             }
-            if *ffi::global_show_mod_menu_previous().cast::<bool>()
-                && !(*ffi::global_show_mod_menu().cast::<bool>())
+            if crate::globals::SHOW_MOD_MENU_PREVIOUS.get()
+                && !(crate::globals::SHOW_MOD_MENU.get())
             {
-                *ffi::global_show_mod_menu_previous().cast::<bool>() = false;
+                crate::globals::SHOW_MOD_MENU_PREVIOUS.set(false);
                 ffi::cleanup_mod_menu();
             }
-            if !scenegraph.is_null() && *ffi::global_show_color_picker().cast::<bool>() {
+            if !scenegraph.is_null() && crate::globals::SHOW_COLOR_PICKER.get() {
                 let selected_4_storage =
                     std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_8)));
                 let selected_4 = selected_4_storage.create(|dst| {
@@ -12004,9 +11673,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         IM_GUI_COND_FIRST_USE_EVER as i32,
                     );
                 }
-                ffi::im_gui_begin(
-                    c_text(c"Color picker"),
-                    ffi::global_show_color_picker(),
+                crate::gui::controls::begin_window(
+                    "Color picker",
+                    &crate::globals::SHOW_COLOR_PICKER,
                     IM_GUI_WINDOW_FLAGS_NO_RESIZE as i32,
                 );
                 ffi::draw_color_picker(
@@ -12059,7 +11728,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     }
                 }
             }
-            if *ffi::global_show_test_window().cast::<bool>() {
+            if crate::globals::SHOW_TEST_WINDOW.get() {
                 {
                     let tmp_141 = std::pin::pin!(Storage::<8>::new(None));
                     ffi::im_gui_set_next_window_pos_3(
@@ -12069,7 +11738,8 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         IM_GUI_COND_FIRST_USE_EVER as i32,
                     );
                 }
-                ffi::im_gui_show_demo_window(ffi::global_show_test_window());
+                crate::globals::SHOW_TEST_WINDOW
+                    .edit(|open| crate::gui::controls::with(|ui| ui.demo(open)));
             }
         } else {
             if (!scenegraph.is_null()
@@ -12286,16 +11956,16 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             ffi::draw_build_controls(online, scenegraph, engine);
             ffi::im_gui_end();
         }
-        if *ffi::global_show_mp_settings().cast::<bool>() {
+        if crate::globals::SHOW_MP_SETTINGS.get() {
             {
                 let tmp_154 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_pos_2(tmp_154.create(|dst| {
                     ffi::init_im_vec2(dst, 0.0f32, 200.0f32);
                 }));
             }
-            ffi::im_gui_begin(
-                c_text(c"Multiplayer Settings"),
-                ffi::global_show_mp_info(),
+            crate::gui::controls::begin_window(
+                "Multiplayer Settings",
+                &crate::globals::SHOW_MP_INFO,
                 ((((IM_GUI_WINDOW_FLAGS_NO_TITLE_BAR as i32)
                     | (IM_GUI_WINDOW_FLAGS_NO_RESIZE as i32))
                     | (IM_GUI_WINDOW_FLAGS_NO_MOVE as i32))
@@ -12382,7 +12052,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
             ffi::im_gui_end();
         }
-        if *ffi::global_show_build_watermark().cast::<bool>()
+        if crate::globals::SHOW_BUILD_WATERMARK.get()
             && (ffi::get_build_id() != 1i32.wrapping_neg())
         {
             let transparent_storage = std::pin::pin!(Storage::<16>::new(None));
@@ -12467,14 +12137,14 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 .cast::<i32>();
             let _w_flags: i32 = 0i32;
             let action = super::chat::update(
-                *ffi::global_write_to_chat().cast::<bool>(),
+                ffi::WRITE_TO_CHAT.get(),
                 *online.add(ONLINE_HOST_STARTED_LEVEL).cast::<bool>(),
-                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>(),
+                crate::internal::timer::GAME.time.get(),
                 ffi::keyboard_is_keycode_down(keyboard_2, SDLK_RETURN as i32, KIMF_ANY),
                 ffi::im_gui_is_key_down(ffi::im_gui_get_key_index(IM_GUI_KEY_ENTER as i32)),
             );
-            *ffi::global_write_to_chat().cast::<bool>() = action.writing;
-            if *ffi::global_show_chat().cast::<bool>() {
+            ffi::WRITE_TO_CHAT.set(action.writing);
+            if crate::globals::SHOW_CHAT.get() {
                 let scene_graph: Ptr = ffi::engine_get_scene_graph(ffi::engine_instance());
                 if !scene_graph.is_null() {
                     // This will prevent the chat from open when i a dialogue.
@@ -12496,18 +12166,19 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         {
                             let player_mo: Ptr = player_object;
                             {
-                                let place = ffi::global_write_to_chat();
-                                *place.cast::<bool>() = ((*place.cast::<bool>() as i32)
-                                    & (!(*(ffi::as_module_get_var_ptr_cache(
-                                        (ffi::unique_ptr_get(
-                                            player_mo.add(MOVEMENT_OBJECT_AS_CONTEXT),
+                                ffi::WRITE_TO_CHAT.set(
+                                    ((ffi::WRITE_TO_CHAT.get() as i32)
+                                        & (!(*(ffi::as_module_get_var_ptr_cache(
+                                            (ffi::unique_ptr_get(
+                                                player_mo.add(MOVEMENT_OBJECT_AS_CONTEXT),
+                                            ))
+                                            .add(AS_CONTEXT_MODULE),
+                                            c_text(c"dialogue_control"),
                                         ))
-                                        .add(AS_CONTEXT_MODULE),
-                                        c_text(c"dialogue_control"),
-                                    ))
-                                    .cast::<bool>())
-                                        as i32))
-                                    != 0i32;
+                                        .cast::<bool>())
+                                            as i32))
+                                        != 0i32,
+                                );
                             };
                         }
                     }
@@ -12548,7 +12219,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     })
                 };
                 if !(view::elements::<40>(chat_messages).is_empty())
-                    && (!showing_results || *ffi::global_write_to_chat().cast::<bool>())
+                    && (!showing_results || ffi::WRITE_TO_CHAT.get())
                 {
                     ffi::im_gui_set_next_window_bg_alpha(chat_alpha);
                     ffi::im_gui_set_next_window_pos_3(chat_text_pos, IM_GUI_COND_ALWAYS as i32);
@@ -12566,9 +12237,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             IM_GUI_COND_ALWAYS as i32,
                         );
                     }
-                    ffi::im_gui_begin(
-                        c_text(c"Online Chat"),
-                        ffi::global_show_chat(),
+                    crate::gui::controls::begin_window(
+                        "Online Chat",
+                        &crate::globals::SHOW_CHAT,
                         (((IM_GUI_WINDOW_FLAGS_NO_FOCUS_ON_APPEARING as i32)
                             | (IM_GUI_WINDOW_FLAGS_NO_NAV as i32))
                             | (IM_GUI_WINDOW_FLAGS_NO_DECORATION as i32))
@@ -12626,7 +12297,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 if !(view::elements::<40>(chat_messages).is_empty()) {
                     ffi::online_remove_old_chat_messages(online, 10.0f32);
                 }
-                if *ffi::global_write_to_chat().cast::<bool>() {
+                if ffi::WRITE_TO_CHAT.get() {
                     ffi::im_gui_set_next_window_bg_alpha(chat_alpha);
                     ffi::im_gui_set_next_window_pos_3(chat_write_pos, IM_GUI_COND_ALWAYS as i32);
                     {
@@ -12642,17 +12313,17 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             IM_GUI_COND_ALWAYS as i32,
                         );
                     }
-                    ffi::im_gui_begin(
-                        c_text(c"Online Chat Write"),
-                        ffi::global_show_chat(),
+                    crate::gui::controls::begin_window(
+                        "Online Chat Write",
+                        &crate::globals::SHOW_CHAT,
                         ((IM_GUI_WINDOW_FLAGS_NO_NAV as i32)
                             | (IM_GUI_WINDOW_FLAGS_NO_DECORATION as i32))
                             | (IM_GUI_WINDOW_FLAGS_NO_INPUTS as i32),
                     );
-                    if *ffi::global_write_to_chat().cast::<bool>()
+                    if ffi::WRITE_TO_CHAT.get()
                         && let Some(message) = super::chat::input(action)
                     {
-                        *ffi::global_write_to_chat().cast::<bool>() = false;
+                        ffi::WRITE_TO_CHAT.set(false);
                         if !message.as_bytes().is_empty() {
                             let text =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -12669,9 +12340,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
         } else {
             super::chat::reset();
-            *ffi::global_write_to_chat().cast::<bool>() = false;
+            ffi::WRITE_TO_CHAT.set(false);
         }
-        if *ffi::global_show_mp_debug().cast::<bool>() && ffi::online_is_active(online) {
+        if crate::globals::SHOW_MP_DEBUG.get() && ffi::online_is_active(online) {
             {
                 let tmp_171 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -12681,9 +12352,9 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin(
-                c_text(c"Multiplayer status"),
-                ffi::global_show_mp_debug(),
+            crate::gui::controls::begin_window(
+                "Multiplayer status",
+                &crate::globals::SHOW_MP_DEBUG,
                 IM_GUI_WINDOW_FLAGS_NO_SAVED_SETTINGS as i32,
             );
             let my_avatar_id_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_7)));
@@ -12701,24 +12372,10 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             if ffi::im_gui_button(c_text(c"Send Test Message")) {
                 ffi::online_send_3(online, c_text(c"Test message from debug menu"));
             }
-            if ffi::online_is_client(online) {
-                ffi::im_gui_slider_float_3(
-                    c_text(c"Time Shift Coefficient"),
-                    ffi::global_offset_shift_coefficient_factor(),
-                    0.0f32,
-                    20.0f32,
-                    c_text(c"%.3f"),
-                    0i32,
-                );
-                ffi::im_gui_slider_int(
-                    c_text(c"Target Window Size"),
-                    ffi::global_target_window_size(),
-                    3i32,
-                    16i32,
-                );
-            }
+            // The wall-clock interpolator's controls never affected
+            // snapshot playback, which measures lag and lost frames.
             if ffi::im_gui_tree_node_2(c_text(c"Data config")) {
-                static mut tickperiod: i32 = 30i32;
+                let mut tickperiod = panels::NETWORK_PERIOD.get();
                 ffi::im_gui_slider_int(
                     c_text(c"Compression level"),
                     online.add(ONLINE_COMPRESSION_LEVEL),
@@ -12733,6 +12390,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 );
                 {
                     let tmp_172 = std::pin::pin!(Storage::<4>::new(None));
+                    panels::NETWORK_PERIOD.set(tickperiod);
                     ffi::online_set_tickperiod(online, tmp_172.put(tickperiod as u32));
                 }
                 ffi::im_gui_tree_pop();
@@ -13122,7 +12780,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
             ffi::im_gui_end();
         }
-        if *ffi::global_show_state().cast::<bool>() {
+        if crate::globals::SHOW_STATE.get() {
             {
                 let tmp_203 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -13132,7 +12790,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(c_text(c"State"), ffi::global_show_state());
+            crate::gui::controls::begin_window("State", &crate::globals::SHOW_STATE, 0);
             crate::gui::dimgui::format::text("Engine State Stack");
             crate::gui::dimgui::format::text(format!(
                 "0 {}: {} ({})",
@@ -13211,7 +12869,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
             ffi::im_gui_end();
         }
-        if *ffi::global_show_save().cast::<bool>() {
+        if crate::globals::SHOW_SAVE.get() {
             {
                 let tmp_205 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -13221,7 +12879,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(c_text(c"Save"), ffi::global_show_save());
+            crate::gui::controls::begin_window("Save", &crate::globals::SHOW_SAVE, 0);
             let campaign_ids_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
             let campaign_ids = campaign_ids_storage.create(|dst| {
                 ffi::init_set(dst);
@@ -13460,7 +13118,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
             ffi::im_gui_end();
         }
-        if *ffi::global_show_events().cast::<bool>() {
+        if crate::globals::SHOW_EVENTS.get() {
             {
                 let tmp_215 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -13470,7 +13128,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(c_text(c"Events"), ffi::global_show_events());
+            crate::gui::controls::begin_window("Events", &crate::globals::SHOW_EVENTS, 0);
             static ONCE_EVENT_BUF: OnceValue<256> = OnceValue::new(None);
             let event_buf = ONCE_EVENT_BUF.get(|dst| {
                 ffi::init_fixed_string(dst);
@@ -13543,7 +13201,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
             ffi::im_gui_end();
         }
-        if *ffi::global_show_performance().cast::<bool>() {
+        if crate::globals::SHOW_PERFORMANCE.get() {
             {
                 let tmp_218 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -13553,118 +13211,8 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(c_text(c"Performance"), ffi::global_show_performance());
-            static ONCE_FRAME_TIME_STOPWATCH: OnceValue<8> = OnceValue::new(None);
-            let frame_time_stopwatch = ONCE_FRAME_TIME_STOPWATCH.get(|dst| {
-                ffi::init_precision_stopwatch(dst);
-            });
-            let k_num_elements: i32 = 40i32;
-            static ONCE_FRAME_TIMES: OnceValue<160> = OnceValue::new(None);
-            let frame_times = ONCE_FRAME_TIMES.get(|dst| {
-                {
-                    zero_bytes(dst, 160);
-                    *dst.add(0).cast::<f32>() = 0.0f32;
-                };
-            });
-            static mut paused: bool = true;
-            ffi::im_gui_checkbox(c_text(c"Pause"), (&raw mut paused).cast::<u8>());
-            static mut max_time: f32 = 0.0f32;
-            if !paused {
-                max_time = 0.0f32;
-                {
-                    let mut i_20: i32 = 0i32;
-                    let len_5: i32 = k_num_elements.wrapping_sub(1i32);
-                    while i_20 < len_5 {
-                        {
-                            *(array_element::<4>(frame_times, i_20 as isize)).cast::<f32>() =
-                                *(array_element::<4>(
-                                    frame_times,
-                                    i_20.wrapping_add(1i32) as isize,
-                                ))
-                                .cast::<f32>();
-                        }
-                        i_20 = i_20.wrapping_add(1i32);
-                    }
-                }
-                *(array_element::<4>(frame_times, k_num_elements.wrapping_sub(1i32) as isize))
-                    .cast::<f32>() =
-                    ((ffi::precision_stopwatch_stop_and_report_nanoseconds(frame_time_stopwatch)
-                        as f64)
-                        / 1.0E+6f64) as f32;
-                {
-                    let mut i_21: i32 = 0i32;
-                    let len_6: i32 = k_num_elements;
-                    while i_21 < len_6 {
-                        {
-                            max_time = crate::math::scalar::maximum::<f32>(
-                                max_time,
-                                (array_element::<4>(frame_times, i_21 as isize))
-                                    .cast::<f32>()
-                                    .read(),
-                            );
-                        }
-                        i_21 = i_21.wrapping_add(1i32);
-                    }
-                }
-            } else {
-                ffi::precision_stopwatch_stop_and_report_nanoseconds(frame_time_stopwatch);
-            }
-            {
-                let tmp_219 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::im_gui_plot_histogram(
-                    c_text(c"Frame Times"),
-                    frame_times,
-                    k_num_elements,
-                    0i32,
-                    NULL,
-                    0.0f32,
-                    100.0f32,
-                    tmp_219.create(|dst| {
-                        ffi::init_im_vec2(dst, 0i32 as f32, 80_f32);
-                    }),
-                );
-            }
-            crate::gui::dimgui::format::text(format!(
-                "Max time: {:3.2} ms ({:3.0} fps)",
-                max_time as f64,
-                (1000.0f32 / max_time) as f64
-            ));
-            ffi::im_gui_separator();
-            crate::gui::dimgui::format::wrapped(
-                "Compile project with -DMONITOR_MEMORY to have detailed memory use information on malloc and new",
-            );
-            ffi::im_gui_separator();
-            crate::gui::dimgui::format::text(format!(
-                "Stack Frame Allocs: {}",
-                ffi::stack_allocator_get_and_reset_allocation_count(
-                    ffi::global_alloc().add(ALLOCATION_STACK),
-                )
-            ));
-            crate::gui::dimgui::format::text(format!(
-                "Stack Current Allocs: {}",
-                ffi::stack_allocator_get_current_allocations(
-                    ffi::global_alloc().add(ALLOCATION_STACK),
-                )
-            ));
-            if ffi::stack_allocator_allocated_amount_memory(
-                ffi::global_alloc().add(ALLOCATION_STACK),
-            ) >= (1024i32 as u64)
-            {
-                crate::gui::dimgui::format::text(format!(
-                    "Stack Alloc Use: {} KiB",
-                    (ffi::stack_allocator_allocated_amount_memory(
-                        ffi::global_alloc().add(ALLOCATION_STACK),
-                    ))
-                    .wrapping_div(1024i32 as u64) as u32
-                ));
-            } else {
-                crate::gui::dimgui::format::text(format!(
-                    "Stack Alloc Use: {} B",
-                    ffi::stack_allocator_allocated_amount_memory(
-                        ffi::global_alloc().add(ALLOCATION_STACK),
-                    ) as u32
-                ));
-            }
+            crate::gui::controls::begin_window("Performance", &crate::globals::SHOW_PERFORMANCE, 0);
+            panels::frame_times();
             ffi::im_gui_separator();
             crate::gui::dimgui::format::text(format!(
                 "Total Active Assets: {}",
@@ -13675,8 +13223,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 ffi::vector_clear_4(ffi::global_asset_detail_list_load_flags());
                 ffi::vector_clear_5(ffi::global_asset_detail_list_ref_count());
                 ffi::vector_clear_6(ffi::global_asset_detail_list_load_warning());
-                *ffi::global_asset_detail_list_type().cast::<u32>() = 0i32 as u32;
-                *ffi::global_asset_detail_title().cast::<Ptr>() = c_text(c"Complete Asset List");
+                ASSET_HEADING.set(("Complete Asset List", 0));
                 {
                     let mut k: u64 = 0i32 as u64;
                     while k < ffi::asset_manager_get_loaded_asset_count(assetmanager) {
@@ -13736,9 +13283,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 ffi::vector_clear_4(ffi::global_asset_detail_list_load_flags());
                 ffi::vector_clear_5(ffi::global_asset_detail_list_ref_count());
                 ffi::vector_clear_6(ffi::global_asset_detail_list_load_warning());
-                *ffi::global_asset_detail_list_type().cast::<u32>() = 0i32 as u32;
-                *ffi::global_asset_detail_title().cast::<Ptr>() =
-                    c_text(c"Asset Load Warning List");
+                ASSET_HEADING.set(("Asset Load Warning List", 0));
                 {
                     let mut k_2: u64 = 0i32 as u64;
                     while k_2 < ffi::asset_manager_get_loaded_asset_count(assetmanager) {
@@ -13803,8 +13348,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 ffi::vector_clear_4(ffi::global_asset_detail_list_load_flags());
                 ffi::vector_clear_5(ffi::global_asset_detail_list_ref_count());
                 ffi::vector_clear_6(ffi::global_asset_detail_list_load_warning());
-                *ffi::global_asset_detail_list_type().cast::<u32>() = 0i32 as u32;
-                *ffi::global_asset_detail_title().cast::<Ptr>() = c_text(c"Assets held");
+                ASSET_HEADING.set(("Assets held", 0));
                 {
                     let mut k_3: u64 = 0i32 as u64;
                     while k_3 < ffi::asset_manager_get_loaded_asset_count(assetmanager) {
@@ -13880,9 +13424,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                             ffi::vector_clear_4(ffi::global_asset_detail_list_load_flags());
                             ffi::vector_clear_5(ffi::global_asset_detail_list_ref_count());
                             ffi::vector_clear_6(ffi::global_asset_detail_list_load_warning());
-                            *ffi::global_asset_detail_list_type().cast::<u32>() = i_22 as u32;
-                            *ffi::global_asset_detail_title().cast::<Ptr>() =
-                                c_text(c"Dump insight to loaded AssetType");
+                            ASSET_HEADING.set(("Dump insight to loaded AssetType", i_22 as u32));
                             {
                                 let mut k_4: u64 = 0i32 as u64;
                                 while k_4 < ffi::asset_manager_get_loaded_asset_count(assetmanager)
@@ -13959,10 +13501,8 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 ffi::im_gui_separator();
                 crate::gui::dimgui::format::text(format!(
                     "{}: {}",
-                    crate::gui::controls::string(*ffi::global_asset_detail_title().cast::<Ptr>()),
-                    crate::gui::controls::string(ffi::get_asset_type_string(
-                        *ffi::global_asset_detail_list_type().cast::<u32>()
-                    ))
+                    ASSET_HEADING.get().0,
+                                crate::gui::controls::string(ffi::get_asset_type_string(ASSET_HEADING.get().1))
                 ));
                 if ffi::im_gui_is_item_clicked() {
                     ffi::vector_clear_3(ffi::global_asset_detail_list());
@@ -14086,7 +13626,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             ffi::draw_audio_debug();
             ffi::im_gui_end();
         }
-        if *ffi::global_show_log().cast::<bool>() {
+        if crate::globals::SHOW_LOG.get() {
             struct LogWindow {
                 selection: [u32; 2],
                 text: Vec<u8>,
@@ -14177,7 +13717,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         );
                     }
                 }
-                ffi::im_gui_begin(c_text(c"Log"), ffi::global_show_log(), w_flags_2);
+                crate::gui::controls::begin_window("Log", &crate::globals::SHOW_LOG, w_flags_2);
                 {
                     let tmp_241 = std::pin::pin!(Storage::<8>::new(None));
                     ffi::im_gui_begin_child(
@@ -14323,135 +13863,48 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 }
             });
         }
-        if *ffi::global_show_warnings().cast::<bool>() {
+        if crate::globals::SHOW_WARNINGS.get() {
             let w_flags_3: i32 = 0i32;
-            ffi::im_gui_begin(c_text(c"Warnings"), ffi::global_show_warnings(), w_flags_3);
+            crate::gui::controls::begin_window(
+                "Warnings",
+                &crate::globals::SHOW_WARNINGS,
+                w_flags_3,
+            );
             if !scenegraph.is_null() {
-                let k_buf_size_5: i32 = 1024i32;
-                let buf_sanityerror: Ptr = ffi::stack_allocator_alloc(
-                    ffi::global_alloc().add(ALLOCATION_STACK),
-                    k_buf_size_5 as u64,
-                );
-                let buf_dispname: Ptr = ffi::stack_allocator_alloc(
-                    ffi::global_alloc().add(ALLOCATION_STACK),
-                    k_buf_size_5 as u64,
-                );
-                {
-                    let range3_4: Ptr = scenegraph.add(SCENE_GRAPH_SANITY_LIST);
-                    let mut begin3_4: Ptr = range3_4;
-                    let end3_4: Ptr = range3_4.wrapping_offset((64i64 as isize) * 12);
-                    while begin3_4 != end3_4 {
-                        {
-                            let sanity: Ptr = begin3_4;
-                            {
-                                if ffi::object_sanity_state_valid(sanity)
-                                    && ((ffi::object_sanity_state_ok(sanity) as i32)
-                                        == (false as i32))
-                                {
-                                    let obj_8: Ptr = ffi::scene_graph_get_object_from_id(
-                                        scenegraph,
-                                        ffi::object_sanity_state_get_id(sanity),
-                                    );
-                                    if !obj_8.is_null() {
-                                        ffi::object_get_display_name(
-                                            obj_8,
-                                            buf_dispname,
-                                            k_buf_size_5,
-                                        );
-                                        let mut node_flags_2: i32 = 0u64 as i32;
-                                        if ffi::object_selected(obj_8) != 0u32 {
-                                            node_flags_2 = node_flags_2
-                                                | (IM_GUI_TREE_NODE_FLAGS_SELECTED as i32);
-                                        }
-                                        node_flags_2 =
-                                            node_flags_2 | (IM_GUI_TREE_NODE_FLAGS_LEAF as i32);
-                                        ffi::im_gui_push_id(ffi::object_get_id(obj_8));
-                                        let color_7_storage =
-                                            std::pin::pin!(Storage::<16>::new(None));
-                                        let color_7 = color_7_storage.create(|dst| {
-                                            ffi::get_obj_color(obj_8).store(dst);
-                                        });
-                                        {
-                                            let tmp_248 = std::pin::pin!(Storage::<16>::new(None));
-                                            ffi::im_gui_push_style_color(
-                                                IM_GUI_COL_TEXT as i32,
-                                                tmp_248.create(|dst| {
-                                                    ffi::init_im_vec4(
-                                                        dst,
-                                                        *(color_7.wrapping_offset(
-                                                            (0i32 as isize).wrapping_mul(4),
-                                                        ))
-                                                        .cast::<f32>(),
-                                                        *(color_7.wrapping_offset(
-                                                            (1i32 as isize).wrapping_mul(4),
-                                                        ))
-                                                        .cast::<f32>(),
-                                                        *(color_7.wrapping_offset(
-                                                            (2i32 as isize).wrapping_mul(4),
-                                                        ))
-                                                        .cast::<f32>(),
-                                                        *(color_7.wrapping_offset(
-                                                            (3i32 as isize).wrapping_mul(4),
-                                                        ))
-                                                        .cast::<f32>(),
-                                                    );
-                                                }),
-                                            );
-                                        }
-                                        {
-                                            let mut k_5: u32 = 0i32 as u32;
-                                            while k_5
-                                                < ffi::object_sanity_state_get_error_count(sanity)
-                                            {
-                                                {
-                                                    ffi::object_sanity_state_get_error(
-                                                        sanity,
-                                                        k_5,
-                                                        buf_sanityerror,
-                                                        k_buf_size_5 as u32,
-                                                    );
-                                                    let node_open_3: bool =
-                                                        crate::gui::dimgui::format::tree_flags(
-                                                            c_text(c""),
-                                                            node_flags_2,
-                                                            format!(
-                                                                "{} ({}): {}",
-                                                                ffi::object_sanity_state_get_id(
-                                                                    sanity
-                                                                ),
-                                                                crate::gui::controls::string(
-                                                                    buf_dispname
-                                                                ),
-                                                                crate::gui::controls::string(
-                                                                    buf_sanityerror
-                                                                )
-                                                            ),
-                                                        );
-                                                    if node_open_3 {
-                                                        ffi::im_gui_tree_pop();
-                                                    }
-                                                }
-                                                k_5 = k_5.wrapping_add(1u32);
-                                            }
-                                        }
-                                        ffi::im_gui_pop_style_color_2(1i32);
-                                        ffi::im_gui_pop_id();
-                                        if ffi::im_gui_is_item_clicked() {
-                                            ffi::scene_graph_unselect_all(scenegraph);
-                                            ffi::object_select(obj_8, true);
-                                        }
-                                    }
-                                }
+                // Copy the fixed-size report before selection can touch the scene.
+                let report = crate::main::scenegraph::warning_snapshot(scenegraph);
+                for issue in report.active() {
+                    let object = ffi::scene_graph_get_object_from_id(scenegraph, issue.id);
+                    if object.is_null() {
+                        continue;
+                    }
+                    let mut buffer = [0u8; 1024];
+                    ffi::object_get_display_name(object, buffer.as_mut_ptr(), buffer.len() as i32);
+                    let end = buffer.iter().position(|&b| b == 0).unwrap_or(buffer.len());
+                    let name = String::from_utf8_lossy(&buffer[..end]);
+                    let mut flags = IM_GUI_TREE_NODE_FLAGS_LEAF as i32;
+                    if ffi::object_selected(object) != 0 {
+                        flags |= IM_GUI_TREE_NODE_FLAGS_SELECTED as i32;
+                    }
+                    let ink = ffi::get_obj_color(object).0;
+                    let id = ffi::object_get_id(object);
+                    crate::gui::controls::with(|ui| {
+                        ui.push_id(id.to_le_bytes());
+                        ui.style.push_color(IM_GUI_COL_TEXT as usize, ink);
+                        for message in issue.messages() {
+                            let text = format!("{} ({}): {}", issue.id, name, message);
+                            if ui.tree(ui.id(b""), &text, flags, false, None) {
+                                ui.tree_pop();
                             }
                         }
-                        begin3_4 = begin3_4.wrapping_offset((1i32 as isize) * 12);
+                        ui.style.pop_color(1);
+                        ui.pop_id();
+                    });
+                    if ffi::im_gui_is_item_clicked() {
+                        ffi::scene_graph_unselect_all(scenegraph);
+                        ffi::object_select(object, true);
                     }
                 }
-                ffi::stack_allocator_free(ffi::global_alloc().add(ALLOCATION_STACK), buf_dispname);
-                ffi::stack_allocator_free(
-                    ffi::global_alloc().add(ALLOCATION_STACK),
-                    buf_sanityerror,
-                );
             }
             ffi::im_gui_end();
         }
@@ -14459,7 +13912,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
         let active_asdebugger_context = ONCE_ACTIVE_ASDEBUGGER_CONTEXT.get(|dst| {
             *dst.cast::<Ptr>() = NULL;
         });
-        if *ffi::global_show_asdebugger_contexts().cast::<bool>() {
+        if crate::globals::SHOW_ASDEBUGGER_CONTEXTS.get() {
             {
                 let tmp_249 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -14469,9 +13922,10 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(
-                c_text(c"AS debugger contexts"),
-                ffi::global_show_asdebugger_contexts(),
+            crate::gui::controls::begin_window(
+                "AS debugger contexts",
+                &crate::globals::SHOW_ASDEBUGGER_CONTEXTS,
+                0,
             );
             static ONCE_DEBUG_BUFFER: OnceValue<256> = OnceValue::new(None);
             let debug_buffer = ONCE_DEBUG_BUFFER.get(|dst| {
@@ -14774,7 +14228,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 }
             }
         }
-        if *ffi::global_show_asprofiler().cast::<bool>() {
+        if crate::globals::SHOW_ASPROFILER.get() {
             {
                 let tmp_264 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -14784,7 +14238,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(c_text(c"AS profiler"), ffi::global_show_asprofiler());
+            crate::gui::controls::begin_window("AS profiler", &crate::globals::SHOW_ASPROFILER, 0);
             ffi::im_gui_separator();
             crate::gui::dimgui::format::text("Active contexts");
             let active_contexts_3: Ptr = ffi::as_profiler_get_active_contexts();
@@ -14851,7 +14305,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
             ffi::im_gui_end();
         }
-        if *ffi::global_show_graphics_debug_disable_menu().cast::<bool>() {
+        if ffi::SHOW_GRAPHICS_DEBUG_DISABLE_MENU.get() {
             {
                 let tmp_265 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -14861,208 +14315,23 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(
-                c_text(c"Graphics Debug Disable"),
-                ffi::global_show_graphics_debug_disable_menu(),
+            crate::gui::controls::begin_window(
+                "Graphics Debug Disable",
+                &ffi::SHOW_GRAPHICS_DEBUG_DISABLE_MENU,
+                0,
             );
             crate::gui::dimgui::format::text(
                 "Warning: Messing with these will likely crash your game.",
             );
             crate::gui::dimgui::format::text("These settings are not saved across runs.");
             if ffi::im_gui_button(c_text(c"Enable All")) {
-                *ffi::global_g_debug_runtime_disable_blood_surface_pre_draw().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_debug_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_debug_ribbon_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_decal_object_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_decal_object_pre_draw_frame().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_detail_object_surface_draw().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_detail_object_surface_pre_draw()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_dynamic_light_object_draw().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_env_object_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_depth_map().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_detail_object_instances()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_instances().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_instances_transparent()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_env_object_pre_draw_camera().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_flares_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_gpu_particle_field_draw().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_group_pre_draw_camera().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_group_pre_draw_frame().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_hotspot_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_hotspot_pre_draw_frame().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_item_object_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_item_object_draw_depth_map().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_item_object_pre_draw_frame().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_morph_target_pre_draw_camera()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_movement_object_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_movement_object_draw_depth_map()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_movement_object_pre_draw_camera()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_movement_object_pre_draw_frame()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_navmesh_connection_object_draw()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_navmesh_hint_object_draw().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_particle_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_particle_system_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_pathpoint_object_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_placeholder_object_draw().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_reflection_capture_object_draw()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_rigged_object_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_camera()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_frame()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_scene_graph_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_scene_graph_draw_depth_map().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_scene_graph_prepare_lights_and_decals()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_sky_draw().cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_terrain_object_draw_depth_map()
-                    .cast::<bool>() = false;
-                *ffi::global_g_debug_runtime_disable_terrain_object_draw_terrain().cast::<bool>() =
-                    false;
-                *ffi::global_g_debug_runtime_disable_terrain_object_pre_draw_camera()
-                    .cast::<bool>() = false;
+                crate::graphics::passes::enable_all();
             }
             if ffi::im_gui_button(c_text(c"Disable Drawing Objects")) {
-                *ffi::global_g_debug_runtime_disable_debug_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_debug_ribbon_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_decal_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_detail_object_surface_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_dynamic_light_object_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_depth_map().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_detail_object_instances()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_instances().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_instances_transparent()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_flares_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_gpu_particle_field_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_hotspot_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_item_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_item_object_draw_depth_map().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_movement_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_movement_object_draw_depth_map()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_navmesh_connection_object_draw()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_navmesh_hint_object_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_particle_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_particle_system_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_pathpoint_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_placeholder_object_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_reflection_capture_object_draw()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_rigged_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_sky_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_terrain_object_draw_depth_map()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_terrain_object_draw_terrain().cast::<bool>() =
-                    true;
+                crate::graphics::passes::disable_objects();
             }
             if ffi::im_gui_button(c_text(c"Disable All")) {
-                *ffi::global_g_debug_runtime_disable_blood_surface_pre_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_debug_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_debug_ribbon_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_decal_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_decal_object_pre_draw_frame().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_detail_object_surface_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_detail_object_surface_pre_draw()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_dynamic_light_object_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_depth_map().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_detail_object_instances()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_instances().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_env_object_draw_instances_transparent()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_env_object_pre_draw_camera().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_flares_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_gpu_particle_field_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_group_pre_draw_camera().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_group_pre_draw_frame().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_hotspot_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_hotspot_pre_draw_frame().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_item_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_item_object_draw_depth_map().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_item_object_pre_draw_frame().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_morph_target_pre_draw_camera()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_movement_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_movement_object_draw_depth_map()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_movement_object_pre_draw_camera()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_movement_object_pre_draw_frame()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_navmesh_connection_object_draw()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_navmesh_hint_object_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_particle_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_particle_system_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_pathpoint_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_placeholder_object_draw().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_reflection_capture_object_draw()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_rigged_object_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_camera()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_frame()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_scene_graph_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_scene_graph_draw_depth_map().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_scene_graph_prepare_lights_and_decals()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_sky_draw().cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_terrain_object_draw_depth_map()
-                    .cast::<bool>() = true;
-                *ffi::global_g_debug_runtime_disable_terrain_object_draw_terrain().cast::<bool>() =
-                    true;
-                *ffi::global_g_debug_runtime_disable_terrain_object_pre_draw_camera()
-                    .cast::<bool>() = true;
+                crate::graphics::passes::disable_all();
             }
             {
                 let tmp_266 = std::pin::pin!(Storage::<16>::new(None));
@@ -15074,192 +14343,11 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 );
             }
             ffi::im_gui_begin_child_3(c_text(c"Scrolling"));
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Scene Graph Draw"),
-                ffi::global_g_debug_runtime_disable_scene_graph_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Scene Graph Draw Depth Map"),
-                ffi::global_g_debug_runtime_disable_scene_graph_draw_depth_map(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Scene Graph Prepare Lights And Decals"),
-                ffi::global_g_debug_runtime_disable_scene_graph_prepare_lights_and_decals(),
-            );
-            ffi::im_gui_separator();
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Debug Draw"),
-                ffi::global_g_debug_runtime_disable_debug_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Debug Ribbon Draw"),
-                ffi::global_g_debug_runtime_disable_debug_ribbon_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Decal Object Draw"),
-                ffi::global_g_debug_runtime_disable_decal_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Detail Object Surface Draw"),
-                ffi::global_g_debug_runtime_disable_detail_object_surface_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Dynamic Light Object Draw"),
-                ffi::global_g_debug_runtime_disable_dynamic_light_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Env Object Draw"),
-                ffi::global_g_debug_runtime_disable_env_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Env Object Draw Depth Map"),
-                ffi::global_g_debug_runtime_disable_env_object_draw_depth_map(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Env Object Draw Detail Object Instances"),
-                ffi::global_g_debug_runtime_disable_env_object_draw_detail_object_instances(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Env Object Draw Instances"),
-                ffi::global_g_debug_runtime_disable_env_object_draw_instances(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Env Object Draw Instances Transparent"),
-                ffi::global_g_debug_runtime_disable_env_object_draw_instances_transparent(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Flares Draw"),
-                ffi::global_g_debug_runtime_disable_flares_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Gpu Particle Field Draw"),
-                ffi::global_g_debug_runtime_disable_gpu_particle_field_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Hotspot Draw"),
-                ffi::global_g_debug_runtime_disable_hotspot_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Item Object Draw"),
-                ffi::global_g_debug_runtime_disable_item_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Item Object Draw Depth Map"),
-                ffi::global_g_debug_runtime_disable_item_object_draw_depth_map(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Movement Object Draw"),
-                ffi::global_g_debug_runtime_disable_movement_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Movement Object Draw Depth Map"),
-                ffi::global_g_debug_runtime_disable_movement_object_draw_depth_map(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Navmesh Connection Object Draw"),
-                ffi::global_g_debug_runtime_disable_navmesh_connection_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Navmesh Hint Object Draw"),
-                ffi::global_g_debug_runtime_disable_navmesh_hint_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Particle Draw"),
-                ffi::global_g_debug_runtime_disable_particle_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Particle System Draw"),
-                ffi::global_g_debug_runtime_disable_particle_system_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Pathpoint Object Draw"),
-                ffi::global_g_debug_runtime_disable_pathpoint_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Placeholder Object Draw"),
-                ffi::global_g_debug_runtime_disable_placeholder_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Reflection Capture Object Draw"),
-                ffi::global_g_debug_runtime_disable_reflection_capture_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Rigged Object Draw"),
-                ffi::global_g_debug_runtime_disable_rigged_object_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Sky Draw"),
-                ffi::global_g_debug_runtime_disable_sky_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Terrain Object Draw Depth Map"),
-                ffi::global_g_debug_runtime_disable_terrain_object_draw_depth_map(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Terrain Object Draw Terrain"),
-                ffi::global_g_debug_runtime_disable_terrain_object_draw_terrain(),
-            );
-            ffi::im_gui_separator();
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Blood Surface Pre-Draw"),
-                ffi::global_g_debug_runtime_disable_blood_surface_pre_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Decal Object Pre-Draw Frame"),
-                ffi::global_g_debug_runtime_disable_decal_object_pre_draw_frame(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Detail Object Surface Pre-Draw"),
-                ffi::global_g_debug_runtime_disable_detail_object_surface_pre_draw(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Env Object Pre-Draw Camera"),
-                ffi::global_g_debug_runtime_disable_env_object_pre_draw_camera(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Group Pre-Draw Camera"),
-                ffi::global_g_debug_runtime_disable_group_pre_draw_camera(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Group Pre-Draw Frame"),
-                ffi::global_g_debug_runtime_disable_group_pre_draw_frame(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Hotspot Pre-Draw Frame"),
-                ffi::global_g_debug_runtime_disable_hotspot_pre_draw_frame(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Item Object Pre-Draw Frame"),
-                ffi::global_g_debug_runtime_disable_item_object_pre_draw_frame(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Morph Target Pre-Draw Camera"),
-                ffi::global_g_debug_runtime_disable_morph_target_pre_draw_camera(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Movement Object Pre-Draw Camera"),
-                ffi::global_g_debug_runtime_disable_movement_object_pre_draw_camera(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Movement Object Pre-Draw Frame"),
-                ffi::global_g_debug_runtime_disable_movement_object_pre_draw_frame(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Rigged Object Pre-Draw Camera"),
-                ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_camera(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Rigged Object Pre-Draw Frame"),
-                ffi::global_g_debug_runtime_disable_rigged_object_pre_draw_frame(),
-            );
-            ffi::im_gui_checkbox(
-                c_text(c"Disable Terrain Object Pre-Draw Camera"),
-                ffi::global_g_debug_runtime_disable_terrain_object_pre_draw_camera(),
-            );
+            crate::gui::controls::with(crate::graphics::passes::individual_options);
             ffi::im_gui_end_child();
             ffi::im_gui_end();
         }
-        if *ffi::global_show_sound().cast::<bool>() {
+        if crate::globals::SHOW_SOUND.get() {
             {
                 let tmp_267 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -15269,10 +14357,10 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(c_text(c"Sound"), ffi::global_show_sound());
+            crate::gui::controls::begin_window("Sound", &crate::globals::SHOW_SOUND, 0);
             ffi::im_gui_end();
         }
-        if *ffi::global_show_input_debug().cast::<bool>() {
+        if crate::globals::SHOW_INPUT_DEBUG.get() {
             {
                 let tmp_268 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -15282,7 +14370,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin_2(c_text(c"Input Debug"), ffi::global_show_input_debug());
+            crate::gui::controls::begin_window("Input Debug", &crate::globals::SHOW_INPUT_DEBUG, 0);
             let open_joysticks: Ptr = ffi::input_get_open_joysticks(ffi::input_instance());
             let controlled_movementobjects_storage =
                 std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_14)));
@@ -15475,7 +14563,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             ffi::im_gui_unindent(20.0f32);
             ffi::im_gui_end();
         }
-        if *ffi::global_show_pose().cast::<bool>() {
+        if crate::globals::SHOW_POSE.get() {
             let animation_path_storage =
                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let animation_path = animation_path_storage.create(|dst| {
@@ -15485,7 +14573,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             let all_mods = all_mods_storage.create(|dst| {
                 ffi::mod_loading_get_all_mods(dst, ffi::mod_loading_instance());
             });
-            ffi::im_gui_begin_2(c_text(c"Test pose"), ffi::global_show_pose());
+            crate::gui::controls::begin_window("Test pose", &crate::globals::SHOW_POSE, 0);
             {
                 let range2_6: Ptr = all_mods;
                 let begin2_6_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -15578,8 +14666,12 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                 }
             }
         }
-        if *ffi::global_show_select_script().cast::<bool>() {
-            ffi::im_gui_begin_2(c_text(c"Select script"), ffi::global_show_select_script());
+        if crate::globals::SHOW_SELECT_SCRIPT.get() {
+            crate::gui::controls::begin_window(
+                "Select script",
+                &crate::globals::SHOW_SELECT_SCRIPT,
+                0,
+            );
             let script_paths_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
             let script_paths = script_paths_storage.create(|dst| {
                 ffi::init_vector_9(dst);
@@ -15653,7 +14745,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                                         let n: Ptr = view::cursor(begin3_7);
                                         {
                                             if ffi::im_gui_menu_item(view::characters(n).first) {
-                                                *ffi::global_show_script().cast::<bool>() = true;
+                                                crate::globals::SHOW_SCRIPT.set(true);
                                                 ffi::basic_string_assign_2(
                                                     ffi::global_preview_script_name(),
                                                     n,
@@ -15671,7 +14763,7 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
             }
             ffi::im_gui_end();
         }
-        if *ffi::global_show_script().cast::<bool>()
+        if crate::globals::SHOW_SCRIPT.get()
             && !(view::characters(ffi::global_preview_script_name()).is_empty())
         {
             static ONCE_PREV_SCRIPT_PATH: OnceValue<32> =
@@ -15735,16 +14827,18 @@ pub(crate) unsafe extern "C" fn draw_im_gui(
                         ffi::vector_push_back_7(content, tmp_280.put(0i8 as u8));
                     }
                 }
-                ffi::im_gui_begin(
-                    view::characters(ffi::global_preview_script_name()).first,
-                    ffi::global_show_script(),
+                crate::gui::controls::begin_window(
+                    &crate::gui::controls::text(
+                        view::characters(ffi::global_preview_script_name()).first,
+                    ),
+                    &crate::globals::SHOW_SCRIPT,
                     (IM_GUI_WINDOW_FLAGS_ALWAYS_VERTICAL_SCROLLBAR as i32)
                         | (IM_GUI_WINDOW_FLAGS_ALWAYS_HORIZONTAL_SCROLLBAR as i32),
                 );
                 ffi::im_gui_text_ex(view::elements::<1>(content).first);
                 ffi::im_gui_end();
             } else {
-                *ffi::global_show_script().cast::<bool>() = false;
+                crate::globals::SHOW_SCRIPT.set(false);
             }
         }
     }

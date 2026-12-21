@@ -252,14 +252,12 @@ pub(super) const drop_pair: unsafe extern "C" fn(Ptr) = crate::view::pair::dispo
 pub(super) use crate::json::jsoncpp::api::as_text as value_as_string;
 pub(super) use crate::json::jsoncpp::reader::parse_document as reader_parse_2;
 
-crate::globals::local!(global_client_scene, bool, false);
-crate::globals::local!(global_survival_finished, bool, false);
-crate::globals::local!(global_arena_round, i32, 0);
-crate::globals::local!(global_pending_slot, i32, -1);
-crate::globals::local!(global_survival_retry, bool, false);
-crate::globals::local!(global_ledger_applied, bool, false);
-crate::globals::local!(global_world_applied, bool, false);
-crate::globals::local!(global_arena_armed, bool, false);
+pub(super) static CLIENT_SCENE: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static SURVIVAL_FINISHED: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static SURVIVAL_RETRY: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static LEDGER_APPLIED: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static WORLD_APPLIED: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static ARENA_ARMED: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(super) use crate::view::release::build as drop_build;
 pub(super) use crate::view::initial::saved_vitals as init_saved_vitals;
 pub(super) use crate::internal::modloading::catalog::campaign::destroy as drop_campaign;

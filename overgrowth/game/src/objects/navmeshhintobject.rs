@@ -126,7 +126,7 @@ pub(crate) unsafe extern "C" fn initialize_navmesh_hint_object_navmesh_hint_obje
 // NavmeshHintObject::Draw
 pub(crate) unsafe extern "C" fn navmesh_hint_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_navmesh_hint_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::NavmeshHintObjectDraw.disabled() {
             return;
         }
         // Check if we should be drawn.

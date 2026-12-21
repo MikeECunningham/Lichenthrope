@@ -34,7 +34,6 @@ pub(crate) const WORD: Ops = Ops::plain(4);
 pub(crate) const WIDE: Ops = Ops::plain(8);
 pub(crate) const PAIR_WORDS: Ops = Ops::plain(16);
 pub(crate) const DOUBLE_POINT: Ops = Ops::plain(24);
-pub(crate) const SAMPLER_PAIR: Ops = Ops::plain(40);
 pub(crate) const GL_MATRIX: Ops = Ops::plain(64);
 pub(crate) const POSITION: Ops = Ops::plain(12);
 pub(crate) const VECTOR4: Ops = Ops {
@@ -117,9 +116,6 @@ unsafe extern "C" fn shift_pair(dst: Ptr, src: Ptr) {
     }
 }
 
-pub(crate) unsafe extern "C" fn assign_error(dst: Ptr, src: Ptr) -> Ptr {
-    unsafe { super::strings::Record::new(112, &[8, 40, 72]).assign(dst, src) }
-}
 pub(crate) unsafe extern "C" fn assign_weapon(dst: Ptr, src: Ptr) -> Ptr {
     if dst != src {
         unsafe {

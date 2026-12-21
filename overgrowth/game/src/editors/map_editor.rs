@@ -26,7 +26,9 @@
 #[rustfmt::skip]
 #[path = "bindings/map_editor.rs"]
 mod ffi;
+const MAP_EDITOR_MOUSE_RAY_LENGTH: f32 = 1000.0;
 pub(crate) mod lifetime;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const LINE_SEGMENT_START: usize = 0;
@@ -365,7 +367,7 @@ pub(crate) unsafe extern "C" fn get_mouse_ray(mouseray: Ptr) {
                         tmp_3.create(|dst| {
                             ffi::normalize(dst, ffi::camera_get_mouse_ray(camera));
                         }),
-                        *ffi::global_k_map_editor_mouse_ray_length().cast::<f32>(),
+                        MAP_EDITOR_MOUSE_RAY_LENGTH,
                     );
                 })))
                 .store(dst);
@@ -809,7 +811,7 @@ pub(crate) unsafe extern "C" fn map_editor_remove_object(
             && !(*((ffi::asset_ref_get(o.add(ENV_OBJECT_OFR))).add(OBJECT_FILE_DYNAMIC))
                 .cast::<bool>())
         {
-            *ffi::global_shadow_cache_dirty().cast::<bool>() = true;
+            crate::globals::SHADOW_CACHE_DIRTY.set(true);
         }
         if ffi::object_is_group_derived(o) {
             let group: Ptr = o;
@@ -2610,48 +2612,31 @@ pub(crate) unsafe extern "C" fn draw_controlled_face(
                 })
             };
             {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                    }),
+                    c"mvp_mat",
                     ffi::mat4_as_const_float(mvp_mat),
                 );
             }
             {
-                let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_7 = std::pin::pin!(Storage::<16>::new(None));
                 ffi::shaders_set_uniform_vec4(
                     shaders,
-                    tmp_6.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"color"));
-                    }),
+                    c"color",
                     tmp_7.create(|dst| {
                         (view::Components::<4>([0.1_f32, 1.0f32, 0.4_f32, 1.0f32])).store(dst);
                     }),
                 );
             }
             // Overgrowth Online (GL 4.6 stage 2.4): the box's corners
-            static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = ONCE_LAYOUT.get(|dst| {
-                ffi::init_vertex_layout(dst);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"vert_coord", 0, 3);
             });
-            if ffi::vertex_layout_count(layout) == 0i32 {
-                ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 3i32);
-            }
-            let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-            let vbos = vbos_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<Ptr>() = vertices_vbo;
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 shader_id,
-                vbos,
+                &[VertexSource::model(vertices_vbo)],
                 ffi::vbo_container_id(faces_vbo),
             );
             ffi::graphics_draw_elements(
@@ -2662,7 +2647,6 @@ pub(crate) unsafe extern "C" fn draw_controlled_face(
                 4u64.wrapping_mul(face_selected.wrapping_mul(6i32) as u64) as Ptr,
             );
             ffi::graphics_end_vertex_layout(graphics);
-            ffi::graphics_reset_vertex_attrib_arrays(graphics);
             // Draw direction line for selected face
             if *face_display.add(FACE_DISPLAY_FACING).cast::<bool>()
                 || *face_display.add(FACE_DISPLAY_PLANE).cast::<bool>()
@@ -3111,8 +3095,7 @@ pub(crate) unsafe extern "C" fn map_editor_draw(this: Ptr) {
                                         != (GROUP as i32))
                                         && ((*type_value.cast::<u32>() as i32)
                                             != (PREFAB as i32)))
-                                        || *ffi::global_draw_group_and_prefab_boxes()
-                                            .cast::<bool>())
+                                        || crate::globals::DRAW_GROUP_AND_PREFAB_BOXES.get())
                                         && ((*type_value.cast::<u32>() as i32)
                                             != (ENV_OBJECT as i32)))
                                         && ((*type_value.cast::<u32>() as i32)
@@ -3134,7 +3117,7 @@ pub(crate) unsafe extern "C" fn map_editor_draw(this: Ptr) {
                                         );
                                     }
                                 }
-                                if *ffi::global_always_draw_hotspot_connections().cast::<bool>() {
+                                if crate::globals::ALWAYS_DRAW_HOTSPOT_CONNECTIONS.get() {
                                     let start_storage = std::pin::pin!(Storage::<12>::new(None));
                                     let start = start_storage.create(|dst| {
                                         copy_bytes(ffi::object_get_translation(obj), dst, 12);
@@ -3633,7 +3616,7 @@ pub(crate) unsafe extern "C" fn map_editor_draw(this: Ptr) {
             }
             if (connection_type as i32) == (K_CT_ENV_OBJECTS_AND_GROUPS as i32) {
                 // Attach static objects to character bones
-                static mut max_selected_objects: u32 = 32u32;
+                let max_selected_objects: u32 = 32u32;
                 if view::elements::<8>(this.add(MAP_EDITOR_SELECTED)).len()
                     <= (max_selected_objects as u64)
                 {
@@ -4281,7 +4264,7 @@ pub(crate) unsafe extern "C" fn omni_get_tool(
                 .store(dst);
             }));
         }
-        static mut dimensions_shrink: f32 = 0.75f32;
+        let dimensions_shrink: f32 = 0.75f32;
         if ((permission_flags & (CAN_TRANSLATE as i32)) != 0i32)
             && ((!((permission_flags & (CAN_ROTATE as i32)) != 0i32)
                 && !((permission_flags & (CAN_SCALE as i32)) != 0i32))
@@ -5648,27 +5631,24 @@ pub(crate) unsafe extern "C" fn map_editor_handle_shortcuts(this: Ptr, mouseray:
             K_EDIT_SCRIPT_PARAMS as i32,
             KIMF_LEVEL_EDITOR_GENERAL,
         ) {
-            *ffi::global_show_selected().cast::<bool>() =
-                !(*ffi::global_show_selected().cast::<bool>());
+            crate::globals::SHOW_SELECTED.set(!(crate::globals::SHOW_SELECTED.get()));
         }
         if ffi::key_command_check_pressed(
             keyboard,
             K_SEARCH_SCENEGRAPH as i32,
             KIMF_LEVEL_EDITOR_GENERAL,
         ) {
-            *ffi::global_select_scenegraph_search().cast::<bool>() = true;
-            *ffi::global_show_scenegraph().cast::<bool>() = true;
+            crate::globals::SELECT_SCENEGRAPH_SEARCH.set(true);
+            crate::globals::SHOW_SCENEGRAPH.set(true);
         }
         if ffi::key_command_check_pressed(keyboard, K_SCENEGRAPH as i32, KIMF_LEVEL_EDITOR_GENERAL)
         {
-            *ffi::global_show_scenegraph().cast::<bool>() =
-                !(*ffi::global_show_scenegraph().cast::<bool>());
+            crate::globals::SHOW_SCENEGRAPH.set(!(crate::globals::SHOW_SCENEGRAPH.get()));
         }
         if ffi::key_command_check_pressed(keyboard, K_EDIT_COLOR as i32, KIMF_LEVEL_EDITOR_GENERAL)
         {
             // Color picking.
-            *ffi::global_show_color_picker().cast::<bool>() =
-                !(*ffi::global_show_color_picker().cast::<bool>());
+            crate::globals::SHOW_COLOR_PICKER.set(!(crate::globals::SHOW_COLOR_PICKER.get()));
         }
         if ffi::key_command_check_pressed(
             keyboard,
@@ -5835,7 +5815,7 @@ pub(crate) unsafe extern "C" fn map_editor_handle_shortcuts(this: Ptr, mouseray:
                             ffi::star(
                                 dst,
                                 ffi::camera_get_mouse_ray(ci),
-                                *ffi::global_k_map_editor_mouse_ray_length().cast::<f32>(),
+                                MAP_EDITOR_MOUSE_RAY_LENGTH,
                             );
                         })))
                         .store(dst);
@@ -5983,7 +5963,7 @@ pub(crate) unsafe extern "C" fn map_editor_handle_shortcuts(this: Ptr, mouseray:
                         ffi::star(
                             dst,
                             ffi::camera_get_mouse_ray(ci_2),
-                            *ffi::global_k_map_editor_mouse_ray_length().cast::<f32>(),
+                            MAP_EDITOR_MOUSE_RAY_LENGTH,
                         );
                     })))
                     .store(dst);
@@ -8799,7 +8779,7 @@ pub(crate) unsafe extern "C" fn map_editor_bring_all_to_current_state(this: Ptr,
                 {
                     let obj_2: Ptr = *view::cursor(begin1_3).cast::<Ptr>();
                     {
-                        static mut k_buf_size: i32 = 256i32;
+                        let k_buf_size: i32 = 256i32;
                         let msg_storage = std::pin::pin!(Storage::<256>::new(None));
                         let msg = msg_storage.zeroed();
                         ffi::format_string(
@@ -8825,7 +8805,7 @@ pub(crate) unsafe extern "C" fn map_editor_bring_all_to_current_state(this: Ptr,
                 view::advance_cursor(begin1_3, 8);
             }
         }
-        if (*ffi::global_g_no_reflection_capture().cast::<bool>() as i32) == (false as i32) {
+        if (crate::globals::NO_REFLECTION_CAPTURE.get() as i32) == (false as i32) {
             ffi::scene_graph_load_reflection_capture_cubemaps(
                 *this.add(MAP_EDITOR_SCENEGRAPH).cast::<Ptr>(),
             );
@@ -9214,7 +9194,7 @@ pub(crate) unsafe extern "C" fn map_editor_bake_light_probes(this: Ptr, pass: i3
                 }
             }
             if pass == 1i32 {
-                *ffi::global_k_light_probe2pass().cast::<bool>() = true;
+                crate::globals::K_LIGHT_PROBE2PASS.set(true);
             }
         }
     }
@@ -10489,7 +10469,7 @@ pub(crate) unsafe fn get_translation(
     object: Ptr,
 ) -> crate::view::Components<3> {
     unsafe {
-        static mut translation_snap_incr: f32 = 0.5f32;
+        let translation_snap_incr: f32 = 0.5f32;
         let new_point_storage = std::pin::pin!(Storage::<12>::new(None));
         let new_point = new_point_storage.create(|dst| {
             (view::Components::<3>::splat(0.0)).store(dst);
@@ -10774,7 +10754,7 @@ pub(crate) unsafe fn get_scale(
     box_value: Ptr,
 ) -> crate::view::Components<3> {
     unsafe {
-        static mut scale_snap_incr: f32 = 1.5f32;
+        let scale_snap_incr: f32 = 1.5f32;
         if !trans.is_null() {
             {
                 let tmp = std::pin::pin!(Storage::<12>::new(None));

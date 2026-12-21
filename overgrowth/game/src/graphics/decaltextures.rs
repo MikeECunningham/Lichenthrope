@@ -26,6 +26,12 @@
 #[rustfmt::skip]
 #[path = "bindings/decaltextures.rs"]
 mod ffi;
+
+// The renderer and scene loader must see the same atlas. Publication
+// only protects its identity. The engine joins scene jobs before disposal.
+use std::sync::atomic::{AtomicPtr, Ordering::{Acquire, AcqRel}};
+static DECALS: AtomicPtr<u8> = AtomicPtr::new(NULL);
+
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes};
 
 const DECAL_TEXTURES_INITIALIZED: usize = 32;
@@ -96,13 +102,12 @@ pub(crate) unsafe extern "C" fn destroy_decal_textures_decal_textures(this: Ptr)
     }
 }
 
+static DECAL_NORMALS: crate::switch::Switch = crate::switch::Switch::new(false);
+
 // DecalTextures::Init
 pub(crate) unsafe extern "C" fn decal_textures_init(this: Ptr) {
     unsafe {
-        {
-            *ffi::global_k_use_decal_normals().cast::<bool>() =
-                crate::internal::config::lookup::boolean("decal_normals");
-        }
+        DECAL_NORMALS.set(crate::internal::config::lookup::boolean("decal_normals"));
         let mut s: i32 = ffi::get_gl_max_texture_size();
         {
             s = crate::math::scalar::power(
@@ -159,7 +164,7 @@ pub(crate) unsafe extern "C" fn decal_textures_init(this: Ptr) {
 pub(crate) unsafe extern "C" fn decal_textures_draw(this: Ptr) {
     unsafe {
         ffi::texture_atlas_draw(*this.add(DECAL_TEXTURES_COLORATLAS).cast::<Ptr>());
-        if *ffi::global_k_use_decal_normals().cast::<bool>() {
+        if DECAL_NORMALS.get() {
             ffi::texture_atlas_draw(*this.add(DECAL_TEXTURES_NORMALATLAS).cast::<Ptr>());
         }
     }
@@ -167,19 +172,27 @@ pub(crate) unsafe extern "C" fn decal_textures_draw(this: Ptr) {
 
 // DecalTextures::Instance
 pub(crate) unsafe extern "C" fn decal_textures_instance() -> Ptr {
-    unsafe {
-        if *ffi::global_instance().cast::<Ptr>() == NULL {
-            *ffi::global_instance().cast::<Ptr>() = ffi::new_decal_textures();
+    let current = DECALS.load(Acquire);
+    if !current.is_null() {
+        return current;
+    }
+    let created = unsafe { ffi::new_decal_textures() };
+    match DECALS.compare_exchange(NULL, created, AcqRel, Acquire) {
+        Ok(_) => created,
+        Err(existing) => {
+            unsafe { ffi::delete_decal_textures(created) };
+            existing
         }
-        *ffi::global_instance().cast::<Ptr>()
     }
 }
 
 // DecalTextures::Dispose
 pub(crate) unsafe extern "C" fn decal_textures_dispose() {
     unsafe {
-        ffi::delete_decal_textures(*ffi::global_instance().cast::<Ptr>());
-        *ffi::global_instance().cast::<Ptr>() = NULL;
+        let previous = DECALS.swap(NULL, AcqRel);
+        if !previous.is_null() {
+            ffi::delete_decal_textures(previous);
+        }
     }
 }
 

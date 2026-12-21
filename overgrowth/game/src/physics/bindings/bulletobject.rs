@@ -6,7 +6,6 @@ pub(super) use crate::physics::bulletobject::validate_transform as validate_tran
 pub(super) use crate::physics::bulletobject::bullet_object_set_transform_2 as bullet_object_set_transform;
 pub(super) use crate::physics::bulletobject::bullet_object_set_linear_velocity as bullet_object_set_linear_velocity;
 pub(super) use crate::physics::bulletobject::bullet_object_set_angular_velocity as bullet_object_set_angular_velocity;
-pub(super) use crate::internal::timer::timer_get_interp_weight_x as timer_get_interp_weight_x;
 pub(super) use crate::physics::bulletobject::bullet_object_set_gravity as bullet_object_set_gravity;
 
 pub(super) use crate::physics::bulletobject::safe_get_open_gl_matrix as safe_get_open_gl_matrix;
@@ -22,7 +21,6 @@ pub(super) use crate::math::mat4::mat4_load_identity as init_mat4;
 pub(super) use crate::view::first_component as bt_vector3_as_float;
 pub(super) use crate::view::first_component as bt_vector3_as_const_float;
 pub(super) use crate::math::values::assign_matrix as mat4_assign;
-pub(super) use crate::globals::global_game_timer;
 pub(super) use crate::services::physics_instance;
 pub(super) use crate::math::mat4::initialize_mat4_mat4_2 as init_mat4_2;
 unsafe extern "C" {

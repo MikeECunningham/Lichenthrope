@@ -102,11 +102,6 @@ initial!(draw_state, 76,
     LINE_WIDTH @ 36 => set(1.0_f32),
 );
 initial!(entry, 40, BYTES @ 8 => string);
-initial!(error_display, 112,
-    TITLE @ 8 => string,
-    PRETEXT @ 40 => string,
-    CONTENTS @ 72 => string,
-);
 initial!(factors, 16,
     VITALITY @ 0 => set(1.0_f32),
     DAMAGE @ 4 => set(1.0_f32),
@@ -186,7 +181,6 @@ initial!(opponent, 64, AVATAR @ 0 => set(-1_i32), TARGET @ 24 => set(-1_i32));
 initial!(owner_override_entry, 32, SETTLED_MS @ 24 => set(-1.0_f64));
 initial!(plant_blas, 168);
 initial!(pose, 323);
-initial!(preprocessor_directive, 40, DATA @ 8 => string);
 initial!(reinforcement, 40, ACTOR @ 0 => set(-1_i32));
 initial!(ribbon_point, 32, COLOR @ 12 => tint);
 initial!(run, 576,
@@ -245,12 +239,6 @@ initial!(session_contract, 192,
     RULES @ 144 => tree,
 );
 initial!(settings, 64, PERFORMANCE_RATE @ 60 => set(2_i32));
-initial!(shader, 248,
-    NAME @ 8 => string,
-    FULL_NAME @ 40 => string,
-    TEXT @ 72 => string,
-    DUMP_NAME @ 216 => string,
-);
 initial!(simplify_model, 144);
 initial!(simplify_model_input, 96);
 initial!(skin, 136,
@@ -281,7 +269,4 @@ initial!(terrain_info, 216,
     SHADER_EXTRA @ 136 => string,
 );
 initial!(thread, 8);
-initial!(timer_snapshot, 96);
-initial!(timer_zone, 72, PATH @ 0 => string);
-initial!(uniform_ring_buffer, 24, GL_ID @ 4 => set(-1_i32), FILL_FRAME @ 16 => set(u64::MAX));
 initial!(zone_time, 104, NAME @ 0 => string);

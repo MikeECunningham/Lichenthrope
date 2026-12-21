@@ -133,7 +133,7 @@ fn pins(lock: &str) -> HashSet<&str> {
 }
 
 pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
-    for name in ["LICENSE", "README.md", "Cargo.lock", ".gitignore"] {
+    for name in ["LICENSE", "README.md", "DEVELOPMENT.md", "Cargo.lock", ".gitignore"] {
         copy(&regular(project, Path::new(name))?, &out.join(name))?;
     }
     let manifest = fs::read_to_string(project.join("Cargo.toml"))?;

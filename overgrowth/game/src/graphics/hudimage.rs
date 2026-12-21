@@ -26,6 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/hudimage.rs"]
 mod ffi;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::scripting::angelscript::callable::HostCall;
 use crate::{NULL, OnceValue, Ptr, Storage, c_text, view, zero_bytes};
 
@@ -128,24 +129,10 @@ pub(crate) unsafe extern "C" fn hud_images_draw(this: Ptr) {
         };
         ffi::shaders_set_program(shaders, shader_id);
         let mvp_mat_id: i32 = {
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_return_shader_variable(
-                shaders,
-                tmp_5.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                }),
-                shader_id,
-            )
+            ffi::shaders_return_shader_variable(shaders, c"mvp_mat", shader_id)
         };
         let color_id: i32 = {
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_return_shader_variable(
-                shaders,
-                tmp_6.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
-                shader_id,
-            )
+            ffi::shaders_return_shader_variable(shaders, c"color", shader_id)
         };
         crate::graphics::graphics::apply_state(graphics, crate::graphics::state::GlState::HUD);
         let proj_mat_storage = std::pin::pin!(Storage::<64>::new(None));
@@ -179,22 +166,10 @@ pub(crate) unsafe extern "C" fn hud_images_draw(this: Ptr) {
         }
         ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), mvp_mat_id, proj_mat);
         // Overgrowth Online (GL 4.6 stage 2.4): tex coord then position, interleaved
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float_at(c"vert_coord", 0, 2, 8);
+            layout.float(c"tex_coord", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(
-                layout,
-                c_text(c"vert_coord"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                (2i32 as u64).wrapping_mul(4u64) as u32,
-            );
-            ffi::vertex_layout_add_2(layout, c_text(c"tex_coord"), 0i32 as u32, 2i32);
-        }
         {
             let _p105 = crate::graphics::frame_timers::zone(c"HUDImages draw loop");
             {
@@ -410,48 +385,11 @@ pub(crate) unsafe extern "C" fn hud_images_draw(this: Ptr) {
                                 }
                                 ffi::vbo_ring_container_fill(data_vbo, 64u64 as u32, data);
                                 {
-                                    let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-                                    let buffers = buffers_storage.create(|dst| {
-                                        {
-                                            zero_bytes(dst, 8);
-                                            *dst.add(0).cast::<u32>() =
-                                                ffi::vbo_ring_container_id(data_vbo);
-                                            *dst.add(4).cast::<u32>() =
-                                                ffi::vbo_ring_container_id(data_vbo);
-                                        };
-                                    });
-                                    let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-                                    let offsets = offsets_storage.create(|dst| {
-                                        {
-                                            zero_bytes(dst, 16);
-                                            *dst.add(0).cast::<i64>() =
-                                                ffi::vbo_ring_container_offset(data_vbo) as i64;
-                                            *dst.add(8).cast::<i64>() =
-                                                ffi::vbo_ring_container_offset(data_vbo) as i64;
-                                        };
-                                    });
-                                    let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-                                    let strides = strides_storage.create(|dst| {
-                                        {
-                                            zero_bytes(dst, 8);
-                                            *dst.add(0).cast::<i32>() =
-                                                (4i32 as u64).wrapping_mul(4u64) as i32;
-                                            *dst.add(4).cast::<i32>() =
-                                                (4i32 as u64).wrapping_mul(4u64) as i32;
-                                        };
-                                    });
-                                    ffi::graphics_begin_vertex_layout(
+                                    vertex_layout::begin(
                                         graphics,
                                         layout,
                                         shader_id,
-                                        if ffi::vbo_ring_container_valid(data_vbo) {
-                                            3u32
-                                        } else {
-                                            0u32
-                                        },
-                                        buffers,
-                                        offsets,
-                                        strides,
+                                        &[VertexSource::ring(data_vbo).interleaved(16)],
                                         ffi::vbo_container_id(index_vbo),
                                     );
                                 }
@@ -470,7 +408,6 @@ pub(crate) unsafe extern "C" fn hud_images_draw(this: Ptr) {
             }
         }
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
         ffi::vector_clear(this.add(HUD_IMAGES_HUD_IMAGES));
         if !menu.is_null() {
             ffi::graphics_set_scissor_test(graphics, previous_scissor);

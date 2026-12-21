@@ -75,7 +75,7 @@ impl ViewLighting {
         self.table.pending.clear();
         self.data.clear();
         unsafe {
-            if *ffi::global_g_no_decal_elements().cast::<bool>() {
+            if crate::globals::NO_DECAL_ELEMENTS.get() {
                 self.table.encode(camera.dims, 0)?;
                 return Some(0);
             }
@@ -182,7 +182,7 @@ impl ViewLighting {
 }
 
 /// std140 shader contract. Keep counts, light offset units and padding explicit.
-#[derive(Default)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 struct ClusterInfo {
     dims: [u32; 3],
@@ -198,6 +198,56 @@ struct ClusterInfo {
     _pad: [f32; 2],
 }
 const _: () = assert!(size_of::<ClusterInfo>() == 128);
+
+// Every view publishes after culling its own lights. Keep only plain
+// numbers in this render-thread cache. No address is ever dereferenced
+// through it. A fresh view, scene teardown or device reset invalidates it.
+struct Prepared {
+    scene: usize,
+    data: ClusterInfo,
+    range: Option<(u64, u32, u32)>,
+}
+impl Prepared {
+    fn active(&self, scene: usize, frame: u64) -> Option<(u32, u32)> {
+        let (published, buffer, offset) = self.range?;
+        (self.scene == scene && frame == published).then_some((buffer, offset))
+    }
+}
+thread_local! {
+    static PREPARED: std::cell::RefCell<Option<Prepared>> = const { std::cell::RefCell::new(None) };
+}
+pub(crate) fn clear() {
+    PREPARED.set(None);
+}
+
+pub(super) unsafe fn bind(scene: Ptr, bytes: i32) {
+    use crate::graphics::{graphics::bind_uniform, vboringcontainer as ring};
+    if bytes != size_of::<ClusterInfo>() as i32 {
+        crate::logging::Line::new(ERROR, b"__", b"lighting.rs", line!() as i32)
+            .bytes(b"Unexpected ClusterInfo block size ")
+            .number(bytes)
+            .newline();
+        return;
+    }
+    let frame = ring::frame_ring_frame();
+    let binding = PREPARED.with_borrow_mut(|entry| {
+        let ready = entry.as_mut().filter(|entry| entry.scene == scene.addr())?;
+        if let Some(range) = ready.active(scene.addr(), frame) {
+            return Some(range);
+        }
+        // SAFETY: the caller owns the render thread and has selected a
+        // matching shader. Queue a fresh range on the first bind per frame.
+        let _zone = crate::graphics::frame_timers::zone(c"Cluster info buffer");
+        let block = unsafe { ring::upload(std::slice::from_ref(&ready.data), ring::alignment()) };
+        ready.range = Some((frame, block.buffer, block.offset));
+        Some((block.buffer, block.offset))
+    });
+    if let Some((buffer, offset)) = binding {
+        unsafe {
+            bind_uniform(1, buffer, offset, bytes as u32);
+        }
+    }
+}
 
 struct Frustum {
     view: M,
@@ -356,10 +406,9 @@ impl ViewLighting {
         end: [f32; 2],
         size: [f32; 2],
     ) {
+        clear();
         unsafe {
-            if *ffi::global_g_debug_runtime_disable_scene_graph_prepare_lights_and_decals()
-                .cast::<bool>()
-            {
+            if crate::graphics::passes::Pass::SceneGraphPrepareLightsAndDecals.disabled() {
                 return;
             }
             let _zone = crate::graphics::frame_timers::gpu_zone(c"PrepareLightsAndDecals");
@@ -409,14 +458,11 @@ impl ViewLighting {
                     self.data.as_mut_ptr().cast(),
                 );
             }
-            let _info_zone = crate::graphics::frame_timers::zone(c"Cluster info buffer");
-            let ring = ffi::global_uniform_ring_buffer();
-            if *ring.add(UNIFORM_RING_BUFFER_GL_ID).cast::<i32>() == -1 {
-                ffi::uniform_ring_buffer_create(ring, 128 * 1024);
-            }
-            let bytes = std::ptr::from_mut(info).cast();
-            ffi::uniform_ring_buffer_fill(ring, size_of::<ClusterInfo>() as i32, bytes);
-            ffi::shader_cluster_info_assign(ffi::global_last_cluster_info(), bytes);
+            PREPARED.set(Some(Prepared {
+                scene: scene.addr(),
+                data: *info,
+                range: None,
+            }));
         }
     }
 }
@@ -424,6 +470,21 @@ impl ViewLighting {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_grid_range_expires_on_the_next_frame_or_scene() {
+        let cell = Prepared {
+            scene: 15,
+            data: ClusterInfo::default(),
+            range: Some((127, 4, 256)),
+        };
+        assert_eq!(cell.active(15, 127), Some((4, 256)));
+        assert_eq!(cell.active(16, 127), None);
+        assert_eq!(cell.active(15, 128), None);
+        PREPARED.set(Some(cell));
+        clear();
+        assert!(PREPARED.with_borrow(Option::is_none));
+    }
+
     #[test]
     fn split_pane_maps_only_its_own_side_of_the_screen() {
         let (m, lo, hi, dims, _) = layout(

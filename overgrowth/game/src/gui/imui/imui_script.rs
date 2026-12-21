@@ -569,12 +569,12 @@ pub(crate) unsafe extern "C" fn attach_imui(ctx: Ptr) {
         ffi::as_context_register_global_property(
             ctx,
             c_text(c"const float UNDEFINEDSIZE"),
-            ffi::global_asundefinedsize(),
+            (&raw const crate::gui::imui::UNDEFINED_SIZE).cast_mut().cast(),
         );
         ffi::as_context_register_global_property(
             ctx,
             c_text(c"const int UNDEFINEDSIZEI"),
-            ffi::global_asundefinedsizei(),
+            (&raw const crate::gui::imui::UNDEFINED_SIZE_I).cast_mut().cast(),
         );
         ffi::as_context_register_enum(ctx, c_text(c"DividerOrientation"));
         ffi::as_context_register_enum_value(

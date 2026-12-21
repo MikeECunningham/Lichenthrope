@@ -25,7 +25,8 @@
 #[rustfmt::skip]
 #[path = "bindings/reflectioncaptureobject.rs"]
 mod ffi;
-use crate::{NULL, OnceValue, Ptr, Storage, c_text, view, zero_bytes};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, Ptr, Storage, c_text, view};
 
 const OBJECT_OBJ_FILE: usize = 144;
 const OBJECT_SP: usize = 360;
@@ -109,7 +110,7 @@ pub(crate) unsafe extern "C" fn initialize_reflection_capture_object_reflection_
 // ReflectionCaptureObject::Draw
 pub(crate) unsafe extern "C" fn reflection_capture_object_draw(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_reflection_capture_object_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::ReflectionCaptureObjectDraw.disabled() {
             return;
         }
         if (((ffi::map_editor_is_type_enabled(
@@ -149,49 +150,37 @@ pub(crate) unsafe extern "C" fn reflection_capture_object_draw(this: Ptr) {
             ffi::shaders_set_program(shaders, shader_id);
             let camera: Ptr = ffi::active_cameras_get();
             {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_3 = std::pin::pin!(Storage::<12>::new(None));
                 ffi::shaders_set_uniform_vec3(
                     shaders,
-                    tmp_2.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                    }),
+                    c"cam_pos",
                     tmp_3.create(|dst| {
                         ffi::camera_get_pos(camera).store(dst);
                     }),
                 );
             }
             {
-                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_4.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"model_mat"));
-                    }),
+                    c"model_mat",
                     ffi::mat4_as_const_float(ffi::object_get_transform(this)),
                 );
             }
             {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_6 = std::pin::pin!(Storage::<64>::new(None));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"view_mat"));
-                    }),
+                    c"view_mat",
                     ffi::mat4_as_const_float(tmp_6.create(|dst| {
                         ffi::camera_get_view_matrix(dst, camera);
                     })),
                 );
             }
             {
-                let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_8 = std::pin::pin!(Storage::<64>::new(None));
                 ffi::shaders_set_uniform_mat4(
                     shaders,
-                    tmp_7.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"proj_mat"));
-                    }),
+                    c"proj_mat",
                     ffi::mat4_as_const_float(tmp_8.create(|dst| {
                         ffi::camera_get_proj_matrix(dst, camera);
                     })),
@@ -212,25 +201,14 @@ pub(crate) unsafe extern "C" fn reflection_capture_object_draw(this: Ptr) {
                 ffi::model_create_vbo(probe_model);
             }
             // Overgrowth Online (GL 4.6 stage 2.4): the probe sphere (positions only)
-            static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = ONCE_LAYOUT.get(|dst| {
-                ffi::init_vertex_layout(dst);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"vertex", 0, 3);
             });
-            if ffi::vertex_layout_count(layout) == 0i32 {
-                ffi::vertex_layout_add(layout, c_text(c"vertex"), 0i32 as u32, 3i32);
-            }
-            let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-            let vbos = vbos_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<Ptr>() = probe_model.add(MODEL_VBO_VERTICES);
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 shader_id,
-                vbos,
+                &[VertexSource::model(probe_model.add(MODEL_VBO_VERTICES))],
                 ffi::vbo_container_id(probe_model.add(MODEL_VBO_FACES)),
             );
             ffi::graphics_draw_elements(
@@ -241,7 +219,6 @@ pub(crate) unsafe extern "C" fn reflection_capture_object_draw(this: Ptr) {
                 NULL,
             );
             ffi::graphics_end_vertex_layout(graphics);
-            ffi::graphics_reset_vertex_attrib_arrays(graphics);
         }
     }
 }

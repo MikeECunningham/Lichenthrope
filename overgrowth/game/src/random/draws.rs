@@ -252,7 +252,7 @@ pub(crate) extern "C" fn script_rand() -> i32 {
     }
     draw
 }
-fn range(min: f32, max: f32, source: impl FnOnce() -> i32) -> f32 {
+pub(super) fn range(min: f32, max: f32, source: impl FnOnce() -> i32) -> f32 {
     if min == max {
         return min;
     }

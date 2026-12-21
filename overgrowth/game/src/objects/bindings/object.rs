@@ -34,7 +34,6 @@ pub(super) use crate::game::entity_description::entity_description_add_quaternio
 pub(super) use crate::game::entity_description::entity_description_add_int as entity_description_add_int;
 pub(super) use crate::game::entity_description::entity_description_add_script_params as entity_description_add_script_params;
 pub(super) use crate::game::entity_description::entity_description_add_int_vec as entity_description_add_int_vec;
-pub(super) use crate::internal::timer::timer_get_wall_time as timer_get_wall_time;
 pub(super) use crate::main::scenegraph::scene_graph_get_object_from_id as scene_graph_get_object_from_id;
 pub(super) use crate::main::scenegraph::scene_graph_unlink_update_object as scene_graph_unlink_update_object;
 pub(super) use crate::math::mat4::mat4_set_translation as mat4_set_translation;
@@ -62,7 +61,6 @@ pub(super) use crate::math::quaternions::euler_to_quaternion as euler_to_quatern
 pub(super) use crate::math::values::assign_rotation as quaternion_assign;
 pub(super) use crate::math::values::assign_matrix as mat4_assign;
 pub(super) use crate::math::mat4::mat4_load_identity as init_mat4;
-pub(super) use crate::globals::global_game_timer;
 pub(super) use crate::objects::object::copy_name as object_get_name;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::rotation as object_get_rotation;

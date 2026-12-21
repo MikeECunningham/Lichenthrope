@@ -528,9 +528,9 @@ pub(crate) unsafe extern "C" fn im_image_render(
             // Add clipping (if we need it)
             if (*this.add(IM_ELEMENT_SHOULD_CLIP).cast::<bool>()
                 && (*current_clip_size.wrapping_add(0).cast::<f32>()
-                    != *ffi::global_undefinedsize().cast::<f32>()))
+                    != crate::gui::imui::UNDEFINED_SIZE))
                 && (*current_clip_size.wrapping_add(4).cast::<f32>()
-                    != *ffi::global_undefinedsize().cast::<f32>())
+                    != crate::gui::imui::UNDEFINED_SIZE)
             {
                 let adjusted_clip_pos_storage = std::pin::pin!(Storage::<8>::new(None));
                 let adjusted_clip_pos = {

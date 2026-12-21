@@ -301,7 +301,6 @@ pub(super) use crate::online::online::online_can_progression_restore_health as o
 pub(super) use crate::objects::movementobject::movement_object_request_health_restore as movement_object_request_health_restore;
 pub(super) use crate::online::online::online_try_get_player_state as online_try_get_player_state;
 pub(super) use crate::online::lobby::online_commit_respawn_team as online_commit_respawn_team;
-pub(super) use crate::internal::timer::timer_get_wall_ticks as timer_get_wall_ticks;
 pub(super) use crate::online::online::online_stream_characters as online_stream_characters;
 pub(super) use crate::online::online::online_send_pending_item_launches as online_send_pending_item_launches;
 pub(super) use crate::online::online::online_send_player_camera_state as online_send_player_camera_state;
@@ -433,7 +432,6 @@ pub(super) use crate::math::mat4::mat4_load_identity as init_mat4_2;
 pub(super) use crate::math::values::scale as star;
 pub(super) use crate::math::values::assign_matrix as mat4_assign;
 pub(super) use crate::globals::global_core_game_mod_id;
-pub(super) use crate::globals::global_game_timer;
 pub(super) use crate::globals::global_k_script_channel_max;
 pub(super) use crate::globals::global_k_script_text_max;
 pub(super) use crate::online::message::handler::service as global_message_handler;
@@ -980,7 +978,6 @@ pub(super) use crate::view::sync::drop_unique_lock;
 pub(super) use crate::view::unique::custom as init_unique_ptr;
 pub(super) use crate::view::unique::drop_custom as drop_unique_ptr;
 
-crate::globals::local!(global_k_stand_height, f32, 0.75);
 pub(super) use crate::view::release::trivial as drop_item_stream_state;
 pub(super) use crate::online::online::destroy_online_message_ref_online_message_ref as drop_online_message_ref;
 pub(super) use crate::online::online::destroy_online_message_ref_online_message_ref as drop_held_hit;

@@ -16,7 +16,6 @@ pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::math::mat4::mat4_load_identity as init_mat4;
 pub(super) use crate::math::values::scale as star;
-pub(super) use crate::globals::global_g_debug_runtime_disable_dynamic_light_object_draw;
 pub(super) use crate::objects::object::translation as object_get_translation;
 pub(super) use crate::services::debug_draw_instance;
 pub(super) use crate::services::graphics_instance;

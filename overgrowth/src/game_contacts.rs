@@ -9,6 +9,18 @@ use super::super::{
 use super::{Ptr, Raw, method};
 use std::{mem::MaybeUninit, ptr};
 
+/// Install the game's material combiner before the first world runs.
+///
+/// # Safety
+/// The callback must be valid for the lifetime of the program, run on
+/// arbitrary physics workers and retain no borrowed contacts or wrappers.
+pub unsafe fn install_contact_callback(
+    callback: unsafe extern "C" fn(Ptr, Ptr, i32, i32, Ptr, i32, i32) -> bool,
+) {
+    static FIRST_WORLD: std::sync::Once = std::sync::Once::new();
+    FIRST_WORLD.call_once(|| super::super::manifold::api::ADDED.store(Some(callback)));
+}
+
 address!(Volume; tree_min = lo, tree_max = hi);
 address!(Point; contact_a = world_a, contact_b = world_b);
 read!(Point; distance = distance -> f32, life = lifetime -> i32, impulse = impulse -> f32);

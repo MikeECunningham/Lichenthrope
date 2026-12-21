@@ -26,7 +26,7 @@ def run(rust):
         impl = 'extern "C" float lich_height_sample(const float*,size_t,int,int,int,int,float,float,bool);\n'
         impl += glue[glue.index("float HeightmapImage::GetHeight("):]
         text = terrain.patch(source)
-        objects = [game_library(OUT, graphics=True), "-ldl", "-lm", "-lpthread"]
+        objects = [game_library(OUT, reference=True), "-ldl", "-lm", "-lpthread"]
     else:
         impl = height[height.index("float HeightmapImage::GetHeight("):]
         text = source

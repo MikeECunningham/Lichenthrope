@@ -174,8 +174,6 @@ render!(plain, plain_i, a0:i32);
 render!(plain, plain_id, a0:i32, a1:f64);
 render!(plain, plain_is, a0:i32, a1:Ptr);
 render!(plain, plain_s, a0:Ptr);
-render!(plain, plain_sdi, a0:Ptr, a1:f64, a2:i32);
-render!(plain, plain_sds, a0:Ptr, a1:f64, a2:Ptr);
 render!(plain, plain_si, a0:Ptr, a1:i32);
 render!(plain, plain_u, a0:u32);
 
@@ -252,6 +250,5 @@ render!(out, stdout_text, a0: Ptr);
 render!(out, path_endpoints, a0: f64, a1: f64, a2: f64, a3: f64, a4: f64, a5: f64, a6: i32, a7: i32);
 render!(out, path_segment, a0: f64, a1: f64, a2: f64, a3: f64, a4: i32, a5: i32);
 render!(out, path_quad, a0: f64, a1: f64, a2: f64, a3: f64, a4: f64, a5: f64, a6: f64, a7: f64, a8: f64, a9: f64, a10: f64, a11: f64, a12: i32, a13: i32);
-render!(file, shader_line, a0: i32, a1: Ptr);
 render!(file, trace_line);
 render!(file, trace_text, a0: Ptr);

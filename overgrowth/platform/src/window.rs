@@ -259,6 +259,13 @@ impl Desktop {
             .with_inner_size(physical(size))
             .with_resizable(flags & 32 != 0)
             .with_decorations(flags & 16 == 0);
+        #[cfg(windows)]
+        {
+            // We don't consume file drops. Avoid taking over the thread's COM
+            // apartment and requiring an OLE drop target on every GL window.
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs = attrs.with_drag_and_drop(false);
+        }
         if !self.hidden {
             if flags & 1 != 0 {
                 attrs = attrs.with_fullscreen(Some(self.fullscreen_on(target, true)));

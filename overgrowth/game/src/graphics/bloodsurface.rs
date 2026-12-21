@@ -26,6 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/bloodsurface.rs"]
 mod ffi;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const MODEL_VERTICES: usize = 8;
@@ -56,7 +57,6 @@ const BLOOD_SURFACE_CHARACTER_ACCUMULATE_EXTINGUISH: usize = 176;
 const BLOOD_SURFACE_MODEL: usize = 24;
 const SCENE_GRAPH_PARTICLE_SYSTEM: usize = 256;
 const GRAPHICS_CONFIG: usize = 100;
-const TIMER_GAME_TIME: usize = 16;
 const SURFACE_WALKER_TRI: usize = 4;
 const SURFACE_WALKER_LAST_TRI: usize = 8;
 const SURFACE_WALKER_POS: usize = 12;
@@ -159,17 +159,10 @@ extern "C" fn variation(min: f32, max: f32) -> f32 {
 // VertCoordLayout
 
 // Overgrowth Online (GL 4.6 stage 2.4): texture-space 2D points (vert_coord only)
-pub(crate) unsafe extern "C" fn vert_coord_layout() -> Ptr {
-    unsafe {
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
-        });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vert_coord"), 0i32 as u32, 2i32);
-        }
-        layout
-    }
+pub(crate) fn vert_coord_layout() -> crate::graphics::vertex_layout::Layout {
+    super::vertex_layout::cached!(layout, {
+        layout.float(c"vert_coord", 0, 2);
+    })
 }
 
 // BloodSurface::BloodSurface
@@ -319,9 +312,9 @@ pub(crate) unsafe extern "C" fn blood_surface_init_shaders(this: Ptr) {
                 }),
             );
         }
-        if !(*ffi::global_blood_uniforms_inited().cast::<bool>()) {
+        if !(ffi::BLOOD_UNIFORMS_INITED.get()) {
             ffi::blood_surface_init_uniforms(this);
-            *ffi::global_blood_uniforms_inited().cast::<bool>() = true;
+            ffi::BLOOD_UNIFORMS_INITED.set(true);
         }
     }
 }
@@ -335,22 +328,16 @@ pub(crate) unsafe extern "C" fn blood_surface_init_uniforms(this: Ptr) {
             *this.add(BLOOD_SURFACE_SIMPLE_2D_ID).cast::<i32>(),
         );
         {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                }),
+                c"mvp_mat",
                 *this.add(BLOOD_SURFACE_SIMPLE_2D_ID).cast::<i32>(),
             );
         }
         {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
+                c"color",
                 *this.add(BLOOD_SURFACE_SIMPLE_2D_ID).cast::<i32>(),
             );
         }
@@ -359,22 +346,16 @@ pub(crate) unsafe extern "C" fn blood_surface_init_uniforms(this: Ptr) {
             *this.add(BLOOD_SURFACE_SIMPLE_2D_STAB_ID).cast::<i32>(),
         );
         {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                }),
+                c"mvp_mat",
                 *this.add(BLOOD_SURFACE_SIMPLE_2D_STAB_ID).cast::<i32>(),
             );
         }
         {
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_4.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
+                c"color",
                 *this.add(BLOOD_SURFACE_SIMPLE_2D_STAB_ID).cast::<i32>(),
             );
         }
@@ -385,36 +366,27 @@ pub(crate) unsafe extern "C" fn blood_surface_init_uniforms(this: Ptr) {
                 .cast::<i32>(),
         );
         {
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_5.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tex_width"));
-                }),
+                c"tex_width",
                 *this
                     .add(BLOOD_SURFACE_CHARACTER_ACCUMULATE_ID)
                     .cast::<i32>(),
             );
         }
         {
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_6.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tex_height"));
-                }),
+                c"tex_height",
                 *this
                     .add(BLOOD_SURFACE_CHARACTER_ACCUMULATE_ID)
                     .cast::<i32>(),
             );
         }
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"time"));
-                }),
+                c"time",
                 *this
                     .add(BLOOD_SURFACE_CHARACTER_ACCUMULATE_ID)
                     .cast::<i32>(),
@@ -425,32 +397,23 @@ pub(crate) unsafe extern "C" fn blood_surface_init_uniforms(this: Ptr) {
             *this.add(BLOOD_SURFACE_IGNITE_ID).cast::<i32>(),
         );
         {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tex_width"));
-                }),
+                c"tex_width",
                 *this.add(BLOOD_SURFACE_IGNITE_ID).cast::<i32>(),
             );
         }
         {
-            let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_9.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tex_height"));
-                }),
+                c"tex_height",
                 *this.add(BLOOD_SURFACE_IGNITE_ID).cast::<i32>(),
             );
         }
         {
-            let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_10.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"time"));
-                }),
+                c"time",
                 *this.add(BLOOD_SURFACE_IGNITE_ID).cast::<i32>(),
             );
         }
@@ -459,32 +422,23 @@ pub(crate) unsafe extern "C" fn blood_surface_init_uniforms(this: Ptr) {
             *this.add(BLOOD_SURFACE_EXTINGUISH_ID).cast::<i32>(),
         );
         {
-            let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_11.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tex_width"));
-                }),
+                c"tex_width",
                 *this.add(BLOOD_SURFACE_EXTINGUISH_ID).cast::<i32>(),
             );
         }
         {
-            let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_12.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"tex_height"));
-                }),
+                c"tex_height",
                 *this.add(BLOOD_SURFACE_EXTINGUISH_ID).cast::<i32>(),
             );
         }
         {
-            let tmp_13 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_return_shader_variable(
                 ffi::shaders_instance(),
-                tmp_13.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"time"));
-                }),
+                c"time",
                 *this.add(BLOOD_SURFACE_EXTINGUISH_ID).cast::<i32>(),
             );
         }
@@ -494,7 +448,7 @@ pub(crate) unsafe extern "C" fn blood_surface_init_uniforms(this: Ptr) {
 // BloodSurface::PreDrawFrame
 pub(crate) unsafe extern "C" fn blood_surface_pre_draw_frame(this: Ptr, width: i32, height: i32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_blood_surface_pre_draw().cast::<bool>() {
+        if crate::graphics::passes::Pass::BloodSurfacePreDraw.disabled() {
             return;
         }
         if !(*this.add(BLOOD_SURFACE_FRAMEBUFFER_CREATED).cast::<bool>()) {
@@ -726,16 +680,7 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                     this.add(BLOOD_SURFACE_BLOOD_TEX),
                 ) as f32);
             ffi::graphics_set_blend_func(ffi::graphics_instance(), 770i32, 771i32);
-            {
-                let tmp_14 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_mat4(
-                    ffi::shaders_instance(),
-                    tmp_14.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                    }),
-                    proj,
-                );
-            }
+            ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), c"mvp_mat", proj);
             ffi::graphics_set_line_width(ffi::graphics_instance(), 1i32);
             let blood_points_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
             let blood_points = blood_points_storage.create(|dst| {
@@ -755,62 +700,34 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                         {
                             match i {
                                 0i32 => {
-                                    let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
                                     let tmp_16 = std::pin::pin!(Storage::<16>::new(None));
                                     ffi::shaders_set_uniform_vec4(
                                         ffi::shaders_instance(),
-                                        tmp_15.create(|dst| {
-                                            ffi::init_basic_string(dst, c_text(c"color"));
-                                        }),
+                                        c"color",
                                         tmp_16.create(|dst| {
-                                            (view::Components::<4>([
-                                                1.0f32,
-                                                (253.0f32 / 255.0f32),
-                                                0.0f32,
-                                                1.0f32,
-                                            ]))
-                                            .store(dst);
+                                            (view::Components::<4>([1.0f32, (253.0f32 / 255.0f32), 0.0f32, 1.0f32]))
+                                                .store(dst);
                                         }),
                                     );
                                 }
                                 1i32 => {
-                                    let tmp_17 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
                                     let tmp_18 = std::pin::pin!(Storage::<16>::new(None));
                                     ffi::shaders_set_uniform_vec4(
                                         ffi::shaders_instance(),
-                                        tmp_17.create(|dst| {
-                                            ffi::init_basic_string(dst, c_text(c"color"));
-                                        }),
+                                        c"color",
                                         tmp_18.create(|dst| {
-                                            (view::Components::<4>([
-                                                0.0f32,
-                                                (253.0f32 / 255.0f32),
-                                                0.0f32,
-                                                1.0f32,
-                                            ]))
-                                            .store(dst);
+                                            (view::Components::<4>([0.0f32, (253.0f32 / 255.0f32), 0.0f32, 1.0f32]))
+                                                .store(dst);
                                         }),
                                     );
                                 }
                                 2i32 => {
-                                    let tmp_19 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
                                     let tmp_20 = std::pin::pin!(Storage::<16>::new(None));
                                     ffi::shaders_set_uniform_vec4(
                                         ffi::shaders_instance(),
-                                        tmp_19.create(|dst| {
-                                            ffi::init_basic_string(dst, c_text(c"color"));
-                                        }),
+                                        c"color",
                                         tmp_20.create(|dst| {
-                                            (view::Components::<4>([
-                                                0.0f32, 0.0f32, 1.0f32, 1.0f32,
-                                            ]))
-                                            .store(dst);
+                                            (view::Components::<4>([0.0f32, 0.0f32, 1.0f32, 1.0f32])).store(dst);
                                         }),
                                     );
                                 }
@@ -872,39 +789,12 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                             c"Draw arrays in Update texture",
                         );
                         {
-                            let buffers_storage = std::pin::pin!(Storage::<4>::new(None));
-                            let buffers = buffers_storage.create(|dst| {
-                                {
-                                    zero_bytes(dst, 4);
-                                    *dst.add(0).cast::<u32>() =
-                                        ffi::vbo_ring_container_id(blood_point_vbo);
-                                };
-                            });
-                            let offsets_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let offsets = offsets_storage.create(|dst| {
-                                {
-                                    zero_bytes(dst, 8);
-                                    *dst.add(0).cast::<i64>() =
-                                        ffi::vbo_ring_container_offset(blood_point_vbo) as i64;
-                                };
-                            });
-                            let strides_storage = std::pin::pin!(Storage::<4>::new(None));
-                            let strides = strides_storage.create(|dst| {
-                                {
-                                    zero_bytes(dst, 4);
-                                    *dst.add(0).cast::<i32>() =
-                                        (2i32 as u64).wrapping_mul(4u64) as i32;
-                                };
-                            });
-                            ffi::graphics_begin_vertex_layout(
+                            vertex_layout::begin(
                                 ffi::graphics_instance(),
                                 ffi::vert_coord_layout(),
                                 *this.add(BLOOD_SURFACE_SIMPLE_2D_ID).cast::<i32>(),
-                                1i32 as u32,
-                                buffers,
-                                offsets,
-                                strides,
-                                0i32 as u32,
+                                &[VertexSource::ring(blood_point_vbo).interleaved(8)],
+                                0,
                             );
                         }
                         ffi::graphics_draw_arrays(
@@ -915,7 +805,6 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                                 as u32,
                         );
                         ffi::graphics_end_vertex_layout(ffi::graphics_instance());
-                        ffi::graphics_reset_vertex_attrib_arrays(ffi::graphics_instance());
                     }
                     i = i.wrapping_add(1i32);
                 }
@@ -943,41 +832,30 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                         .cast::<i32>(),
                 );
                 {
-                    let tmp_22 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_23 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         ffi::shaders_instance(),
-                        tmp_22.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"tex_width"));
-                        }),
-                        tmp_23.put(ffi::textures_get_width(
+                        c"tex_width",
+                        ffi::textures_get_width(
                             ffi::textures_instance(),
                             this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                        )),
+                        ),
                     );
                 }
                 {
-                    let tmp_24 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_25 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::shaders_set_uniform_int(
                         ffi::shaders_instance(),
-                        tmp_24.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"tex_height"));
-                        }),
-                        tmp_25.put(ffi::textures_get_height(
+                        c"tex_height",
+                        ffi::textures_get_height(
                             ffi::textures_instance(),
                             this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                        )),
+                        ),
                     );
                 }
                 {
-                    let tmp_26 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::shaders_set_uniform_float(
                         ffi::shaders_instance(),
-                        tmp_26.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"time"));
-                        }),
-                        ffi::global_game_timer().add(TIMER_GAME_TIME),
+                        c"time",
+                        crate::internal::timer::GAME.time.get(),
                     );
                 }
                 ffi::textures_bind_texture(
@@ -1034,20 +912,11 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                         index,
                     );
                 }
-                let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-                let vbos = vbos_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<Ptr>() = square_vbo;
-                    };
-                });
-                ffi::graphics_begin_vertex_layout_2(
+                vertex_layout::begin(
                     ffi::graphics_instance(),
                     ffi::vert_coord_layout(),
-                    *this
-                        .add(BLOOD_SURFACE_CHARACTER_ACCUMULATE_ID)
-                        .cast::<i32>(),
-                    vbos,
+                    *this .add(BLOOD_SURFACE_CHARACTER_ACCUMULATE_ID) .cast::<i32>(),
+                    &[VertexSource::model(square_vbo)],
                     ffi::vbo_container_id(index_vbo),
                 );
             }
@@ -1064,7 +933,6 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
             {
                 let _p342 = crate::graphics::frame_timers::zone(c"End");
                 ffi::graphics_end_vertex_layout(ffi::graphics_instance());
-                ffi::graphics_reset_vertex_attrib_arrays(ffi::graphics_instance());
                 ffi::blood_surface_end_drawing_to_blood_texture(this);
             }
             *this
@@ -1436,24 +1304,12 @@ pub(crate) unsafe extern "C" fn blood_surface_add_decal_to_triangles(
             *this.add(BLOOD_SURFACE_SIMPLE_2D_STAB_ID).cast::<i32>(),
         );
         ffi::graphics_set_blend_func(graphics, 770i32, 1i32);
+        ffi::shaders_set_uniform_mat4(shaders, c"mvp_mat", proj);
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4(
-                shaders,
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"mvp_mat"));
-                }),
-                proj,
-            );
-        }
-        {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_9 = std::pin::pin!(Storage::<16>::new(None));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"color"));
-                }),
+                c"color",
                 tmp_9.create(|dst| {
                     (view::Components::<4>([1.0f32, 1.0f32, 0.0f32, 1.0f32])).store(dst);
                 }),
@@ -1483,56 +1339,17 @@ pub(crate) unsafe extern "C" fn blood_surface_add_decal_to_triangles(
         );
         // Overgrowth Online (GL 4.6 stage 2.4): the decal's triangles, interleaved
         // (decal coord 2, vertex 2)
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float_at(c"vert_coord", 0, 2, 8);
+            layout.float(c"tex_coord", 0, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add_2(
-                layout,
-                c_text(c"vert_coord"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                (2i32 as u64).wrapping_mul(4u64) as u32,
-            );
-            ffi::vertex_layout_add(layout, c_text(c"tex_coord"), 0i32 as u32, 2i32);
-        }
         {
-            let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-            let buffers = buffers_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<u32>() = ffi::vbo_ring_container_id(data_vbo);
-                    *dst.add(4).cast::<u32>() = ffi::vbo_ring_container_id(data_vbo);
-                };
-            });
-            let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-            let offsets = offsets_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 16);
-                    *dst.add(0).cast::<i64>() = ffi::vbo_ring_container_offset(data_vbo) as i64;
-                    *dst.add(8).cast::<i64>() = ffi::vbo_ring_container_offset(data_vbo) as i64;
-                };
-            });
-            let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-            let strides = strides_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                    *dst.add(4).cast::<i32>() = (4i32 as u64).wrapping_mul(4u64) as i32;
-                };
-            });
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 graphics,
                 layout,
                 *this.add(BLOOD_SURFACE_SIMPLE_2D_STAB_ID).cast::<i32>(),
-                3i32 as u32,
-                buffers,
-                offsets,
-                strides,
-                0i32 as u32,
+                &[VertexSource::ring(data_vbo).interleaved(16)],
+                0,
             );
         }
         ffi::graphics_draw_arrays(
@@ -1542,7 +1359,6 @@ pub(crate) unsafe extern "C" fn blood_surface_add_decal_to_triangles(
             triangles.wrapping_mul(3i32 as u64) as u32,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
         ffi::blood_surface_end_drawing_to_blood_texture(this);
         *this
             .add(BLOOD_SURFACE_BLOOD_TEX_MIPMAP_DIRTY)
@@ -1610,41 +1426,30 @@ pub(crate) unsafe extern "C" fn blood_surface_ignite(this: Ptr) {
                 *this.add(BLOOD_SURFACE_IGNITE_ID).cast::<i32>(),
             );
             {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_2 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_int(
                     ffi::shaders_instance(),
-                    tmp.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"tex_width"));
-                    }),
-                    tmp_2.put(ffi::textures_get_width(
+                    c"tex_width",
+                    ffi::textures_get_width(
                         ffi::textures_instance(),
                         this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                    )),
+                    ),
                 );
             }
             {
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_4 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_int(
                     ffi::shaders_instance(),
-                    tmp_3.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"tex_height"));
-                    }),
-                    tmp_4.put(ffi::textures_get_height(
+                    c"tex_height",
+                    ffi::textures_get_height(
                         ffi::textures_instance(),
                         this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                    )),
+                    ),
                 );
             }
             {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_float(
                     ffi::shaders_instance(),
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"time"));
-                    }),
-                    ffi::global_game_timer().add(TIMER_GAME_TIME),
+                    c"time",
+                    crate::internal::timer::GAME.time.get(),
                 );
             }
             ffi::textures_bind_texture(
@@ -1699,18 +1504,11 @@ pub(crate) unsafe extern "C" fn blood_surface_ignite(this: Ptr) {
                     index,
                 );
             }
-            let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-            let vbos = vbos_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<Ptr>() = square_vbo;
-                };
-            });
-            ffi::graphics_begin_vertex_layout_2(
+            vertex_layout::begin(
                 ffi::graphics_instance(),
                 ffi::vert_coord_layout(),
                 *this.add(BLOOD_SURFACE_IGNITE_ID).cast::<i32>(),
-                vbos,
+                &[VertexSource::model(square_vbo)],
                 ffi::vbo_container_id(index_vbo),
             );
             ffi::graphics_draw_elements(
@@ -1721,7 +1519,6 @@ pub(crate) unsafe extern "C" fn blood_surface_ignite(this: Ptr) {
                 NULL,
             );
             ffi::graphics_end_vertex_layout(ffi::graphics_instance());
-            ffi::graphics_reset_vertex_attrib_arrays(ffi::graphics_instance());
             ffi::blood_surface_end_drawing_to_blood_texture(this);
             *this
                 .add(BLOOD_SURFACE_BLOOD_TEX_MIPMAP_DIRTY)
@@ -1747,41 +1544,30 @@ pub(crate) unsafe extern "C" fn blood_surface_extinguish(this: Ptr) {
                 *this.add(BLOOD_SURFACE_EXTINGUISH_ID).cast::<i32>(),
             );
             {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_2 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_int(
                     ffi::shaders_instance(),
-                    tmp.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"tex_width"));
-                    }),
-                    tmp_2.put(ffi::textures_get_width(
+                    c"tex_width",
+                    ffi::textures_get_width(
                         ffi::textures_instance(),
                         this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                    )),
+                    ),
                 );
             }
             {
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_4 = std::pin::pin!(Storage::<4>::new(None));
                 ffi::shaders_set_uniform_int(
                     ffi::shaders_instance(),
-                    tmp_3.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"tex_height"));
-                    }),
-                    tmp_4.put(ffi::textures_get_height(
+                    c"tex_height",
+                    ffi::textures_get_height(
                         ffi::textures_instance(),
                         this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                    )),
+                    ),
                 );
             }
             {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_float(
                     ffi::shaders_instance(),
-                    tmp_5.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"time"));
-                    }),
-                    ffi::global_game_timer().add(TIMER_GAME_TIME),
+                    c"time",
+                    crate::internal::timer::GAME.time.get(),
                 );
             }
             ffi::textures_bind_texture(
@@ -1836,18 +1622,11 @@ pub(crate) unsafe extern "C" fn blood_surface_extinguish(this: Ptr) {
                     index,
                 );
             }
-            let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-            let vbos = vbos_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 8);
-                    *dst.add(0).cast::<Ptr>() = square_vbo;
-                };
-            });
-            ffi::graphics_begin_vertex_layout_2(
+            vertex_layout::begin(
                 ffi::graphics_instance(),
                 ffi::vert_coord_layout(),
                 *this.add(BLOOD_SURFACE_EXTINGUISH_ID).cast::<i32>(),
-                vbos,
+                &[VertexSource::model(square_vbo)],
                 ffi::vbo_container_id(index_vbo),
             );
             ffi::graphics_draw_elements(
@@ -1858,7 +1637,6 @@ pub(crate) unsafe extern "C" fn blood_surface_extinguish(this: Ptr) {
                 NULL,
             );
             ffi::graphics_end_vertex_layout(ffi::graphics_instance());
-            ffi::graphics_reset_vertex_attrib_arrays(ffi::graphics_instance());
             ffi::blood_surface_end_drawing_to_blood_texture(this);
             *this
                 .add(BLOOD_SURFACE_BLOOD_TEX_MIPMAP_DIRTY)

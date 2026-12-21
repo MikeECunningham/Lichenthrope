@@ -23,8 +23,9 @@ struct Physics {
         static Physics instance;
         return &instance;
     }
-    vec3 GetWind(const vec3& p, float t, float) { return vec3(p[2] + t, p[0] - t, p[1]); }
+    vec3 GetWind(vec3 p, float t, float rate);
 };
+#include "wind.inc"
 struct Camera {
     vec3 GetPos() const { return vec3(0., 1., 5.); }
     vec3 GetUpVector() const { return vec3(0., 1., 0.); }
@@ -62,7 +63,9 @@ struct Particle {
         bool enabled;
         bool valid() const { return enabled; }
         void Update(float) {}
-        bool Done() const { return enabled; }
+        // Playing video follows stock motion. End-of-stream is a separate
+        // ECS retirement test because stock can revive the expired sprite.
+        bool Done() const { return false; }
     } ae_reader;
     enum { kHitNone, kHitSurface, kHitCharacter };
     int hit_kind, hit_char;
@@ -205,7 +208,7 @@ int main(int argc, char** argv) {
             p.update(&scene, dt, dt * tick);
             auto hit = LichParticleHit();
             lich_particle_step(state, dynamics, Physics::Instance()->gravity, dt, dt * tick,
-                               p.ae_reader.enabled, hit, &scene, ParticleWind, ParticleRay);
+                               p.ae_reader.Done(), hit, &scene, ParticleWind, ParticleRay);
             frame(ParticleNow(p), state.current);
             frame({p.old_position, p.old_size, p.old_color, p.old_rotation}, state.previous);
             compare(p.velocity, state.velocity, "velocity");

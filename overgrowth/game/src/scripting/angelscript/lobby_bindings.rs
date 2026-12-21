@@ -6,6 +6,13 @@
 #[path = "bindings/lobby_bindings.rs"]
 mod ffi;
 
+thread_local! {
+    static ROLE_CONTROLLER: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
+    static PREVIOUS_BUTTON: std::cell::Cell<(f32, i32)> = const { std::cell::Cell::new((0., -1)) };
+    static WORLD_PRIMARY_DEVICE: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
+}
+
+
 // Assign through the owners so self-assignment and short-string pointers
 // survive script copies, including vectors of player and option metadata.
 unsafe extern "C" fn assign_player(dst: Ptr, src: Ptr) -> Ptr {
@@ -1674,10 +1681,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_end_game() -> bool {
 }
 
 // (anonymous namespace)::SetJoinInputEnabled
-pub(crate) unsafe extern "C" fn anonymous_namespace_set_join_input_enabled(enabled: bool) {
-    unsafe {
-        *ffi::global_join_input_enabled().cast::<bool>() = enabled;
-    }
+pub(crate) extern "C" fn anonymous_namespace_set_join_input_enabled(enabled: bool) {
+    ffi::JOIN_INPUT_ENABLED.set(enabled);
 }
 
 // (anonymous namespace)::MenuLocalPlayer
@@ -2414,7 +2419,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_capture_role_device(
 ) {
     unsafe {
         if ffi::online_is_active(ffi::online_instance())
-            || (keep_choice && *ffi::global_role_device_pending().cast::<bool>())
+            || (keep_choice && ffi::ROLE_DEVICE_PENDING.get())
         {
             return;
         }
@@ -2430,7 +2435,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_capture_role_device(
                 // Script IMGUI buttons are delivered on release.
                 crate::user_input::input::input_get_menu_input_source(input, 0) == 2
             });
-        *ffi::global_role_controller().cast::<i32>() = 1i32.wrapping_neg();
+        ROLE_CONTROLLER.set(1i32.wrapping_neg());
         ffi::basic_string_clear(ffi::global_role_controller_identity());
         if pad {
             let mut newest: u64 = 0i32 as u64;
@@ -2453,8 +2458,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_capture_role_device(
                                     .add(JOYSTICK_STRUCT_JOYSTICK);
                             if ffi::joystick_last_menu_press(joystick) > newest {
                                 newest = ffi::joystick_last_menu_press(joystick);
-                                *ffi::global_role_controller().cast::<i32>() =
-                                    *entry.add(PAIR_FIRST_2).cast::<i32>();
+                                ROLE_CONTROLLER.set(*entry.add(PAIR_FIRST_2).cast::<i32>());
                                 {
                                     let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(
                                         ffi::drop_basic_string
@@ -2480,7 +2484,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_capture_role_device(
                 }
             }
         }
-        *ffi::global_role_device_pending().cast::<bool>() = true;
+        ffi::ROLE_DEVICE_PENDING.set(true);
         ffi::online_reset_local_party_for_role(ffi::online_instance());
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"controller_menu_owner")),
@@ -3022,20 +3026,20 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
                 .add(ENGINE_STATE_TYPE)
                 .cast::<u32>() as i32)
                 == (K_ENGINE_EDITOR_LEVEL_STATE as i32));
-        static mut scaling_adoption_blocked: bool = false;
-        static mut had_session: bool = false;
-        if !ffi::engine_is_level_loaded(engine) {
-            scaling_adoption_blocked = false;
-        } else {
-            if (had_session && !ffi::online_is_active(online))
-                || ffi::online_is_awaiting_shutdown(online)
-            {
-                scaling_adoption_blocked = true;
-            }
+        // Session adoption runs on the input thread only. Keep the two
+        // transition flags together and release the borrow before callbacks.
+        thread_local! {
+            static ADOPTION: std::cell::Cell<(bool, bool)> = const { std::cell::Cell::new((false, false)) };
         }
-        if (((!scaling_adoption_blocked && !ffi::engine_is_state_queued(engine))
-            && ffi::online_can_adopt_local_session(online))
-            && ffi::engine_is_level_loaded(engine))
+        let (had_session, previously_blocked) = ADOPTION.get();
+        let loaded = ffi::engine_is_level_loaded(engine);
+        let blocked = loaded
+            && (previously_blocked
+                || (had_session && !ffi::online_is_active(online))
+                || ffi::online_is_awaiting_shutdown(online));
+        ADOPTION.set((had_session, blocked));
+        if loaded && !blocked && !ffi::engine_is_state_queued(engine)
+            && ffi::online_can_adopt_local_session(online)
             && (ffi::online_difficulty_scaling_enabled(online)
                 || (!ffi::online_single_player_run(online) && ffi::local_profiles_has_primary()))
         {
@@ -3043,12 +3047,12 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
         }
         // Explicit Leave must finish its transition out of this world before the
         // automatic solo fallback is allowed to create another private session.
-        if (((had_session || *ffi::global_used_lobby_context().cast::<bool>())
+        if (((had_session || ffi::USED_LOBBY_CONTEXT.get())
             && (*online.add(ONLINE_ONLINE_SESSION).cast::<Ptr>()).is_null())
             && !world)
             && !ffi::online_lobby_migration_busy(online)
         {
-            *ffi::global_used_lobby_context().cast::<bool>() = false;
+            ffi::USED_LOBBY_CONTEXT.set(false);
             ffi::map_clear(ffi::global_joined_devices());
             ffi::map_clear_2(ffi::global_remembered_slots());
             ffi::set_clear(ffi::global_joining_buttons_held());
@@ -3059,24 +3063,24 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
                 0i32,
             );
         }
-        had_session = *online.add(ONLINE_ONLINE_SESSION).cast::<Ptr>() != NULL;
-        if world && !(*ffi::global_was_world().cast::<bool>()) {
-            *ffi::global_world_primary_device().cast::<i32>() =
-                if (*ffi::global_previous_button_time().cast::<f32>()
-                    > *input.add(INPUT_LAST_KEYBOARD_EVENT_TIME).cast::<f32>())
-                    && (*ffi::global_previous_button_time().cast::<f32>()
-                        > *input.add(INPUT_LAST_MOUSE_EVENT_TIME).cast::<f32>())
+        ADOPTION.set((!(*online.add(ONLINE_ONLINE_SESSION).cast::<Ptr>()).is_null(), blocked));
+        if world && !ffi::WAS_WORLD.get() {
+            let (time, device) = PREVIOUS_BUTTON.get();
+            WORLD_PRIMARY_DEVICE.set(
+                if time > *input.add(INPUT_LAST_KEYBOARD_EVENT_TIME).cast::<f32>()
+                    && time > *input.add(INPUT_LAST_MOUSE_EVENT_TIME).cast::<f32>()
                 {
-                    *ffi::global_previous_button_instance().cast::<i32>()
+                    device
                 } else {
-                    1i32.wrapping_neg()
-                };
+                    -1
+                },
+            );
         }
-        *ffi::global_was_world().cast::<bool>() = world;
-        *ffi::global_previous_button_instance().cast::<i32>() =
-            ffi::input_last_controller_button_instance(input);
-        *ffi::global_previous_button_time().cast::<f32>() =
-            ffi::input_last_controller_button_time(input);
+        ffi::WAS_WORLD.set(world);
+        PREVIOUS_BUTTON.set((
+            ffi::input_last_controller_button_time(input),
+            ffi::input_last_controller_button_instance(input),
+        ));
         let pad_presses_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
         let pad_presses = pad_presses_storage.create(|dst| {
             ffi::input_take_controller_join_presses(dst, input);
@@ -3095,17 +3099,17 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
         let joysticks: Ptr = ffi::input_get_open_joysticks(input);
         let fixed_party = crate::timeline::views::local_count();
         let local_count = fixed_party.unwrap_or(local_count);
-        let claim_role: bool = *ffi::global_role_device_pending().cast::<bool>()
+        let claim_role: bool = ffi::ROLE_DEVICE_PENDING.get()
             && (lobby || (world && fixed_party.is_some()));
         if claim_role {
-            *ffi::global_role_device_pending().cast::<bool>() = false;
+            ffi::ROLE_DEVICE_PENDING.set(false);
             ffi::map_clear(ffi::global_joined_devices());
             ffi::map_clear_2(ffi::global_remembered_slots());
             ffi::set_clear(ffi::global_joining_buttons_held());
             // A pad may reconnect with a new SDL instance while the address form
             // is open. Reserve its seat even if it is still unplugged here.
-            if (*ffi::global_role_controller().cast::<i32>() >= 0i32)
-                && !(ffi::map_count(joysticks, ffi::global_role_controller()) != 0u64)
+            let mut device = ROLE_CONTROLLER.get();
+            if device >= 0 && ffi::map_count(joysticks, (&raw mut device).cast()) == 0
             {
                 {
                     let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
@@ -3120,15 +3124,14 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
             }
             ffi::input_bind_local_keyboard(
                 input,
-                if *ffi::global_role_controller().cast::<i32>() >= 0i32 {
+                if ROLE_CONTROLLER.get() >= 0i32 {
                     1i32.wrapping_neg()
                 } else {
                     0i32
                 },
             );
         }
-        *ffi::global_used_lobby_context().cast::<bool>() =
-            *ffi::global_used_lobby_context().cast::<bool>() || ffi::online_is_active(online);
+        ffi::USED_LOBBY_CONTEXT.set(ffi::USED_LOBBY_CONTEXT.get() || ffi::online_is_active(online));
         let present_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
         let present = present_storage.create(|dst| {
             ffi::init_set(dst);
@@ -3304,7 +3307,7 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
                                 ffi::anonymous_namespace_device_identity(dst, joystick);
                             });
                             let mut slot_2: i32 = if claim_role
-                                && (instance == *ffi::global_role_controller().cast::<i32>())
+                                && (instance == ROLE_CONTROLLER.get())
                             {
                                 0i32
                             } else {
@@ -3348,7 +3351,7 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
                                 }
                             }
                             if ((slot_2 < 0i32) && !ffi::online_is_active(online))
-                                && (instance == *ffi::global_world_primary_device().cast::<i32>())
+                                && (instance == WORLD_PRIMARY_DEVICE.get())
                             {
                                 let mut assigned: i32 = ffi::input_local_player_index_for_input_id(
                                     input,
@@ -3500,7 +3503,7 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
                             } else {
                                 if (lobby || world)
                                     || (ffi::online_is_active(online)
-                                        && *ffi::global_used_lobby_context().cast::<bool>())
+                                        && ffi::USED_LOBBY_CONTEXT.get())
                                 {
                                     ffi::input_bind_local_joystick(
                                         input,
@@ -3569,7 +3572,7 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
         let text_input: bool = crate::gui::controls::initialized()
             && crate::gui::controls::with(|ui| ui.state.io.want_text_input);
         if ((((lobby || world) && keyboard_join)
-            && (!lobby || *ffi::global_join_input_enabled().cast::<bool>()))
+            && (!lobby || ffi::JOIN_INPUT_ENABLED.get()))
             && !text_input)
             && (ffi::input_local_keyboard_player_index(input) < 0i32)
         {

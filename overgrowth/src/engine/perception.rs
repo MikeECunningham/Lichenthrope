@@ -21,7 +21,7 @@ pub(super) fn capture(
     reports.0.clear();
     if tick.fixed {
         reports.0.set_focus(true);
-        (frame.0)(EngineCall::ReadActors(
+        frame.call(EngineCall::ReadActors(
             &mut read.0,
             true,
             Some(&mut reports.0),

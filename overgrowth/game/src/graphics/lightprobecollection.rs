@@ -31,7 +31,8 @@ mod gpu;
 #[cfg(test)]
 mod maps;
 pub(crate) mod mesh;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, view, zero_bytes};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, Ptr, Storage, array_element, c_text, view, zero_bytes};
 pub(crate) use gpu::{ensure, field};
 
 const LIGHT_PROBE_COLLECTION_CUBE_MAP: usize = 0;
@@ -568,26 +569,14 @@ pub(crate) unsafe extern "C" fn light_probe_collection_draw(this: Ptr, _bw: Ptr)
                         }
                         // Overgrowth Online (GL 4.6 stage 2.4): the probe sphere (positions only),
                         // bound for all the batches
-                        static ONCE_LAYOUT: OnceValue<96> =
-                            OnceValue::new(Some(ffi::drop_vertex_layout));
-                        let layout = ONCE_LAYOUT.get(|dst| {
-                            ffi::init_vertex_layout(dst);
+                        let layout = crate::graphics::vertex_layout::cached!(layout, {
+                            layout.float(c"vertex", 0, 3);
                         });
-                        if ffi::vertex_layout_count(layout) == 0i32 {
-                            ffi::vertex_layout_add(layout, c_text(c"vertex"), 0i32 as u32, 3i32);
-                        }
-                        let vbos_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let vbos = vbos_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 8);
-                                *dst.add(0).cast::<Ptr>() = probe_model.add(MODEL_VBO_VERTICES);
-                            };
-                        });
-                        ffi::graphics_begin_vertex_layout(
+                        vertex_layout::begin(
                             graphics,
                             layout,
                             shader_id,
-                            vbos,
+                            &[VertexSource::model(probe_model.add(MODEL_VBO_VERTICES))],
                             ffi::vbo_container_id(probe_model.add(MODEL_VBO_FACES)),
                         );
                         {
@@ -703,7 +692,6 @@ pub(crate) unsafe extern "C" fn light_probe_collection_draw(this: Ptr, _bw: Ptr)
                         }
                         ffi::graphics_end_vertex_layout(graphics);
                         ffi::og_free(block);
-                        ffi::graphics_reset_vertex_attrib_arrays(graphics);
                     }
                     i = i.wrapping_add(1i32);
                 }

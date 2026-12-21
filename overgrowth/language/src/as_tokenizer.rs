@@ -4,104 +4,152 @@
 //! The language scans byte offsets rather than UTF-8 character positions.
 //! A section can be an explicit slice of a larger script. Never search for a
 //! terminator outside that range, even for an unfinished comment or heredoc.
-use super::{NULL, Ptr, as_memory};
-use std::{ffi::CStr, ptr, slice};
+use super::{NULL, Ptr};
+use std::{ffi::CStr, slice};
 
 mod words;
 use words::WORDS;
 
-#[repr(C)]
+// The SDK reads a pointer, a byte count and a token number. Keep an
+// inline, NUL-terminated spelling so the SDK sees a thin pointer while
+// Rust can borrow the complete backing array without a raw slice.
+const WIDTH: usize = 32;
 struct Word {
-    text: *const u8,
+    text: [u8; WIDTH],
     len: usize,
     kind: u32,
 }
-// SAFETY: only immutable, static C strings are used to construct the table.
-unsafe impl Sync for Word {}
 impl Word {
     const fn new(text: &'static CStr, kind: u32) -> Self {
+        let src = text.to_bytes();
+        assert!(!src.is_empty() && src.len() < WIDTH);
+        let mut out = [0; WIDTH];
+        let mut i = 0;
+        while i < src.len() {
+            out[i] = src[i];
+            i += 1;
+        }
         Self {
-            text: text.as_ptr().cast(),
-            len: text.count_bytes(),
+            text: out,
+            len: i,
             kind,
         }
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Keyword {
+    text: &'static [u8; WIDTH],
+    len: usize,
+    kind: u32,
+}
+
+impl Keyword {
+    const fn from(word: &'static Word) -> Self {
+        Self {
+            text: &word.text,
+            len: word.len,
+            kind: word.kind,
+        }
+    }
     fn bytes(&self) -> &'static [u8] {
-        unsafe { slice::from_raw_parts(self.text, self.len) }
+        &self.text[..self.len]
     }
 }
-const _: () = assert!(size_of::<Word>() == 24);
 
-// A bucket has a null sentinel. Preserve the SDK's allocation order (first
-// occurrence of the initial byte), and prefer longer operators such as >>>=.
-const SLOTS: usize = 32;
-const _: () = {
-    let mut count = [0usize; 256];
+static KEYWORDS: [Keyword; WORDS.len()] = {
+    let mut entries = [Keyword::from(&WORDS[0]); WORDS.len()];
     let mut i = 0;
     while i < WORDS.len() {
-        let first = unsafe { *WORDS[i].text } as usize;
-        count[first] += 1;
-        assert!(count[first] < SLOTS);
+        entries[i] = Keyword::from(&WORDS[i]);
         i += 1;
     }
+    entries
 };
+
+// The language and its aliases never change during a session. Build every
+// bucket once at compile time, keeping equal-length spellings in SDK order.
+// The final None is also the null sentinel expected by the SDK.
+const SLOTS: usize = {
+    let mut counts = [0usize; 256];
+    let mut max = 0;
+    let mut i = 0;
+    while i < WORDS.len() {
+        let first = WORDS[i].text[0] as usize;
+        counts[first] += 1;
+        if counts[first] > max {
+            max = counts[first];
+        }
+        i += 1;
+    }
+    max + 1
+};
+type Bucket = [Option<&'static Keyword>; SLOTS];
+static BUCKETS: [Bucket; 256] = {
+    let mut all: [[Option<&Keyword>; SLOTS]; 256] = [[None; SLOTS]; 256];
+    let mut i = 0;
+    while i < KEYWORDS.len() {
+        let word = &KEYWORDS[i];
+        let bucket = &mut all[word.text[0] as usize];
+        let mut at = 0;
+        while let Some(previous) = bucket[at] {
+            if previous.len < word.len {
+                break;
+            }
+            at += 1;
+        }
+        let mut j = SLOTS - 1;
+        while j > at {
+            bucket[j] = bucket[j - 1];
+            j -= 1;
+        }
+        bucket[at] = Some(word);
+        i += 1;
+    }
+    all
+};
+
 #[repr(C)]
 struct Scanner {
     engine: Ptr,
-    table: [*mut *const Word; 256],
+    table: [Option<&'static Bucket>; 256],
 }
 const UNICODE: usize = 5592 + 51;
-const _: () = assert!(size_of::<Scanner>() == 2056);
+const _: () = {
+    assert!(size_of::<Scanner>() == 2056 && std::mem::offset_of!(Scanner, table) == 8);
+    assert!(size_of::<Keyword>() == 24 && std::mem::offset_of!(Keyword, kind) == 16);
+};
 
+impl Scanner {
+    const NEW: Self = {
+        let mut table = [None; 256];
+        let mut i = 0;
+        while i < BUCKETS.len() {
+            if BUCKETS[i][0].is_some() {
+                table[i] = Some(&BUCKETS[i]);
+            }
+            i += 1;
+        }
+        Self {
+            engine: NULL,
+            table,
+        }
+    };
+}
 #[unsafe(export_name = "_ZN12asCTokenizerC1Ev")]
 pub(crate) unsafe extern "C" fn init(this: Ptr) {
-    unsafe {
-        let scanner = this.cast::<Scanner>();
-        scanner.write(Scanner {
-            engine: NULL,
-            table: [ptr::null_mut(); 256],
-        });
-        for word in WORDS {
-            let first = word.bytes()[0] as usize;
-            let mut bucket = (*scanner).table[first];
-            if bucket.is_null() {
-                bucket = as_memory::allocate((SLOTS * size_of::<*const Word>()) as u64).cast();
-                if bucket.is_null() {
-                    continue;
-                }
-                bucket.write_bytes(0, SLOTS);
-                (*scanner).table[first] = bucket;
-            }
-            let mut i = 0;
-            while !bucket.add(i).read().is_null() {
-                i += 1;
-            }
-            while i > 0 && (*bucket.add(i - 1).read()).len < word.len {
-                bucket.add(i).write(bucket.add(i - 1).read());
-                i -= 1;
-            }
-            bucket.add(i).write(word);
-        }
-    }
+    // SAFETY: the script engine provides the final, aligned scanner slot.
+    unsafe { this.cast::<Scanner>().write(Scanner::NEW) }
 }
 #[unsafe(export_name = "_ZN12asCTokenizerC2Ev")]
 unsafe extern "C" fn base(this: Ptr) {
     unsafe { init(this) }
 }
 #[unsafe(export_name = "_ZN12asCTokenizerD1Ev")]
-pub(crate) unsafe extern "C" fn destroy(this: Ptr) {
-    unsafe {
-        for bucket in (*this.cast::<Scanner>()).table {
-            if !bucket.is_null() {
-                as_memory::release(bucket.cast());
-            }
-        }
-    }
-}
+pub(crate) extern "C" fn destroy(_: Ptr) {}
 #[unsafe(export_name = "_ZN12asCTokenizerD2Ev")]
-unsafe extern "C" fn drop_base(this: Ptr) {
-    unsafe { destroy(this) }
-}
+extern "C" fn drop_base(_: Ptr) {}
 
 #[unsafe(export_name = "_ZN12asCTokenizer13GetDefinitionEi")]
 extern "C" fn definition(token: i32) -> Ptr {
@@ -124,10 +172,10 @@ extern "C" fn definition(token: i32) -> Ptr {
     if let Some(name) = NAMES.get(token as usize) {
         return name.as_ptr().cast_mut().cast();
     }
-    WORDS
+    KEYWORDS
         .iter()
         .find(|word| word.kind == token as u32)
-        .map_or(NULL, |word| word.text.cast_mut())
+        .map_or(NULL, |word| word.text.as_ptr().cast_mut())
 }
 
 fn digit(byte: u8, base: i32) -> bool {
@@ -252,27 +300,20 @@ fn constant(src: &[u8]) -> Option<Token> {
 
 impl Scanner {
     fn keyword(&self, src: &[u8]) -> Option<Token> {
-        let mut bucket = self.table[*src.first()? as usize];
-        if bucket.is_null() {
-            return None;
-        }
-        // SAFETY: every nonempty bucket was filled from the static table
-        // during construction. It remains immutable until destruction.
-        unsafe {
-            while let Some(word) = bucket.read().as_ref() {
-                bucket = bucket.add(1);
-                let n = word.len;
-                if !src.starts_with(word.bytes()) {
-                    continue;
-                }
-                if n < src.len()
-                    && src[n - 1].is_ascii_alphanumeric()
-                    && (src[n].is_ascii_alphanumeric() || src[n] == b'_')
-                {
-                    continue;
-                }
-                return Some(Token(word.kind, n));
+        let bucket = self.table[*src.first()? as usize]?;
+        for entry in bucket {
+            let word = (*entry)?;
+            if !src.starts_with(word.bytes()) {
+                continue;
             }
+            let n = word.len;
+            if n < src.len()
+                && src[n - 1].is_ascii_alphanumeric()
+                && (src[n].is_ascii_alphanumeric() || src[n] == b'_')
+            {
+                continue;
+            }
+            return Some(Token(word.kind, n));
         }
         None
     }
@@ -377,28 +418,47 @@ mod tests {
     fn no_read_or_token_past_section_end() {
         assert_eq!(comment(b"/*"), Some(Token(4, 2)));
         assert_eq!(constant(b"\"\"\"abc"), Some(Token(11, 6)));
-        let mut object = std::mem::MaybeUninit::<Scanner>::uninit();
-        let ptr = object.as_mut_ptr().cast();
-        unsafe {
-            init(ptr);
-            let scanner = object.assume_init_ref();
-            for input in [
-                b"/*unfinished".as_slice(),
-                b"\"\"\"a string",
-                b"123.45E-8F",
-                b"//abc\n",
-                b"0xA9;",
-            ] {
-                for n in 1..=input.len() {
-                    assert!((1..=n).contains(&scanner.parse(&input[..n]).1));
+        let scanner = Scanner::NEW;
+        for input in [
+            b"/*unfinished".as_slice(),
+            b"\"\"\"a string",
+            b"123.45E-8F",
+            b"//abc\n",
+            b"0xA9;",
+        ] {
+            for n in 1..=input.len() {
+                assert!((1..=n).contains(&scanner.parse(&input[..n]).1));
+            }
+        }
+        assert_eq!(scanner.parse(b""), Token(0, 0));
+        assert_eq!(scanner.parse(b"int_value"), Token(5, 9));
+        for word in &KEYWORDS {
+            assert_eq!(scanner.parse(word.bytes()), Token(word.kind, word.len));
+        }
+    }
+
+    #[test]
+    fn immutable_keyword_buckets_are_terminated_and_longest_first() {
+        let scanner = Scanner::NEW;
+        let mut count = 0;
+        for (first, bucket) in scanner.table.iter().enumerate() {
+            let Some(bucket) = bucket else { continue };
+            let mut previous = usize::MAX;
+            let mut ended = false;
+            for entry in *bucket {
+                if let Some(word) = entry {
+                    assert!(!ended);
+                    assert!(word.len <= previous);
+                    assert_eq!(word.text[0] as usize, first);
+                    assert_eq!(word.text[word.len], 0);
+                    previous = word.len;
+                    count += 1;
+                } else {
+                    ended = true;
                 }
             }
-            assert_eq!(scanner.parse(b""), Token(0, 0));
-            assert_eq!(scanner.parse(b"int_value"), Token(5, 9));
-            for word in WORDS {
-                assert_eq!(scanner.parse(word.bytes()), Token(word.kind, word.len));
-            }
-            destroy(ptr);
+            assert!(ended);
         }
+        assert_eq!(count, WORDS.len());
     }
 }

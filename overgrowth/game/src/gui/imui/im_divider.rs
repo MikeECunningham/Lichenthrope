@@ -315,8 +315,8 @@ pub(crate) unsafe extern "C" fn im_divider_render(
         let current_clip_size = current_clip_size_storage.create(|dst| {
             (view::Components::<2>::splat(0.0)).store(dst);
         });
-        if (ffi::im_element_get_size_x(this) == *ffi::global_undefinedsize().cast::<f32>())
-            || (ffi::im_element_get_size_y(this) == *ffi::global_undefinedsize().cast::<f32>())
+        if (ffi::im_element_get_size_x(this) == crate::gui::imui::UNDEFINED_SIZE)
+            || (ffi::im_element_get_size_y(this) == crate::gui::imui::UNDEFINED_SIZE)
         {
             view::Components::<2>::load(clip_size).store(current_clip_size);
         } else {
@@ -511,7 +511,7 @@ pub(crate) unsafe extern "C" fn im_divider_check_regions(this: Ptr) {
             total_size = total_size + added_space;
             ffi::im_element_set_size_y(this, total_size);
             // Now just fit the divider to the widest element
-            let mut max_size: f32 = *ffi::global_undefinedsize().cast::<f32>();
+            let mut max_size: f32 = crate::gui::imui::UNDEFINED_SIZE;
             {
                 let range2_2: Ptr = this.add(IM_DIVIDER_CONTAINERS);
                 let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -645,7 +645,7 @@ pub(crate) unsafe extern "C" fn im_divider_check_regions(this: Ptr) {
             total_size = total_size + added_space_2;
             ffi::im_element_set_size_x(this, total_size);
             // Now just fit the divider to the widest element
-            let mut max_size_2: f32 = *ffi::global_undefinedsize().cast::<f32>();
+            let mut max_size_2: f32 = crate::gui::imui::UNDEFINED_SIZE;
             {
                 let range2_5: Ptr = this.add(IM_DIVIDER_CONTAINERS);
                 let begin2_5_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -929,7 +929,7 @@ pub(crate) unsafe extern "C" fn im_divider_append(
                                     tmp_3.create(|dst| {
                                         ffi::init_size_policy(
                                             dst,
-                                            *ffi::global_undefinedsize().cast::<f32>(),
+                                            crate::gui::imui::UNDEFINED_SIZE,
                                         );
                                     }),
                                 );
@@ -985,7 +985,7 @@ pub(crate) unsafe extern "C" fn im_divider_append(
                                     tmp_12.create(|dst| {
                                         ffi::init_size_policy(
                                             dst,
-                                            *ffi::global_undefinedsize().cast::<f32>(),
+                                            crate::gui::imui::UNDEFINED_SIZE,
                                         );
                                     }),
                                 );
@@ -1012,7 +1012,7 @@ pub(crate) unsafe extern "C" fn im_divider_append(
         });
         if (*this.add(IM_DIVIDER_ORIENTATION).cast::<u32>() as i32) == (DO_HORIZONTAL as i32) {
             // If we're not given a size, fit to the element size
-            if container_size == *ffi::global_undefinedsize().cast::<f32>() {
+            if container_size == crate::gui::imui::UNDEFINED_SIZE {
                 *new_size.wrapping_add(0).cast::<f32>() = ffi::im_element_get_size_x(new_element);
             } else {
                 *new_size.wrapping_add(0).cast::<f32>() = container_size;
@@ -1021,7 +1021,7 @@ pub(crate) unsafe extern "C" fn im_divider_append(
             *new_size.wrapping_add(4).cast::<f32>() = ffi::im_element_get_size_y(this);
         } else {
             // If we're not given a size, fit to the element size
-            if container_size == *ffi::global_undefinedsize().cast::<f32>() {
+            if container_size == crate::gui::imui::UNDEFINED_SIZE {
                 *new_size.wrapping_add(4).cast::<f32>() = ffi::im_element_get_size_y(new_element);
             } else {
                 *new_size.wrapping_add(4).cast::<f32>() = container_size;
@@ -1240,7 +1240,7 @@ pub(crate) unsafe extern "C" fn im_divider_destroyed_imgui(this: Ptr, imgui: Ptr
 }
 
 pub(crate) unsafe fn append_default(this: Ptr, element: Ptr) -> Ptr {
-    unsafe { im_divider_append(this, element, *ffi::global_undefinedsize().cast::<f32>()) }
+    unsafe { im_divider_append(this, element, crate::gui::imui::UNDEFINED_SIZE) }
 }
 
 use crate::view::nodes::{Array, Field};

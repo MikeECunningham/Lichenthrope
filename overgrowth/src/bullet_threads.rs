@@ -8,7 +8,7 @@ use std::{
     ffi::{c_char, c_void},
     mem::MaybeUninit,
     ptr,
-    sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, Ordering::*},
+    sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::*},
 };
 type Body = *const c_void;
 type This = *mut Scheduler;
@@ -16,10 +16,49 @@ type Run = unsafe extern "C" fn(Body, i32, i32);
 type Sum = unsafe extern "C" fn(Body, i32, i32) -> f32;
 #[repr(C)]
 pub(crate) struct Scheduler {
-    pub(crate) table: *const (),
-    pub(crate) name: *const c_char,
-    pub(crate) saved: u32,
-    pub(crate) active: bool,
+    prefix: lichenthrope_storage::Metadata<2>,
+    saved: AtomicU32,
+    active: AtomicBool,
+}
+impl Scheduler {
+    const fn new(table: *const (), name: *const c_char) -> Self {
+        Self {
+            prefix: lichenthrope_storage::Metadata([table, name.cast()]),
+            saved: AtomicU32::new(0),
+            active: AtomicBool::new(false),
+        }
+    }
+}
+// The native scheduler can also be embedded as the first base subobject
+// in an SDK implementation. Its name and vptr never change after construction.
+const _: () = {
+    assert!(size_of::<Scheduler>() == 24);
+    assert!(std::mem::offset_of!(Scheduler, saved) == 16);
+    assert!(std::mem::offset_of!(Scheduler, active) == 20);
+};
+
+/// Borrowed only for the duration of a joined parallel-for. The constructor
+/// and invocations are confined to the two scheduler adapters in this module.
+struct Work {
+    body: Body,
+    invoke: Run,
+}
+// SAFETY: Bullet requires a live parallel body that tolerates concurrent
+// calls on disjoint intervals. Neither scheduler can detach a submission
+// or send the pointer to an unscoped queue.
+unsafe impl Sync for Work {}
+impl Work {
+    /// The body must implement btIParallelForBody through the end of the join.
+    unsafe fn borrow(body: Body) -> Self {
+        Self {
+            body,
+            invoke: unsafe { method(body, 2) },
+        }
+    }
+    /// Each subrange must belong to this submission and be executed once.
+    unsafe fn process(&self, begin: i32, end: i32) {
+        unsafe { (self.invoke)(self.body, begin, end) }
+    }
 }
 static CURRENT: AtomicPtr<Scheduler> = AtomicPtr::new(ptr::null_mut());
 static NEXT: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -84,31 +123,25 @@ mod abstract_class {
 }
 #[unsafe(export_name = "_ZN16btITaskSchedulerC1EPKc")]
 unsafe extern "C" fn construct(out: This, name: *const c_char) {
-    unsafe {
-        out.write(Scheduler {
-            table: abstract_class::VIRTUALS,
-            name,
-            saved: 0,
-            active: false,
-        })
-    }
+    unsafe { out.write(Scheduler::new(abstract_class::VIRTUALS, name)) }
 }
 #[unsafe(export_name = "_ZN16btITaskSchedulerC2EPKc")]
 unsafe extern "C" fn construct_base(out: This, name: *const c_char) {
     unsafe { construct(out, name) }
 }
 #[unsafe(export_name = "_ZN16btITaskScheduler8activateEv")]
-pub(crate) extern "C" fn activate(s: &mut Scheduler) {
-    if !s.active {
-        NEXT.store(s.saved, Relaxed);
-        s.active = true
+pub(crate) extern "C" fn activate(s: &Scheduler) {
+    // Only the main thread switches schedulers, with no tasks in flight.
+    if !s.active.load(Relaxed) {
+        NEXT.store(s.saved.load(Relaxed), Relaxed);
+        s.active.store(true, Relaxed)
     }
 }
 #[unsafe(export_name = "_ZN16btITaskScheduler10deactivateEv")]
-pub(crate) extern "C" fn deactivate(s: &mut Scheduler) {
-    if s.active {
-        s.saved = NEXT.load(Relaxed);
-        s.active = false
+pub(crate) extern "C" fn deactivate(s: &Scheduler) {
+    if s.active.load(Relaxed) {
+        s.saved.store(NEXT.load(Relaxed), Relaxed);
+        s.active.store(false, Relaxed)
     }
 }
 pub(crate) extern "C" fn hint(_s: This) {}
@@ -153,13 +186,8 @@ mod serial {
 }
 #[unsafe(export_name = "_Z28btGetSequentialTaskSchedulerv")]
 extern "C" fn sequential() -> This {
-    static mut SERIAL: Scheduler = Scheduler {
-        table: serial::VIRTUALS,
-        name: c"Sequential".as_ptr(),
-        saved: 0,
-        active: false,
-    };
-    &raw mut SERIAL
+    static SERIAL: Scheduler = Scheduler::new(serial::VIRTUALS, c"Sequential".as_ptr());
+    (&raw const SERIAL).cast_mut()
 }
 // These backends are not part of this build of Bullet.
 #[unsafe(export_name = "_Z21btGetPPLTaskSchedulerv")]

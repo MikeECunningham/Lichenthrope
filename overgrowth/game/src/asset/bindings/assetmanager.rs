@@ -81,10 +81,7 @@ pub(super) use crate::dispatch::resources::asset_loader_base_do_unload_step as a
 pub(super) use crate::dispatch::resources::asset_loader_base_get_type_name as asset_loader_base_get_type_name;
 pub(super) use crate::dispatch::resources::asset_loader_base_get_load_error_string as asset_loader_base_get_load_error_string;
 pub(super) use crate::dispatch::resources::asset_loader_base_get_asset_load_step_count as asset_loader_base_get_asset_load_step_count;
-pub(super) use crate::dispatch::resources::asset_loader_base_get_asset_load_steps as asset_loader_base_get_asset_load_steps;
 pub(super) use crate::dispatch::resources::asset_loader_base_do_load_step as asset_loader_base_do_load_step;
-pub(super) use crate::dispatch::resources::asset_loaded_callback_interface_asset_loaded_callback as asset_loaded_callback_interface_asset_loaded_callback;
-pub(super) use crate::dispatch::resources::asset_loaded_callback_interface_asset_failed_load_callback as asset_loaded_callback_interface_asset_failed_load_callback;
 pub(super) use crate::dispatch::resources::asset_load_warning_parser_load as asset_load_warning_parser_load;
 pub(super) use crate::dispatch::resources::asset_load_warning_parser_save as asset_load_warning_parser_save;
 pub(super) use crate::dispatch::resources::asset_load_warning_parser_clear as asset_load_warning_parser_clear;
@@ -92,4 +89,3 @@ pub(super) use crate::runtime::c_string::copy_terminated as strscpy;
 
 pub(super) use crate::view::delete::asset_loader_base as delete_asset_loader_base;
 pub(super) use crate::view::delete::asset as delete_asset;
-pub(super) use crate::view::delete::asset_ref_base as delete_asset_ref_base;

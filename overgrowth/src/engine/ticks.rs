@@ -11,13 +11,27 @@ use bevy_ecs::schedule::ScheduleLabel;
 use lichenthrope_game::EngineCall;
 use lichenthrope_game::EngineOp::{self, *};
 
-pub(super) struct Frame(
-    pub Box<dyn FnMut(EngineCall<'_>) -> i32>,
-    pub super::timing::Sample,
-);
+pub(super) enum Dispatch {
+    Live(lichenthrope_game::EngineFrame),
+    #[cfg(test)]
+    Test(Box<dyn FnMut(EngineCall<'_>) -> i32>),
+}
+
+pub(super) struct Frame {
+    pub dispatch: Dispatch,
+    pub timing: super::timing::Sample,
+}
 impl Frame {
+    #[inline]
+    pub(super) fn call(&mut self, request: EngineCall<'_>) -> i32 {
+        match &mut self.dispatch {
+            Dispatch::Live(frame) => frame.dispatch(request),
+            #[cfg(test)]
+            Dispatch::Test(answer) => answer(request),
+        }
+    }
     fn run(&mut self, op: EngineOp) -> i32 {
-        (self.0)(EngineCall::Step(op, 0))
+        self.call(EngineCall::Step(op, 0))
     }
     fn yes(&mut self, op: EngineOp) -> bool {
         self.run(op) != 0
@@ -36,9 +50,9 @@ pub(super) struct Tick {
 pub(super) struct Break(pub bool);
 
 #[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Simulate;
+pub(super) struct Simulate;
 
-pub(super) fn schedule(world: &mut World) -> Schedule {
+pub(super) fn install(world: &mut World) {
     world.init_resource::<Tick>();
     world.init_resource::<Break>();
     world.init_resource::<Perception>();
@@ -81,7 +95,7 @@ pub(super) fn schedule(world: &mut World) -> Schedule {
             .before(commit)
             .run_if(streaming),
     ));
-    steps
+    world.add_schedule(steps);
 }
 
 fn streaming(tick: Res<Tick>) -> bool {
@@ -141,7 +155,7 @@ fn scene(
     mut perception: ResMut<Perception>,
     mut reports: ResMut<perception::SquadSight>,
 ) {
-    frame.1.mark(0);
+    frame.timing.mark(0);
     crate::portable::rounding();
     frame.run(Flares);
     // Controls can pause the current tick. Network operations can also
@@ -149,7 +163,7 @@ fn scene(
     if frame.yes(Paused) {
         frame.run(Camera);
     } else {
-        reports.apply(|| perception.apply(|| frame.run(Scene)));
+        reports.apply(|| perception.apply(|| frame.run(Scene(chronicle::floor_claim_key()))));
     }
     if frame.yes(Online) {
         frame.run(SyncObjects);
@@ -167,7 +181,7 @@ fn scene(
 }
 
 fn scripts(mut frame: NonSendMut<Frame>, tick: Res<Tick>) {
-    frame.1.mark(1);
+    frame.timing.mark(1);
     crate::portable::rounding();
     chronicle::events::teams(|seat, target, team| frame.yes(ChangeTeam { seat, target, team }));
     while let Some(action) = chronicle::events::take_menu() {
@@ -186,12 +200,12 @@ fn scripts(mut frame: NonSendMut<Frame>, tick: Res<Tick>) {
 }
 
 fn retire(mut frame: NonSendMut<Frame>, tick: Res<Tick>) {
-    frame.1.mark(2);
+    frame.timing.mark(2);
     // Deleting a parent can enqueue its children. A size snapshot loses
     // those children, and keeping a borrowed iterator risks invalidation.
     let mut index = 0;
     while index < frame.run(DeleteCount) as usize {
-        (frame.0)(EngineCall::Step(DeleteAt, index));
+        frame.call(EngineCall::Step(DeleteAt, index));
         index += 1;
     }
     frame.run(ClearDeletes);
@@ -211,15 +225,15 @@ fn observe(
     reports: Res<perception::SquadSight>,
     mut snapshot: ResMut<reduce::Observation>,
 ) {
-    frame.1.mark(3);
+    frame.timing.mark(3);
     if tick.streaming {
-        (frame.0)(EngineCall::Observe(snapshot.buffer()));
+        frame.call(EngineCall::Observe(snapshot.buffer()));
         snapshot.capture(&reports.0);
     }
 }
 
 fn finish_tick(mut frame: NonSendMut<Frame>, tick: Res<Tick>, mut rules: ResMut<reduce::Rules>) {
-    frame.1.mark(4);
+    frame.timing.mark(4);
     if tick.streaming {
         rules.capture();
     }
@@ -234,7 +248,7 @@ fn commit(
     mut results: reduce::Results,
     mut done: ResMut<Break>,
 ) {
-    frame.1.mark(5);
+    frame.timing.mark(5);
     done.0 = false;
     if !tick.fixed {
         return;

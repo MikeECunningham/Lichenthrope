@@ -26,6 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/terrainobject.rs"]
 mod ffi;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const MODEL_VBO_LOADED: usize = 404;
@@ -132,31 +133,22 @@ pub(crate) unsafe extern "C" fn draw_patch_model(
             ffi::model_create_vbo(model);
         }
         // Overgrowth Online (GL 4.6 stage 2.4): the terrain layout
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vertex_attrib", 0, 3);
+            layout.float(c"tangent_attrib", 1, 3);
+            layout.float(c"tex_coord_attrib", 2, 2);
+            layout.float(c"detail_tex_coord", 3, 2);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vertex_attrib"), 0i32 as u32, 3i32);
-            ffi::vertex_layout_add(layout, c_text(c"tangent_attrib"), 1i32 as u32, 3i32);
-            ffi::vertex_layout_add(layout, c_text(c"tex_coord_attrib"), 2i32 as u32, 2i32);
-            ffi::vertex_layout_add(layout, c_text(c"detail_tex_coord"), 3i32 as u32, 2i32);
-        }
-        let vbos_storage = std::pin::pin!(Storage::<32>::new(None));
-        let vbos = vbos_storage.create(|dst| {
-            {
-                zero_bytes(dst, 32);
-                *dst.add(0).cast::<Ptr>() = model.add(MODEL_VBO_VERTICES);
-                *dst.add(8).cast::<Ptr>() = model.add(MODEL_VBO_TANGENTS);
-                *dst.add(16).cast::<Ptr>() = model.add(MODEL_VBO_TEX_COORDS);
-                *dst.add(24).cast::<Ptr>() = model.add(MODEL_VBO_TEX_COORDS2);
-            };
-        });
-        ffi::graphics_begin_vertex_layout(
+        vertex_layout::begin(
             graphics,
             layout,
             shader,
-            vbos,
+            &[
+                VertexSource::model(model.add(MODEL_VBO_VERTICES)),
+                VertexSource::model(model.add(MODEL_VBO_TANGENTS)),
+                VertexSource::model(model.add(MODEL_VBO_TEX_COORDS)),
+                VertexSource::model(model.add(MODEL_VBO_TEX_COORDS2)),
+            ],
             ffi::vbo_container_id(model.add(MODEL_VBO_FACES)),
         );
         ffi::graphics_draw_elements(
@@ -167,9 +159,6 @@ pub(crate) unsafe extern "C" fn draw_patch_model(
             NULL,
         );
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
-        ffi::graphics_bind_array_vbo(graphics, 0i32);
-        ffi::graphics_bind_element_vbo(graphics, 0i32);
     }
 }
 
@@ -275,7 +264,7 @@ pub(crate) unsafe extern "C" fn terrain_object_pre_draw_frame(this: Ptr, _curr_g
 // TerrainObject::PreDrawCamera
 pub(crate) unsafe extern "C" fn terrain_object_pre_draw_camera(this: Ptr, _curr_game_time: f32) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_terrain_object_pre_draw_camera().cast::<bool>() {
+        if crate::graphics::passes::Pass::TerrainObjectPreDrawCamera.disabled() {
             return;
         }
         static ONCE_IDENTITY: OnceValue<64> = OnceValue::new(None);
@@ -489,7 +478,7 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_depth_map(
     draw_type: u32,
 ) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_terrain_object_draw_depth_map().cast::<bool>() {
+        if crate::graphics::passes::Pass::TerrainObjectDrawDepthMap.disabled() {
             return;
         }
         if *this
@@ -599,34 +588,24 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_depth_map(
         };
         ffi::shaders_set_program(shaders, shader);
         {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_7.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"projection_view_mat"));
-                }),
+                c"projection_view_mat",
                 ffi::mat4_as_const_float(proj_view_matrix),
             );
         }
         {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_9 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"time"));
-                }),
-                tmp_9.put(ffi::timer_get_render_time(ffi::global_game_timer())),
+                c"time",
+                crate::internal::timer::GAME.render_time(),
             );
         }
         {
-            let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_11 = std::pin::pin!(Storage::<12>::new(None));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_10.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                }),
+                c"cam_pos",
                 tmp_11.create(|dst| {
                     ffi::camera_get_pos(ffi::active_cameras_get()).store(dst);
                 }),
@@ -637,13 +616,9 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_depth_map(
             copy_bytes(ffi::object_get_translation(this), dst, 12);
         });
         // Overgrowth Online (GL 4.6 stage 2.4): positions only
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float(c"vertex_attrib", 0, 3);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(layout, c_text(c"vertex_attrib"), 0i32 as u32, 3i32);
-        }
         {
             let tmp_12 = std::pin::pin!(Storage::<16>::new(None));
             let tmp_13 = std::pin::pin!(Storage::<16>::new(None));
@@ -712,20 +687,11 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_depth_map(
                                                 ffi::graphics_end_vertex_layout(graphics);
                                                 ffi::model_create_vbo(patch);
                                             }
-                                            let vbos_storage =
-                                                std::pin::pin!(Storage::<8>::new(None));
-                                            let vbos = vbos_storage.create(|dst| {
-                                                {
-                                                    zero_bytes(dst, 8);
-                                                    *dst.add(0).cast::<Ptr>() =
-                                                        patch.add(MODEL_VBO_VERTICES);
-                                                };
-                                            });
-                                            ffi::graphics_begin_vertex_layout(
+                                            vertex_layout::begin(
                                                 graphics,
                                                 layout,
                                                 shader,
-                                                vbos,
+                                                &[VertexSource::model(patch.add(MODEL_VBO_VERTICES))],
                                                 ffi::vbo_container_id(patch.add(MODEL_VBO_FACES)),
                                             );
                                             ffi::graphics_draw_elements(
@@ -748,7 +714,6 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_depth_map(
             }
         }
         ffi::graphics_end_vertex_layout(graphics);
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
         // Overgrowth Online (RT): its grass in the depth prepass too, where it's ray traced (the
         // rays then start from the blades, not the ground under them)
         if ((draw_type as i32) == (K_DRAW_DEPTH_ONLY as i32)) && ffi::raytrace_grass_in_prepass() {
@@ -1021,7 +986,7 @@ pub(crate) unsafe extern "C" fn destroy_terrain_object_terrain_object(this: Ptr)
 // TerrainObject::PreparePhysicsMesh
 pub(crate) unsafe extern "C" fn terrain_object_prepare_physics_mesh(this: Ptr) {
     unsafe {
-        static mut k_cache_physics_shape: bool = false;
+        let k_cache_physics_shape: bool = false;
         if !(*this
             .add(TERRAIN_OBJECT_ADDED_TO_PHYSICS_SCENE)
             .cast::<bool>())
@@ -1300,7 +1265,8 @@ pub(crate) unsafe extern "C" fn terrain_object_get_material(
 // TerrainObject::DrawTerrain
 pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
     unsafe {
-        if *ffi::global_g_debug_runtime_disable_terrain_object_draw_terrain().cast::<bool>() {
+        let shader_options = crate::graphics::suffix::current();
+        if crate::graphics::passes::Pass::TerrainObjectDrawTerrain.disabled() {
             return;
         }
         let graphics: Ptr = ffi::graphics_instance();
@@ -1344,7 +1310,7 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             k_shader_str_size,
             c_text(c"envobject #TERRAIN #DETAILMAP4 %s %s"),
             view::characters(this.add(TERRAIN_OBJECT_SHADER_EXTRA)).first,
-            *ffi::global_global_shader_suffix().cast::<Ptr>(),
+            shader_options.ptr(),
         );
         if *this.add(TERRAIN_OBJECT_PREVIEW_MODE).cast::<bool>() {
             ffi::format_string_2(
@@ -1383,16 +1349,7 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
         let temp_2 = temp_2_storage.create(|dst| {
             (view::Components::<4>([0.0f32, 1.0f32, 2.0f32, 3.0f32])).store(dst);
         });
-        {
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_vec4(
-                shaders,
-                tmp_4.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"detail_color_indices"));
-                }),
-                temp_2,
-            );
-        }
+        ffi::shaders_set_uniform_vec4(shaders, c"detail_color_indices", temp_2);
         ffi::textures_bind_texture(
             textures,
             this.add(TERRAIN_OBJECT_TERRAIN)
@@ -1428,8 +1385,8 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
         } else {
             ffi::textures_bind_blank_normal_texture(textures, 1i32);
         }
-        if *ffi::global_g_simple_shadows().cast::<bool>()
-            || !(*ffi::global_g_level_shadows().cast::<bool>())
+        if crate::globals::SIMPLE_SHADOWS.get()
+            || !(crate::globals::LEVEL_SHADOWS.get())
         {
             ffi::textures_bind_texture_2(
                 textures,
@@ -1480,24 +1437,11 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
         }
         ffi::textures_bind_texture_2(textures, graphics.add(GRAPHICS_SCREEN_COLOR_TEX), 17i32);
         ffi::textures_bind_texture_2(textures, graphics.add(GRAPHICS_SCREEN_DEPTH_TEX), 18i32);
+        ffi::shaders_set_uniform_int(shaders, c"weight_component", 0i32);
         {
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_7 = std::pin::pin!(Storage::<4>::new(None));
-            ffi::shaders_set_uniform_int(
-                shaders,
-                tmp_6.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"weight_component"));
-                }),
-                tmp_7.put(0i32),
-            );
-        }
-        {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_8.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"avg_color0"));
-                }),
+                c"avg_color0",
                 view::elements::<16>(
                     this.add(TERRAIN_OBJECT_TERRAIN)
                         .add(TERRAIN_DETAIL_TEXTURE_COLOR_SRGB),
@@ -1506,12 +1450,9 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_9.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"avg_color1"));
-                }),
+                c"avg_color1",
                 view::elements::<16>(
                     this.add(TERRAIN_OBJECT_TERRAIN)
                         .add(TERRAIN_DETAIL_TEXTURE_COLOR_SRGB),
@@ -1520,12 +1461,9 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_10.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"avg_color2"));
-                }),
+                c"avg_color2",
                 view::elements::<16>(
                     this.add(TERRAIN_OBJECT_TERRAIN)
                         .add(TERRAIN_DETAIL_TEXTURE_COLOR_SRGB),
@@ -1534,12 +1472,9 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_11.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"avg_color3"));
-                }),
+                c"avg_color3",
                 view::elements::<16>(
                     this.add(TERRAIN_OBJECT_TERRAIN)
                         .add(TERRAIN_DETAIL_TEXTURE_COLOR_SRGB),
@@ -1548,24 +1483,18 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_12.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"ws_light"));
-                }),
+                c"ws_light",
                 ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_PRIMARY_LIGHT))
                     .add(SCENE_LIGHT_POS),
             );
         }
         {
-            let tmp_13 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_14 = std::pin::pin!(Storage::<16>::new(None));
             ffi::shaders_set_uniform_vec4(
                 shaders,
-                tmp_13.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"primary_light_color"));
-                }),
+                c"primary_light_color",
                 tmp_14.create(|dst| {
                     ({
                         let v = view::Components::<3>::load(
@@ -1589,47 +1518,36 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_16 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_15.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"time"));
-                }),
-                tmp_16.put(ffi::timer_get_render_time(ffi::global_game_timer())),
+                c"time",
+                crate::internal::timer::GAME.render_time(),
             );
         }
         {
-            let tmp_17 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_18 = std::pin::pin!(Storage::<12>::new(None));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_17.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"cam_pos"));
-                }),
+                c"cam_pos",
                 tmp_18.create(|dst| {
                     ffi::camera_get_pos(cam).store(dst);
                 }),
             );
         }
         {
-            let tmp_19 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_mat4(
                 shaders,
-                tmp_19.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"projection_view_mat"));
-                }),
+                c"projection_view_mat",
                 ffi::mat4_as_const_float(projection_view_mat),
             );
         }
         {
-            let tmp_20 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_float(
                 shaders,
-                tmp_20.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"haze_mult"));
-                }),
-                (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_HAZE_MULT),
+                c"haze_mult",
+                ((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_HAZE_MULT))
+                    .cast::<f32>()
+                    .read_unaligned(),
             );
         }
         let shadow_matrix_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
@@ -1661,8 +1579,8 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
                 i = i.wrapping_add(1i32);
             }
         }
-        if *ffi::global_g_simple_shadows().cast::<bool>()
-            || !(*ffi::global_g_level_shadows().cast::<bool>())
+        if crate::globals::SIMPLE_SHADOWS.get()
+            || !(crate::globals::LEVEL_SHADOWS.get())
         {
             {
                 let tmp_22 = std::pin::pin!(Storage::<64>::new(None));
@@ -1679,20 +1597,13 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             }
         }
         {
-            let tmp_23 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_24 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_int(
                 shaders,
-                tmp_23.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"reflection_capture_num"));
-                }),
-                tmp_24.put(
-                    view::elements::<64>(
-                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                            .add(SCENE_GRAPH_REF_CAP_MATRIX),
-                    )
-                    .len() as i32,
-                ),
+                c"reflection_capture_num",
+                view::elements::<64>(
+                    (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
+                )
+                .len() as i32,
             );
         }
         if !(view::elements::<64>(
@@ -1702,22 +1613,16 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
         {
             {};
             {
-                let tmp_25 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4_array(
                     shaders,
-                    tmp_25.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"reflection_capture_matrix"));
-                    }),
+                    c"reflection_capture_matrix",
                     (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
                 );
             }
             {
-                let tmp_26 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4_array(
                     shaders,
-                    tmp_26.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"reflection_capture_matrix_inverse"));
-                    }),
+                    c"reflection_capture_matrix_inverse",
                     (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                         .add(SCENE_GRAPH_REF_CAP_MATRIX_INVERSE),
                 );
@@ -1765,40 +1670,30 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             }
         }
         {
-            let tmp_28 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_29 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_int(
                 shaders,
-                tmp_28.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"light_volume_num"));
-                }),
-                tmp_29.put(view::elements::<64>(light_volume_matrix).len() as i32),
+                c"light_volume_num",
+                view::elements::<64>(light_volume_matrix).len() as i32,
             );
         }
         if !(view::elements::<64>(light_volume_matrix).is_empty()) {
             {};
             {
-                let tmp_30 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4_array(
                     shaders,
-                    tmp_30.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"light_volume_matrix"));
-                    }),
+                    c"light_volume_matrix",
                     light_volume_matrix,
                 );
             }
             {
-                let tmp_31 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::shaders_set_uniform_mat4_array(
                     shaders,
-                    tmp_31.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"light_volume_matrix_inverse"));
-                    }),
+                    c"light_volume_matrix_inverse",
                     light_volume_matrix_inverse,
                 );
             }
         }
-        if (*ffi::global_g_no_reflection_capture().cast::<bool>() as i32) == (false as i32) {
+        if (crate::globals::NO_REFLECTION_CAPTURE.get() as i32) == (false as i32) {
             ffi::textures_bind_texture_2(
                 textures,
                 (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_CUBEMAPS),
@@ -1806,40 +1701,29 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_32 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_33 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_int(
                 shaders,
-                tmp_32.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"num_tetrahedra"));
-                }),
-                tmp_33.put(ffi::light_probe_collection_shader_num_tetrahedra(
+                c"num_tetrahedra",
+                ffi::light_probe_collection_shader_num_tetrahedra(
                     (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                         .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
-                )),
+                ),
             );
         }
         {
-            let tmp_34 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_35 = std::pin::pin!(Storage::<4>::new(None));
             ffi::shaders_set_uniform_int(
                 shaders,
-                tmp_34.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"num_light_probes"));
-                }),
-                tmp_35.put(ffi::light_probe_collection_shader_num_light_probes(
+                c"num_light_probes",
+                ffi::light_probe_collection_shader_num_light_probes(
                     (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                         .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION),
-                )),
+                ),
             );
         }
         {
-            let tmp_36 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_36.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"grid_bounds_min"));
-                }),
+                c"grid_bounds_min",
                 (((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                     .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                 .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
@@ -1847,12 +1731,9 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_37 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_vec3(
                 shaders,
-                tmp_37.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"grid_bounds_max"));
-                }),
+                c"grid_bounds_max",
                 ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                     .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                 .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
@@ -1861,74 +1742,60 @@ pub(crate) unsafe extern "C" fn terrain_object_draw_terrain(this: Ptr) {
             );
         }
         {
-            let tmp_38 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_int(
                 shaders,
-                tmp_38.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"subdivisions_x"));
-                }),
-                (((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
-                    .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
-                .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
-                .add(GRID_LOOKUP_SUBDIVISIONS),
-            );
-        }
-        {
-            let tmp_39 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_int(
-                shaders,
-                tmp_39.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"subdivisions_y"));
-                }),
+                c"subdivisions_x",
                 ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                     .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                 .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
                 .add(GRID_LOOKUP_SUBDIVISIONS))
-                .wrapping_add(4),
+                .cast::<i32>()
+                .read_unaligned(),
             );
         }
         {
-            let tmp_40 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::shaders_set_uniform_int(
                 shaders,
-                tmp_40.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"subdivisions_z"));
-                }),
-                ((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                c"subdivisions_y",
+                (((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
                     .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
                 .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
                 .add(GRID_LOOKUP_SUBDIVISIONS))
-                .wrapping_add(8),
+                .wrapping_add(4))
+                .cast::<i32>()
+                .read_unaligned(),
             );
         }
         {
-            let tmp_41 = std::pin::pin!(Storage::<4>::new(None));
-            ffi::shaders_set_uniform_int_2(
+            ffi::shaders_set_uniform_int(
+                shaders,
+                c"subdivisions_z",
+                (((((*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                    .add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION))
+                .add(LIGHT_PROBE_COLLECTION_GRID_LOOKUP))
+                .add(GRID_LOOKUP_SUBDIVISIONS))
+                .wrapping_add(8))
+                .cast::<i32>()
+                .read_unaligned(),
+            );
+        }
+        {
+            ffi::shaders_set_uniform_int(
                 shaders,
                 ffi::shaders_get_tex_uniform(shaders, 12i32),
-                tmp_41.put(12i32),
+                12i32,
             );
         }
         {
-            let tmp_42 = std::pin::pin!(Storage::<4>::new(None));
-            ffi::shaders_set_uniform_int_2(
+            ffi::shaders_set_uniform_int(
                 shaders,
                 ffi::shaders_get_tex_uniform(shaders, 11i32),
-                tmp_42.put(11i32),
+                11i32,
             );
         }
         ffi::scene_graph_bind_decals(*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>(), shader);
         ffi::scene_graph_bind_lights(*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>(), shader);
-        {
-            let tmp_43 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4_array(
-                shaders,
-                tmp_43.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"shadow_matrix"));
-                }),
-                shadow_matrix,
-            );
-        }
+        ffi::shaders_set_uniform_mat4_array(shaders, c"shadow_matrix", shadow_matrix);
         let translation_storage = std::pin::pin!(Storage::<12>::new(None));
         let translation = translation_storage.create(|dst| {
             copy_bytes(ffi::object_get_translation(this), dst, 12);

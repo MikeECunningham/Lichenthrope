@@ -146,22 +146,40 @@ impl Sequence {
     }
 }
 
-fn clock(a: &mut Archive, t: Clock) -> Result<()> {
-    read!(
-        a,
-        t,
-        target_time_scale,
-        time_scale,
-        timestep,
-        game_time,
-        simulations_per_second
-    );
-    t.layers.list(a, |a, p| {
-        let layer = unsafe { SlowMo::get(p) };
-        read!(a, layer, start_time, end_time, target_time_scale);
-        Ok(())
-    })
+// Stable timeline order, independent of Timer's storage. Apply only a
+// complete clock. In particular a truncated effect cannot advance a cue.
+fn clock(a: &mut Archive) -> Result<()> {
+    let mut state = lichenthrope_game::ClockState::capture();
+    clock_record(a, &mut state)?;
+    if a.loading() {
+        state.apply();
+    }
+    Ok(())
 }
+fn clock_record(a: &mut Archive, t: &mut lichenthrope_game::ClockState) -> Result<()> {
+    for field in [&mut t.target, &mut t.scale, &mut t.timestep, &mut t.time] {
+        *field = f32::from_bits(a.word(field.to_bits())?);
+    }
+    t.frequency = a.word(t.frequency as u32)? as i32;
+    let n = a.size(t.layers.len(), (1 << 20).min(LIMIT / 12))?;
+    if a.loading() {
+        t.layers.resize(
+            n,
+            lichenthrope_game::SlowMotionLayer {
+                start: 0,
+                end: 0,
+                scale: 0.,
+            },
+        );
+    }
+    for cue in &mut t.layers {
+        cue.start = a.word(cue.start)?;
+        cue.end = a.word(cue.end)?;
+        cue.scale = f32::from_bits(a.word(cue.scale.to_bits())?);
+    }
+    Ok(())
+}
+
 fn camera(a: &mut Archive, p: Handle) -> Result<()> {
     if p.is_null() {
         return Err("missing camera");
@@ -276,7 +294,9 @@ fn actor(a: &mut Archive, physics: &mut Physics, p: Handle, query_world: Handle)
         let o = Avatar::get(p);
         a.matches(id(p) as u32)?;
         a.matches(u32::from(o.controlled.flag()?))?;
-        super::fighter(a, o.history);
+        // The live actor exclusively owns this member between ticks.
+        let history = &mut *o.history.cast::<lichenthrope_game::combat::AttackHistory>();
+        a.bounded_value(history, 1 << 20)?;
         transform(a, p)?;
         // Restore the physical effect of SetEnabled without issuing script
         // callbacks, changing the update order or emitting a network action.
@@ -363,10 +383,9 @@ fn item(a: &mut Archive, physics: &mut Physics, p: Handle, dynamic: Handle) -> R
 pub(super) unsafe fn visit(
     a: &mut Archive,
     graph: Handle,
-    timer: Handle,
     sample: &mut super::timing::Sample,
 ) -> Result<()> {
-    if graph.is_null() || timer.is_null() {
+    if graph.is_null() {
         return Err("no game scene");
     }
     unsafe {
@@ -382,7 +401,7 @@ pub(super) unsafe fn visit(
         for n in [s.actors.len, s.items.len, s.hotspots.len, cameras as usize] {
             a.matches(n as u32)?;
         }
-        clock(a, Clock::get(timer))?;
+        clock(a)?;
         coop(a)?;
         let mut companions = lichenthrope_game::timeline::companions();
         a.value(&mut companions)?;
@@ -433,5 +452,63 @@ pub(super) unsafe fn visit(
         physics.scenery(a, &lichenthrope_game::scenery_colliders(graph.cast()))?;
         physics.scene(a, s.world)?;
         physics.scene(a, s.abstract_world)
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::*;
+    use lichenthrope_game::{ClockState, SlowMotionLayer};
+
+    #[test]
+    fn checkpoint_words_preserve_cue_order_and_float_bits() {
+        let mut clock = ClockState {
+            target: 1.,
+            scale: 0.2,
+            timestep: 1. / 120.,
+            time: -0.,
+            frequency: 120,
+            layers: vec![SlowMotionLayer {
+                start: 3,
+                end: 97,
+                scale: 0.4,
+            }],
+        };
+        let expected = [
+            1f32.to_bits(),
+            0.2f32.to_bits(),
+            (1f32 / 120.).to_bits(),
+            (-0f32).to_bits(),
+            120,
+            1,
+            3,
+            97,
+            0.4f32.to_bits(),
+        ]
+        .map(u32::to_le_bytes)
+        .concat();
+        let mut archive = Archive::default();
+        clock_record(&mut archive, &mut clock).unwrap();
+        assert_eq!(archive.bytes, expected);
+        clock.layers.clear();
+        clock.time = 77.;
+        archive.reading = true;
+        archive.cursor = 0;
+        clock_record(&mut archive, &mut clock).unwrap();
+        assert_eq!(clock.time.to_bits(), (-0f32).to_bits());
+        assert_eq!(
+            clock.layers,
+            [SlowMotionLayer {
+                start: 3,
+                end: 97,
+                scale: 0.4
+            }]
+        );
+        assert_eq!(archive.cursor, expected.len());
+        for size in 0..expected.len() {
+            archive.cursor = 0;
+            archive.bytes = expected[..size].to_vec();
+            assert!(clock_record(&mut archive, &mut clock).is_err());
+        }
     }
 }

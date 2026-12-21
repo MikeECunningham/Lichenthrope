@@ -37,11 +37,14 @@
     clippy::unnecessary_operation
 )]
 
+pub use graphics::particles::wind_at;
 pub use graphics::raytrace::ProbeBake;
 pub use graphics::temporal::ViewTemporal;
 pub use gui::controls::Overlay;
+pub use main::engine::EngineFrame;
 pub use main::engine::render::{RenderFrame, Screen};
-pub use main::platform::{Launch, Mode, Runtime, launch, load_config, version};
+pub use main::platform::{Launch, Mode, Runtime, launch, load_config};
+pub use version::version::{set_client_build, version};
 pub use main::scenegraph::lighting::ViewLighting;
 pub use main::scenegraph::meshes::{MeshInput, MeshPage};
 mod calls;
@@ -67,13 +70,18 @@ pub use director::survival::CHECKS as SURVIVAL_CHECKS;
 mod dispatch;
 pub mod economy;
 mod globals;
+mod switch;
 pub use text::EngineText;
 mod host_callbacks;
 pub mod job;
+pub use graphics::frame_timers::{take_frame_metrics,FrameMetrics};
 #[path = "../../src/playback.rs"]
 mod playback;
 #[path = "math/precision.rs"]
 pub mod precision;
+#[path = "math/environment.rs"]
+mod environment;
+pub use environment::{rounding, nearest as with_nearest_rounding};
 pub mod random;
 mod runtime;
 mod services;
@@ -93,7 +101,7 @@ pub mod snapshot;
 pub mod traffic;
 pub use ai::tilemesh::tiles as nav_tiles;
 pub use game::scriptablecampaign::CHECKS as CAMPAIGN_CHECKS;
-pub use internal::timer::CHECKS as TIMER_CHECKS;
+pub use internal::timer::{CHECKS as TIMER_CHECKS, ClockState, Layer as SlowMotionLayer};
 pub use online::campaign_factions::CHECKS as FACTION_CHECKS;
 pub use online::clock_sync::CHECKS as CLOCK_CHECKS;
 mod class;
@@ -117,6 +125,7 @@ const NULL: Ptr = std::ptr::null_mut();
 
 pub(crate) mod ai;
 pub(crate) mod asset;
+pub use asset::kinds as asset_kinds;
 pub(crate) mod compat;
 pub(crate) mod editors;
 pub(crate) mod game;
@@ -154,7 +163,7 @@ pub use graphics::camera::spectator;
 pub use internal::path::AssetPath;
 use lichenthrope_physics::physics::abi_bool;
 pub use main::reports::Reports;
-pub use main::scenegraph::{scene_navigation, scene_update_order, tick::SceneDriver};
+pub use main::scenegraph::{scene_navigation, scene_update_order};
 pub use main::steps::{
     ActorMotion, ActorSample, BodySample, Driver, EngineCall, EngineOp, Measurements, WorldAction,
 };
@@ -227,3 +236,7 @@ mod wave_driver;
 #[rustfmt::skip]
 #[path = "../checks/graphics_driver.rs"]
 mod graphics_driver;
+
+#[cfg(lich_reference)]
+#[path = "../checks/contacts_driver.rs"]
+mod contacts_driver;

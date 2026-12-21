@@ -48,9 +48,6 @@ unsafe fn elements(object: Ptr, stride: usize, release: unsafe extern "C" fn(Ptr
 unsafe fn strings(owner: Ptr) {
     unsafe { elements(owner, 32, string) }
 }
-unsafe fn zones(owner: Ptr) {
-    unsafe { elements(owner, 72, string) }
-}
 unsafe fn uniforms(owner: Ptr) {
     unsafe { elements(owner, 40, string) }
 }
@@ -119,7 +116,6 @@ record!(detail_map_info,
 );
 record!(detail_object_layer, WEIGHT_PATH @ 32 => string, OBJ_PATH @ 0 => string);
 record!(edit_entry, BYTES @ 8 => string);
-record!(error_display, CONTENTS @ 72 => string, PRETEXT @ 40 => string, TITLE @ 8 => string);
 record!(generator, GENERATOR @ 8 => string);
 record!(generator_result,
     TYPE @ 128 => string,
@@ -165,7 +161,6 @@ record!(offer,
 record!(online_adapter, VERSION @ 32 => string, MOD_ID @ 0 => string);
 record!(pending, BLOB @ 8 => string);
 record!(player_state, PLAYERNAME @ 24 => string);
-record!(preprocessor_directive, DATA @ 8 => string);
 record!(queued_message, MESSAGE @ 4 => message);
 record!(reinforcement, EQUIPMENT @ 8 => vector);
 record!(reward_hand, ORDER @ 0 => strings);
@@ -200,7 +195,6 @@ record!(spawner_item,
 );
 record!(step, FORTH @ 24 => edits, BACK @ 0 => edits);
 record!(terrain_bins, EDGE @ 864 => bins, REGULAR @ 0 => bins);
-record!(timer_snapshot, ZONES @ 72 => zones, FRAME_LIST @ 48 => vector);
 record!(tri_neighbor_info,
     TRI_NEIGHBOR_INDEX @ 48 => vector,
     NUM_TRI_NEIGHBORS @ 24 => vector,

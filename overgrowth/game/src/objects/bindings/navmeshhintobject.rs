@@ -6,7 +6,6 @@ pub(super) use crate::graphics::vbocontainer::vbo_container_valid as vbo_contain
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
 pub(super) use crate::graphics::pxdebugdraw::debug_draw_add_line_object as debug_draw_add_line_object;
 
-pub(super) use crate::globals::global_g_debug_runtime_disable_navmesh_hint_object_draw;
 pub(super) use crate::objects::object::transform as object_get_transform;
 pub(super) use crate::services::active_cameras_get;
 pub(super) use crate::services::debug_draw_instance;

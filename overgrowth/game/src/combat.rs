@@ -7,6 +7,8 @@
 //! those two operations into a net delta would skip the defeat notification.
 //! The display proxy's signed wire deltas belong to snapshot.rs.
 
+pub(crate) mod history;
+pub use history::AttackHistory;
 pub(crate) mod script;
 const WOLF: i32 = 1;
 const DOG: i32 = 2;

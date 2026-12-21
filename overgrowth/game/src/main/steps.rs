@@ -3,16 +3,16 @@
 //! Providers may not move an operation to a different thread or save one.
 
 /// # Safety
-/// Implementations must preserve the lifetime and ordering of game operations.
+/// The driver must destroy the supplied EngineFrame before returning or
+/// unwinding into its caller. It must preserve the ordering of operations.
 /// In particular simulation requires a loaded level, every fixed tick must
 /// restore the presentation clock, and queued objects must be removed at most
 /// once, after the last consumer of the scene has completed. The game thread may only
 /// borrow the output buffers for the duration of one request.
 pub unsafe trait Driver {
-    type Scene: crate::SceneDriver;
     /// Confirmed simulation ticks since this map was loaded, or no active timeline.
     fn confirmed_chapter_ticks(&self) -> Option<u64>;
-    fn run(&mut self, ui_steps: i32, dispatch: impl FnMut(EngineCall<'_>) -> i32 + 'static);
+    fn run(&mut self, ui_steps: i32, frame: crate::EngineFrame);
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -70,7 +70,7 @@ pub enum EngineOp {
     GameClock,
     Controls,
     Flares,
-    Scene,
+    Scene(Option<(u32, u64)>),
     Camera,
     UiCamera,
     SyncObjects,

@@ -57,7 +57,6 @@ pub(super) use crate::runtime::magnitude as std_fabs;
 pub(super) use crate::text::equal as std_equal_2;
 pub(super) use crate::graphics::graphics::graphics_config_blood_color_from_string as graphics_config_blood_color_from_string;
 pub(super) use crate::globals::global_config;
-pub(super) use crate::globals::global_g_no_reflection_capture;
 pub(super) use crate::services::active_cameras_get;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::input_instance;

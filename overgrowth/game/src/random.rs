@@ -31,3 +31,9 @@ pub fn mix_seed(root: u32, domain: usize, generation: u64) -> u32 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     (x ^ (x >> 31)) as u32
 }
+
+/// Match the engine's inclusive integer-to-float mapping. A constant
+/// interval never consumes a draw from the current stream.
+pub fn range(min: f32, max: f32) -> f32 {
+    draws::range(min, max, draw)
+}

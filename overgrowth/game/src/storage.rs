@@ -95,8 +95,29 @@ pub(crate) unsafe fn copy_bytes(src: Ptr, dst: Ptr, n: usize) {
         unsafe { std::ptr::copy(src, dst, n) }
     }
 }
-// Construct a game singleton in place on its first actual use. Retain C++
-// destruction order relative to dynamically initialized driver/SDK objects.
+// One portable atexit entry per singleton preserves the order relative to
+// driver callbacks as well. Keep typed references, not erased pointers to
+// objects with guessed sizes. Destructors may in turn initialize a singleton.
+trait Finalize: Sync {
+    unsafe fn finish(&'static self);
+}
+static FINALIZERS: std::sync::Mutex<Vec<&'static dyn Finalize>> = std::sync::Mutex::new(Vec::new());
+
+// Also built by the standalone ABI checks with rustc and no Cargo dependencies.
+unsafe extern "C" {
+    fn atexit(callback: extern "C" fn()) -> std::ffi::c_int;
+}
+
+extern "C" fn finish_one() {
+    let next = FINALIZERS.lock().unwrap_or_else(|e| e.into_inner()).pop();
+    if let Some(value) = next {
+        // SAFETY: only initialized, process-lifetime slots are registered.
+        // Pop before destroying so this call cannot deadlock or run twice.
+        unsafe { value.finish() };
+    }
+}
+
+// Construct a game singleton in place on its first actual use.
 pub(crate) struct OnceValue<const N: usize> {
     once: std::sync::Once,
     state: std::cell::UnsafeCell<Storage<N>>,
@@ -105,6 +126,14 @@ pub(crate) struct OnceValue<const N: usize> {
 // Access to the object itself is exclusively via unsafe get(). Callers still
 // have to obey the thread affinity and locking rules for that class.
 unsafe impl<const N: usize> Sync for OnceValue<N> {}
+
+impl<const N: usize> Finalize for OnceValue<N> {
+    unsafe fn finish(&'static self) {
+        // SAFETY: get() requires users to stop accessing the slot at shutdown.
+        unsafe { self.state.get().drop_in_place() }
+    }
+}
+
 impl<const N: usize> OnceValue<N> {
     pub(crate) const fn new(drop: Option<Dtor>) -> Self {
         Self {
@@ -116,14 +145,6 @@ impl<const N: usize> OnceValue<N> {
     /// The initializer must satisfy Storage::create. Synchronize mutations
     /// after first access and never access a singleton after its teardown.
     pub(crate) unsafe fn get(&'static self, init: impl FnOnce(Ptr)) -> Ptr {
-        unsafe extern "C" {
-            fn __cxa_atexit(drop: Dtor, place: Ptr, image: Ptr) -> i32;
-        }
-        unsafe extern "C" fn cleanup<const M: usize>(place: Ptr) {
-            unsafe {
-                std::ptr::drop_in_place(place.cast::<Storage<M>>());
-            }
-        }
         let data = self.state.get();
         self.once.call_once(|| unsafe {
             let root = &mut *data;
@@ -134,10 +155,10 @@ impl<const N: usize> OnceValue<N> {
                 init(address)
             });
             if root.dtor.is_some() {
-                assert_eq!(
-                    __cxa_atexit(cleanup::<N>, data.cast(), std::ptr::null_mut()),
-                    0
-                );
+                let mut stack = FINALIZERS.lock().unwrap_or_else(|e| e.into_inner());
+                stack.reserve(1);
+                assert_eq!(atexit(finish_one), 0);
+                stack.push(self);
             }
         });
         unsafe { (&raw mut (*data).bytes).cast::<u8>() }
@@ -157,6 +178,38 @@ pub(crate) fn array_element<const STRIDE: usize>(base: Ptr, index: isize) -> Ptr
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn singleton_shutdown_preserves_interleaved_exit_order() {
+        const CHILD: &str = "LICH_TEST_FINALIZER_ORDER";
+        if std::env::var_os(CHILD).is_some() {
+            unsafe extern "C" fn record(address: Ptr) {
+                eprint!("[drop {}]", unsafe { address.read() });
+            }
+            extern "C" fn driver() {
+                eprint!("[driver]");
+            }
+            static FIRST: OnceValue<1> = OnceValue::new(Some(record));
+            static SECOND: OnceValue<32> = OnceValue::new(Some(record));
+            unsafe {
+                FIRST.get(|p| p.write(1));
+                assert_eq!(atexit(driver), 0);
+                SECOND.get(|p| p.write(2));
+                FIRST.get(|_| unreachable!());
+            }
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("singleton_shutdown_preserves_interleaved_exit_order")
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success() && log.contains("[drop 2][driver][drop 1]"),
+            "{log}"
+        );
+    }
 
     #[test]
     fn temporary_runs_only_its_own_destructor_once() {

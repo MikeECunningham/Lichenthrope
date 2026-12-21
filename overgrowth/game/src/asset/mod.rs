@@ -7,3 +7,5 @@ pub(crate) mod assetmanagerthreadhandler;
 pub(crate) mod assetref;
 
 pub(crate) mod lifetime;
+
+pub mod kinds;

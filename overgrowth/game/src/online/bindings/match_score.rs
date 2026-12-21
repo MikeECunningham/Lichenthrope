@@ -199,7 +199,6 @@ pub(super) use crate::online::online::online_get_peers as online_get_peers;
 pub(super) use crate::online::lobby::online_lobby_team_color as online_lobby_team_color;
 pub(super) use crate::math::values::scale as star;
 pub(super) use crate::math::values::distance as distance;
-pub(super) use crate::globals::global_game_timer;
 pub(super) use crate::objects::object::copy_name as object_get_name;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::transform as object_get_transform;
@@ -496,7 +495,6 @@ pub(super) const stats_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::
 pub(super) const im_vec2_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<8>;
 pub(super) use crate::json::jsoncpp::api::as_text as value_as_string;
 
-crate::globals::local!(global_k_blade_path, Ptr, c"Data/Items/heavenly_blade.xml".as_ptr().cast_mut().cast());
 pub(super) use crate::gui::imgui::same_line as im_gui_same_line;
 pub(super) use crate::gui::imgui::pop_style_var as im_gui_pop_style_var;
 pub(super) use crate::gui::imgui::text_unformatted as im_gui_text_unformatted;

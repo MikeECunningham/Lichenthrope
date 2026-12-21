@@ -5,6 +5,15 @@
 #[rustfmt::skip]
 #[path = "bindings/progression_ui.rs"]
 mod ffi;
+
+// Publish geometry and the frame it belongs to together. The performance
+// overlay reads the previous frame, while the layout and audit use this one.
+type HudRect = [f32; 4];
+thread_local! {
+    static SCORE: std::cell::Cell<Option<(i32, HudRect)>> = const { std::cell::Cell::new(None) };
+    static ANNOUNCEMENT: std::cell::Cell<Option<(i32, HudRect)>> = const { std::cell::Cell::new(None) };
+}
+
 pub(crate) mod panel;
 
 struct Tier {
@@ -1041,14 +1050,12 @@ pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_paint_heading
 }
 
 // ProgressionUI::(anonymous namespace)::font
-pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_font(heading: bool) -> Ptr {
-    unsafe {
-        let f: Ptr = ffi::im_gui_impl_sdl_gl3_menu_font(heading);
-        if !f.is_null() {
-            f
-        } else {
-            ffi::im_gui_get_font()
-        }
+pub(crate) extern "C" fn progression_ui_anonymous_namespace_font(heading: bool) -> Ptr {
+    let f: Ptr = ffi::im_gui_impl_sdl_gl3_menu_font(heading);
+    if !f.is_null() {
+        f
+    } else {
+        ffi::im_gui_get_font()
     }
 }
 
@@ -8284,9 +8291,9 @@ pub(crate) unsafe fn performance_hud_position(line_height: f32) -> [f32; 2] {
         let margin = 10.0;
         let width = 26.0 * line_height;
         // DrawImGui starts the frame before the level scripts draw.
-        let published = *ffi::global_arena_score_frame().cast::<i32>();
-        if published >= 0 && published == ffi::im_gui_get_frame_count() - 1 {
-            let [x, y, sw, sh] = ffi::global_arena_score().cast::<[f32; 4]>().read();
+        if let Some((_, [x, y, sw, sh])) = SCORE.get()
+            .filter(|(frame, _)| *frame == ffi::im_gui_get_frame_count() - 1)
+        {
             if x < margin + width {
                 let right = x + sw + margin;
                 let below = y + sh + margin;
@@ -8337,13 +8344,10 @@ pub(crate) unsafe extern "C" fn progression_ui_layout_arena_score(
         }
         if !ffi::friendly_progression_enabled() {
             let [sx, sy] = units.cast::<[f32; 2]>().read();
-            ffi::global_arena_score().cast::<[f32; 4]>().write([
-                left * sx,
-                top * sy,
-                width * sx,
-                height * sy,
-            ]);
-            *ffi::global_arena_score_frame().cast::<i32>() = ffi::im_gui_get_frame_count();
+            SCORE.set(Some((
+                ffi::im_gui_get_frame_count(),
+                [left * sx, top * sy, width * sx, height * sy],
+            )));
             return view::Components([left, 1.0]);
         }
         let screens: u32 = {
@@ -8461,22 +8465,8 @@ pub(crate) unsafe extern "C" fn progression_ui_layout_arena_score(
         {
             scale = crate::math::scalar::maximum::<f32>(0.0f32, scale);
         }
-        {
-            let tmp_13 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::box_assign_2(
-                ffi::global_arena_score(),
-                tmp_13.create(|dst| {
-                    {
-                        zero_bytes(dst, 16);
-                        *dst.add(BOX_X).cast::<f32>() = *score.add(BOX_X).cast::<f32>();
-                        *dst.add(BOX_Y).cast::<f32>() = *score.add(BOX_Y).cast::<f32>();
-                        *dst.add(BOX_W).cast::<f32>() = *score.add(BOX_W).cast::<f32>() * scale;
-                        *dst.add(BOX_H).cast::<f32>() = *score.add(BOX_H).cast::<f32>() * scale;
-                    };
-                }),
-            );
-        }
-        *ffi::global_arena_score_frame().cast::<i32>() = ffi::im_gui_get_frame_count();
+        let [x, y, width, height] = score.cast::<HudRect>().read();
+        SCORE.set(Some((ffi::im_gui_get_frame_count(), [x, y, width * scale, height * scale])));
         view::Components::<2>([
             (*score.add(BOX_X).cast::<f32>() / *units.add(IM_VEC2_X).cast::<f32>()),
             scale,
@@ -8527,11 +8517,13 @@ pub(crate) unsafe extern "C" fn progression_ui_layout_arena_announcement(
                 *dst.add(16).cast::<Ptr>() = occupied;
             };
         });
-        if *ffi::global_arena_score_frame().cast::<i32>() == ffi::im_gui_get_frame_count() {
+        if let Some((_, mut rect)) = SCORE.get()
+            .filter(|(frame, _)| *frame == ffi::im_gui_get_frame_count())
+        {
             progression_ui_layout_arena_announcement_reserve(
                 reserve,
-                ffi::global_arena_score(),
-                4.0f32,
+                rect.as_mut_ptr().cast(),
+                4.,
             );
         }
         let screens: u32 = {
@@ -8659,23 +8651,11 @@ pub(crate) unsafe extern "C" fn progression_ui_layout_arena_announcement(
                 view::advance_cursor(begin1, 8);
             }
         }
-        {
-            let tmp_12 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::box_assign_2(
-                ffi::global_arena_announcement(),
-                tmp_12.create(|dst| {
-                    {
-                        zero_bytes(dst, 16);
-                        *dst.add(BOX_X).cast::<f32>() =
-                            (*display.add(IM_VEC2_X).cast::<f32>() - (w * best_scale)) / 2_f32;
-                        *dst.add(BOX_Y).cast::<f32>() = best_y;
-                        *dst.add(BOX_W).cast::<f32>() = w * best_scale;
-                        *dst.add(BOX_H).cast::<f32>() = h * best_scale;
-                    };
-                }),
-            );
-        }
-        *ffi::global_arena_announcement_frame().cast::<i32>() = ffi::im_gui_get_frame_count();
+        let x = (*display.add(IM_VEC2_X).cast::<f32>() - w * best_scale) / 2.;
+        ANNOUNCEMENT.set(Some((
+            ffi::im_gui_get_frame_count(),
+            [x, best_y, w * best_scale, h * best_scale],
+        )));
         view::Components::<2>([(best_y / *units.add(IM_VEC2_Y).cast::<f32>()), best_scale])
     }
 }
@@ -9425,144 +9405,22 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                                         begin4 = begin4.wrapping_offset((1i32 as isize) * 4);
                                     }
                                 }
-                                if *ffi::global_arena_score_frame().cast::<i32>()
-                                    == ffi::im_gui_get_frame_count()
-                                {
-                                    {
-                                        let tmp_37 = std::pin::pin!(Storage::<16>::new(None));
-                                        let tmp_38 = std::pin::pin!(Storage::<16>::new(None));
-                                        let range5: Ptr = tmp_38.create(|dst| {
-                                            {
-                                                let items = tmp_37.create(|dst| {
-                                                    {
-                                                        zero_bytes(dst, 16);
-                                                        *dst.add(0).cast::<f32>() =
-                                                            *ffi::global_arena_score()
-                                                                .add(BOX_X)
-                                                                .cast::<f32>();
-                                                        *dst.add(4).cast::<f32>() =
-                                                            *ffi::global_arena_score()
-                                                                .add(BOX_Y)
-                                                                .cast::<f32>();
-                                                        *dst.add(8).cast::<f32>() =
-                                                            *ffi::global_arena_score()
-                                                                .add(BOX_X)
-                                                                .cast::<f32>()
-                                                                + *ffi::global_arena_score()
-                                                                    .add(BOX_W)
-                                                                    .cast::<f32>();
-                                                        *dst.add(12).cast::<f32>() =
-                                                            *ffi::global_arena_score()
-                                                                .add(BOX_Y)
-                                                                .cast::<f32>()
-                                                                + *ffi::global_arena_score()
-                                                                    .add(BOX_H)
-                                                                    .cast::<f32>();
-                                                    };
-                                                });
-                                                *dst.cast::<Ptr>() = items;
-                                                *dst.add(8).cast::<usize>() = 4;
-                                            };
-                                        });
-                                        let mut begin5: Ptr = ffi::initializer_list_begin_3(range5);
-                                        let end5: Ptr = ffi::initializer_list_end_3(range5);
-                                        while begin5 != end5 {
-                                            {
-                                                let value_2: f32 = *begin5.cast::<f32>();
-                                                {
-                                                    {
-                                                        let tmp_39 =
-                                                            std::pin::pin!(Storage::<24>::new(
-                                                                Some(ffi::drop_value,)
-                                                            ));
-                                                        ffi::value_append(
-                                                            ffi::value_at_3(
-                                                                audit,
-                                                                c_text(c"arena_score_rect"),
-                                                            ),
-                                                            tmp_39.create(|dst| {
-                                                                ffi::init_value_4(
-                                                                    dst,
-                                                                    value_2 as f64,
-                                                                );
-                                                            }),
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                            begin5 = begin5.wrapping_offset((1i32 as isize) * 4);
-                                        }
+                                for (key, rect) in [
+                                    (c"arena_score_rect", SCORE.get()),
+                                    (c"arena_announcement_rect", ANNOUNCEMENT.get()),
+                                ] {
+                                    let Some((frame, [x, y, width, height])) = rect else {
+                                        continue;
+                                    };
+                                    if frame != ffi::im_gui_get_frame_count() {
+                                        continue;
                                     }
-                                }
-                                if *ffi::global_arena_announcement_frame().cast::<i32>()
-                                    == ffi::im_gui_get_frame_count()
-                                {
-                                    {
-                                        let tmp_40 = std::pin::pin!(Storage::<16>::new(None));
-                                        let tmp_41 = std::pin::pin!(Storage::<16>::new(None));
-                                        let range5_2: Ptr = tmp_41.create(|dst| {
-                                            {
-                                                let items = tmp_40.create(|dst| {
-                                                    {
-                                                        zero_bytes(dst, 16);
-                                                        *dst.add(0).cast::<f32>() =
-                                                            *ffi::global_arena_announcement()
-                                                                .add(BOX_X)
-                                                                .cast::<f32>();
-                                                        *dst.add(4).cast::<f32>() =
-                                                            *ffi::global_arena_announcement()
-                                                                .add(BOX_Y)
-                                                                .cast::<f32>();
-                                                        *dst.add(8).cast::<f32>() =
-                                                            *ffi::global_arena_announcement()
-                                                                .add(BOX_X)
-                                                                .cast::<f32>()
-                                                                + *ffi::global_arena_announcement()
-                                                                    .add(BOX_W)
-                                                                    .cast::<f32>();
-                                                        *dst.add(12).cast::<f32>() =
-                                                            *ffi::global_arena_announcement()
-                                                                .add(BOX_Y)
-                                                                .cast::<f32>()
-                                                                + *ffi::global_arena_announcement()
-                                                                    .add(BOX_H)
-                                                                    .cast::<f32>();
-                                                    };
-                                                });
-                                                *dst.cast::<Ptr>() = items;
-                                                *dst.add(8).cast::<usize>() = 4;
-                                            };
-                                        });
-                                        let mut begin5_2: Ptr =
-                                            ffi::initializer_list_begin_3(range5_2);
-                                        let end5_2: Ptr = ffi::initializer_list_end_3(range5_2);
-                                        while begin5_2 != end5_2 {
-                                            {
-                                                let value_3: f32 = *begin5_2.cast::<f32>();
-                                                {
-                                                    {
-                                                        let tmp_42 =
-                                                            std::pin::pin!(Storage::<24>::new(
-                                                                Some(ffi::drop_value,)
-                                                            ));
-                                                        ffi::value_append(
-                                                            ffi::value_at_3(
-                                                                audit,
-                                                                c_text(c"arena_announcement_rect"),
-                                                            ),
-                                                            tmp_42.create(|dst| {
-                                                                ffi::init_value_4(
-                                                                    dst,
-                                                                    value_3 as f64,
-                                                                );
-                                                            }),
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                            begin5_2 =
-                                                begin5_2.wrapping_offset((1i32 as isize) * 4);
-                                        }
+                                    for edge in [x, y, x + width, y + height] {
+                                        let item = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
+                                        ffi::value_append(
+                                            ffi::value_at_3(audit, c_text(key)),
+                                            item.create(|dst| ffi::init_value_4(dst, f64::from(edge))),
+                                        );
                                     }
                                 }
                                 {

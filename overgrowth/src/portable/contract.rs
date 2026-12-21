@@ -3,36 +3,35 @@
 //! is an early compatibility check. Per-tick observations are still required.
 use std::hint::black_box;
 
-#[cfg(target_arch = "x86_64")]
-fn control() -> u32 {
-    let mut word = 0u32;
-    // SAFETY: STMXCSR writes one u32 to our stack slot.
-    unsafe {
-        core::arch::asm!("stmxcsr [{0}]", in(reg) &mut word, options(nostack, preserves_flags));
+#[cfg(all(test, target_arch = "x86_64"))]
+mod fixture {
+    pub(super) fn control() -> u32 {
+        let mut word = 0u32;
+        // SAFETY: STMXCSR writes one u32 to our stack slot.
+        unsafe {
+            core::arch::asm!("stmxcsr [{0}]", in(reg) &mut word, options(nostack, preserves_flags));
+        }
+        word
     }
-    word
-}
 
-#[cfg(target_arch = "x86_64")]
-struct Restore(u32);
-#[cfg(target_arch = "x86_64")]
-impl Drop for Restore {
-    fn drop(&mut self) {
-        // SAFETY: the control word was read from this thread.
-        unsafe { super::set_sse(self.0) }
+    pub(super) struct Restore(pub(super) u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            // SAFETY: the control word was read from this thread.
+            unsafe { super::super::set_sse(self.0) }
+        }
     }
 }
+#[cfg(all(test, target_arch = "x86_64"))]
+use fixture::{Restore, control};
 
 /// Run on the connecting thread, which may have inherited audio or
 /// graphics control flags and may not yet have a running game.
 pub(crate) fn build_tag() -> std::io::Result<[u8; 12]> {
-    #[cfg(target_arch = "x86_64")]
-    let _restore = {
-        let restore = Restore(control());
-        // SAFETY: same setting used on entry to the simulation workers.
-        unsafe { super::set_sse(0x1f80) }
-        restore
-    };
+    lichenthrope_game::with_nearest_rounding(checked_tag)
+}
+
+fn checked_tag() -> std::io::Result<[u8; 12]> {
     super::check::arithmetic()?;
     let mut hash = blake3::Hasher::new();
     hash.update(env!("CARGO_PKG_VERSION").as_bytes());

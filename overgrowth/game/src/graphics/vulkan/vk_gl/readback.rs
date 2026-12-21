@@ -193,24 +193,21 @@ pub(in crate::graphics::vulkan) unsafe fn validate_device() {
     const DXT5: u32 = 0x83f3;
     unsafe {
         // A view must stay readable after deleting the source texture.
-        let mut names = [0u32; 2];
-        vkgl_create_textures(TEXTURE_2D_ARRAY, 2, names.as_mut_ptr().cast());
-        let [base, view] = names;
+        let base = vkgl_create_texture(TEXTURE_2D_ARRAY);
+        let view = vkgl_create_texture(TEXTURE_2D_ARRAY);
         vkgl_texture_storage3_d(base, 2, RGBA8, 8, 8, 2);
         let mut pattern = [0x87u8; 64];
         pattern[15] = 29;
         vkgl_texture_sub_image3_d(base, 1, 0, 0, 1, 4, 4, 1, RGBA, BYTE, pattern.as_mut_ptr());
         vkgl_texture_view(view, TEXTURE_2D, base, RGBA8, 1, 1, 1, 1);
-        vkgl_delete_textures(1, names.as_mut_ptr().cast());
+        vkgl_delete_texture(base);
         let mut actual = [0u8; 64];
         vkgl_get_texture_image(view, 0, RGBA, BYTE, 64, actual.as_mut_ptr());
         assert_eq!(pattern, actual, "subresource outlives original name");
         assert_eq!(vkgl_is_texture(base), 0);
-        vkgl_delete_textures(1, names.as_mut_ptr().add(1).cast());
+        vkgl_delete_texture(view);
         for target in [TEXTURE_2D_ARRAY, TEXTURE_3D] {
-            let mut texture = 0u32;
-            let names = (&raw mut texture).cast();
-            vkgl_create_textures(target, 1, names);
+            let texture = vkgl_create_texture(target);
             vkgl_texture_storage3_d(texture, 2, RGBA8, 16, 8, 6);
             let mut rgba = [0u8; 8 * 4 * 3 * 4];
             for (i, value) in rgba.iter_mut().enumerate() {
@@ -240,11 +237,9 @@ pub(in crate::graphics::vulkan) unsafe fn validate_device() {
                     "GPU region mismatch for {target:#x}"
                 );
             }
-            vkgl_delete_textures(1, names);
+            vkgl_delete_texture(texture);
         }
-        let mut texture = 0u32;
-        let names = (&raw mut texture).cast();
-        vkgl_create_textures(TEXTURE_2D, 1, names);
+        let texture = vkgl_create_texture(TEXTURE_2D);
         vkgl_texture_storage2_d(texture, 1, DXT5, 12, 8);
         let mut blocks = std::array::from_fn::<_, 96, _>(|i| (i * 13) as u8);
         vkgl_compressed_texture_sub_image2_d(
@@ -264,7 +259,7 @@ pub(in crate::graphics::vulkan) unsafe fn validate_device() {
             assert_eq!(&bytes[..length], &blocks[..length]);
             assert!(bytes[length..].iter().all(|&v| v == 0x7a));
         }
-        vkgl_delete_textures(1, names);
+        vkgl_delete_texture(texture);
     }
     eprintln!("Validated array, volume and BC3 texture readback");
 }

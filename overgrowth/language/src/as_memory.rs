@@ -13,24 +13,25 @@ use super::{
 type Block = *mut std::ffi::c_void;
 type Alloc = unsafe extern "C" fn(usize) -> Block;
 type Free = unsafe extern "C" fn(Block);
+use lichenthrope_storage::Callback;
 
 unsafe extern "C" {
     fn malloc(bytes: usize) -> Block;
     fn free(block: Block);
 }
 
+// SAFETY: the SDK exports nullable pointers with these exact C signatures.
+// Replacing the pair still requires exclusive access and no live allocations.
 #[unsafe(export_name = "userAlloc")]
-static mut ALLOC: Option<Alloc> = Some(malloc);
+static ALLOC: Callback<Alloc> = unsafe { Callback::new(Some(malloc)) };
 #[unsafe(export_name = "userFree")]
-static mut FREE: Option<Free> = Some(free);
+static FREE: Callback<Free> = unsafe { Callback::new(Some(free)) };
 
 #[unsafe(export_name = "asSetGlobalMemoryFunctions")]
 unsafe extern "C" fn set(alloc: Option<Alloc>, free: Option<Free>) -> i32 {
-    unsafe {
-        as_thread_cleanup();
-        ALLOC = alloc;
-        FREE = free;
-    }
+    unsafe { as_thread_cleanup() };
+    ALLOC.store(alloc);
+    FREE.store(free);
     0
 }
 
@@ -41,12 +42,12 @@ unsafe extern "C" fn reset() -> i32 {
 
 #[unsafe(export_name = "asAllocMem")]
 pub(super) unsafe extern "C" fn allocate(bytes: u64) -> Ptr {
-    unsafe { ALLOC.expect("missing script allocator")(bytes as usize).cast() }
+    unsafe { ALLOC.load().expect("missing script allocator")(bytes as usize).cast() }
 }
 
 #[unsafe(export_name = "asFreeMem")]
 pub(super) unsafe extern "C" fn release(block: Ptr) {
-    unsafe { FREE.expect("missing script deallocator")(block.cast()) }
+    unsafe { FREE.load().expect("missing script deallocator")(block.cast()) }
 }
 
 // Checked against asCMemoryMgr, asCScriptNode and asCByteInstruction in abi/memory.cpp.

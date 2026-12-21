@@ -165,6 +165,45 @@ struct Provider {
     network: String,
     save: String,
 }
+fn provider_mismatch(installed: &[Provider], recorded: &[Provider]) -> String {
+    // Identify the first incompatible mount, even if the public versions
+    // match and only a mod's network or save contract has changed.
+    let index = installed
+        .iter()
+        .zip(recorded)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let a = installed.get(index);
+    let b = recorded.get(index);
+    let label = |item: &Provider| format!("{} {}", item.id, item.release);
+    let reason = match (a, b) {
+        (Some(a), Some(b)) if a.id == b.id && a.release == b.release => {
+            let kind = if a.network != b.network {
+                "network"
+            } else {
+                "save"
+            };
+            format!("{} has a different {kind} contract.", label(a))
+        }
+        (Some(a), Some(b)) if a.id == b.id => format!("Expected {}. Found {}.", label(b), label(a)),
+        (Some(a), _) if !recorded.iter().any(|v| v.id == a.id) => {
+            format!("Only this installation has {} active.", label(a))
+        }
+        (_, Some(b)) if !installed.iter().any(|v| v.id == b.id) => {
+            format!("The recording needs {}.", label(b))
+        }
+        (Some(a), Some(b)) => format!(
+            "Expected {} at position {}. Found {}.",
+            label(b),
+            index + 1,
+            label(a)
+        ),
+        _ => "The number of active mods differs.".into(),
+    };
+    format!(
+        "Replay mod order or versions differ. {reason} Check the Overgrowth Steam branch and active mods."
+    )
+}
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub(super) struct Environment {
     revision: u32,
@@ -195,26 +234,16 @@ impl Environment {
             return Err("Recording uses a different gameplay fingerprint".into());
         }
         if self.mods != required.mods {
-            let labels = |mods: &[Provider]| {
-                mods.iter()
-                    .map(|m| format!("{} {}", m.id, m.release))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            return Err(format!(
-                "Replay mod order or versions differ. Recording [{}], installed [{}]",
-                labels(&required.mods),
-                labels(&self.mods)
-            ));
+            return Err(provider_mismatch(&self.mods, &required.mods));
         }
         if self.level != required.level {
             return Err(
-                "The level, terrain, collision or navigation data differs from the recording"
+                "The level, terrain, collision or navigation data differs from the recording. Check the map files and Overgrowth Steam branch."
                     .into(),
             );
         }
         if self.content != required.content {
-            return Err("Replay gameplay data changed (scripts, characters, animations, models or object definitions)".into());
+            return Err("Replay gameplay data changed (scripts, characters, animations, models or object definitions). Check the game builds, mods and Overgrowth Steam branch.".into());
         }
         Ok(())
     }
@@ -550,6 +579,39 @@ pub(super) mod tests {
             content: [41; 32],
         }
     }
+    #[test]
+    fn replay_error_identifies_extra_missing_reordered_and_edited_mods() {
+        let make = |id: &str| Provider {
+            id: id.into(),
+            release: "1.0".into(),
+            network: "3".into(),
+            save: "2".into(),
+        };
+        let mut required = sample();
+        required.mods = vec![make("base"), make("survival")];
+        let mut here = required.clone();
+        here.mods.insert(1, make("versus-online"));
+        let message = here.compare(&required).unwrap_err();
+        assert!(message.contains("Only this installation has versus-online"));
+        assert!(message.contains("Steam branch"));
+        assert!(
+            required
+                .compare(&here)
+                .unwrap_err()
+                .contains("needs versus-online")
+        );
+        here.mods.remove(1);
+        here.mods.reverse();
+        assert!(here.compare(&required).unwrap_err().contains("position 1"));
+        here.mods.reverse();
+        here.mods[1].save = "3".into();
+        assert!(
+            here.compare(&required)
+                .unwrap_err()
+                .contains("different save contract")
+        );
+    }
+
     #[test]
     fn refuses_previous_asset_manifest_or_changed_gameplay() {
         let mut old = sample();

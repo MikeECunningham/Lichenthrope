@@ -56,7 +56,6 @@ pub(super) use crate::sound::soundtrack::transition_player_get_next_song_name as
 pub(super) use crate::sound::soundtrack::transition_player_get_next_song_type as transition_player_get_next_song_type;
 pub(super) use crate::sound::soundtrack::transition_player_get_layer_gains as transition_player_get_layer_gains;
 pub(super) use crate::sound::soundtrack::transition_player_get_layer_names as transition_player_get_layer_names;
-pub(super) use crate::globals::global_g_sound_enable_layered_soundtrack_limiter;
 pub(super) use crate::internal::path::valid as path_is_valid;
 pub(super) use crate::xml::parsers::musicxmlparser::interface::create as init_music_xml_parser;
 unsafe extern "C" {

@@ -27,70 +27,58 @@
 mod ffi;
 use crate::{Ptr, Storage};
 
-const ANGEL_SCRIPT_CONTEXT_ALLOCATED: usize = 0;
-const ANGEL_SCRIPT_CONTEXT_NAME: usize = 1;
-const ANGEL_SCRIPT_CONTEXT_CONTEXT: usize = 72;
-const INFO: u32 = 4u32;
-const ERROR: u32 = 16u32;
+use std::sync::{RwLock, atomic::{AtomicPtr, Ordering::Relaxed}};
 
-// RegisterAngelscriptContext
+const INFO: u32 = 4;
+const ERROR: u32 = 16;
+
+// The loading thread can install new contexts. Deregistration happens before
+// the corresponding VM is released. Hold a shared guard while inspecting it,
+// so a dump cannot race its destruction. The UI requests dumps between ticks.
+struct Entry {
+    name: Box<[u8]>,
+    context: AtomicPtr<u8>,
+}
+
+#[derive(Default)]
+struct Scripts(RwLock<Vec<Entry>>);
+
+impl Scripts {
+    fn register(&self, name: &[u8], context: Ptr) {
+        let mut list = self.0.write().unwrap_or_else(|p| p.into_inner());
+        if let Some(entry) = list.iter_mut().find(|e| e.context.load(Relaxed) == context) {
+            entry.name = name.into();
+        } else {
+            list.push(Entry { name: name.into(), context: AtomicPtr::new(context) });
+        }
+    }
+    fn remove(&self, context: Ptr) {
+        self.0.write().unwrap_or_else(|p| p.into_inner())
+            .retain(|e| e.context.load(Relaxed) != context);
+    }
+    fn visit(&self, mut inspect: impl FnMut(&[u8], Ptr)) {
+        let list = self.0.read().unwrap_or_else(|p| p.into_inner());
+        for e in list.iter() {
+            inspect(&e.name, e.context.load(Relaxed));
+        }
+    }
+}
+
+static ACTIVE: Scripts = Scripts(RwLock::new(Vec::new()));
+
 pub(crate) unsafe extern "C" fn register_angelscript_context(name: Ptr, ascontext: Ptr) {
-    unsafe {
-        {
-            let range1: Ptr = ffi::global_contexts();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((16i64 as isize) * 80);
-            while begin1 != end1 {
-                {
-                    let context: Ptr = begin1;
-                    {
-                        if (*context.add(ANGEL_SCRIPT_CONTEXT_ALLOCATED).cast::<bool>() as i32)
-                            == (false as i32)
-                        {
-                            ffi::strncpy(
-                                context.add(ANGEL_SCRIPT_CONTEXT_NAME),
-                                name,
-                                64i32 as u64,
-                            );
-                            *context
-                                .add(ANGEL_SCRIPT_CONTEXT_NAME)
-                                .wrapping_add(63)
-                                .cast::<i8>() = 0i8;
-                            *context.add(ANGEL_SCRIPT_CONTEXT_ALLOCATED).cast::<bool>() = true;
-                            *context.add(ANGEL_SCRIPT_CONTEXT_CONTEXT).cast::<Ptr>() = ascontext;
-                            return;
-                        }
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 80);
-            }
-        }
+    if !ascontext.is_null() {
+        let name = if name.is_null() { &[][..] } else {
+            unsafe { std::ffi::CStr::from_ptr(name.cast()).to_bytes() }
+        };
+        ACTIVE.register(name, ascontext);
     }
 }
 
-// DeregisterAngelscriptContext
-pub(crate) unsafe extern "C" fn deregister_angelscript_context(ascontext: Ptr) {
-    unsafe {
-        {
-            let range1: Ptr = ffi::global_contexts();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((16i64 as isize) * 80);
-            while begin1 != end1 {
-                {
-                    let context: Ptr = begin1;
-                    {
-                        if *context.add(ANGEL_SCRIPT_CONTEXT_CONTEXT).cast::<Ptr>() == ascontext {
-                            *context.add(ANGEL_SCRIPT_CONTEXT_ALLOCATED).cast::<bool>() = false;
-                        }
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 80);
-            }
-        }
-    }
+pub(crate) extern "C" fn deregister_angelscript_context(ascontext: Ptr) {
+    ACTIVE.remove(ascontext);
 }
 
-// DumpAngelscriptStates
 pub(crate) unsafe extern "C" fn dump_angelscript_states() {
     unsafe {
         let output_2_storage = std::pin::pin!(Storage::<512>::new(Some(ffi::drop_basic_ofstream)));
@@ -116,33 +104,15 @@ pub(crate) unsafe extern "C" fn dump_angelscript_states() {
                     .c_string(dump_path)
                     .newline();
             }
-            {
-                let range2: Ptr = ffi::global_contexts();
-                let mut begin2: Ptr = range2;
-                let end2: Ptr = range2.wrapping_offset((16i64 as isize) * 80);
-                while begin2 != end2 {
-                    {
-                        let context: Ptr = begin2;
-                        {
-                            if *context.add(ANGEL_SCRIPT_CONTEXT_ALLOCATED).cast::<bool>() {
-                                {
-                                    crate::logging::Line::new(INFO, b"__", b"ascrashdump.cpp", 74)
-                                        .bytes(b"Dumping angelscript state for: ")
-                                        .c_string(context.add(ANGEL_SCRIPT_CONTEXT_NAME))
-                                        .newline();
-                                }
-                                if ffi::basic_ios_good(ffi::cast_basic_ios(output_2)) {
-                                    ffi::as_context_dump_callstack(
-                                        *context.add(ANGEL_SCRIPT_CONTEXT_CONTEXT).cast::<Ptr>(),
-                                        output_2,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    begin2 = begin2.wrapping_offset((1i32 as isize) * 80);
+            ACTIVE.visit(|name, context| {
+                crate::logging::Line::new(INFO, b"__", b"ascrashdump.cpp", 74)
+                    .bytes(b"Dumping angelscript state for: ")
+                    .bytes(name)
+                    .newline();
+                if ffi::basic_ios_good(ffi::cast_basic_ios(output_2)) {
+                    ffi::as_context_dump_callstack(context, output_2);
                 }
-            }
+            });
         } else {
             {
                 crate::logging::Line::new(ERROR, b"__", b"ascrashdump.cpp", 81)
@@ -152,4 +122,22 @@ pub(crate) unsafe extern "C" fn dump_angelscript_states() {
             }
         }
     }
+}
+
+#[test]
+fn script_listing_replaces_stale_names_and_has_no_sixteen_context_limit() {
+    let scripts = Scripts::default();
+    let mut contexts = [0u8; 34];
+    for p in &mut contexts {
+        scripts.register(b"old", p);
+    }
+    scripts.register(b"reloaded", &mut contexts[21]);
+    scripts.remove(&mut contexts[2]);
+    let mut count = 0;
+    scripts.visit(|name, p| {
+        assert_ne!(p, &raw mut contexts[2]);
+        assert_eq!(p == &raw mut contexts[21], name == b"reloaded");
+        count += 1;
+    });
+    assert_eq!(count, contexts.len() - 1);
 }

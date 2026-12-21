@@ -43,8 +43,6 @@ pub(super) use crate::text::assign_c as basic_string_assign_2;
 pub(super) use crate::text::different as std_different;
 pub(super) use crate::asset::asset::texture::texture_asset_get_texture_ref as texture_asset_get_texture_ref;
 pub(super) use crate::math::values::scale as star;
-pub(super) use crate::globals::global_g_debug_runtime_disable_placeholder_object_draw;
-pub(super) use crate::globals::global_shadow_cache_dirty;
 pub(super) use crate::objects::object::copy_name as object_get_name;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::scale as object_get_scale;

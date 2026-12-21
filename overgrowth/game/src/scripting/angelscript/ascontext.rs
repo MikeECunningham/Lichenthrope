@@ -166,7 +166,7 @@ pub(crate) unsafe fn initialize_as_context_as_context(this: Ptr, name: Ptr, as_d
         ffi::register_script_dictionary(*this.add(AS_CONTEXT_ENGINE).cast::<Ptr>());
         ffi::register_std_string_utils(*this.add(AS_CONTEXT_ENGINE).cast::<Ptr>());
         ffi::attach_stopwatch(this);
-        if *ffi::global_asprofiler_enabled().cast::<bool>() {
+        if crate::globals::ASPROFILER_ENABLED.get() {
             ffi::attach_profiler(this);
         } else {
             ffi::attach_telemetry(this);
@@ -242,7 +242,7 @@ pub(crate) unsafe fn initialize_as_context_as_context(this: Ptr, name: Ptr, as_d
             this,
             0i32 as u64,
         );
-        if *ffi::global_asdebugger_enabled().cast::<bool>() {
+        if crate::globals::ASDEBUGGER_ENABLED.get() {
             ffi::c_debugger_set_engine(
                 this.add(AS_CONTEXT_DBG),
                 *this.add(AS_CONTEXT_ENGINE).cast::<Ptr>(),
@@ -802,10 +802,10 @@ pub(crate) unsafe extern "C" fn destroy_as_context_as_context(this: Ptr) {
                 });
             }
         }
-        if *ffi::global_asdebugger_enabled().cast::<bool>() {
+        if crate::globals::ASDEBUGGER_ENABLED.get() {
             ffi::as_debugger_remove_context(this);
         }
-        if *ffi::global_asprofiler_enabled().cast::<bool>() {
+        if crate::globals::ASPROFILER_ENABLED.get() {
             ffi::as_profiler_remove_context(this);
         }
         ffi::deregister_angelscript_context(this);
@@ -906,28 +906,11 @@ pub(crate) unsafe extern "C" fn as_context_load_script(this: Ptr, path: Ptr) -> 
             }
             return false;
         }
-        if false {
-            {
-                let tmp_2 = std::pin::pin!(Storage::<40>::new(None));
-                ffi::as_i_script_context_set_line_callback(
-                    *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                    tmp_2.create(|dst| {
-                        crate::scripting::angelscript::callable::global(
-                            dst,
-                            crate::scripting::angelscript::ascontext::debug_line_callback
-                                as *const () as Ptr,
-                        );
-                    }),
-                    this.add(AS_CONTEXT_MODULE),
-                    AS_CALL_CDECL as i32,
-                );
-            }
-        }
         ffi::path_assign(this.add(AS_CONTEXT_CURRENT_SCRIPT), path);
-        if *ffi::global_asdebugger_enabled().cast::<bool>() {
+        if crate::globals::ASDEBUGGER_ENABLED.get() {
             ffi::as_debugger_add_context(this);
         }
-        if *ffi::global_asprofiler_enabled().cast::<bool>() {
+        if crate::globals::ASPROFILER_ENABLED.get() {
             ffi::as_profiler_add_context(this);
             ffi::as_profiler_set_context(this.add(AS_CONTEXT_PROFILER), this);
         }
@@ -2019,30 +2002,6 @@ pub(crate) unsafe extern "C" fn as_context_activate_keyboard_events(this: Ptr) {
 pub(crate) unsafe extern "C" fn as_context_deactivate_keyboard_events(this: Ptr) {
     unsafe {
         *this.add(AS_CONTEXT_ACTIVATE_KEYBOARD_EVENTS).cast::<bool>() = false;
-    }
-}
-
-// DebugLineCallback
-pub(crate) unsafe extern "C" fn debug_line_callback(ctx: Ptr, asmod: Ptr) {
-    unsafe {
-        let mut script_section: Ptr = NULL;
-        let line: i32 = ffi::as_i_script_context_get_line_number(
-            ctx,
-            0i32 as u32,
-            NULL,
-            (&raw mut script_section).cast::<u8>(),
-        );
-        let lf_storage = std::pin::pin!(Storage::<4112>::new(None));
-        let lf = lf_storage.create(|dst| {
-            ffi::as_module_get_corrected_line(dst, asmod, line);
-        });
-        ffi::format_string_4(
-            ffi::global_debug_line_info(),
-            512i32,
-            c_text(c"Executing line %d in %s\x0a"),
-            *lf.add(LINE_FILE_LINE_NUMBER).cast::<u32>(),
-            ffi::path_get_full_path(lf.add(LINE_FILE_FILE)),
-        );
     }
 }
 

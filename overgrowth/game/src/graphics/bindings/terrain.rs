@@ -8,7 +8,6 @@ pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref a
 pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as drop_texture_ref;
 pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref_3 as init_texture_ref_2;
 pub(super) use crate::graphics::texture_passes::bind as graphics_bind_render_target;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for Graphics/terrain. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -54,17 +53,11 @@ pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_
 pub(super) use crate::graphics::graphics::graphics_set_clear_color as graphics_set_clear_color;
 pub(super) use crate::graphics::graphics::graphics_clear_color_only as graphics_clear_color_only;
 pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_program;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec3 as shaders_set_uniform_vec3;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4 as shaders_set_uniform_vec4;
 pub(super) use crate::graphics::textures::textures_bind_texture as textures_bind_texture;
 pub(super) use crate::graphics::textures::textures_bind_texture_2 as textures_bind_texture_2;
 pub(super) use crate::graphics::model::model_create_vbo as model_create_vbo;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout_2 as graphics_begin_vertex_layout;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
-pub(super) use crate::graphics::graphics::graphics_bind_array_vbo as graphics_bind_array_vbo;
-pub(super) use crate::graphics::graphics::graphics_bind_element_vbo as graphics_bind_element_vbo;
 pub(super) use crate::graphics::graphics::graphics_pop_viewport as graphics_pop_viewport;
 pub(super) use crate::graphics::graphics::graphics_pop_render_target as graphics_pop_render_target;
 pub(super) use crate::graphics::textures::textures_generate_mipmap as textures_generate_mipmap;
@@ -111,9 +104,6 @@ pub(super) use crate::graphics::textures::textures_make_array_texture as texture
 pub(super) use crate::asset::asset::image_sampler::image_sampler_get_interpolated_color_uv as image_sampler_get_interpolated_color_uv;
 pub(super) use crate::math::values::normalize as normalize;
 pub(super) use crate::math::mat4::mat4_load_identity as init_mat4;
-pub(super) use crate::globals::global_primary_light;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::models_instance;
 pub(super) use crate::services::shaders_instance;
@@ -188,7 +178,6 @@ pub(super) use crate::calls::find_file_path_3_with_required as find_file_path;
 pub(super) use crate::calls::find_file_path_3_with_required_source as find_file_path_2;
 pub(super) use crate::calls::find_file_path_3 as find_file_path_3;
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add;
 pub(super) use crate::calls::model_load_obj_with_flags as model_load_obj_2;
 pub(super) use crate::calls::find_image_path_2_with_required as find_image_path;
 pub(super) use crate::calls::find_image_path_2 as find_image_path_2;
@@ -199,8 +188,6 @@ pub(super) use crate::calls::defaults::textures_make_array_texture_default1 as t
 pub(super) use crate::calls::defaults::model_line_check_no_backface_default1 as model_line_check_no_backface_2;
 pub(super) use crate::graphics::terrain::terrain_sample_weight_map_at_point as terrain_sample_weight_map_at_point;
 
-crate::globals::local!(global_k_vertical_scale, f32, 0.1);
-crate::globals::local!(global_k_height_map_height, f32, 140.0);
 pub(super) use crate::view::release::virtual_first as drop_model;
 pub(super) use crate::view::release::terrain_bins as drop_terrain_bins;
 pub(super) use crate::view::initial::terrain_bins as init_terrain_bins;

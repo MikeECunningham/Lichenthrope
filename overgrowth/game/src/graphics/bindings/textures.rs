@@ -19,7 +19,6 @@ pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as d
 pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref as init_texture_ref;
 pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref_3 as init_texture_ref_2;
 pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref_2 as init_texture_ref_3;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 // Imports for Graphics/textures. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -30,7 +29,6 @@ pub(super) use crate::graphics::textures::c_string_from_gl_enum as c_string_from
 pub(super) use crate::graphics::textures::textures_ensure_in_vram_3 as textures_ensure_in_vram;
 pub(super) use crate::graphics::textures::textures_return_texture as textures_return_texture;
 pub(super) use crate::internal::filesystem::create_parent_dirs_2 as create_parent_dirs;
-pub(super) use crate::compat::fileio::my_fopen as my_fopen;
 pub(super) use crate::graphics::textureref::texture_ref_assign as texture_ref_assign;
 pub(super) use crate::graphics::textures::textures_set_texture_name as textures_set_texture_name;
 pub(super) use crate::graphics::textures::textures_remove_texture_from_vram as textures_remove_texture_from_vram;
@@ -43,7 +41,6 @@ pub(super) use crate::graphics::textures::textures_ensure_in_vram_2 as textures_
 pub(super) use crate::graphics::textures::textures_set_samplingi as textures_set_samplingi;
 pub(super) use crate::graphics::textures::textures_sampling_changed as textures_sampling_changed;
 pub(super) use crate::graphics::textures::textures_sampler_for as textures_sampler_for;
-pub(super) use crate::graphics::textures::textures_get_sampler as textures_get_sampler;
 pub(super) use crate::graphics::textures::textures_allocate_free_slot as textures_allocate_free_slot;
 pub(super) use crate::graphics::textures::texture_init as texture_init;
 pub(super) use crate::graphics::textures::textures_decrement_ref_count as textures_decrement_ref_count;
@@ -74,16 +71,11 @@ pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_prog
 pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_gl_state;
 pub(super) use crate::graphics::vbocontainer::initialize_vbo_container_vbo_container as init_vbo_container;
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
-pub(super) use crate::graphics::graphics::vertex_layout_add as vertex_layout_add_2;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout as graphics_begin_vertex_layout;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4_2 as shaders_set_uniform_mat4;
-pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4_3 as shaders_set_uniform_vec4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_mat4;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4;
 pub(super) use crate::graphics::textures::textures_bind_texture_2 as textures_bind_texture;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_bind_element_vbo as graphics_bind_element_vbo;
-pub(super) use crate::graphics::graphics::graphics_bind_array_vbo as graphics_bind_array_vbo;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays as graphics_reset_vertex_attrib_arrays;
 pub(super) use crate::graphics::textures::textures_make_cubemap_texture_internal as textures_make_cubemap_texture_internal;
 pub(super) use crate::graphics::textures::textures_texture_to_vram as textures_texture_to_vram;
 pub(super) use crate::graphics::textures::is_compressed_gl_format as is_compressed_gl_format;
@@ -104,8 +96,6 @@ pub(super) use crate::internal::filesystem::file_exists_3 as file_exists;
 pub(super) use crate::images::texture_data::is_pow2 as is_pow2;
 pub(super) use crate::graphics::textures::textures_load_array_slice as textures_load_array_slice;
 pub(super) use crate::graphics::textures::textures_make_rectangular_texture_internal as textures_make_rectangular_texture_internal;
-pub(super) use crate::graphics::vulkan::vk_gl::vkgl_named_buffer_data as vkgl_named_buffer_data;
-pub(super) use crate::graphics::textures::textures_make_buffer_texture_internal as textures_make_buffer_texture_internal;
 pub(super) use crate::graphics::textures::textures_kind_of as textures_kind_of;
 pub(super) use crate::graphics::textures::textures_bind_texture_3 as textures_bind_texture_2;
 pub(super) use crate::graphics::textures::textures_rebind_texture as textures_rebind_texture;
@@ -128,8 +118,6 @@ pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::sdk::mutex_lock as mutex_lock;
 pub(super) use crate::text::assign_c as basic_string_assign;
 pub(super) use crate::sdk::mutex_unlock as mutex_unlock;
-pub(super) use crate::sdk::vector_resize as vector_resize_2;
-pub(super) use crate::sdk::std_add as std_add;
 pub(super) use crate::text::clear as basic_string_clear;
 pub(super) use crate::sdk::vector_push_back_v7 as vector_push_back;
 pub(super) use crate::text::copy as init_basic_string_2;
@@ -156,10 +144,6 @@ pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
 pub(super) use crate::internal::filesystem::sanitize_path as sanitize_path;
 pub(super) use crate::internal::filesystem::assemble_path_3 as assemble_path;
 pub(super) use crate::asset::asset::texture::texture_asset_get_texture_ref as texture_asset_get_texture_ref;
-pub(super) use crate::globals::global_alloc;
-pub(super) use crate::globals::global_conversion_num;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::shaders_instance;
 pub(super) use crate::services::textures_instance;
@@ -177,9 +161,6 @@ unsafe extern "C" {
 
     #[link_name = "fwrite"] pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
-    #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
-    #[link_name = "_ZN14StackAllocator5AllocEm"] pub(super) fn stack_allocator_alloc(object: Ptr, a0: u64) -> Ptr;
-    #[link_name = "_ZN14StackAllocator4FreeEPv"] pub(super) fn stack_allocator_free(object: Ptr, a0: Ptr);
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
     #[link_name = "realpath"] pub(super) fn realpath(a0: Ptr, a1: Ptr) -> Ptr;
     #[link_name = "strncpy"] pub(super) fn strncpy(a0: Ptr, a1: Ptr, a2: u64) -> Ptr;
@@ -202,18 +183,12 @@ pub(super) use crate::view::iter::different as std_different;
 pub(super) use crate::view::owners::free as drop_vector;
 pub(super) use crate::view::owners::vector as init_vector;
 pub(super) use crate::view::owners::free as drop_vector_2;
-pub(super) use crate::view::owners::vector as init_vector_2;
 pub(super) use crate::view::owners::free as drop_vector_3;
-pub(super) use crate::view::owners::clear as vector_clear_3;
 pub(super) use crate::view::owners::vector as init_vector_7;
 pub(super) use crate::view::owners::take as init_vector_8;
 
 crate::view::vector::bind!(crate::view::records::assets::SLICES, vector_clear, clear(object: Ptr));
 crate::view::vector::bind!(crate::view::records::assets::TEXTURE_RECORDS, vector_clear_2, clear(object: Ptr));
-crate::view::vector::construct!(crate::view::records::SAMPLER_PAIR, vector_emplace_back(object: Ptr, a0: Ptr, a1: Ptr), |dst| {
-        std::ptr::copy_nonoverlapping(a0, dst, 36);
-        std::ptr::copy_nonoverlapping(a1, dst.add(36), 4);
-});
 crate::view::vector::bind!(crate::view::records::assets::MIPS, vector_push_back_2, push(object: Ptr, a0: Ptr));
 crate::view::vector::bind!(crate::view::records::assets::TEXTURE_RECORDS, vector_resize_3, resize(object: Ptr, a0: u64));
 crate::view::vector::bind!(crate::view::records::assets::SLICES, vector_resize_5, resize(object: Ptr, a0: u64));
@@ -240,7 +215,6 @@ pub(super) use crate::view::fields::graphics_features as graphics_features;
 pub(super) use crate::view::fields::graphics_features_hdr_enable as graphics_features_hdr_enable;
 pub(super) use crate::calls::find_image_path_2_with_required as find_image_path;
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
-pub(super) use crate::calls::vertex_layout_add as vertex_layout_add;
 pub(super) use crate::math::glm::identity as init_tmat4x4;
 pub(super) use crate::math::glm::ortho as glm_ortho;
 pub(super) use crate::math::glm::reverse_z as reverse_z;

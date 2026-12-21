@@ -63,7 +63,6 @@ pub(super) fn emit(measure_layout: bool) {
                             ("-", "SkeletonState", "bones") => ("PhysicsBone", "Fixed"),
                             ("-", "SkeletonState", "joints") => ("PhysicsJoint", "Fixed"),
                             ("-", "SkeletonState", "extra") => ("btTypedConstraint*", "Fixed"),
-                            ("+", "Clock", "layers") => ("TimedSlowMotionLayer", "Plain"),
                             ("+", "Rig", "blended_bone_paths") => ("BlendedBonePath", "BonePaths"),
                             ("+", "Playback", "layers") => ("AnimationLayer", "Layers"),
                             ("+", "Fades", "fade_out") => ("AnimationFadeOut", "Fades"),

@@ -309,10 +309,8 @@ pub(crate) unsafe fn vk_backend_device_description(output: Ptr) -> Ptr {
 pub(crate) fn vk_backend_vendor_id() -> u32 {
     gpu(|g| g.properties.vendor_id).unwrap_or_default()
 }
-pub(crate) unsafe fn vk_backend_last_frame_diag(output: Ptr) -> Ptr {
-    let info = STREAM.with_borrow(|q| q.as_ref().map(|s| s.last).unwrap_or_default());
-    unsafe { output.cast::<stream::Diagnostics>().write_unaligned(info) };
-    output
+pub(crate) fn last_frame() -> stream::Diagnostics {
+    STREAM.with_borrow(|q| q.as_ref().map(|s| s.last).unwrap_or_default())
 }
 pub(crate) fn vk_backend_timestamp_valid_bits() -> u32 {
     gpu(|g| g.timestamp_bits).unwrap_or_default()

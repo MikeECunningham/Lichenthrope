@@ -1,12 +1,14 @@
 //! Lichenthrope. The native portions run in this process on the SDL thread.
 //! Original Overgrowth game loop © 2022 Wolfire Games LLC, Apache-2.0.
 use lichenthrope_game::{Launch, Mode};
+// Native parity fixtures. The client uses owned scratch buffers and the
+// snapshot playback clock, so neither legacy ABI is linked into releases.
+#[cfg(test)]
 mod arena_memory;
 mod assets;
 mod audio;
 mod awareness;
 mod body;
-mod build_info;
 mod byte_text;
 mod camera;
 mod chronicle;
@@ -17,7 +19,6 @@ mod defense;
 mod dictionary;
 mod engine;
 mod engine_math;
-mod fighters;
 mod file_hash;
 mod flags;
 mod frame;
@@ -26,7 +27,6 @@ mod host_abi;
 mod host_time;
 mod installation;
 mod inventory;
-mod jobs;
 mod keymap;
 mod ledge;
 use lichenthrope_game::movement;
@@ -34,14 +34,12 @@ use lichenthrope_game::roster as lobby;
 mod nav_chunks;
 mod nav_input;
 mod navigation;
-mod particles;
 mod pcg;
 use lichenthrope_physics::physics;
 mod player;
 mod portable;
 mod presentation;
 use lichenthrope_game::profiles;
-use lichenthrope_game::quaternions;
 use lichenthrope_game::{precision, random};
 mod registry;
 mod regroup;
@@ -49,7 +47,6 @@ mod regroup;
 #[allow(unused_imports, unused_macros, dead_code)]
 #[path = "../game/src/class.rs"]
 mod class;
-mod scene;
 mod script_vm;
 // Export the compiler and engine entry points required by the plugin ABI.
 use lichenthrope_language as _;
@@ -60,6 +57,7 @@ pub(crate) use lichenthrope_game::session_saves;
 mod shop;
 mod skeleton_tree;
 mod soundtrack;
+#[cfg(test)]
 mod time_interpolator;
 
 use physics::collision;
@@ -306,6 +304,10 @@ fn save_dir(explicit: Option<OsString>) -> Result<OsString, String> {
 }
 
 fn main() -> Result<(), String> {
+    let build = std::ffi::CStr::from_bytes_with_nul(
+        concat!("Lichenthrope-", env!("CARGO_PKG_VERSION"), "\0").as_bytes(),
+    ).expect("valid Cargo version");
+    lichenthrope_game::set_client_build(build);
     session_saves::install_writer(chronicle::save_prefix);
     lichenthrope_game::install_script_processor(scripts::adapt);
     let args: Vec<_> = env::args_os().collect();
@@ -315,8 +317,7 @@ fn main() -> Result<(), String> {
         return Ok(());
     }
     if options.version {
-        // SAFETY: pre-startup on the main thread.
-        let source = unsafe { lichenthrope_game::version() };
+        let source = lichenthrope_game::version();
         println!(
             "Lichenthrope {} (Overdone {source})",
             env!("CARGO_PKG_VERSION")
@@ -326,7 +327,6 @@ fn main() -> Result<(), String> {
         }
         return Ok(());
     }
-    jobs::install();
     chronicle::setup(&mut options)?;
     if let Some(seed) = options.seed {
         random::restore_seed(seed);

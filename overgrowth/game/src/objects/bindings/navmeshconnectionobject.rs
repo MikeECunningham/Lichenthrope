@@ -20,7 +20,6 @@ pub(super) use crate::sdk::vector_push_back as vector_push_back_2;
 pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::objects::navmeshconnectionobject::navmesh_connection_object_get_connection_to as navmesh_connection_object_get_connection_to;
-pub(super) use crate::globals::global_g_debug_runtime_disable_navmesh_connection_object_draw;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::objects::object::translation as object_get_translation;
 pub(super) use crate::services::debug_draw_instance;

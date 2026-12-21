@@ -41,6 +41,7 @@ pub(crate) unsafe extern "C" fn render_flags(this: Ptr, flags: i32) {
     }
 }
 
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const IMUI_RENDERABLE_POS: usize = 12;
@@ -1173,24 +1174,10 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
         };
         ffi::shaders_set_program(shaders, shader_id);
         let mvp_mat_id: i32 = {
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_return_shader_variable(
-                shaders,
-                tmp_5.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"mvp_mat"));
-                }),
-                shader_id,
-            )
+            ffi::shaders_return_shader_variable(shaders, c"mvp_mat", shader_id)
         };
         let color_id: i32 = {
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_return_shader_variable(
-                shaders,
-                tmp_6.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"color"));
-                }),
-                shader_id,
-            )
+            ffi::shaders_return_shader_variable(shaders, c"color", shader_id)
         };
         crate::graphics::graphics::apply_state(graphics, crate::graphics::state::GlState::HUD);
         let proj_mat_storage = std::pin::pin!(Storage::<64>::new(None));
@@ -1720,11 +1707,7 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
                             let mvp_mat = mvp_mat_storage.create(|dst| {
                                 ffi::glm_detail_star(dst, proj_mat, model_mat);
                             });
-                            ffi::shaders_set_uniform_mat4(
-                                ffi::shaders_instance(),
-                                mvp_mat_id,
-                                mvp_mat,
-                            );
+                            ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), mvp_mat_id, mvp_mat);
                             if !(ffi::vbo_container_valid(ffi::reference_counter_get(
                                 this.add(IMUI_CONTEXT_IMAGE_INDEX_VBO),
                             ))) {
@@ -1743,90 +1726,17 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
                                 data,
                             );
                             // Overgrowth Online (GL 4.6 stage 2.4): tex coord then position, interleaved
-                            static ONCE_LAYOUT: OnceValue<96> =
-                                OnceValue::new(Some(ffi::drop_vertex_layout));
-                            let layout = ONCE_LAYOUT.get(|dst| {
-                                ffi::init_vertex_layout(dst);
+                            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                                layout.float_at(c"vert_coord", 0, 2, 8);
+                                layout.float(c"tex_coord", 0, 2);
                             });
-                            if ffi::vertex_layout_count(layout) == 0i32 {
-                                ffi::vertex_layout_add(
-                                    layout,
-                                    c_text(c"vert_coord"),
-                                    0i32 as u32,
-                                    2i32,
-                                    5126i32 as u32,
-                                    0i32 as u8,
-                                    (2i32 as u64).wrapping_mul(4u64) as u32,
-                                );
-                                ffi::vertex_layout_add_2(
-                                    layout,
-                                    c_text(c"tex_coord"),
-                                    0i32 as u32,
-                                    2i32,
-                                );
-                            }
                             {
-                                let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let buffers = buffers_storage.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 8);
-                                        *dst.add(0).cast::<u32>() = ffi::vbo_ring_container_id(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_IMAGE_DATA_VBO),
-                                            ),
-                                        );
-                                        *dst.add(4).cast::<u32>() = ffi::vbo_ring_container_id(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_IMAGE_DATA_VBO),
-                                            ),
-                                        );
-                                    };
-                                });
-                                let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-                                let offsets = offsets_storage.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 16);
-                                        *dst.add(0).cast::<i64>() = ffi::vbo_ring_container_offset(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_IMAGE_DATA_VBO),
-                                            ),
-                                        )
-                                            as i64;
-                                        *dst.add(8).cast::<i64>() = ffi::vbo_ring_container_offset(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_IMAGE_DATA_VBO),
-                                            ),
-                                        )
-                                            as i64;
-                                    };
-                                });
-                                let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let strides = strides_storage.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 8);
-                                        *dst.add(0).cast::<i32>() =
-                                            (4i32 as u64).wrapping_mul(4u64) as i32;
-                                        *dst.add(4).cast::<i32>() =
-                                            (4i32 as u64).wrapping_mul(4u64) as i32;
-                                    };
-                                });
-                                ffi::graphics_begin_vertex_layout(
+                                vertex_layout::begin(
                                     graphics,
                                     layout,
                                     shader_id,
-                                    if ffi::vbo_ring_container_valid(ffi::reference_counter_get_2(
-                                        this.add(IMUI_CONTEXT_IMAGE_DATA_VBO),
-                                    )) {
-                                        3u32
-                                    } else {
-                                        0u32
-                                    },
-                                    buffers,
-                                    offsets,
-                                    strides,
-                                    ffi::vbo_container_id(ffi::reference_counter_get(
-                                        this.add(IMUI_CONTEXT_IMAGE_INDEX_VBO),
-                                    )),
+                                    &[VertexSource::ring(ffi::reference_counter_get_2(this.add(IMUI_CONTEXT_IMAGE_DATA_VBO))).interleaved(16)],
+                                    ffi::vbo_container_id(ffi::reference_counter_get(this.add(IMUI_CONTEXT_IMAGE_INDEX_VBO))),
                                 );
                             }
                             ffi::graphics_draw_elements(
@@ -2491,96 +2401,17 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
                                 0i32,
                             );
                             // Overgrowth Online (GL 4.6 stage 2.4): position then tex coord, interleaved
-                            static ONCE_LAYOUT_2: OnceValue<96> =
-                                OnceValue::new(Some(ffi::drop_vertex_layout));
-                            let layout_2 = ONCE_LAYOUT_2.get(|dst| {
-                                ffi::init_vertex_layout(dst);
+                            let layout_2 = crate::graphics::vertex_layout::cached!(layout_2, {
+                                layout_2.float(c"vert_coord", 0, 2);
+                                layout_2.float_at(c"tex_coord", 0, 2, 8);
                             });
-                            if ffi::vertex_layout_count(layout_2) == 0i32 {
-                                ffi::vertex_layout_add_2(
-                                    layout_2,
-                                    c_text(c"vert_coord"),
-                                    0i32 as u32,
-                                    2i32,
-                                );
-                                ffi::vertex_layout_add(
-                                    layout_2,
-                                    c_text(c"tex_coord"),
-                                    0i32 as u32,
-                                    2i32,
-                                    5126i32 as u32,
-                                    0i32 as u8,
-                                    (2i32 as u64).wrapping_mul(4u64) as u32,
-                                );
-                            }
                             {
-                                let buffers_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let buffers_2 = buffers_2_storage.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 8);
-                                        *dst.add(0).cast::<u32>() = ffi::vbo_ring_container_id(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_CHARACTER_DATA_VBO),
-                                            ),
-                                        );
-                                        *dst.add(4).cast::<u32>() = ffi::vbo_ring_container_id(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_CHARACTER_DATA_VBO),
-                                            ),
-                                        );
-                                    };
-                                });
-                                let offsets_2_storage = std::pin::pin!(Storage::<16>::new(None));
-                                let offsets_2 = offsets_2_storage.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 16);
-                                        *dst.add(0).cast::<i64>() = ffi::vbo_ring_container_offset(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_CHARACTER_DATA_VBO),
-                                            ),
-                                        )
-                                            as i64;
-                                        *dst.add(8).cast::<i64>() = ffi::vbo_ring_container_offset(
-                                            ffi::reference_counter_get_2(
-                                                this.add(IMUI_CONTEXT_CHARACTER_DATA_VBO),
-                                            ),
-                                        )
-                                            as i64;
-                                    };
-                                });
-                                let strides_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let strides_2 = strides_2_storage.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 8);
-                                        *dst.add(0).cast::<i32>() =
-                                            (4i32 as u64).wrapping_mul(4u64) as i32;
-                                        *dst.add(4).cast::<i32>() =
-                                            (4i32 as u64).wrapping_mul(4u64) as i32;
-                                    };
-                                });
-                                ffi::graphics_begin_vertex_layout(
+                                vertex_layout::begin(
                                     graphics,
                                     layout_2,
                                     shader_id,
-                                    if ffi::vbo_ring_container_valid(ffi::reference_counter_get_2(
-                                        this.add(IMUI_CONTEXT_CHARACTER_DATA_VBO),
-                                    )) {
-                                        3u32
-                                    } else {
-                                        0u32
-                                    },
-                                    buffers_2,
-                                    offsets_2,
-                                    strides_2,
-                                    if ffi::vbo_ring_container_valid(ffi::reference_counter_get_2(
-                                        this.add(IMUI_CONTEXT_CHARACTER_INDEX_VBO),
-                                    )) {
-                                        ffi::vbo_ring_container_id(ffi::reference_counter_get_2(
-                                            this.add(IMUI_CONTEXT_CHARACTER_INDEX_VBO),
-                                        ))
-                                    } else {
-                                        0i32 as u32
-                                    },
+                                    &[VertexSource::ring(ffi::reference_counter_get_2(this.add(IMUI_CONTEXT_CHARACTER_DATA_VBO))).interleaved(16)],
+                                    if ffi::vbo_ring_container_valid(ffi::reference_counter_get_2(this.add(IMUI_CONTEXT_CHARACTER_INDEX_VBO))) { ffi::vbo_ring_container_id(ffi::reference_counter_get_2(this.add(IMUI_CONTEXT_CHARACTER_INDEX_VBO))) } else { 0 },
                                 );
                             }
                             let num_indices: i32 = ((24576u64.wrapping_mul(num_characters as u64))
@@ -2715,14 +2546,10 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
                                 let mat = mat_storage.create(|dst| {
                                     ffi::glm_detail_star(dst, proj_mat, offset_model_mat);
                                 });
-                                ffi::shaders_set_uniform_mat4(
-                                    ffi::shaders_instance(),
-                                    mvp_mat_id,
-                                    mat,
-                                );
+                                ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), mvp_mat_id, mat);
                                 {
                                     let tmp_66 = std::pin::pin!(Storage::<16>::new(None));
-                                    ffi::shaders_set_uniform_vec4_2(
+                                    ffi::shaders_set_uniform_vec4(
                                         ffi::shaders_instance(),
                                         color_id,
                                         tmp_66.create(|dst| {
@@ -2749,11 +2576,7 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
                                     )) as Ptr,
                                 );
                             }
-                            ffi::shaders_set_uniform_mat4(
-                                ffi::shaders_instance(),
-                                mvp_mat_id,
-                                mvp_mat_2,
-                            );
+                            ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), mvp_mat_id, mvp_mat_2);
                             ffi::shaders_set_uniform_vec4(
                                 ffi::shaders_instance(),
                                 color_id,
@@ -2770,9 +2593,6 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
                                 )) as Ptr,
                             );
                             ffi::graphics_end_vertex_layout(graphics);
-                            ffi::graphics_bind_element_vbo(graphics, 0i32);
-                            ffi::graphics_bind_array_vbo(graphics, 0i32);
-                            ffi::graphics_reset_vertex_attrib_arrays(graphics);
                         }
                     }
                     _ => {
@@ -2786,7 +2606,6 @@ pub(crate) unsafe extern "C" fn imui_context_render(this: Ptr) {
             // Clean up the copy
             ffi::delete_imui_renderable(renderable);
         }
-        ffi::graphics_reset_vertex_attrib_arrays(graphics);
         ffi::vector_clear(this.add(IMUI_CONTEXT_RENDER_QUEUE));
         ffi::graphics_set_scissor_rect(
             graphics,

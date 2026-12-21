@@ -29,7 +29,6 @@ pub(super) use crate::text::replace as basic_string_assign;
 pub(super) use crate::gui::imui::im_container::size_policy_overflow_clip as size_policy_overflow_clip;
 pub(super) use crate::math::values::add2 as vec2_add;
 pub(super) use crate::globals::global_i_mref_count_tracker;
-pub(super) use crate::globals::global_undefinedsize;
 pub(super) use crate::sdk::write_integer as basic_ostream_append;
 pub(super) use crate::gui::imui::im_container::initialize_size_policy_size_policy_2 as init_size_policy;
 pub(super) use crate::gui::imui::im_element::{

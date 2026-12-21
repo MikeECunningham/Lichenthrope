@@ -33,7 +33,6 @@ const ASSET_PATH: usize = 16;
 const SOUND_GROUP_INFO_DELAY: usize = 60;
 const SOUND_GROUP_INFO_VOLUME: usize = 64;
 const SOUND_GROUP_INFO_MAX_DISTANCE: usize = 68;
-const ALLOCATION_STACK: usize = 0;
 const TIXML_SUCCESS: u32 = 0u32;
 const WARNING: u32 = 8u32;
 const ERROR: u32 = 16u32;
@@ -141,14 +140,14 @@ pub(crate) unsafe extern "C" fn sound_group_info_load(
         let suffix: Ptr = view::characters(this.add(ASSET_PATH))
             .get((view::characters(this.add(ASSET_PATH)).len()).wrapping_sub(4i32 as u64));
         if ffi::strmtch(suffix, c_text(c".xml")) {
-            let mut size_out: u64 = 0u64;
-            let data: Ptr = ffi::stack_load_text(
-                view::characters(this.add(ASSET_PATH)).first,
-                (&raw mut size_out).cast::<u8>(),
-            );
-            if !data.is_null() {
-                if ffi::sound_group_info_parse_xml(this, data) {
-                } else {
+            const ASSET_OR_ABSOLUTE: i32 = 1 | 4 | 8;
+            let filename = crate::text::bytes(this.add(ASSET_PATH));
+            let xml = crate::internal::filesystem::resolve_file(filename, ASSET_OR_ABSOLUTE)
+                .and_then(|path| std::fs::read(path).ok())
+                .filter(|data| !data.is_empty());
+            if let Some(mut xml) = xml {
+                xml.push(0);
+                if !ffi::sound_group_info_parse_xml(this, xml.as_mut_ptr()) {
                     {
                         crate::logging::Line::new(ERROR, b"__", b"soundgroupinfo.cpp", 95)
                             .bytes(b"Failed to parse xml contents from file: ")
@@ -156,7 +155,6 @@ pub(crate) unsafe extern "C" fn sound_group_info_load(
                             .newline();
                     }
                 }
-                ffi::stack_allocator_free(ffi::global_alloc().add(ALLOCATION_STACK), data);
             } else {
                 {
                     crate::logging::Line::new(ERROR, b"__", b"soundgroupinfo.cpp", 99)

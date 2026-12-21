@@ -45,7 +45,6 @@ const SHAPE_DISPOSAL_DATA_INDEX_VERT_ARRAY: usize = 24;
 const SHAPE_DISPOSAL_DATA_TRIANGLE_INFO_MAP: usize = 32;
 const VEC3_ENTRIES: usize = 0;
 const VEC4_ENTRIES: usize = 0;
-const TIMER_TIMESTEP: usize = 8;
 const QUATERNION_ENTRIES: usize = 0;
 const FATAL: u32 = 32u32;
 
@@ -670,7 +669,7 @@ pub(crate) unsafe extern "C" fn bullet_object_set_position_and_vel(
                 }))
                 .add(VEC3_ENTRIES),
                 position.add(VEC3_ENTRIES),
-                *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+                crate::internal::timer::GAME.timestep.get(),
                 frames,
                 velocity.add(VEC3_ENTRIES),
             );
@@ -698,7 +697,7 @@ pub(crate) unsafe extern "C" fn set_body_rotation_target(obj: Ptr, target: Ptr, 
         ffi::lich_body_angular_velocity(
             ffi::bt_vector3_as_float(axis),
             angle,
-            *ffi::global_game_timer().add(TIMER_TIMESTEP).cast::<f32>(),
+            crate::internal::timer::GAME.timestep.get(),
             frames,
             velocity.add(VEC3_ENTRIES),
         );
@@ -900,7 +899,7 @@ pub(crate) unsafe extern "C" fn bullet_object_get_interp_position_x(
     unsafe {
         ffi::bullet_object_get_interp_weight_position(
             this,
-            ffi::timer_get_interp_weight_x(ffi::global_game_timer(), num, progress),
+            crate::internal::timer::GAME.interp(num, progress),
         )
     }
 }
@@ -916,7 +915,7 @@ pub(crate) unsafe extern "C" fn bullet_object_get_interp_rotation_x(
         ffi::bullet_object_get_interp_weight_rotation(
             output,
             this,
-            ffi::timer_get_interp_weight_x(ffi::global_game_timer(), num, progress),
+            crate::internal::timer::GAME.interp(num, progress),
         );
         output
     }

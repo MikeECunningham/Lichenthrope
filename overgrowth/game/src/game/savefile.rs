@@ -805,10 +805,7 @@ pub(crate) unsafe extern "C" fn saved_level_get_data_map(this: Ptr) -> Ptr {
     unsafe { this.add(SAVED_LEVEL_DATA) }
 }
 
-// Keep the disk signature independent of the network and replay versions.
-static mut SAVE_MARKER: *const core::ffi::c_char = c"Overgrowth Save".as_ptr();
-#[unsafe(export_name = "_ZN8SaveFile15kCurrentVersionE")]
-static CURRENT_VERSION: u16 = 3;
+pub(crate) use codec::VERSION as CURRENT_VERSION;
 
 #[cfg(test)]
 mod archive_tests {

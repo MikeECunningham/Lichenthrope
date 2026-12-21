@@ -7,7 +7,7 @@
 //! campaign timeline checkpoints and Command Link admission. Byte strings
 //! borrow the input until the visitor returns. No native object is retained.
 const MARKER: &[u8] = b"Overgrowth Save";
-const VERSION: u16 = 3;
+pub(crate) const VERSION: u16 = 3;
 
 pub(super) type Bytes<'a> = &'a [u8];
 

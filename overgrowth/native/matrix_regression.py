@@ -2,7 +2,6 @@
 
 Requires the normal workspace build's pinned libm artifact, no game or assets.
 """
-import json
 import math
 import os
 from pathlib import Path
@@ -12,20 +11,12 @@ import subprocess
 
 import mat3
 import mat4
+from test_libm import pinned_libm
 
 HERE = Path(__file__).resolve().parent.parent
 ROOT = Path(os.environ.get("OVERDONE_SOURCE", HERE.parent.parent / "overgrowth-online")).resolve()
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", HERE.parent / "target")).resolve()
 OUT = TARGET / "matrix-check"
-
-
-def libm():
-    for profile in ("release", "debug"):
-        for path in sorted((TARGET / profile / "deps").glob("liblibm-*.rlib")):
-            metadata = path.parents[1] / ".fingerprint" / path.stem[3:] / "lib-libm.json"
-            if metadata.exists() and "force-soft-floats" in json.loads(metadata.read_text())["features"]:
-                return path
-    raise FileNotFoundError("Build lichenthrope-client before running the matrix comparison")
 
 
 def run(*cmd, source=None):
@@ -53,7 +44,7 @@ def main():
                #[path="{HERE}/tests/cluster/bridge.rs"] mod cluster_bridge;'''
     for tag, options in [("host", ["--cfg", "lich_bullet_reference"]), ("pinned", [])]:
         run("rustc", "--edition=2024", "--crate-type=staticlib", "-O", "-C", "panic=abort",
-            "--extern", f"libm={libm()}", *options, "-", "-o", "matrix.a", source=rust)
+            "--extern", f"libm={pinned_libm()}", *options, "-", "-o", "matrix.a", source=rust)
         run(*cxx, "trace.o", "mat3.o", "mat4.o", "matrix.a", "-ldl", "-lpthread", "-o", tag)
 
     run(*cxx, *flags, HERE / "tests/cluster_trace.cpp", source / "Math/mat4.cpp",

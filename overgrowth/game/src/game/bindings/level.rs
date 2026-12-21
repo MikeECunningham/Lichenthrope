@@ -123,8 +123,6 @@ pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
 pub(super) use crate::online::online::online_get_angel_script_states as online_get_angel_script_states;
 pub(super) use crate::online::online::online_get_angel_script_update as online_get_angel_script_update;
 pub(super) use crate::globals::global_core_game_mod_id;
-pub(super) use crate::globals::global_default_enemy_script;
-pub(super) use crate::globals::global_default_player_script;
 pub(super) use crate::globals::global_script_dir_path;
 pub(super) use crate::services::online_instance;
 pub(super) use crate::internal::path::{

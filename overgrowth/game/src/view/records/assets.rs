@@ -11,7 +11,6 @@ use crate::{
 };
 
 record!(Asset,80,{id:Plain<[u8;32]>,kind:Int,path:Text,preload:Byte,flags:Int});
-record!(Preload,80,{path:Text,level:Text,all:Byte,kind:Int,flags:Int});
 record!(Processor,104,{row:Int,pattern:Text,suffix:Text,processor:Text});
 record!(Generator,40,{row:Int,name:Text});
 record!(Item,112,{row:Int,kind:Text,path:Text,recursive:Byte,suffix:Text});
@@ -26,7 +25,6 @@ record!(HookedContext,4280,{
 record!(Sample,64,{animation:Animation,blend:Int,speed:Int,bounce:Int,label:Text});
 
 pub(crate) const MANIFEST: Ops = elements::<Asset>();
-pub(crate) const PRELOAD: Ops = elements::<Preload>();
 pub(crate) const ACTIVE_MODS: Ops = Ops::plain(108);
 pub(crate) const PROCESSORS: Ops = elements::<Processor>();
 pub(crate) const GENERATORS: Ops = elements::<Generator>();

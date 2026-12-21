@@ -5,13 +5,13 @@
 use super::factory::Job;
 use super::*;
 use ash::vk;
+use bevy_tasks::{AsyncComputeTaskPool, ComputeTaskPool, Task, TaskPoolBuilder, block_on};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering::*},
     },
-    thread::{self, JoinHandle},
 };
 
 #[derive(Default)]
@@ -33,26 +33,39 @@ impl Queue {
     }
 }
 
-fn cpus() -> usize {
-    thread::available_parallelism().map_or(1, usize::from)
-}
-fn builder() -> thread::Builder {
-    thread::Builder::new()
-        .name("Vulkan pipelines".into())
-        .stack_size(8 * 1024 * 1024)
+// Keep menu work off the pool driving the active frame. Priority belongs
+// to the background threads, never to the caller or to a gameplay worker.
+fn background_pool() -> &'static AsyncComputeTaskPool {
+    AsyncComputeTaskPool::get_or_init(|| {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        TaskPoolBuilder::new()
+            .thread_name("Lichenthrope background".into())
+            .stack_size(8 * 1024 * 1024)
+            .num_threads((cpus / 4).clamp(1, 3))
+            .on_thread_spawn(|| {
+                crate::rounding();
+                ffi::sdl_set_thread_priority(SDL_THREAD_PRIORITY_LOW);
+            })
+            .build()
+    })
 }
 
-fn scoped(count: usize, threads: usize, work: impl Fn(usize) + Sync) {
-    let queue = Queue::default();
-    let run = || queue.run(count, &work);
-    thread::scope(|scope| {
-        for _ in 1..threads {
-            if builder().spawn_scoped(scope, run).is_err() {
-                break;
-            }
+// One immutable input per independent driver call. Bevy returns immediate
+// scoped submissions in submission order, so handles stay paired with keys.
+// Avoid ticking unrelated executor work on the render or loading thread.
+fn build_all<I: Sync, O: Send + 'static>(
+    pool: Option<&bevy_tasks::TaskPool>,
+    input: &[I],
+    make: impl Fn(&I) -> O + Sync,
+) -> Vec<O> {
+    let Some(pool) = pool.filter(|pool| pool.thread_num() > 1 && input.len() > 1) else {
+        return input.iter().map(make).collect();
+    };
+    pool.scope_with_executor(false, None, |scope| {
+        for item in input {
+            scope.spawn(async { make(item) });
         }
-        run();
-    });
+    })
 }
 
 unsafe fn jobs() -> Vec<Job> {
@@ -139,18 +152,12 @@ pub(crate) unsafe fn level() {
         if jobs.is_empty() {
             return;
         }
-        let threads = cpus().saturating_sub(1).clamp(1, 8).min(jobs.len());
-        let results: Vec<_> = (0..jobs.len()).map(|_| OnceLock::new()).collect();
-        scoped(jobs.len(), threads, |i| {
-            if let Some(handle) = compiler.build(&jobs[i]) {
-                results[i]
-                    .set(handle)
-                    .expect("pipeline index claimed exactly once");
-            }
-        });
+        let pool = ComputeTaskPool::try_get().map(|pool| &**pool);
+        let threads = pool.map_or(1, |p| p.thread_num()).min(jobs.len());
+        let results = build_all(pool, &jobs, |job| compiler.build(job));
         let mut made = 0u64;
         for (job, result) in jobs.iter().zip(results) {
-            if let Some(handle) = result.into_inner() {
+            if let Some(handle) = result {
                 made += u64::from(cache::insert(job.key, handle));
             }
         }
@@ -184,7 +191,6 @@ impl Work {
     }
     unsafe fn run(&self) {
         unsafe {
-            ffi::sdl_set_thread_priority(SDL_THREAD_PRIORITY_LOW);
             self.queue.run(self.jobs.len(), |i| {
                 let job = &self.jobs[i];
                 if let Some(handle) = self.compiler.build(job) {
@@ -197,8 +203,39 @@ impl Work {
 
 struct Background {
     work: Arc<Work>,
-    handles: Vec<JoinHandle<()>>,
+    handles: Vec<Task<()>>,
 }
+
+// Dropping a Bevy task only requests cancellation. A driver call may
+// already be in progress, even when a different task has panicked.
+fn join_workers(handles: &mut Vec<Task<()>>) {
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+    let mut failure = None;
+    for task in handles.drain(..) {
+        // Each task is consumed, never polled again after an unwind.
+        if let Err(error) = catch_unwind(AssertUnwindSafe(|| block_on(task))) {
+            failure.get_or_insert(error);
+        }
+    }
+    if let Some(error) = failure
+        && !std::thread::panicking()
+    {
+        resume_unwind(error);
+    }
+}
+
+impl Background {
+    fn join(&mut self) {
+        self.work.queue.stop.store(true, Release);
+        join_workers(&mut self.handles);
+    }
+}
+impl Drop for Background {
+    fn drop(&mut self) {
+        self.join();
+    }
+}
+
 thread_local! {
     static BACKGROUND:std::cell::RefCell<Option<Background>>=const{std::cell::RefCell::new(None)};
     static COMPLETE:std::cell::Cell<bool>=const{std::cell::Cell::new(false)};
@@ -222,33 +259,33 @@ pub(crate) unsafe fn start() {
     if jobs.is_empty() {
         return;
     }
-    let count = (cpus() / 4).clamp(1, 3).min(jobs.len());
+    let pool = background_pool();
+    let count = pool.thread_num().min(3).min(jobs.len());
     let work = Arc::new(Work {
         jobs,
         compiler,
         queue: Queue::default(),
         done: Mutex::default(),
     });
-    let mut handles = Vec::with_capacity(count);
+    let mut group = Background {
+        work,
+        handles: Vec::with_capacity(count),
+    };
     for _ in 0..count {
-        let group = work.clone();
-        match builder().spawn(move || unsafe { group.run() }) {
-            Ok(thread) => handles.push(thread),
-            Err(_) => break,
-        }
-    }
-    if handles.is_empty() {
-        COMPLETE.set(false);
-        return;
+        let job = group.work.clone();
+        group.handles.push(pool.spawn(async move {
+            // SAFETY: group joins even on early exit before program teardown.
+            unsafe { job.run() }
+        }));
     }
     crate::logging::Line::new(INFO, b"__", b"vk_draw/bake.rs", line!() as i32)
         .bytes(b"Vulkan: warming up ")
-        .number(work.jobs.len() as u64)
+        .number(group.work.jobs.len() as u64)
         .bytes(b" recorded pipelines on ")
-        .number(handles.len() as u32)
+        .number(group.handles.len() as u32)
         .bytes(b" threads")
         .newline();
-    BACKGROUND.set(Some(Background { work, handles }));
+    BACKGROUND.set(Some(group));
 }
 
 // Release the queue lock before retiring any duplicated result.
@@ -268,11 +305,8 @@ pub(super) unsafe fn drain() {
     }
 }
 pub(super) unsafe fn stop() {
-    if let Some(background) = BACKGROUND.take() {
-        background.work.queue.stop.store(true, Release);
-        for handle in background.handles {
-            handle.join().expect("Vulkan warm-up worker");
-        }
+    if let Some(mut background) = BACKGROUND.take() {
+        background.join();
         let (made, total) = background.work.progress();
         unsafe {
             publish(background.work.take());
@@ -292,13 +326,39 @@ pub(super) unsafe fn shutdown() {
 mod tests {
     use super::*;
     #[test]
+    fn a_failed_bake_still_joins_its_neighbours() {
+        let pool = TaskPoolBuilder::new().num_threads(2).build();
+        let finished = Arc::new(AtomicBool::new(false));
+        let flag = finished.clone();
+        let mut handles = vec![
+            pool.spawn(async { panic!("worker failed") }),
+            pool.spawn(async move {
+                flag.store(true, Release);
+            }),
+        ];
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            join_workers(&mut handles);
+        }));
+        assert!(result.is_err());
+        assert!(finished.load(Acquire));
+        assert!(handles.is_empty());
+    }
+    #[test]
     fn foreground_bakes_each_index_exactly_once() {
-        for threads in [1, 2, 8] {
-            let results: Vec<_> = (0..997).map(|_| AtomicUsize::new(0)).collect();
-            scoped(results.len(), threads, |i| {
-                results[i].fetch_add(1, Relaxed);
+        let jobs = (0..997).collect::<Vec<_>>();
+        let expected = jobs.iter().map(|n| n * 3).collect::<Vec<_>>();
+        for threads in [0, 1, 2, 8] {
+            let pool = (threads > 0).then(|| TaskPoolBuilder::new().num_threads(threads).build());
+            let calls = AtomicUsize::new(0);
+            let handles = build_all(pool.as_ref(), &jobs, |index| {
+                calls.fetch_add(1, Relaxed);
+                if index % 10 == 0 {
+                    std::thread::yield_now();
+                }
+                index * 3
             });
-            assert!(results.iter().all(|r| r.load(Relaxed) == 1));
+            assert_eq!(handles, expected);
+            assert_eq!(calls.load(Relaxed), jobs.len());
         }
     }
     #[test]

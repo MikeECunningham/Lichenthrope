@@ -10,6 +10,7 @@ pub(crate) mod runtime;
 #[rustfmt::skip]
 #[path = "bindings/campaign_difficulty.rs"]
 mod ffi;
+const ARMOR_SLOT_SUPPRESSED: &std::ffi::CStr = c"Armor Slot Suppressed";
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
 const ONLINE_ONLINE_SESSION: usize = 2736;
@@ -3698,7 +3699,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_armor_slot_suppressed(object
                 tmp.create(|dst| {
                     ffi::init_basic_string(
                         dst,
-                        *ffi::global_k_armor_slot_suppressed().cast::<Ptr>(),
+                        crate::c_text(ARMOR_SLOT_SUPPRESSED),
                     );
                 }),
             ) && (ffi::script_params_as_get_int(
@@ -3706,7 +3707,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_armor_slot_suppressed(object
                 tmp_2.create(|dst| {
                     ffi::init_basic_string(
                         dst,
-                        *ffi::global_k_armor_slot_suppressed().cast::<Ptr>(),
+                        crate::c_text(ARMOR_SLOT_SUPPRESSED),
                     );
                 }),
             ) > 0i32)

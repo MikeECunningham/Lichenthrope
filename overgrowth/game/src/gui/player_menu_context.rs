@@ -5,6 +5,13 @@
 #[rustfmt::skip]
 #[path = "bindings/player_menu_context.rs"]
 mod ffi;
+
+// Each scope saves the previous menu and restores it on exit, including
+// nested split-screen draws. No pointer may escape to another thread.
+thread_local! {
+    static CURRENT: std::cell::Cell<Ptr> = const { std::cell::Cell::new(crate::NULL) };
+}
+
 use crate::{Ptr, Storage, c_text, copy_bytes, view};
 
 const CONTEXT_WIDTH: usize = 16;
@@ -30,14 +37,14 @@ const SAVED_METRICS: usize = 8;
 
 // PlayerMenuUI::Current
 pub(crate) unsafe extern "C" fn player_menu_ui_current() -> Ptr {
-    unsafe { *ffi::global_current().cast::<Ptr>() }
+    CURRENT.get()
 }
 
 // PlayerMenuUI::Width
 pub(crate) unsafe extern "C" fn player_menu_ui_width() -> i32 {
     unsafe {
-        if !(*ffi::global_current().cast::<Ptr>()).is_null() {
-            *((*ffi::global_current().cast::<Ptr>()).add(CONTEXT_WIDTH)).cast::<i32>()
+        if !CURRENT.get().is_null() {
+            *(CURRENT.get().add(CONTEXT_WIDTH)).cast::<i32>()
         } else {
             *ffi::graphics_instance()
                 .add(GRAPHICS_WINDOW_DIMS)
@@ -49,8 +56,8 @@ pub(crate) unsafe extern "C" fn player_menu_ui_width() -> i32 {
 // PlayerMenuUI::Height
 pub(crate) unsafe extern "C" fn player_menu_ui_height() -> i32 {
     unsafe {
-        if !(*ffi::global_current().cast::<Ptr>()).is_null() {
-            *((*ffi::global_current().cast::<Ptr>()).add(CONTEXT_HEIGHT)).cast::<i32>()
+        if !CURRENT.get().is_null() {
+            *(CURRENT.get().add(CONTEXT_HEIGHT)).cast::<i32>()
         } else {
             *ffi::graphics_instance()
                 .add(GRAPHICS_WINDOW_DIMS)
@@ -63,16 +70,16 @@ pub(crate) unsafe extern "C" fn player_menu_ui_height() -> i32 {
 // PlayerMenuUI::AllowsMouse
 pub(crate) unsafe extern "C" fn player_menu_ui_allows_mouse() -> bool {
     unsafe {
-        (*ffi::global_current().cast::<Ptr>()).is_null()
-            || *((*ffi::global_current().cast::<Ptr>()).add(CONTEXT_MOUSE_ENABLED)).cast::<bool>()
+        CURRENT.get().is_null()
+            || *(CURRENT.get().add(CONTEXT_MOUSE_ENABLED)).cast::<bool>()
     }
 }
 
 // PlayerMenuUI::AllowsKeyboard
 pub(crate) unsafe extern "C" fn player_menu_ui_allows_keyboard() -> bool {
     unsafe {
-        (*ffi::global_current().cast::<Ptr>()).is_null()
-            || (*((*ffi::global_current().cast::<Ptr>()).add(CONTEXT_LOCAL_INDEX)).cast::<i32>()
+        CURRENT.get().is_null()
+            || (*(CURRENT.get().add(CONTEXT_LOCAL_INDEX)).cast::<i32>()
                 == ffi::input_local_keyboard_player_index(ffi::input_instance()))
     }
 }
@@ -163,9 +170,9 @@ pub(crate) unsafe extern "C" fn player_menu_ui_mouse_top_left(
                 return false;
             }
         }
-        (*ffi::global_current().cast::<Ptr>()).is_null()
+        CURRENT.get().is_null()
             || ffi::player_menu_ui_local_mouse_position(
-                *ffi::global_current().cast::<Ptr>(),
+                CURRENT.get(),
                 *ffi::graphics_instance()
                     .add(GRAPHICS_WINDOW_DIMS)
                     .wrapping_add(4)
@@ -179,7 +186,7 @@ pub(crate) unsafe extern "C" fn player_menu_ui_mouse_top_left(
 // PlayerMenuUI::Scope::Saved::Saved
 pub(crate) unsafe extern "C" fn initialize_saved_saved(this: Ptr) {
     unsafe {
-        *this.add(SAVED_PREVIOUS).cast::<Ptr>() = *ffi::global_current().cast::<Ptr>();
+        *this.add(SAVED_PREVIOUS).cast::<Ptr>() = CURRENT.get();
         *this.add(SAVED_HAD_OWNER).cast::<bool>() =
             ffi::config_has_key(ffi::global_config(), c_text(c"controller_menu_owner"));
         *this.add(SAVED_HAD_PROFILE).cast::<bool>() =
@@ -246,7 +253,7 @@ pub(crate) unsafe extern "C" fn initialize_scope_scope(this: Ptr, context: Ptr) 
                         .read(),
                 );
         }
-        *ffi::global_current().cast::<Ptr>() = this.add(SCOPE_CONTEXT);
+        CURRENT.set(this.add(SCOPE_CONTEXT));
         // These are temporary call metadata, not persistent settings edits. GetRef
         // would mark the config dirty on every Update/Draw of every open menu.
         {
@@ -290,8 +297,7 @@ pub(crate) unsafe extern "C" fn initialize_scope_scope(this: Ptr, context: Ptr) 
 // PlayerMenuUI::Scope::~Scope
 pub(crate) unsafe extern "C" fn destroy_scope_scope(this: Ptr) {
     unsafe {
-        *ffi::global_current().cast::<Ptr>() =
-            *((ffi::unique_ptr_get(this.add(SCOPE_SAVED))).add(SAVED_PREVIOUS)).cast::<Ptr>();
+        CURRENT.set(*((ffi::unique_ptr_get(this.add(SCOPE_SAVED))).add(SAVED_PREVIOUS)).cast::<Ptr>());
         ffi::screen_metrics_assign(
             ffi::global_screen_metrics(),
             (ffi::unique_ptr_get(this.add(SCOPE_SAVED))).add(SAVED_METRICS),

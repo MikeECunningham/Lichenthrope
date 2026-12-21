@@ -29,17 +29,20 @@ bt_class!("37btSequentialImpulseConstraintSolverMt","35btSequentialImpulseConstr
  12=>iteration,13=>prepare,15=>randomize,16=>all_joints,17=>all_contacts,18=>all_friction,
  19=>interleaved,20=>all_rolling,21=>batch_contacts,22=>batch_joints);
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt29s_allowNestedParallelForLoopsE")]
-pub(in super::super) static mut NESTED: bool = false;
+pub(in super::super) static NESTED: crate::physics::tuning::AtomicBool =
+    crate::physics::tuning::AtomicBool::new(false);
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt36s_minimumContactManifoldsForBatchingE")]
-pub(in super::super::super) static mut MIN_CONTACTS: i32 = 250;
+pub(in super::super::super) static MIN_CONTACTS: crate::physics::tuning::AtomicI32 =
+    crate::physics::tuning::AtomicI32::new(250);
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt14s_maxBatchSizeE")]
-static mut MAX_BATCH: i32 = 100;
+static MAX_BATCH: crate::physics::tuning::AtomicI32 = crate::physics::tuning::AtomicI32::new(100);
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt14s_minBatchSizeE")]
-static mut MIN_BATCH: i32 = 50;
+static MIN_BATCH: crate::physics::tuning::AtomicI32 = crate::physics::tuning::AtomicI32::new(50);
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt21s_jointBatchingMethodE")]
-static mut JOINT_METHOD: i32 = 0;
+static JOINT_METHOD: crate::physics::tuning::AtomicI32 = crate::physics::tuning::AtomicI32::new(0);
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt23s_contactBatchingMethodE")]
-static mut CONTACT_METHOD: i32 = 0;
+static CONTACT_METHOD: crate::physics::tuning::AtomicI32 =
+    crate::physics::tuning::AtomicI32::new(0);
 
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMtC1Ev")]
 pub(in super::super::super) unsafe extern "C" fn init(t: Mt) {
@@ -116,7 +119,7 @@ unsafe extern "C" fn prepare(
 ) -> f32 {
     unsafe {
         (*t).directions = if (*q).mode & 16 != 0 { 2 } else { 1 };
-        (*t).batched = nm >= MIN_CONTACTS;
+        (*t).batched = nm >= MIN_CONTACTS.load(crate::physics::tuning::ORDER);
         if (*t).batched {
             (*t).contacts.debug = debug;
             (*t).joints.debug = debug;
@@ -224,9 +227,9 @@ unsafe extern "C" fn batch_joints(t: Mt) {
             &raw mut (*t).joints,
             &raw mut (*t).base.joints,
             &raw const (*t).base.bodies,
-            JOINT_METHOD,
-            MIN_BATCH,
-            MAX_BATCH,
+            JOINT_METHOD.load(crate::physics::tuning::ORDER),
+            MIN_BATCH.load(crate::physics::tuning::ORDER),
+            MAX_BATCH.load(crate::physics::tuning::ORDER),
             (&raw mut (*t).scratch).cast(),
         )
     }
@@ -238,9 +241,9 @@ unsafe extern "C" fn batch_contacts(t: Mt) {
             &raw mut (*t).contacts,
             &raw mut (*t).base.contacts,
             &raw const (*t).base.bodies,
-            CONTACT_METHOD,
-            MIN_BATCH,
-            MAX_BATCH,
+            CONTACT_METHOD.load(crate::physics::tuning::ORDER),
+            MIN_BATCH.load(crate::physics::tuning::ORDER),
+            MAX_BATCH.load(crate::physics::tuning::ORDER),
             (&raw mut (*t).scratch).cast(),
         )
     }

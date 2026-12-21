@@ -6,30 +6,10 @@ use crate::host_abi::{Text, lich_host_timer};
 use std::ffi::c_char;
 #[cfg(unix)]
 use std::ffi::c_int;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(unix)]
 unsafe extern "C" {
     fn prctl(op: c_int, ...) -> c_int;
-}
-static MAIN: AtomicUsize = AtomicUsize::new(0);
-#[unsafe(export_name = "_Z20RegisterMainThreadIDv")]
-extern "C" fn register() {
-    MAIN.store(lichenthrope_storage::current_thread(), Ordering::Release);
-}
-#[unsafe(export_name = "_Z12IsMainThreadv")]
-extern "C" fn main_thread() -> bool {
-    MAIN.load(Ordering::Acquire) == lichenthrope_storage::current_thread()
-}
-#[unsafe(export_name = "_Z16AssertMainThreadv")]
-extern "C" fn check_thread() -> bool {
-    let here = main_thread();
-    if !here {
-        eprintln!(
-            "It appears a thread has entered a code block that is limited only to the main thread"
-        );
-    }
-    here
 }
 #[unsafe(export_name = "_Z17NameCurrentThreadPKc")]
 unsafe extern "C" fn name(label: *const c_char) {

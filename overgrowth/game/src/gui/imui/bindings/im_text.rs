@@ -24,7 +24,6 @@ pub(super) use crate::text::copy as init_basic_string_2;
 pub(super) use crate::math::values::add2 as vec2_add;
 pub(super) use crate::globals::global_i_mref_count_tracker;
 pub(super) use crate::globals::global_screen_metrics;
-pub(super) use crate::globals::global_undefinedsize;
 pub(super) use crate::gui::imui::im_element::im_element_update as im_element_update;
 pub(super) use crate::gui::imui::imui::imui_renderable_set_position as imui_renderable_set_position;
 pub(super) use crate::gui::imui::imui::imui_renderable_set_color as imui_renderable_set_color;

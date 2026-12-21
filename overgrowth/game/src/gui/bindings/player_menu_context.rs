@@ -22,7 +22,6 @@ pub(super) use crate::view::tree_ops::gui_player_menu_context_map_erase as map_e
 pub(super) use crate::view::borrow::first as unique_ptr_get;
 pub(super) use crate::view::fields::input_local_keyboard_player_index as input_local_keyboard_player_index;
 pub(super) use crate::view::unique::adopt as init_unique_ptr;
-pub(super) use crate::view::globals::menu_context as global_current;
 pub(super) use crate::internal::config::snapshot::set_value as config_val_assign;
 
 pub(super) const screen_metrics_assign: unsafe fn(Ptr,Ptr)->Ptr=crate::view::fixed::assign::<48>;

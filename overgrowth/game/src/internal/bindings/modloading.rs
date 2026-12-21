@@ -204,7 +204,6 @@ pub(super) use crate::globals::global_k_validity_unsupported_overgrowth_version;
 pub(super) use crate::globals::global_k_validity_valid;
 pub(super) use crate::globals::global_k_validity_version_too_long;
 pub(super) use crate::globals::global_modloading_instance as global_instance;
-pub(super) use crate::globals::global_sid_counter;
 pub(super) use crate::globals::global_write_path;
 pub(super) use crate::services::online_instance;
 pub(super) use crate::xml::nodes::{

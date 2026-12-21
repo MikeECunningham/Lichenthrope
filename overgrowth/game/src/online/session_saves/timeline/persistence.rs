@@ -75,9 +75,9 @@ pub unsafe fn snapshot() -> Result<State, &'static str> {
         Ok(State {
             automatic: REQUESTS.automatic(),
             initial: super::super::INITIAL_SAVE.get(),
-            finished: *ffi::global_survival_finished().cast(),
-            arena_round: *ffi::global_arena_round().cast(),
-            arena_armed: *ffi::global_arena_armed().cast(),
+            finished: ffi::SURVIVAL_FINISHED.get(),
+            arena_round: super::super::ARENA_ROUND.get(),
+            arena_armed: ffi::ARENA_ARMED.get(),
             queued_write: crate::game::savefile::queued(file, None),
             campaign,
             levels,
@@ -110,9 +110,9 @@ pub unsafe fn restore(state: State) -> Result<(), &'static str> {
         }
         REQUESTS.set(0, state.automatic);
         super::super::INITIAL_SAVE.set(state.initial);
-        *ffi::global_survival_finished().cast() = state.finished;
-        *ffi::global_arena_round().cast() = state.arena_round;
-        *ffi::global_arena_armed().cast() = state.arena_armed;
+        ffi::SURVIVAL_FINISHED.set(state.finished);
+        super::super::ARENA_ROUND.set(state.arena_round);
+        ffi::ARENA_ARMED.set(state.arena_armed);
         crate::game::savefile::queued(file, Some(state.queued_write));
     }
     Ok(())
@@ -130,8 +130,8 @@ pub unsafe fn arena<E>(mut read: impl FnMut(*mut u8) -> Result<(), E>) -> Result
         read(cards::arena_state())?;
         read(cards::arena_points())?;
         Ok((
-            *ffi::global_arena_round().cast::<i32>(),
-            *ffi::global_arena_armed().cast::<bool>(),
+            super::super::ARENA_ROUND.get(),
+            ffi::ARENA_ARMED.get(),
         ))
     }
 }

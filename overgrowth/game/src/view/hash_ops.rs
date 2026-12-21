@@ -10,7 +10,6 @@ macro_rules! bind {
         }
     };
 }
-bind!(graphics_frame_timers_unordered_map_at_2, nodes::Pair::<Word, Int>::HASH_ACCESS, (table, key) -> Ptr, access(Key::Word, table, key));
 bind!(objects_object_unordered_map_at, nodes::Pair::<Int, Word>::HASH_ACCESS, (table, key) -> Ptr, access(Key::Signed, table, key));
 bind!(online_edit_sync_unordered_map_at, nodes::Pair::<Int, Text>::HASH_ACCESS, (table, key) -> Ptr, access(Key::Signed, table, key));
 bind!(online_edit_sync_unordered_map_at_2, nodes::Pair::<Int, Text>::HASH_ACCESS, (table, key) -> Ptr, access(Key::Signed, table, key));

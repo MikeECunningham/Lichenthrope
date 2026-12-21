@@ -29,9 +29,9 @@ Math/simd_mat4.cpp	inactive	-
 Math/vec2math.cpp	rust	engine_math.rs
 Math/vec3math.cpp	rust	engine_math.rs
 Math/vec4math.cpp	rust	engine_math.rs
-Memory/bitarray.cpp	rust	arena_memory.rs
-Memory/blockallocation.cpp	rust	arena_memory.rs
-Memory/stack_allocator.cpp	rust	arena_memory.rs
+Memory/bitarray.cpp	fixture	arena_memory.rs
+Memory/blockallocation.cpp	fixture	arena_memory.rs
+Memory/stack_allocator.cpp	fixture	arena_memory.rs
 Memory/ts_block_allocator.cpp	inactive	-
 Network/Basic/basic_net_framework.cpp	inactive	-
 Network/Basic/host_directory_transport.cpp	inactive	-
@@ -53,7 +53,6 @@ Steam/steamworks_friends.cpp	inactive	-
 Steam/steamworks_util.cpp	inactive	-
 Steam/ugc.cpp	inactive	-
 Steam/ugc_item.cpp	inactive	-
-Threading/job_system.cpp	rust	jobs.rs
 Threading/rand.cpp	rust	pcg.rs
 Threading/sdl_wrapper.cpp	rust	host_time.rs
 Threading/thread_name.cpp	rust	host_time.rs
@@ -96,5 +95,4 @@ Utility/commonregex.cpp	rust	byte_text.rs
 Utility/pcg_basic.cpp	rust	pcg.rs
 Utility/serialize.cpp	rust	flags.rs
 Utility/strings.cpp	rust	byte_text.rs
-Version/git_version.cpp	rust	build_info.rs
 XML/Parsers/xmlparserbase.cpp	inactive	-

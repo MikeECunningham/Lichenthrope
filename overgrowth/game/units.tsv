@@ -205,7 +205,7 @@ Math/mat4.cpp	math/mat4.rs	-	strict	math_mat4.cpp
 Math/overgrowth_geometry.cpp	math/overgrowth_geometry.rs	-	strict	math_overgrowth_geometry.cpp
 Math/quaternions.cpp	math/quaternions.rs	-	strict	-
 Memory/allocation.cpp	memory/allocation.rs	-	-	memory_allocation.cpp
-Memory/block_allocator.cpp	memory/block_allocator.rs	-	-	memory_block_allocator.cpp
+Memory/block_allocator.cpp	fixture:src/block_pool.rs	-	-	memory_block_allocator.cpp
 Network/GNS/gns_net_framework.cpp	network/lobby.rs	-	-	-
 Network/GNS/host_directory_transport.cpp	network/lobby/sockets.rs	-	-	-
 Network/GNS/lobby_migration_transport.cpp	network/lobby/sockets.rs	-	-	-
@@ -315,7 +315,7 @@ Online/pvp_settings.cpp	online/pvp_settings.rs	-	-	online_pvp_settings.cpp
 Online/session_mods.cpp	online/session_mods.rs	-	-	-
 Online/session_saves.cpp	online/session_saves.rs	-	-	online_session_saves.cpp
 Online/survival_equipment.cpp	online/survival_equipment.rs	-	-	online_survival_equipment.cpp
-Online/time_interpolator.cpp	online/time_interpolator.rs	-	-	online_time_interpolator.cpp
+Online/time_interpolator.cpp	fixture:src/time_interpolator.rs	-	-	online_time_interpolator.cpp
 Online/waypoint_hud.cpp	online/waypoint_hud.rs	-	-	online_waypoint_hud.cpp
 Online/weapon_categories.cpp	online/weapon_categories.rs	-	-	online_weapon_categories.cpp
 Online/weapon_inventory.cpp	online/weapon_inventory.rs	-	-	online_weapon_inventory.cpp
@@ -353,6 +353,7 @@ Steam/steamworks_matchmaking.cpp	steam/steamworks_matchmaking.rs	-	-	steam_steam
 Steam/ugc_id.cpp	internal/modloading.rs	-	-	-
 Testing/sampler.cpp	testing/sampler.rs	-	-	-
 Testing/test_bridge.cpp	testing/test_bridge.rs	-	-	testing_test_bridge.cpp
+Threading/job_system.cpp	job/pool.rs	-	-	-
 UserInput/input.cpp	user_input/input.rs	-	-	user_input_input.cpp
 UserInput/joystick.cpp	user_input/joystick.rs	-	-	-
 UserInput/keyTranslator.cpp	user_input/key_translator.rs	-	-	-
@@ -365,6 +366,7 @@ Utility/gl_util.cpp	utility/gl_util.rs	-	-	-
 Utility/hash.cpp	utility/hash.rs	-	-	-
 Utility/imgui_macros.cpp	utility/imgui_macros.rs	-	-	-
 Utility/waveform_obj_serializer.cpp	utility/waveform_obj_serializer.rs	-	-	utility_waveform_obj_serializer.cpp
+Version/git_version.cpp	version/version.rs	-	-	-
 Version/version.cpp	version/version.rs	-	-	-
 XML/Parsers/activemodsparser.cpp	xml/parsers/activemodsparser.rs	-	-	xml_parsers_activemodsparser.cpp
 XML/Parsers/assetloadwarningparser.cpp	xml/parsers/assetloadwarningparser.rs	-	-	xml_parsers_assetloadwarningparser.cpp

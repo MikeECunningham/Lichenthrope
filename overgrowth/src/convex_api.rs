@@ -207,7 +207,7 @@ extern "C" fn radii(ctx: Raw, a: *mut f32, b: *mut f32) -> f32 {
             .map(|s| method::<extern "C" fn(Object) -> f32>(s, 4)(s));
         a.write(d);
         b.write(e);
-        BREAKING
+        BREAKING.get()
     }
 }
 extern "C" fn refresh(ctx: Raw) {
@@ -377,7 +377,13 @@ unsafe extern "C" fn impact(
             to: Vector::new((*s).previous.origin.xyz),
             threshold: (*s).motion_limit * (*s).motion_limit,
         });
-        lich_convex_time((&raw mut bodies).cast(), &CAST, &x, &y, DISABLED)
+        lich_convex_time(
+            (&raw mut bodies).cast(),
+            &CAST,
+            &x,
+            &y,
+            DISABLED.load(crate::physics::tuning::ORDER),
+        )
     }
 }
 #[unsafe(export_name = "_ZN23btConvexConvexAlgorithmC1EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_P30btConvexPenetrationDepthSolverii")]
@@ -441,7 +447,8 @@ unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
     unsafe { destroy(p) }
 }
 #[unsafe(export_name = "disableCcd")]
-static mut DISABLED: bool = false;
+static DISABLED: crate::physics::tuning::AtomicBool =
+    crate::physics::tuning::AtomicBool::new(false);
 unsafe extern "C" fn list(p: &Algorithm, dst: &mut Array<Cache>) {
     if p.own && !p.manifold.is_null() {
         unsafe { dst.push(p.manifold) }

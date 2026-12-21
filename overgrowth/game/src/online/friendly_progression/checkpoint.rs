@@ -8,6 +8,22 @@ use crate::online::checkpoint::{
     record,
 };
 
+// Keep the archive's existing byte representation, including fractional
+// clock values. The visitor never has a pointer to live simulation state.
+fn counter<T: bytemuck::Pod>(
+    cell: &'static std::thread::LocalKey<std::cell::Cell<T>>,
+    archive: &mut impl Archive,
+) -> Result<()> {
+    let mut value = cell.get();
+    let bytes = bytemuck::bytes_of_mut(&mut value);
+    // SAFETY: Pod has no padding, pointers or invalid bit patterns.
+    unsafe { archive.region(bytes.as_mut_ptr(), bytes.len())? };
+    if archive.reading() {
+        cell.set(value);
+    }
+    Ok(())
+}
+
 record!(Wallet(32,8) {
     WALLET_HELD => Wide, WALLET_POOLED => Wide,
     WALLET_COMMIT_AMOUNT => Wide, WALLET_COMMIT_SERIAL => Word,
@@ -104,14 +120,14 @@ unsafe fn visit(archive: &mut impl Archive, full: bool) -> Result<()> {
         field!(RUN_READY, Set<Unsigned>);
         field!(RUN_XP_SCALES,Map<Unsigned,Root>);
         field!(RUN_SOLD_AUTHORED,Map<Word,Name>);
-        Flag::visit(ffi::global_restore_sales(), archive)?;
+        Flag::switch(&ffi::RESTORE_SALES, archive)?;
         Map::<Unsigned, PendingRestore>::visit(ffi::global_pending_restores(), archive)?;
         if full {
             Map::<Unsigned, Word>::visit(ffi::global_last_action(), archive)?;
-            Word::visit(ffi::global_next_action(), archive)?;
-            Flag::visit(ffi::global_dirty(), archive)?;
-            Wide::visit(ffi::global_next_send(), archive)?;
-            Wide::visit(ffi::global_next_sample(), archive)?;
+            counter(&NEXT_ACTION, archive)?;
+            Flag::switch(&ffi::DIRTY, archive)?;
+            counter(&NEXT_SEND, archive)?;
+            counter(&NEXT_SAMPLE, archive)?;
             Map::<Unsigned, CacheEntry>::visit(ffi::global_stats_cache(), archive)?;
         }
         Spawns::visit(ffi::global_spawns(), archive)

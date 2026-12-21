@@ -69,15 +69,6 @@ pub(crate) unsafe fn ray_images(dst: Ptr) {
         }
     }
 }
-pub(crate) unsafe fn validation_rows(dst: Ptr) {
-    use crate::editors::object_sanity_state::initialize_object_sanity_state_object_sanity_state as initialize;
-    for i in 0..64 {
-        unsafe {
-            initialize(dst.add(i * 12));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

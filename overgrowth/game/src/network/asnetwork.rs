@@ -176,20 +176,7 @@ pub(crate) unsafe extern "C" fn as_network_destroy_socket_tcp(this: Ptr, sock: u
         n.sockets.remove(&sock);
     }
 }
-pub(crate) unsafe extern "C" fn as_network_socket_tcp_send(
-    this: Ptr,
-    socket: u32,
-    buf: Ptr,
-    len: u64,
-) -> i32 {
-    if len > i32::MAX as u64 || len > 0 && buf.is_null() {
-        return -1;
-    }
-    let bytes = if len == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(buf, len as usize) }
-    };
+pub(crate) unsafe fn as_network_socket_tcp_send(this: Ptr, socket: u32, bytes: &[u8]) -> i32 {
     unsafe { connections(this) }.map_or(-1, |n| n.send(socket, bytes))
 }
 pub(crate) unsafe extern "C" fn as_network_is_valid_socket_tcp(this: Ptr, socket: u32) -> bool {

@@ -14,6 +14,7 @@ BUILD = Path(os.environ.get("OVERDONE_BUILD", ROOT / "Build")).resolve()
 OUT = PROJECT / "target" / "geometry-check"
 sys.path.insert(0, str(HERE / "native"))
 import geometry_queries
+from test_libm import pinned_libm
 
 
 def comparison():
@@ -75,18 +76,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--libm", type=Path, help="libm .rlib from the client build")
     args = parser.parse_args()
-    if args.libm:
-        libm = args.libm.resolve()
-    else:
-        release = PROJECT / "target/release"
-        libs = []
-        for lib in (release / "deps").glob("liblibm-*.rlib"):
-            stamp = release / ".fingerprint" / lib.stem.removeprefix("lib") / "lib-libm.json"
-            if stamp.exists() and "force-soft-floats" in json.loads(stamp.read_text())["features"]:
-                libs.append(lib)
-        if not libs:
-            parser.error("Build the release client first or specify --libm")
-        libm = max(libs, key=lambda p: p.stat().st_mtime_ns)
+    libm = args.libm.resolve() if args.libm else pinned_libm()
     OUT.mkdir(exist_ok=True, parents=True)
     (OUT / "compare.cpp").write_text(comparison())
     for native in (True, False):

@@ -23,7 +23,8 @@
 #[rustfmt::skip]
 #[path = "bindings/backend.rs"]
 mod ffi;
-use crate::{NULL, OnceValue, Ptr, Storage, c_text, copy_bytes, gui::controls};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, Ptr, Storage, c_text, copy_bytes, gui::controls};
 use lichenthrope_interface::{Device, MenuFrame};
 use lichenthrope_platform::event::{Record, UiEvent, menu_key, ui_event};
 use std::cell::Cell;
@@ -47,16 +48,11 @@ const K_ANY_PATH: u32 = 31u32;
 const CONTROLLER: i32 = 2i32;
 const KEYBOARD: i32 = 1i32;
 thread_local! {
+    static MENU_FONTS: Cell<[Ptr; 2]> = const { Cell::new([NULL; 2]) };
     static LAST_SERIAL: Cell<u64> = const { Cell::new(0) };
 }
-pub(crate) unsafe fn menu_font(heading: bool) -> Ptr {
-    unsafe {
-        if heading {
-            *ffi::global_g_menu_heading_font().cast::<Ptr>()
-        } else {
-            *ffi::global_g_menu_body_font().cast::<Ptr>()
-        }
-    }
+pub(crate) fn menu_font(heading: bool) -> Ptr {
+    MENU_FONTS.get()[usize::from(heading)]
 }
 
 /// Submit the egui meshes through the same graphics state, dynamic
@@ -144,49 +140,12 @@ pub(crate) unsafe fn draw_interface() {
             )
         };
         ffi::shaders_set_program(shaders, shader_id);
-        {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::shaders_set_uniform_mat4(
-                shaders,
-                tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"ProjMtx"));
-                }),
-                proj,
-            );
-        }
-        static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-        let layout = ONCE_LAYOUT.get(|dst| {
-            ffi::init_vertex_layout(dst);
+        ffi::shaders_set_uniform_mat4(shaders, c"ProjMtx", proj);
+        let layout = crate::graphics::vertex_layout::cached!(layout, {
+            layout.float_at(c"Position", 0, 2, 0);
+            layout.float_at(c"UV", 0, 2, 8);
+            layout.add(c"Color", 0, 4, 5121, true, 16);
         });
-        if ffi::vertex_layout_count(layout) == 0i32 {
-            ffi::vertex_layout_add(
-                layout,
-                c_text(c"Position"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                0u64 as u32,
-            );
-            ffi::vertex_layout_add(
-                layout,
-                c_text(c"UV"),
-                0i32 as u32,
-                2i32,
-                5126i32 as u32,
-                0i32 as u8,
-                8u64 as u32,
-            );
-            ffi::vertex_layout_add(
-                layout,
-                c_text(c"Color"),
-                0i32 as u32,
-                4i32,
-                5121i32 as u32,
-                1i32 as u8,
-                16u64 as u32,
-            );
-        }
         crate::gui::controls::submit(|frame| {
             use crate::graphics::vboringcontainer::upload;
             let font_texture = ffi::global_g_font_texture();
@@ -230,17 +189,15 @@ pub(crate) unsafe fn draw_interface() {
                 }
                 let vertices = upload(&batch.vertices, 20);
                 let indices = upload(&batch.indices, 4);
-                let mut buffers = [vertices.buffer; 3];
-                let mut offsets = [i64::from(vertices.offset); 3];
-                let mut strides = [20i32; 3];
-                ffi::graphics_begin_vertex_layout(
+                vertex_layout::begin(
                     graphics,
                     layout,
                     shader_id,
-                    7,
-                    buffers.as_mut_ptr().cast(),
-                    offsets.as_mut_ptr().cast(),
-                    strides.as_mut_ptr().cast(),
+                    &[VertexSource::packed(
+                        vertices.buffer,
+                        vertices.offset.into(),
+                        20,
+                    )],
                     indices.buffer,
                 );
                 for command in &batch.commands {
@@ -364,12 +321,10 @@ unsafe fn font(file: &'static std::ffi::CStr, size: f32) -> Ptr {
 }
 pub(crate) unsafe fn init(_window: Ptr) -> bool {
     unsafe {
-        ffi::global_g_menu_body_font()
-            .cast::<Ptr>()
-            .write(font(c"Data/Fonts/Cella.ttf", 22.));
-        ffi::global_g_menu_heading_font()
-            .cast::<Ptr>()
-            .write(font(c"Data/Fonts/edosz.ttf", 28.));
+        MENU_FONTS.set([
+            font(c"Data/Fonts/Cella.ttf", 22.),
+            font(c"Data/Fonts/edosz.ttf", 28.),
+        ]);
     }
     // Physical USB usages retain the script API's named key indices.
     const SCANS: [u32; 25] = [
@@ -386,6 +341,7 @@ pub(crate) unsafe fn init(_window: Ptr) -> bool {
     true
 }
 pub(crate) unsafe fn shutdown() {
+    MENU_FONTS.set([NULL; 2]);
     unsafe {
         release_texture();
         crate::gui::controls::shutdown();

@@ -10,6 +10,7 @@ use crate::objectives::{self, Blade, Defeat, Event, Frame, Zone};
 #[rustfmt::skip]
 #[path = "bindings/match_score.rs"]
 mod ffi;
+const BLADE_PATH: &std::ffi::CStr = c"Data/Items/heavenly_blade.xml";
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
 use crate::{ai::navmesh, spawn};
 
@@ -36,7 +37,6 @@ const STATE_OBJECTIVE: usize = 1208;
 const STATE_GAME: usize = 0;
 const OBJECTIVES_MARKERS: usize = 696;
 const STATE_FEED: usize = 1240;
-const TIMER_WALL_TIME: usize = 20;
 const PAIR_FIRST: usize = 0;
 const PAIR_SECOND: usize = 8;
 const STATE_ROUND_POINTS: usize = 800;
@@ -72,7 +72,6 @@ const OBJECTIVES_ZONES: usize = 48;
 const OBJECTIVES_CURRENT: usize = 24;
 const OBJECTIVES_ENTERED: usize = 46;
 const OBJECTIVES_VIP_AT_GOAL: usize = 624;
-const TIMER_GAME_TIME: usize = 16;
 const OBJECTIVES_MOVE: usize = 12;
 const OBJECTIVES_JUG: usize = 28;
 const OBJECTIVES_JUG_PENDING: usize = 32;
@@ -725,7 +724,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_snapshot(output:
                 {
                     let line: Ptr = ffi::deque_iterator_star(begin2);
                     {
-                        let age: f32 = *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+                        let age: f32 = crate::internal::timer::GAME.wall_time.get()
                             - *line.add(PAIR_FIRST).cast::<f32>();
                         if age < 5_f32 {
                             let item_storage =
@@ -1204,7 +1203,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_finish(mut team:
             );
         }
         *ffi::global_state().add(STATE_FINISHED).cast::<f32>() =
-            *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>();
+            crate::internal::timer::GAME.wall_time.get();
         *ffi::global_state().add(STATE_PENDING_FINISH).cast::<bool>() = true;
         *ffi::global_state()
             .add(STATE_ROUND_SHOP_OFFERED)
@@ -1567,7 +1566,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_move_zone() {
         {
             let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             *g.add(OBJECTIVES_MOVE).cast::<f32>() =
-                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>()
+                crate::internal::timer::GAME.time.get()
                     + (ffi::pv_p_rules_rule(tmp_3.create(|dst| {
                         ffi::init_basic_string(dst, c_text(c"move_time"));
                     })) as f32);
@@ -1587,7 +1586,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_new_juggernaut(
         {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             *g.add(OBJECTIVES_NEXT_JUG).cast::<f32>() =
-                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>()
+                crate::internal::timer::GAME.time.get()
                     + ((if immediate {
                         0i32
                     } else {
@@ -3443,7 +3442,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_blade_item(
         if (!object.is_null() && ((ffi::object_get_type(object) as i32) == (ITEM_OBJECT as i32)))
             && ffi::std_equal(
                 object.add(OBJECT_OBJ_FILE),
-                *ffi::global_k_blade_path().cast::<Ptr>(),
+                crate::c_text(BLADE_PATH),
             )
         {
             object
@@ -3574,7 +3573,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_spawn_blade(
             ffi::map_editor_create_object(
                 *graph.add(SCENE_GRAPH_MAP_EDITOR).cast::<Ptr>(),
                 tmp_3.create(|dst| {
-                    ffi::init_basic_string(dst, *ffi::global_k_blade_path().cast::<Ptr>());
+                    ffi::init_basic_string(dst, crate::c_text(BLADE_PATH));
                 }),
             )
         };
@@ -3596,7 +3595,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_spawn_blade(
             let tmp_4 = std::pin::pin!(Storage::<12>::new(None));
             ffi::online_send_3(
                 ffi::match_score_anonymous_namespace_net(),
-                *ffi::global_k_blade_path().cast::<Ptr>(),
+                crate::c_text(BLADE_PATH),
                 tmp_4.create(|dst| {
                     copy_bytes(blade.add(BLADE_POS), dst, 12);
                 }),
@@ -4291,7 +4290,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_start_objectives
                                             let tmp_39 = std::pin::pin!(Storage::<4>::new(None));
                                             ffi::std_different_8(
                                                 item.add(OBJECT_OBJ_FILE),
-                                                *ffi::global_k_blade_path().cast::<Ptr>(),
+                                                crate::c_text(BLADE_PATH),
                                             ) || (ffi::set_count(
                                                 claimed,
                                                 tmp_39.put(ffi::object_get_id(item)),
@@ -6151,7 +6150,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_advance_blade(
                             std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::deque_emplace_back(
                             ffi::global_state().add(STATE_FEED),
-                            ffi::global_game_timer().add(TIMER_WALL_TIME),
+                            crate::internal::timer::GAME.wall_time.get(),
                             tmp_6.create(|dst| {
                                 ffi::std_add_4(
                                     dst,
@@ -7418,7 +7417,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_apply(
         }
         ffi::deque_emplace_back_2(
             ffi::global_state().add(STATE_FEED),
-            ffi::global_game_timer().add(TIMER_WALL_TIME),
+            crate::internal::timer::GAME.wall_time.get(),
             feed,
         );
         if ffi::deque_size(ffi::global_state().add(STATE_FEED)) > (4i32 as u64) {
@@ -7543,7 +7542,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_spawn(
             }
         }
         let base_count: u64 = view::elements::<12>(anchors).len();
-        let now: f32 = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
+        let now: f32 = crate::internal::timer::GAME.time.get();
         {
             let range2_2: Ptr = roster;
             let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -8200,9 +8199,7 @@ pub(crate) unsafe extern "C" fn match_score_save(output: Ptr) -> Ptr {
                                                     .add(PAIR_SECOND_9)
                                                     .add(LIFE_SPAWN_AT)
                                                     .cast::<f32>()
-                                                    - *ffi::global_game_timer()
-                                                        .add(TIMER_GAME_TIME)
-                                                        .cast::<f32>(),
+                                                    - crate::internal::timer::GAME.time.get(),
                                             ) as f64,
                                         );
                                     }),
@@ -8259,9 +8256,7 @@ pub(crate) unsafe extern "C" fn match_score_save(output: Ptr) -> Ptr {
                                         (&raw const CONSTANT).cast_mut().cast::<u8>()
                                     },
                                     tmp_9.put(
-                                        *ffi::global_game_timer()
-                                            .add(TIMER_WALL_TIME)
-                                            .cast::<f32>()
+                                        crate::internal::timer::GAME.wall_time.get()
                                             - *ffi::global_state()
                                                 .add(STATE_FINISHED)
                                                 .cast::<f32>(),
@@ -8339,7 +8334,7 @@ pub(crate) unsafe extern "C" fn match_score_save(output: Ptr) -> Ptr {
                             dst,
                             crate::math::scalar::maximum::<f32>(
                                 0.001_f32,
-                                *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>()
+                                crate::internal::timer::GAME.time.get()
                                     - *game.add(OBJECTIVES_STARTED).cast::<f32>(),
                             ) as f64,
                         );
@@ -8356,7 +8351,7 @@ pub(crate) unsafe extern "C" fn match_score_save(output: Ptr) -> Ptr {
                             crate::math::scalar::maximum::<f32>(
                                 0.0f32,
                                 *game.add(OBJECTIVES_MOVE).cast::<f32>()
-                                    - *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>(),
+                                    - crate::internal::timer::GAME.time.get(),
                             ) as f64,
                         );
                     }),
@@ -9682,7 +9677,7 @@ pub(crate) unsafe extern "C" fn match_score_restore(data: Ptr, actors: Ptr) -> b
             let tmp_2 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             let tmp_3 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             *ffi::global_state().add(STATE_FINISHED).cast::<f32>() =
-                *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+                crate::internal::timer::GAME.wall_time.get()
                     - ffi::value_as_float(tmp_3.create(|dst| {
                         ffi::value_get(
                             dst,
@@ -10238,7 +10233,7 @@ pub(crate) unsafe extern "C" fn match_score_restore(data: Ptr, actors: Ptr) -> b
                                     ffi::drop_basic_string
                                 )));
                                 *life.add(LIFE_SPAWN_AT).cast::<f32>() =
-                                    *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>()
+                                    crate::internal::timer::GAME.time.get()
                                         + (if ffi::value_is_object(ffi::value_at_3(
                                             data,
                                             c_text(c"respawn_in"),
@@ -10311,7 +10306,7 @@ pub(crate) unsafe extern "C" fn match_score_results() -> bool {
         ((!(view::characters(ffi::global_state().add(STATE_WINNER)).is_empty())
             && ffi::match_score_anonymous_namespace_playing())
             && !ffi::friendly_progression_competitive_intermission_open())
-            && ((*ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+            && ((crate::internal::timer::GAME.wall_time.get()
                 - *ffi::global_state().add(STATE_FINISHED).cast::<f32>())
                 >= 3_f32)
     }
@@ -10667,7 +10662,7 @@ pub(crate) unsafe extern "C" fn match_score_receive(peer: u32, m: Ptr) {
                     || ffi::std_different_11(winner, ffi::global_state().add(STATE_WINNER))
                 {
                     *ffi::global_state().add(STATE_FINISHED).cast::<f32>() =
-                        *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>();
+                        crate::internal::timer::GAME.wall_time.get();
                 }
                 ffi::basic_string_assign_3(ffi::global_state().add(STATE_WINNER), winner);
                 *ffi::global_state().add(STATE_ROUND).cast::<i32>() = ffi::value_as_int(round);
@@ -10831,18 +10826,13 @@ pub(crate) unsafe extern "C" fn match_score_receive(peer: u32, m: Ptr) {
                             let line: Ptr = ffi::value_const_iterator_star(begin3_4);
                             {
                                 {
-                                    let tmp_16 = std::pin::pin!(Storage::<4>::new(None));
                                     let tmp_17 = std::pin::pin!(Storage::<32>::new(Some(
                                         ffi::drop_basic_string
                                     )));
                                     ffi::deque_emplace_back_3(
                                         ffi::global_state().add(STATE_FEED),
-                                        tmp_16.put(
-                                            *ffi::global_game_timer()
-                                                .add(TIMER_WALL_TIME)
-                                                .cast::<f32>()
-                                                - ffi::value_as_float(ffi::value_at_6(line, 0i32)),
-                                        ),
+                                        crate::internal::timer::GAME.wall_time.get()
+                                            - ffi::value_as_float(ffi::value_at_6(line, 0i32)),
                                         tmp_17.create(|dst| {
                                             ffi::value_as_string(dst, ffi::value_at_6(line, 1i32));
                                         }),
@@ -11209,7 +11199,7 @@ pub(crate) unsafe extern "C" fn match_score_update_round(graph: Ptr, now: f32) {
             return;
         }
         if !(view::characters(ffi::global_state().add(STATE_WINNER)).is_empty()) {
-            if (*ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+            if (crate::internal::timer::GAME.wall_time.get()
                 - *ffi::global_state().add(STATE_FINISHED).cast::<f32>())
                 < 9.0f32
             {
@@ -11824,7 +11814,7 @@ pub(crate) unsafe extern "C" fn match_score_update(graph: Ptr) {
         {
             return;
         }
-        let now: f32 = *ffi::global_game_timer().add(TIMER_GAME_TIME).cast::<f32>();
+        let now: f32 = crate::internal::timer::GAME.time.get();
         if now < *ffi::global_state().add(STATE_NEXT_UPDATE).cast::<f32>() {
             return;
         }
@@ -11896,12 +11886,12 @@ pub(crate) unsafe extern "C" fn match_score_update(graph: Ptr) {
         }
         if ffi::online_is_hosting(ffi::match_score_anonymous_namespace_net())
             && (*ffi::global_state().add(STATE_SCORE_CHANGED).cast::<bool>()
-                || (*ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+                || (crate::internal::timer::GAME.wall_time.get()
                     >= *ffi::global_state().add(STATE_NEXT_PUBLISH).cast::<f32>()))
         {
             *ffi::global_state().add(STATE_SCORE_CHANGED).cast::<bool>() = false;
             *ffi::global_state().add(STATE_NEXT_PUBLISH).cast::<f32>() =
-                *ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+                crate::internal::timer::GAME.wall_time.get()
                     + ((if ffi::online_is_competitive(ffi::match_score_anonymous_namespace_net()) {
                         1i32
                     } else {
@@ -12883,7 +12873,7 @@ pub(crate) unsafe extern "C" fn match_score_draw() {
                     tmp.create(|dst| {
                         ffi::deque_rend(dst, ffi::global_state().add(STATE_FEED));
                     }),
-                ) && ((*ffi::global_game_timer().add(TIMER_WALL_TIME).cast::<f32>()
+                ) && ((crate::internal::timer::GAME.wall_time.get()
                     - *ffi::reverse_iterator_get(it).add(PAIR_FIRST).cast::<f32>())
                     < 5_f32)
             } {

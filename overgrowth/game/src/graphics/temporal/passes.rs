@@ -3,11 +3,12 @@
 // Portions copyright 2022 Wolfire Games LLC and Overgrowth Online contributors.
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::graphics::{
     state::GlState,
     vulkan::upscale::{Frame, RayGuides},
 };
-use crate::{NULL, OnceValue, Storage, c_text};
+use crate::{NULL, Storage};
 use std::ffi::CStr;
 type Size = [i32; 2];
 
@@ -35,17 +36,8 @@ pub(super) unsafe fn blit(g: Ptr, src: Ptr, [w, h]: Size, dst: Ptr, [ow, oh]: Si
     }
 }
 
-unsafe fn name<R>(key: &'static CStr, f: impl FnOnce(Ptr) -> R) -> R {
-    let storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-    let key = unsafe { storage.create(|p| ffi::init_basic_string(p, c_text(key))) };
-    f(key)
-}
 pub(super) unsafe fn matrix(shaders: Ptr, key: &'static CStr, m: &[f32; 16]) {
-    unsafe {
-        name(key, |k| {
-            ffi::shaders_set_uniform_mat4(shaders, k, m.as_ptr().cast_mut().cast())
-        })
-    }
+    unsafe { ffi::shaders_set_uniform_mat4(shaders, key, m.as_ptr().cast_mut().cast()) }
 }
 struct Quad {
     g: Ptr,
@@ -60,7 +52,6 @@ impl Drop for Quad {
         unsafe {
             ffi::graphics_pop_render_target(self.g);
             ffi::graphics_pop_viewport(self.g);
-            ffi::graphics_reset_vertex_attrib_arrays(self.g);
         }
     }
 }
@@ -84,7 +75,7 @@ impl Quad {
     }
     unsafe fn program(&self, key: &'static CStr, size: Option<Size>) -> i32 {
         unsafe {
-            let program = name(key, |p| ffi::shaders_return_program(self.shaders, p));
+            let program = crate::graphics::shaders::lookup_program(self.shaders, key.to_bytes(), 0);
             ffi::shaders_set_program(self.shaders, program);
             if let Some([w, h]) = size {
                 self.int(c"screen_width", w);
@@ -93,19 +84,11 @@ impl Quad {
             program
         }
     }
-    unsafe fn int(&self, key: &'static CStr, mut value: i32) {
-        unsafe {
-            name(key, |p| {
-                ffi::shaders_set_uniform_int(self.shaders, p, (&raw mut value).cast())
-            })
-        }
+    unsafe fn int(&self, key: &'static CStr, value: i32) {
+        unsafe { ffi::shaders_set_uniform_int(self.shaders, key, value) }
     }
-    unsafe fn float(&self, key: &'static CStr, mut value: f32) {
-        unsafe {
-            name(key, |p| {
-                ffi::shaders_set_uniform_float(self.shaders, p, (&raw mut value).cast())
-            })
-        }
+    unsafe fn float(&self, key: &'static CStr, value: f32) {
+        unsafe { ffi::shaders_set_uniform_float(self.shaders, key, value) }
     }
     unsafe fn draw(&self, program: i32, sources: &[Ptr], first: i32, out: Ptr) {
         unsafe {
@@ -113,22 +96,14 @@ impl Quad {
                 ffi::textures_bind_texture(self.textures, tex, first + i as i32);
             }
             ffi::graphics_bind_render_target(self.g, out);
-            static LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = LAYOUT.get(|p| {
-                ffi::init_vertex_layout(p);
-                ffi::vertex_layout_add(p, c_text(c"vert_attrib"), 0, 2);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"vert_attrib", 0, 2);
             });
-            let mut id = ffi::vbo_container_id(self.vertices);
-            let mut offset = 0i64;
-            let mut stride = 8i32;
-            ffi::graphics_begin_vertex_layout(
+            vertex_layout::begin(
                 self.g,
                 layout,
                 program,
-                u32::from(ffi::vbo_container_valid(self.vertices)),
-                (&raw mut id).cast(),
-                (&raw mut offset).cast(),
-                (&raw mut stride).cast(),
+                &[VertexSource::model(self.vertices)],
                 ffi::vbo_container_id(self.indices),
             );
             ffi::graphics_draw_elements(self.g, gl::TRIANGLES, 6, gl::UNSIGNED_INT, NULL);
@@ -261,9 +236,7 @@ pub(super) unsafe fn resolve(
             let _zone = gpu_zone(c"Resolve");
             let program = q.program(c"taa #RESOLVE", Some(size));
             let mut jitter = h.jitter;
-            name(c"jitter", |key| {
-                ffi::shaders_set_uniform_vec2(q.shaders, key, (&raw mut jitter).cast())
-            });
+            ffi::shaders_set_uniform_vec2(q.shaders, c"jitter", (&raw mut jitter).cast());
             q.float(c"history_valid", plan.taa_history);
             q.int(c"debug_view", integer("temporal_aa_debug"));
             let out = t.history[plan.write as usize].handle();

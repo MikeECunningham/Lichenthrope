@@ -72,10 +72,7 @@ unsafe extern "C" fn plane(n: *const V, p: *mut V, q: *mut V) {
 }
 #[unsafe(export_name = "_Z17RangedRandomFloatff")]
 extern "C" fn ranged(min: f32, max: f32) -> f32 {
-    if min == max {
-        return min;
-    }
-    draw() as f32 / i32::MAX as f32 * (max - min) + min
+    crate::random::range(min, max)
 }
 #[unsafe(export_name = "_Z15RangedRandomIntii")]
 extern "C" fn ranged_int(min: i32, max: i32) -> i32 {
@@ -166,12 +163,10 @@ extern "C" fn popcount(x: u64) -> i32 {
 extern "C" fn update(_physics: *mut std::ffi::c_void) {}
 #[unsafe(export_name = "_ZN7Physics7GetWindE4vec3ff")]
 extern "C" fn wind(_physics: *mut std::ffi::c_void, p: V3, time: f32, rate: f32) -> V3 {
-    let [x, y, z] = std::array::from_fn(|i| p.0[i] + time * [0.7, 0.3, 0.5][i] * rate);
-    V3([
-        sin(x) + cos(y * 1.3) + sin(z * 3.0),
-        sin(x * 1.2) + cos(y * 1.8) + sin(z * 0.8),
-        sin(x * 1.6) + cos(y * 0.5) + sin(z * 1.2),
-    ])
+    use crate::movement::Vec3;
+    let [x, y, z] = p.0;
+    let Vec3(x, y, z) = lichenthrope_game::wind_at(Vec3(x, y, z), time, rate);
+    V3([x, y, z])
 }
 
 #[cfg(test)]

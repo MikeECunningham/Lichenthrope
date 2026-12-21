@@ -100,7 +100,7 @@ unsafe fn acquire(p: Owner, a: *const State, b: *const State, batch: bool) -> Ca
     unsafe {
         let limits = lich_bt_thresholds(
             (*p).flags & 2 != 0,
-            BREAKING,
+            BREAKING.get(),
             a.cast(),
             b.cast(),
             (*a).threshold,

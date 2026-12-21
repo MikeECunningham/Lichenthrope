@@ -28,43 +28,51 @@ pub fn configure() {
     if super::source_paths::package_tag(env::var("LICH_RELOCATABLE").ok().as_deref()).is_some() {
         return;
     }
-    assert_eq!(
-        env::var("CARGO_CFG_TARGET_ARCH").unwrap(),
-        "x86_64",
-        "DLSS_SDK requires Linux x86-64"
-    );
-    assert_eq!(
-        env::var("CARGO_CFG_TARGET_OS").unwrap(),
-        "linux",
-        "DLSS_SDK requires Linux x86-64"
-    );
+    let target = env::var("TARGET").unwrap();
+    let (folder, archive, windows) = match target.as_str() {
+        "x86_64-unknown-linux-gnu" => ("Linux_x86_64", "libnvsdk_ngx.a", false),
+        "x86_64-pc-windows-msvc" => ("Windows_x86_64", "x64/nvsdk_ngx_d.lib", true),
+        _ => panic!(
+            "The NVIDIA SDK needs x86-64 Linux (GNU) or Windows (MSVC). \
+                     {target} cannot link it. Unset DLSS_SDK for an ordinary build."
+        ),
+    };
     let root = PathBuf::from(value)
         .canonicalize()
         .expect("invalid DLSS_SDK path");
-    let dir = root.join("lib/Linux_x86_64");
+    let dir = root.join("lib").join(folder);
     let runtime = dir.join("rel");
     for file in [
         "LICENSE.txt",
         "include/nvsdk_ngx_vk.h",
         "include/nvsdk_ngx_params.h",
-        "lib/Linux_x86_64/libnvsdk_ngx.a",
     ] {
         let path = root.join(file);
         assert!(path.is_file(), "DLSS_SDK is missing {file}");
         println!("cargo:rerun-if-changed={}", path.display());
     }
+    let library = dir.join(archive);
+    assert!(library.is_file(), "Missing {}", library.display());
+    println!("cargo:rerun-if-changed={}", library.display());
     println!("cargo:rerun-if-changed={}", runtime.display());
-    assert!(
+    let has_runtime = |prefix: &str| {
         fs::read_dir(&runtime)
-            .expect("missing DLSS rel/ libraries")
+            .unwrap_or_else(|e| panic!("{}: {e}", runtime.display()))
             .flatten()
-            .any(|e| e
-                .file_name()
-                .to_string_lossy()
-                .starts_with("libnvidia-ngx-dlss.so")
-                && e.metadata().is_ok_and(|m| m.len() > 1024 * 1024)),
-        "missing DLSS runtime in lib/Linux_x86_64/rel"
-    );
+            .any(|e| {
+                let name = e.file_name();
+                let name = name.to_string_lossy();
+                (name == prefix || (!windows && name.starts_with(&format!("{prefix}."))))
+                    && e.metadata()
+                        .is_ok_and(|m| m.is_file() && m.len() > 1024 * 1024)
+            })
+    };
+    let dll = if windows {
+        "nvngx_dlss.dll"
+    } else {
+        "libnvidia-ngx-dlss.so"
+    };
+    assert!(has_runtime(dll), "Missing {dll} in {}", runtime.display());
 
     let mut identifiers = HashMap::new();
     let mut version = None;
@@ -126,11 +134,24 @@ pub fn configure() {
     )
     .unwrap();
     println!("cargo:rustc-cfg=lich_dlss");
+    // A build machine's path makes no sense to the target loader. The client
+    // also accepts an explicit runtime DLSS_SDK when testing a cross build.
+    if env::var("HOST").as_deref() == Ok(target.as_str()) {
+        println!(
+            "cargo:rustc-env=LICH_DLSS_LIBRARY_DIR={}",
+            runtime.display()
+        );
+    }
     println!(
-        "cargo:rustc-env=LICH_DLSS_LIBRARY_DIR={}",
-        runtime.display()
+        "cargo:rustc-link-search=native={}",
+        library.parent().unwrap().display()
     );
-    println!("cargo:rustc-link-search=native={}", dir.display());
-    println!("cargo:rustc-link-lib=static=nvsdk_ngx");
-    println!("cargo:rustc-link-lib=dylib=stdc++");
+    if windows {
+        println!("cargo:rustc-link-lib=static=nvsdk_ngx_d");
+        println!("cargo:rustc-link-lib=advapi32");
+        println!("cargo:rustc-link-lib=user32");
+    } else {
+        println!("cargo:rustc-link-lib=static=nvsdk_ngx");
+        println!("cargo:rustc-link-lib=dylib=stdc++");
+    }
 }

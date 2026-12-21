@@ -502,25 +502,17 @@ pub(crate) extern "C" fn refresh_survival_hud() -> bool {
 }
 
 /// Discard view-dependent samples after a discontinuous camera change.
-/// # Safety
-/// Use only at the presentation barrier, on the renderer owner thread.
-pub unsafe fn cut_camera() {
-    unsafe {
-        crate::graphics::temporal::temporal_reset();
-        crate::globals::global_last_shadow_update_time()
-            .cast::<f32>()
-            .write(f32::NEG_INFINITY);
-    }
+pub fn cut_camera() {
+    crate::graphics::temporal::temporal_reset();
+    crate::globals::LAST_SHADOW_UPDATE.set(f32::NEG_INFINITY);
 }
 
 /// Refresh view caches after a checkpoint replaces the world. Merely
 /// switching cameras should not recreate any HUD textures.
-/// # Safety
-/// Same renderer-owner requirements as `cut_camera`.
-pub unsafe fn seek_complete() {
+pub fn seek_complete() {
     crate::spectator::seek();
     REFRESH_SURVIVAL_HUD.set(true);
-    unsafe { cut_camera() };
+    cut_camera();
 }
 
 pub fn take_error() -> Option<String> {

@@ -62,9 +62,8 @@ pub(super) use crate::globals::use_vulkan as use_vulkan;
 pub(super) use crate::runtime::c_string::to_int as atoi;
 pub(super) use crate::math::values::matrix_element as ivec2_at;
 
-crate::globals::local!(global_initialized, bool, false);
-crate::globals::local!(global_max_texture_size, i32, 0);
-crate::globals::local!(global_support_s3tc, bool, false);
+pub(super) static INITIALIZED: crate::switch::Switch = crate::switch::Switch::new(false);
+pub(super) static SUPPORT_S3TC: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(super) use crate::view::globals::integer_limits as global_integer_limits;
 pub(super) use crate::view::globals::ivec2_limits as global_ivec2_limits;
 pub(super) use crate::view::globals::extensions as global_extensions;

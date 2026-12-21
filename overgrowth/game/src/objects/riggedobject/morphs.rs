@@ -102,12 +102,8 @@ unsafe fn sample(target: Ptr, lod: usize, t: f32, remote: Option<Stream>) {
     }
 }
 
-unsafe fn disabled() -> bool {
-    unsafe {
-        ffi::global_g_debug_runtime_disable_morph_target_pre_draw_camera()
-            .cast::<bool>()
-            .read()
-    }
+fn disabled() -> bool {
+    crate::graphics::passes::Pass::MorphTargetPreDrawCamera.disabled()
 }
 
 unsafe fn select(rig: Ptr, lod: usize) -> Vec<Ptr> {
@@ -140,9 +136,7 @@ unsafe fn select(rig: Ptr, lod: usize) -> Vec<Ptr> {
             }
             if !skip {
                 let t = *interp.get_or_insert_with(|| {
-                    ffi::timer_get_interp_weight_x(
-                        ffi::global_game_timer(),
-                        rigged_object_get_time_between_last_two_anim_updates(rig),
+                    crate::internal::timer::GAME.interp(rigged_object_get_time_between_last_two_anim_updates(rig),
                         rigged_object_get_time_since_last_anim_update(rig),
                     )
                 });

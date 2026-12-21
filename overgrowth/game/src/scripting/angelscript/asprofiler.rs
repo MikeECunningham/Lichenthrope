@@ -182,16 +182,11 @@ pub(crate) unsafe extern "C" fn as_profiler_draw(this: Ptr) {
                 view::advance_cursor(begin1, 8);
             }
         }
-        ffi::sprintf(
-            ffi::global_buffer(),
-            c_text(c"%s: %f###%p"),
-            ffi::path_get_original_path(
-                (*this.add(AS_PROFILER_CONTEXT).cast::<Ptr>()).add(AS_CONTEXT_CURRENT_SCRIPT),
-            ),
-            ((zone_time as f32) * 0.001_f32) as f64,
-            *this.add(AS_PROFILER_CONTEXT).cast::<Ptr>(),
-        );
-        if ffi::im_gui_tree_node(ffi::global_buffer()) {
+        let context = *this.add(AS_PROFILER_CONTEXT).cast::<Ptr>();
+        let path = ffi::path_get_original_path(context.add(AS_CONTEXT_CURRENT_SCRIPT));
+        let name = crate::gui::controls::string(path);
+        let millis = zone_time as f32 * 0.001;
+        if crate::gui::dimgui::format::tree_address(context, format!("{name}: {millis:.6}")) {
             {
                 let range2: Ptr = this.add(AS_PROFILER_SCRIPT_FUNCTION_TIMES);
                 let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -692,14 +687,14 @@ pub(crate) unsafe extern "C" fn as_profiler_move_forward(this: Ptr, zone: Ptr) {
 pub(crate) unsafe extern "C" fn as_profiler_draw_zone(this: Ptr, zone: Ptr) {
     unsafe {
         let zone_time: u64 = *(view::elements::<8>(zone.add(ZONE_TIME_TIMES)).back()).cast::<u64>();
-        ffi::sprintf_2(
-            ffi::global_buffer(),
-            c_text(c"%s: %f###%d"),
-            view::characters(zone.add(ZONE_TIME_NAME)).first,
-            ((zone_time as f32) * 0.001_f32) as f64,
-            *zone.add(ZONE_TIME_ID).cast::<i32>(),
-        );
-        if ffi::im_gui_tree_node(ffi::global_buffer()) {
+        let name = crate::gui::controls::string(view::characters(zone.add(ZONE_TIME_NAME)).first);
+        let id = *zone.add(ZONE_TIME_ID).cast::<i32>();
+        let millis = zone_time as f32 * 0.001;
+        if crate::gui::dimgui::format::tree_number(
+            id as usize,
+            0,
+            format!("{name}: {millis:.6}"),
+        ) {
             {
                 let tmp = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_plot_histogram(

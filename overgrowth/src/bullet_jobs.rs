@@ -1,6 +1,6 @@
 //! The simulation always uses the same world and island solver. Disabling
 //! the pool serializes job dispatch without swapping out the solver.
-use super::{Body, Run, Scheduler, This, activate, deactivate, hint, method};
+use super::{Body, Scheduler, This, Work, activate, deactivate, hint};
 use std::sync::OnceLock;
 use std::sync::atomic::{
     AtomicBool,
@@ -32,12 +32,7 @@ static ENABLED: AtomicBool = AtomicBool::new(true);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 bt_table!("17BevyTaskScheduler","16btITaskScheduler";
     noop,noop,capacity,count,thread_count,run,sum,hint,activate,deactivate);
-static mut SCHEDULER: Scheduler = Scheduler {
-    table: VIRTUALS,
-    name: c"Bevy".as_ptr(),
-    saved: 0,
-    active: false,
-};
+static SCHEDULER: Scheduler = Scheduler::new(VIRTUALS, c"Bevy".as_ptr());
 
 extern "C" fn noop(_s: This) {}
 extern "C" fn thread_count(_s: This, _new: i32) {}
@@ -52,38 +47,20 @@ extern "C" fn count(s: This) -> i32 {
     }
 }
 
-struct Work {
-    base: i32,
-    body: Body,
-    invoke: Run,
-}
-// SAFETY: Work is created only inside run for a live Bullet body whose
-// parallel operator accepts simultaneous calls on disjoint ranges. The
-// scheduler registration contract supplies exactly that partition.
-unsafe impl Sync for Work {}
-impl Work {
-    fn process(&self, first: i32, last: i32) {
-        // SAFETY: The caller of run owns the parallel body through join.
-        unsafe { (self.invoke)(self.body, first + self.base, last + self.base) }
-    }
-}
 unsafe extern "C" fn run(s: This, begin: i32, end: i32, grain: i32, body: Body) {
     if end <= begin {
         return;
     }
-    let invoke = unsafe { method::<Run>(body, 2) };
-    if count(s) == 1 {
-        unsafe { invoke(body, begin, end) }
-    } else {
-        let work = Work {
-            base: begin,
-            body,
-            invoke,
-        };
-        // The host table cannot be removed while jobs are outstanding.
-        let pool = HOST.get().expect("multi-threaded host");
-        (pool.schedule)(end - begin, grain, &|a, b| work.process(a, b))
-    }
+    let work = unsafe { Work::borrow(body) };
+    let Some(len) = end.checked_sub(begin).filter(|_| count(s) > 1) else {
+        return unsafe { work.process(begin, end) };
+    };
+    // SAFETY: the registered host covers 0..len exactly once and joins
+    // all jobs before this call returns. The base shift fits in i32.
+    let pool = HOST.get().expect("multi-threaded host");
+    (pool.schedule)(len, grain, &|a, b| unsafe {
+        work.process(begin + a, begin + b)
+    });
 }
 extern "C" fn sum(_s: This, first: i32, last: i32, grain: i32, body: Body) -> f32 {
     super::sum(first, last, grain, body)
@@ -102,7 +79,7 @@ pub unsafe fn install_worker_pool(enabled: bool) -> bool {
         eprintln!("Bullet's threads: main thread was not registered first");
         return false;
     }
-    let scheduler = &raw mut SCHEDULER;
+    let scheduler = (&raw const SCHEDULER).cast_mut();
     ENABLED.store(enabled && HOST.get().is_some(), Release);
     unsafe { super::set(scheduler) };
     let ok = super::current() == scheduler;

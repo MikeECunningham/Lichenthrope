@@ -6,7 +6,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from retarget import BUILD, HERE, PROJECT, ROOT, cargo_libm
+from retarget import BUILD, HERE, PROJECT, ROOT
+from test_libm import physics_dependencies
 import contacts
 
 OUT = PROJECT / "target" / "game-body-check"
@@ -16,7 +17,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--libm", type=Path, help="Reuse a compiled libm .rlib")
     args = parser.parse_args()
-    libm = args.libm.resolve() if args.libm else cargo_libm()
+    libm, dependencies = physics_dependencies()
+    if args.libm:
+        libm = args.libm.resolve()
     OUT.mkdir(parents=True, exist_ok=True)
     source = (ROOT / contacts.SOURCE).read_text()
     contacts.patch(source)
@@ -51,7 +54,7 @@ btTransform slide(const vec3& from,const vec3& to,const vec3& pos,const btTransf
     for path in sources:
         subprocess.run([*flags, "-c", path, "-o", OUT / path.with_suffix(".o").name], check=True)
     subprocess.run(["rustc", "--edition=2024", "-O", "-C", "panic=abort", "--extern", f"libm={libm}",
-                    "--crate-type=staticlib", HERE / "physics/lib.rs", "-o", OUT / "libcheck.a"], check=True)
+                    *dependencies, "--crate-type=staticlib", HERE / "physics/lib.rs", "-o", OUT / "libcheck.a"], check=True)
     subprocess.run([compiler, "-Wl,--gc-sections",
                     *(OUT / path.with_suffix(".o").name for path in sources),
                     OUT / "libcheck.a", "-ldl", "-lpthread", "-o", OUT / "check"], check=True)

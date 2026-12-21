@@ -75,10 +75,18 @@ pub struct Runtime {
 
 impl Runtime {
     unsafe fn start(options: &Launch<'_>) -> Self {
-        // SAFETY: the platform and allocation contexts are initialized. Physics
+        // SAFETY: the platform is initialized. Physics
         // claims the main thread before any task pool can submit work to it.
         unsafe {
-            lichenthrope_physics::physics::claim_main_thread();
+            use lichenthrope_physics::physics;
+            physics::claim_main_thread();
+            // SAFETY: pool::schedule joins all work, submits disjoint grain
+            // ranges exactly once and uses at most 63 helpers plus the owner.
+            static REGISTER: std::sync::Once = std::sync::Once::new();
+            REGISTER.call_once(|| physics::configure_workers(physics::Workers {
+                count: crate::job::workers,
+                schedule: crate::job::schedule,
+            }));
             let engine = NonNull::new(ffi::new_engine()).expect("engine allocation");
             ffi::engine_initialize(engine.as_ptr());
             let available =
@@ -154,20 +162,6 @@ impl Drop for Runtime {
 }
 
 /// # Safety
-/// Call on the main thread before starting the engine.
-pub unsafe fn version() -> String {
-    unsafe {
-        let build = CStr::from_ptr(ffi::get_build_version().cast()).to_string_lossy();
-        let id = CStr::from_ptr(ffi::get_build_id_string().cast()).to_string_lossy();
-        if id == "none" {
-            build.into_owned()
-        } else {
-            format!("{build}_{id}")
-        }
-    }
-}
-
-/// # Safety
 /// Call only on the main thread, before startup or while simulation is suspended
 /// for a map transition. No thread may have a live borrow of the configuration.
 pub unsafe fn load_config(config: &CStr) {
@@ -202,18 +196,12 @@ unsafe fn game(options: &Launch<'_>, executable: Ptr, run: impl FnOnce(Runtime) 
     const MIB: u64 = 1024 * 1024;
     unsafe {
         ffi::crash_report_install();
-        ffi::register_main_thread_id();
+        let _window = crate::internal::error::register_window();
         ffi::rand_ts_seed(crate::random::clock_seed(ffi::time(NULL) as u32));
-        let alloc = ffi::global_alloc();
-        ffi::allocation_init(alloc);
         ffi::dt_alloc_set_custom(
             self::dt_alloc_replacement as *const () as Ptr,
             self::dt_free_replacement as *const () as Ptr,
         );
-        let context = std::pin::pin!(Storage::<1>::new(None));
-        let profiler = context.zeroed();
-        let profiler_slot = ffi::global_g_profiler_ctx().cast::<Ptr>();
-        profiler_slot.write(profiler);
         ffi::set_up_environment(executable, text(options.write), text(options.work));
         {
             let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -242,14 +230,12 @@ unsafe fn game(options: &Launch<'_>, executable: Ptr, run: impl FnOnce(Runtime) 
         crash_folder();
 
         // The callback temporarily places the owner in Bevy's non-send storage.
-        // It must return it before the platform allocator is torn down.
+        // Return the engine before tearing down the platform.
         drop(run(Runtime::start(options)));
 
-        profiler_slot.write(NULL);
         log(&[c_text(c"Program terminated successfully.")]);
         ffi::dispose_environment();
         crate::logging::logdata::unregister_file();
-        ffi::allocation_dispose(alloc);
         ffi::log_system_flush();
     }
 }

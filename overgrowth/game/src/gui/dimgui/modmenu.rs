@@ -26,7 +26,13 @@
 #[rustfmt::skip]
 #[path = "bindings/modmenu.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view};
+
+thread_local! {
+    static RECHECK: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    static SELECTED_MOD: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
+}
+
+use crate::{NULL, Ptr, Storage, c_text, view};
 
 const PAIR_SECOND: usize = 8;
 const MOD_INSTANCE_MODSOURCE: usize = 256;
@@ -264,15 +270,13 @@ pub(crate) unsafe extern "C" fn get_categorized_mods(output: Ptr) -> Ptr {
 // GetCachedCategorizedMods
 pub(crate) unsafe extern "C" fn get_cached_categorized_mods() -> Ptr {
     unsafe {
-        {
-            let place = ffi::global_categorized_mods_iterations_until_next_check();
-            *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_sub(1i32);
-        };
-        if *ffi::global_categorized_mods_iterations_until_next_check().cast::<i32>() <= 0i32 {
-            *ffi::global_categorized_mods_iterations_until_next_check().cast::<i32>() = (30_f32
+        let remaining = RECHECK.get().saturating_sub(1);
+        RECHECK.set(remaining);
+        if remaining <= 0 {
+            RECHECK.set((30_f32
                 + (((crate::random::draw() as f32) * (30i32.wrapping_sub(1i32) as f32))
                     / (2147483647i32 as f32)))
-                as i32;
+                as i32);
             {
                 let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
                 ffi::vector_assign(
@@ -695,16 +699,11 @@ pub(crate) unsafe extern "C" fn draw_advanced_mod_menu(engine: Ptr) {
                                             ffi::fixed_string_as_const_char(
                                                 mod_value.add(MOD_INSTANCE_NAME),
                                             ),
-                                            ffi::global_mod_menu_selected_sid()
-                                                .cast::<i32>()
-                                                .read()
+                                            SELECTED_MOD.get()
                                                 == sid.cast::<i32>().read(),
                                             IM_GUI_SELECTABLE_FLAGS_SPAN_ALL_COLUMNS as i32,
                                         ) {
-                                            ffi::mod_id_assign(
-                                                ffi::global_mod_menu_selected_sid(),
-                                                sid,
-                                            );
+                                            SELECTED_MOD.set(sid.cast::<i32>().read());
                                         }
                                         if ffi::mod_instance_is_active(mod_value) {
                                             ffi::im_gui_pop_style_color(1i32);
@@ -738,16 +737,11 @@ pub(crate) unsafe extern "C" fn draw_advanced_mod_menu(engine: Ptr) {
                                             ffi::fixed_string_as_const_char(
                                                 mod_value.add(MOD_INSTANCE_NAME),
                                             ),
-                                            ffi::global_mod_menu_selected_sid()
-                                                .cast::<i32>()
-                                                .read()
+                                            SELECTED_MOD.get()
                                                 == sid.cast::<i32>().read(),
                                             IM_GUI_SELECTABLE_FLAGS_SPAN_ALL_COLUMNS as i32,
                                         ) {
-                                            ffi::mod_id_assign(
-                                                ffi::global_mod_menu_selected_sid(),
-                                                sid,
-                                            );
+                                            SELECTED_MOD.set(sid.cast::<i32>().read());
                                         }
                                         ffi::im_gui_pop_style_color(1i32);
                                     }
@@ -839,17 +833,7 @@ pub(crate) unsafe extern "C" fn draw_advanced_mod_menu(engine: Ptr) {
                     & (IM_GUI_WINDOW_FLAGS_ALWAYS_AUTO_RESIZE as i32),
             );
         }
-        let modi: Ptr = {
-            let tmp_9 = std::pin::pin!(Storage::<4>::new(None));
-            ffi::mod_loading_get_mod(
-                ffi::mod_loading_instance(),
-                (tmp_9.create(|dst| {
-                    copy_bytes(ffi::global_mod_menu_selected_sid(), dst, 4);
-                }))
-                .cast::<i32>()
-                .read_unaligned(),
-            )
-        };
+        let modi = ffi::mod_loading_get_mod(ffi::mod_loading_instance(), SELECTED_MOD.get());
         if modi != NULL {
             let thumbnail_path_storage = std::pin::pin!(Storage::<4108>::new(None));
             let thumbnail_path = {
@@ -1112,7 +1096,7 @@ pub(crate) unsafe extern "C" fn draw_advanced_mod_menu(engine: Ptr) {
             crate::gui::dimgui::format::text("Owner Control");
             ffi::im_gui_next_column();
             if ffi::im_gui_button(c_text(c"Manifest...")) {
-                *ffi::global_show_manifest().cast::<bool>() = true;
+                ffi::SHOW_MANIFEST.set(true);
             }
             if (ffi::mod_instance_is_active(modi)
                 && (!(view::elements::<824>(modi.add(MOD_INSTANCE_LEVELS)).is_empty())
@@ -1393,8 +1377,7 @@ pub(crate) unsafe extern "C" fn im_gui_mod_menu_loading_callback_mod_activation_
 pub(crate) unsafe extern "C" fn initialize_mod_menu() {
     unsafe {
         {
-            *ffi::global_advanced_menu().cast::<bool>() =
-                crate::internal::config::lookup::boolean("advanced_mod_menu");
+            ffi::ADVANCED_MENU.set(crate::internal::config::lookup::boolean("advanced_mod_menu"));
         }
         ffi::mod_loading_register_callback(
             ffi::mod_loading_instance(),
@@ -1415,41 +1398,27 @@ pub(crate) unsafe extern "C" fn draw_mod_menu(engine: Ptr) {
                 IM_GUI_COND_FIRST_USE_EVER as i32,
             );
         }
-        ffi::im_gui_begin_2(
-            c_text(c"Mods"),
-            ffi::global_show_mod_menu(),
-            IM_GUI_WINDOW_FLAGS_MENU_BAR as i32,
-        );
+        crate::gui::controls::begin_window("Mods", &crate::globals::SHOW_MOD_MENU, IM_GUI_WINDOW_FLAGS_MENU_BAR as i32);
         if ffi::im_gui_begin_menu_bar() {
             if ffi::im_gui_begin_menu(c_text(c"Menu")) {
-                if ffi::im_gui_menu_item(c_text(c"Advanced"), NULL, ffi::global_advanced_menu()) {
+                if crate::gui::controls::menu_switch("Advanced", "", &ffi::ADVANCED_MENU) {
                     ffi::string_variant_assign(
                         ffi::config_get_ref(ffi::global_config(), c_text(c"advanced_mod_menu")),
-                        *ffi::global_advanced_menu().cast::<bool>(),
+                        ffi::ADVANCED_MENU.get(),
                     );
                 }
                 ffi::im_gui_end_menu();
             }
             ffi::im_gui_end_menu_bar();
         }
-        if *ffi::global_advanced_menu().cast::<bool>() {
+        if ffi::ADVANCED_MENU.get() {
             ffi::draw_advanced_mod_menu(engine);
         } else {
             ffi::draw_simple_mod_menu();
         }
         ffi::im_gui_end();
-        if *ffi::global_show_manifest().cast::<bool>() {
-            let modi: Ptr = {
-                let tmp_2 = std::pin::pin!(Storage::<4>::new(None));
-                ffi::mod_loading_get_mod(
-                    ffi::mod_loading_instance(),
-                    (tmp_2.create(|dst| {
-                        copy_bytes(ffi::global_mod_menu_selected_sid(), dst, 4);
-                    }))
-                    .cast::<i32>()
-                    .read_unaligned(),
-                )
-            };
+        if ffi::SHOW_MANIFEST.get() {
+            let modi = ffi::mod_loading_get_mod(ffi::mod_loading_instance(), SELECTED_MOD.get());
             {
                 let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
                 ffi::im_gui_set_next_window_size(
@@ -1459,7 +1428,7 @@ pub(crate) unsafe extern "C" fn draw_mod_menu(engine: Ptr) {
                     IM_GUI_COND_FIRST_USE_EVER as i32,
                 );
             }
-            ffi::im_gui_begin(c_text(c"Manifest"), ffi::global_show_manifest());
+            crate::gui::controls::begin_window("Manifest", &ffi::SHOW_MANIFEST, 0);
             if !modi.is_null() {
                 {
                     let range3: Ptr = modi.add(MOD_INSTANCE_MANIFEST);
@@ -1494,7 +1463,7 @@ pub(crate) unsafe extern "C" fn cleanup_mod_menu() {
     unsafe {
         ffi::sherwood_v3_table_clear(ffi::global_mod_can_activate_check_cache_map());
         ffi::vector_clear(ffi::global_categorized_mods_cache());
-        *ffi::global_categorized_mods_iterations_until_next_check().cast::<i32>() = 0i32;
+        RECHECK.set(0i32);
     }
 }
 

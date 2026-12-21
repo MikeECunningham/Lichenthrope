@@ -5,6 +5,45 @@
 #[rustfmt::skip]
 #[path = "bindings/lobby.rs"]
 mod ffi;
+
+const CAMPAIGN_MATCH_SETTINGS: [&std::ffi::CStr; 11] = [
+    c"game_difficulty",
+    c"global_time_scale_mult",
+    c"tutorials",
+    c"campaign_mp_scaling",
+    c"difficulty_scaling",
+    c"campaign_ai_scaling",
+    c"campaign_ai_scaling_rate",
+    c"campaign_armor_scaling",
+    c"campaign_weapon_scaling",
+    c"armor_localized",
+    c"oo_arena_random",
+];
+
+
+const MIGRATION_MATCH_SETTINGS: [&std::ffi::CStr; 13] = [
+    c"oo_arena_bots",
+    c"oo_arena_random",
+    c"oo_public_game",
+    c"game_difficulty",
+    c"global_time_scale_mult",
+    c"tutorials",
+    c"campaign_mp_scaling",
+    c"difficulty_scaling",
+    c"campaign_ai_scaling",
+    c"campaign_ai_scaling_rate",
+    c"campaign_armor_scaling",
+    c"campaign_weapon_scaling",
+    c"armor_localized",
+];
+
+
+thread_local! {
+    // Identity only. The lobby resets both markers when releasing a scene.
+    static NATURAL_TEAM_GRAPH: std::cell::Cell<Ptr> = const { std::cell::Cell::new(NULL) };
+    static APPEARANCE_GRAPH: std::cell::Cell<Ptr> = const { std::cell::Cell::new(NULL) };
+}
+
 use crate::online::races;
 pub(crate) mod team_changes;
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
@@ -736,11 +775,11 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_capture_natural_player_team(
     avatar: i32,
 ) {
     unsafe {
-        if (*ffi::global_natural_team_graph().cast::<Ptr>() != graph)
+        if (NATURAL_TEAM_GRAPH.get() != graph)
             || ffi::std_different_3(ffi::global_natural_team_level(), level)
         {
             ffi::basic_string_clear(ffi::global_natural_player_team());
-            *ffi::global_natural_team_graph().cast::<Ptr>() = graph;
+            NATURAL_TEAM_GRAPH.set(graph);
             ffi::basic_string_assign_2(ffi::global_natural_team_level(), level);
         }
         if !(view::characters(ffi::global_natural_player_team()).is_empty()) {
@@ -907,12 +946,9 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_apply_campaign_match_snapsho
         }
         let mut changed: bool = false;
         {
-            let range1: Ptr = ffi::global_campaign_match_settings();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((11i64 as isize) * 8);
-            while begin1 != end1 {
-                'body_1: {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
+            for key in CAMPAIGN_MATCH_SETTINGS {
+                {
+                    let key_value = c_text(key);
                     {
                         let value_storage =
                             std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -944,7 +980,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_apply_campaign_match_snapsho
                                     value,
                                 ))
                         } {
-                            break 'body_1;
+                            continue;
                         }
                         if {
                             let tmp_4 =
@@ -981,7 +1017,6 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_apply_campaign_match_snapsho
                         }
                     }
                 }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
             }
         }
         if changed {
@@ -4558,12 +4593,9 @@ pub(crate) unsafe extern "C" fn online_lobby_payload(output: Ptr, this: Ptr) -> 
             );
         }
         {
-            let range1: Ptr = ffi::global_campaign_match_settings();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((11i64 as isize) * 8);
-            while begin1 != end1 {
+            for key in CAMPAIGN_MATCH_SETTINGS {
                 {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
+                    let key_value = c_text(key);
                     {
                         if {
                             let tmp_18 =
@@ -4609,7 +4641,6 @@ pub(crate) unsafe extern "C" fn online_lobby_payload(output: Ptr, this: Ptr) -> 
                         }
                     }
                 }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
             }
         }
         {
@@ -5185,12 +5216,9 @@ pub(crate) unsafe extern "C" fn online_export_lobby_for_migration(output: Ptr, t
             );
         }
         {
-            let range1: Ptr = ffi::global_migration_match_settings();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((13i64 as isize) * 8);
-            while begin1 != end1 {
+            for key in MIGRATION_MATCH_SETTINGS {
                 {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
+                    let key_value = c_text(key);
                     {
                         if {
                             let tmp_3 =
@@ -5237,7 +5265,6 @@ pub(crate) unsafe extern "C" fn online_export_lobby_for_migration(output: Ptr, t
                         }
                     }
                 }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
             }
         }
         {
@@ -5774,12 +5801,9 @@ pub(crate) unsafe extern "C" fn online_restore_lobby_for_migration(
         let settings: Ptr = ffi::value_at_2(message, c_text(c"match_settings"));
         if ffi::value_is_object(settings) {
             {
-                let range2: Ptr = ffi::global_migration_match_settings();
-                let mut begin2: Ptr = range2;
-                let end2: Ptr = range2.wrapping_offset((13i64 as isize) * 8);
-                while begin2 != end2 {
+                for key in MIGRATION_MATCH_SETTINGS {
                     {
-                        let key_value: Ptr = *begin2.cast::<Ptr>();
+                        let key_value = c_text(key);
                         {
                             if {
                                 let tmp_48 = std::pin::pin!(Storage::<32>::new(Some(
@@ -5819,7 +5843,6 @@ pub(crate) unsafe extern "C" fn online_restore_lobby_for_migration(
                             }
                         }
                     }
-                    begin2 = begin2.wrapping_offset((1i32 as isize) * 8);
                 }
             }
             ffi::config_reload_dynamic_settings(ffi::global_config());
@@ -7537,11 +7560,11 @@ pub(crate) unsafe extern "C" fn online_prepare_return_to_lobby(this: Ptr) {
         ffi::basic_string_clear(this.add(ONLINE_CAMPAIGN_ID));
         ffi::basic_string_clear(this.add(ONLINE_OWN_CHARACTER_APPLIED));
         ffi::map_clear_4(ffi::global_initialized_appearances());
-        *ffi::global_appearance_graph().cast::<Ptr>() = NULL;
+        APPEARANCE_GRAPH.set(NULL);
         ffi::basic_string_clear(ffi::global_appearance_level());
         ffi::basic_string_clear(ffi::global_natural_player_team());
         ffi::basic_string_clear(ffi::global_natural_team_level());
-        *ffi::global_natural_team_graph().cast::<Ptr>() = NULL;
+        NATURAL_TEAM_GRAPH.set(NULL);
         ffi::online_reset_campaign_factions(this);
         ffi::vector_clear_2(this.add(ONLINE_HELD_HITS));
         ffi::vector_clear_3(this.add(ONLINE_PENDING_REVIVES));
@@ -7850,12 +7873,12 @@ pub(crate) unsafe extern "C" fn online_apply_lobby_appearances(this: Ptr, graph:
         {
             return;
         }
-        if ((*ffi::global_appearance_graph().cast::<Ptr>() != graph)
+        if ((APPEARANCE_GRAPH.get() != graph)
             || ffi::std_different_3(ffi::global_appearance_level(), this.add(ONLINE_LEVEL_NAME)))
             || view::characters(this.add(ONLINE_OWN_CHARACTER_APPLIED)).is_empty()
         {
             ffi::map_clear_4(ffi::global_initialized_appearances());
-            *ffi::global_appearance_graph().cast::<Ptr>() = graph;
+            APPEARANCE_GRAPH.set(graph);
             ffi::basic_string_assign_2(ffi::global_appearance_level(), this.add(ONLINE_LEVEL_NAME));
             {
                 let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -9169,7 +9192,7 @@ pub(crate) unsafe extern "C" fn online_apply_assigned_team(this: Ptr, avatar: i3
                     ffi::online_refresh_campaign_factions(
                         this,
                         ffi::global_natural_player_team(),
-                        (*ffi::global_natural_team_graph().cast::<Ptr>() == team_scene)
+                        (NATURAL_TEAM_GRAPH.get() == team_scene)
                             && ffi::std_equal_7(
                                 ffi::global_natural_team_level(),
                                 this.add(ONLINE_LEVEL_NAME),
@@ -9744,12 +9767,9 @@ pub(crate) unsafe extern "C" fn pv_p_rules_capture_match_options(output: Ptr) ->
             ffi::init_value_8(dst, OBJECT_VALUE);
         });
         {
-            let range1: Ptr = ffi::global_campaign_match_settings();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((11i64 as isize) * 8);
-            while begin1 != end1 {
+            for key in CAMPAIGN_MATCH_SETTINGS {
                 {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
+                    let key_value = c_text(key);
                     {
                         if {
                             let tmp =
@@ -9792,7 +9812,6 @@ pub(crate) unsafe extern "C" fn pv_p_rules_capture_match_options(output: Ptr) ->
                         }
                     }
                 }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
             }
         }
         ffi::init_value_7(output, snapshot);
@@ -9872,12 +9891,9 @@ pub(crate) unsafe extern "C" fn online_save_game_rules(output: Ptr, this: Ptr) -
             );
         }
         {
-            let range1: Ptr = ffi::global_migration_match_settings();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((13i64 as isize) * 8);
-            while begin1 != end1 {
+            for key in MIGRATION_MATCH_SETTINGS {
                 {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
+                    let key_value = c_text(key);
                     {
                         if {
                             let tmp_2 =
@@ -9923,7 +9939,6 @@ pub(crate) unsafe extern "C" fn online_save_game_rules(output: Ptr, this: Ptr) -
                         }
                     }
                 }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
             }
         }
         if !(ffi::value_is_member(
@@ -10189,12 +10204,9 @@ pub(crate) unsafe extern "C" fn online_restore_game_rules(this: Ptr, rules: Ptr)
             }
         }
         {
-            let range1: Ptr = ffi::global_migration_match_settings();
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((13i64 as isize) * 8);
-            while begin1 != end1 {
+            for key in MIGRATION_MATCH_SETTINGS {
                 {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
+                    let key_value = c_text(key);
                     {
                         let value: Ptr =
                             ffi::value_at(ffi::value_at(rules, c_text(c"match")), key_value);
@@ -10219,7 +10231,6 @@ pub(crate) unsafe extern "C" fn online_restore_game_rules(this: Ptr, rules: Ptr)
                         }
                     }
                 }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
             }
         }
         ffi::config_reload_dynamic_settings(ffi::global_config());

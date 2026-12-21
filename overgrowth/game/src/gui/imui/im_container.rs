@@ -70,8 +70,8 @@ pub(crate) unsafe extern "C" fn initialize_size_policy_size_policy(this: Ptr) {
         this.cast::<*const ()>().write(policy::TABLE_PTR);
         *this.add(SIZE_POLICY_ERROR_ON_OVERFLOW).cast::<bool>() = true;
         *this.add(SIZE_POLICY_DEFAULT_SIZE).cast::<f32>() =
-            *ffi::global_undefinedsize().cast::<f32>();
-        *this.add(SIZE_POLICY_MAX_SIZE).cast::<f32>() = *ffi::global_undefinedsize().cast::<f32>();
+            crate::gui::imui::UNDEFINED_SIZE;
+        *this.add(SIZE_POLICY_MAX_SIZE).cast::<f32>() = crate::gui::imui::UNDEFINED_SIZE;
         *this.add(SIZE_POLICY_EXPANSION_POLICY).cast::<u32>() = CONTAINER_EXPANSION_STATIC;
     }
 }
@@ -582,8 +582,8 @@ pub(crate) unsafe extern "C" fn im_container_render(
         let current_clip_size = current_clip_size_storage.create(|dst| {
             (view::Components::<2>::splat(0.0)).store(dst);
         });
-        if (ffi::im_element_get_size_x(this) == *ffi::global_undefinedsize().cast::<f32>())
-            || (ffi::im_element_get_size_y(this) == *ffi::global_undefinedsize().cast::<f32>())
+        if (ffi::im_element_get_size_x(this) == crate::gui::imui::UNDEFINED_SIZE)
+            || (ffi::im_element_get_size_y(this) == crate::gui::imui::UNDEFINED_SIZE)
         {
             view::Components::<2>::load(clip_pos).store(current_clip_pos);
             view::Components::<2>::load(clip_size).store(current_clip_size);
@@ -767,10 +767,10 @@ pub(crate) unsafe extern "C" fn im_container_do_relayout(this: Ptr) {
                             .add(PAIR_FIRST)
                             .cast::<bool>()
                             && (ffi::im_element_get_size_x(this)
-                                != *ffi::global_undefinedsize().cast::<f32>()))
+                                != crate::gui::imui::UNDEFINED_SIZE))
                             && (ffi::im_element_get_size_x(ffi::ah_floating_element_get_element(
                                 felement,
-                            )) != *ffi::global_undefinedsize().cast::<f32>())
+                            )) != crate::gui::imui::UNDEFINED_SIZE)
                         {
                             let center: f32 = ffi::im_element_get_size_x(this) / 2.0f32;
                             *felement
@@ -785,10 +785,10 @@ pub(crate) unsafe extern "C" fn im_container_do_relayout(this: Ptr) {
                             .add(PAIR_SECOND_2)
                             .cast::<bool>()
                             && (ffi::im_element_get_size_y(this)
-                                != *ffi::global_undefinedsize().cast::<f32>()))
+                                != crate::gui::imui::UNDEFINED_SIZE))
                             && (ffi::im_element_get_size_y(ffi::ah_floating_element_get_element(
                                 felement,
-                            )) != *ffi::global_undefinedsize().cast::<f32>())
+                            )) != crate::gui::imui::UNDEFINED_SIZE)
                         {
                             let center_2: f32 = ffi::im_element_get_size_y(this) / 2.0f32;
                             *felement
@@ -843,13 +843,13 @@ pub(crate) unsafe extern "C" fn im_container_check_region(this: Ptr) {
             })
         };
         // see if we're over in the x dimension
-        if (*ul.wrapping_add(0).cast::<f32>() != *ffi::global_undefinedsize().cast::<f32>())
+        if (*ul.wrapping_add(0).cast::<f32>() != crate::gui::imui::UNDEFINED_SIZE)
             && ((*ul.wrapping_add(0).cast::<f32>() < (0i32 as f32))
                 || (*lr.wrapping_add(0).cast::<f32>() > ffi::im_element_get_size_x(this)))
         {
             let needed_size: f32 =
                 ffi::im_element_get_size_x(*this.add(IM_CONTAINER_CONTENTS).cast::<Ptr>());
-            let mut max_size: f32 = *ffi::global_undefinedsize().cast::<f32>();
+            let mut max_size: f32 = crate::gui::imui::UNDEFINED_SIZE;
             if (*this
                 .add(IM_CONTAINER_SIZE_POLICY_X)
                 .add(SIZE_POLICY_EXPANSION_POLICY)
@@ -867,7 +867,7 @@ pub(crate) unsafe extern "C" fn im_container_check_region(this: Ptr) {
                 }
             }
             // if we have no max, just treat it as the size we need
-            if max_size == *ffi::global_undefinedsize().cast::<f32>() {
+            if max_size == crate::gui::imui::UNDEFINED_SIZE {
                 max_size =
                     ffi::im_element_get_size_x(*this.add(IM_CONTAINER_CONTENTS).cast::<Ptr>());
             }
@@ -900,13 +900,13 @@ pub(crate) unsafe extern "C" fn im_container_check_region(this: Ptr) {
             }
         }
         // see if we're over in the y dimension
-        if (*ul.wrapping_add(4).cast::<f32>() != *ffi::global_undefinedsize().cast::<f32>())
+        if (*ul.wrapping_add(4).cast::<f32>() != crate::gui::imui::UNDEFINED_SIZE)
             && ((*ul.wrapping_add(4).cast::<f32>() < (0i32 as f32))
                 || (*lr.wrapping_add(4).cast::<f32>() > ffi::im_element_get_size_y(this)))
         {
             let needed_size_2: f32 =
                 ffi::im_element_get_size_y(*this.add(IM_CONTAINER_CONTENTS).cast::<Ptr>());
-            let mut max_size_2: f32 = *ffi::global_undefinedsize().cast::<f32>();
+            let mut max_size_2: f32 = crate::gui::imui::UNDEFINED_SIZE;
             if (*this
                 .add(IM_CONTAINER_SIZE_POLICY_Y)
                 .add(SIZE_POLICY_EXPANSION_POLICY)
@@ -924,7 +924,7 @@ pub(crate) unsafe extern "C" fn im_container_check_region(this: Ptr) {
                 }
             }
             // if we have no max, just treat it as the size we need
-            if max_size_2 == *ffi::global_undefinedsize().cast::<f32>() {
+            if max_size_2 == crate::gui::imui::UNDEFINED_SIZE {
                 max_size_2 =
                     ffi::im_element_get_size_y(*this.add(IM_CONTAINER_CONTENTS).cast::<Ptr>());
             }
@@ -1008,13 +1008,13 @@ pub(crate) unsafe extern "C" fn im_container_add_floating_element(
             ffi::init_pair(dst);
         });
         // see if we've got real coordinates and if not, make some
-        if *position.wrapping_add(0).cast::<f32>() == *ffi::global_undefinedsize().cast::<f32>() {
+        if *position.wrapping_add(0).cast::<f32>() == crate::gui::imui::UNDEFINED_SIZE {
             *centering.add(PAIR_FIRST).cast::<bool>() = true;
             *position.wrapping_add(0).cast::<f32>() = 0.0f32;
         } else {
             *centering.add(PAIR_FIRST).cast::<bool>() = false;
         }
-        if *position.wrapping_add(4).cast::<f32>() == *ffi::global_undefinedsize().cast::<f32>() {
+        if *position.wrapping_add(4).cast::<f32>() == crate::gui::imui::UNDEFINED_SIZE {
             *centering.add(PAIR_SECOND_2).cast::<bool>() = true;
             *position.wrapping_add(4).cast::<f32>() = 0.0f32;
         } else {
@@ -1371,8 +1371,8 @@ pub(crate) unsafe extern "C" fn im_container_get_element_position(
                 );
             }
             view::Components::<2>([
-                *ffi::global_undefinedsize().cast::<f32>(),
-                *ffi::global_undefinedsize().cast::<f32>(),
+                crate::gui::imui::UNDEFINED_SIZE,
+                crate::gui::imui::UNDEFINED_SIZE,
             ])
         }
     }
@@ -1433,8 +1433,8 @@ pub(crate) unsafe extern "C" fn im_container_set_background_image(
             *this.add(IM_CONTAINER_BACKGROUND_IMAGE).cast::<Ptr>() = NULL;
             return;
         }
-        if (ffi::im_element_get_size_x(this) == *ffi::global_undefinedsize().cast::<f32>())
-            || (ffi::im_element_get_size_y(this) == *ffi::global_undefinedsize().cast::<f32>())
+        if (ffi::im_element_get_size_x(this) == crate::gui::imui::UNDEFINED_SIZE)
+            || (ffi::im_element_get_size_y(this) == crate::gui::imui::UNDEFINED_SIZE)
         {
             {
                 let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -1675,7 +1675,7 @@ pub(crate) unsafe extern "C" fn im_container_destroyed_imgui(this: Ptr, imgui: P
 
 pub(crate) unsafe extern "C" fn expand(dst: Ptr, policy: Ptr) {
     unsafe {
-        size_policy_expand(dst, policy, *ffi::global_undefinedsize().cast::<f32>());
+        size_policy_expand(dst, policy, crate::gui::imui::UNDEFINED_SIZE);
     }
 }
 

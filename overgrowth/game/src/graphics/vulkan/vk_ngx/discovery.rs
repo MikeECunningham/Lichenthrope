@@ -7,12 +7,38 @@ use ash::vk;
 use lichenthrope_storage::OsStrExt;
 use std::{
     ffi::{CStr, CString, OsStr, c_char},
-    path::Path,
+    path::{Path, PathBuf},
     ptr,
 };
 
-fn wide(text: &str) -> Box<[u32]> {
-    text.chars().map(u32::from).chain([0]).collect()
+fn wide(path: &Path) -> Box<[Wide]> {
+    #[cfg(windows)]
+    let units = {
+        use std::os::windows::ffi::OsStrExt;
+        path.as_os_str().encode_wide()
+    };
+    #[cfg(not(windows))]
+    let text = path.to_string_lossy();
+    #[cfg(not(windows))]
+    let units = text.chars().map(u32::from);
+    units.chain([0]).collect()
+}
+
+fn runtime_path() -> Option<PathBuf> {
+    let platform = if cfg!(windows) {
+        "Windows_x86_64"
+    } else {
+        "Linux_x86_64"
+    };
+    let explicit = std::env::var_os("DLSS_SDK")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .map(|root| root.join("lib").join(platform).join("rel"));
+    let compiled = option_env!("LICH_DLSS_LIBRARY_DIR").map(PathBuf::from);
+    explicit
+        .into_iter()
+        .chain(compiled)
+        .find(|path| path.is_absolute() && path.is_dir())
 }
 
 extern "C" fn log(message: *const c_char, _level: u32, component: u32) {
@@ -29,21 +55,27 @@ extern "C" fn log(message: *const c_char, _level: u32, component: u32) {
 }
 
 pub(super) struct Environment {
-    _runtime: Box<[u32]>,
-    _paths: Box<[*const u32; 1]>,
-    pub data: Box<[u32]>,
+    _runtime: Box<[Wide]>,
+    _paths: Box<[*const Wide; 1]>,
+    pub data: Box<[Wide]>,
     pub common: Box<Common>,
 }
 impl Environment {
     pub(super) unsafe fn local() -> Self {
-        let runtime = wide(env!("LICH_DLSS_LIBRARY_DIR"));
+        // Zero search paths lets NGX use its normal discovery when the
+        // development SDK has moved. An empty string could mean the CWD.
+        let runtime = runtime_path().as_deref().map(wide).unwrap_or_default();
         let paths = Box::new([runtime.as_ptr()]);
         let base = Path::new(OsStr::from_bytes(filesystem::write_dir().to_bytes()));
-        let data = wide(&base.to_string_lossy());
+        let data = wide(base);
         let debug = unsafe { lookup::boolean("dlss_log") };
         let common = Box::new(Common {
-            directories: paths.as_ptr(),
-            count: 1,
+            directories: if runtime.is_empty() {
+                ptr::null()
+            } else {
+                paths.as_ptr()
+            },
+            count: u32::from(!runtime.is_empty()),
             reserved: ptr::null_mut(),
             log: if debug { Some(log) } else { None },
             level: u32::from(debug),
@@ -125,7 +157,10 @@ pub(super) unsafe fn extensions(
 mod tests {
     use super::*;
     #[test]
-    fn linux_paths_use_wide_characters_with_a_terminator() {
-        assert_eq!(*wide("雪🐇"), [0x96ea, 0x1f407, 0]);
+    fn sdk_paths_use_native_wide_characters_with_a_terminator() {
+        #[cfg(windows)]
+        assert_eq!(*wide(Path::new("雪🐇")), [0x96ea, 0xd83d, 0xdc07, 0]);
+        #[cfg(not(windows))]
+        assert_eq!(*wide(Path::new("雪🐇")), [0x96ea, 0x1f407, 0]);
     }
 }

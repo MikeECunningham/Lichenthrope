@@ -10,7 +10,6 @@ pub(super) const init_array_vector: unsafe extern "C" fn(Ptr) =
 pub(super) use crate::graphics::texture_passes::swap as std_swap;
 pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as drop_texture_ref;
 pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref_3 as init_texture_ref;
-pub(super) use crate::graphics::vertex_layout::destroy as drop_vertex_layout;
 pub(super) use crate::math::quaternions::axis_from_words as init_quaternion_3;
 pub(super) use crate::scripting::angelscript::arguments::destroy as drop_as_arglist;
 pub(super) use crate::scripting::angelscript::arguments::init as init_as_arglist;
@@ -78,13 +77,10 @@ pub(super) use crate::graphics::bloodsurface::blood_surface_update as blood_surf
 pub(super) use crate::graphics::bonetransform::bone_transform_assign;
 pub(super) use crate::graphics::camera::camera_get_fov;
 pub(super) use crate::graphics::camera::camera_get_mouse_ray;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_begin_vertex_layout_2;
 pub(super) use crate::graphics::graphics::graphics_clear;
 pub(super) use crate::graphics::graphics::graphics_debug_trace_print;
 pub(super) use crate::graphics::graphics::graphics_draw_elements;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout;
-pub(super) use crate::graphics::graphics::graphics_reset_vertex_attrib_arrays;
 pub(super) use crate::graphics::graphics::graphics_set_alpha_to_coverage;
 pub(super) use crate::graphics::graphics::graphics_set_blend;
 pub(super) use crate::graphics::graphics::graphics_set_blend_func;
@@ -143,17 +139,11 @@ pub(super) use crate::graphics::vbocontainer::initialize_vbo_container_vbo_conta
 pub(super) use crate::graphics::vbocontainer::vbo_container_fill;
 pub(super) use crate::graphics::vbocontainer::vbo_container_valid;
 pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_fill;
-pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_id;
-pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_offset;
 pub(super) use crate::graphics::vboringcontainer::vbo_ring_container_valid;
 pub(super) use crate::gui::imui::imui::imui_context_do_button_mouse_over;
 pub(super) use crate::internal::checksum::checksum;
 pub(super) use crate::internal::collisiondetection::line_facet_2 as line_facet;
 pub(super) use crate::internal::filesystem::file_exists_3 as file_exists;
-pub(super) use crate::internal::timer::timer_get_interp_weight;
-pub(super) use crate::internal::timer::timer_get_interp_weight_x;
-pub(super) use crate::internal::timer::timer_get_render_time;
-pub(super) use crate::internal::timer::timer_get_wall_time;
 pub(super) use crate::main::engine::engine_get_asset_manager;
 pub(super) use crate::main::engine::engine_instance;
 pub(super) use crate::main::scenegraph::scene_graph_bind_decals;
@@ -235,31 +225,17 @@ pub(super) use crate::scripting::angelscript::ascontext::as_context_load_expecte
 pub(super) use crate::scripting::angelscript::ascontext::as_context_register_expected_function;
 pub(super) use crate::scripting::angelscript::ascontext::as_context_type_exists;
 
-pub(super) use crate::globals::global_animation_config;
 pub(super) use crate::globals::global_core_game_mod_id;
-pub(super) use crate::globals::global_g_character_decals_enabled;
-pub(super) use crate::globals::global_g_debug_runtime_disable_morph_target_pre_draw_camera;
-pub(super) use crate::globals::global_g_debug_runtime_disable_rigged_object_draw;
-pub(super) use crate::globals::global_g_debug_runtime_disable_rigged_object_pre_draw_camera;
-pub(super) use crate::globals::global_g_debug_runtime_disable_rigged_object_pre_draw_frame;
-pub(super) use crate::globals::global_g_level_shadows;
-pub(super) use crate::globals::global_g_no_reflection_capture;
-pub(super) use crate::globals::global_g_simple_shadows;
-pub(super) use crate::globals::global_game_timer;
-pub(super) use crate::globals::global_global_shader_suffix;
 pub(super) use crate::graphics::animationclient::animation_client_get_active_events;
 pub(super) use crate::graphics::bonetransform::bone_transform_get_mat4;
 pub(super) use crate::graphics::bonetransform::star as star_4;
 pub(super) use crate::graphics::bonetransform::star_3 as star_5;
 pub(super) use crate::graphics::camera::camera_get_pos;
-pub(super) use crate::graphics::graphics::empty_layout as init_vertex_layout;
-pub(super) use crate::graphics::graphics::vertex_count as vertex_layout_count;
 pub(super) use crate::graphics::modelsurfacewalker::bary_coords;
 pub(super) use crate::graphics::skeleton::skeleton_get_bone_masses;
 pub(super) use crate::graphics::sky::sky_get_specular_cube_map_texture;
 pub(super) use crate::graphics::temporal::temporal_motion_suffix;
 pub(super) use crate::graphics::vbocontainer::destroy_vbo_container_vbo_container as drop_vbo_container;
-pub(super) use crate::graphics::vboringcontainer::frame_ring_allocate;
 pub(super) use crate::internal::filesystem::get_morph_path;
 pub(super) use crate::internal::filesystem::get_write_path;
 pub(super) use crate::internal::path::valid as path_is_valid;
@@ -304,7 +280,6 @@ pub(super) use crate::physics::bulletobject::bullet_object_get_linear_velocity;
 pub(super) use crate::physics::bulletobject::bullet_object_get_position;
 pub(super) use crate::physics::bulletobject::bullet_object_get_rotation;
 pub(super) use crate::physics::bulletobject::bullet_object_get_transform;
-pub(super) use crate::runtime::copy as memcpy;
 pub(super) use crate::runtime::magnitude as std_fabs;
 pub(super) use crate::runtime::release as free;
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::at as c_script_array_at;
@@ -373,8 +348,6 @@ unsafe extern "C" {
 
     #[link_name = "_Z6lengthRK4vec3"]
     pub(super) fn length(a0: Ptr) -> f32;
-    #[link_name = "_Z12IsMainThreadv"]
-    pub(super) fn is_main_thread() -> bool;
     #[link_name = "memalign"]
     pub(super) fn memalign(a0: u64, a1: u64) -> Ptr;
     #[link_name = "lich_bt_powf"]
@@ -702,10 +675,8 @@ pub(super) use crate::calls::find_file_path_3_with_required as find_file_path_3;
 pub(super) use crate::calls::graphics_set_blend_func as graphics_set_blend_func_2;
 pub(super) use crate::calls::models_load_model_with_flags as models_load_model;
 pub(super) use crate::calls::shaders_return_program;
-pub(super) use crate::calls::shaders_set_uniform_int;
-pub(super) use crate::calls::shaders_set_uniform_int_2;
+pub(super) use crate::graphics::shaders::shaders_set_uniform_int;
 pub(super) use crate::calls::textures_bind_texture_2 as textures_bind_texture_3;
-pub(super) use crate::calls::vertex_layout_add;
 pub(super) use crate::graphics::config::blood as graphics_config_blood;
 pub(super) use crate::graphics::config::blood_color as graphics_config_blood_color;
 pub(super) use crate::graphics::vbocontainer::vbo_id as vbo_container_id;
@@ -812,11 +783,6 @@ pub(super) const bone_info_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fix
 pub(super) use crate::graphics::bonetransform::init as init_bone_transform;
 pub(super) use crate::math::values::assign_pose as bone_transform_assign_2;
 
-crate::globals::local!(
-    global_k_ra_sizes,
-    [i32; 14],
-    [3, 3, 3, 3, 2, 4, 4, 3, 4, 4, 4, 2, 2, 3]
-);
 pub(super) use crate::blend::channels::copy_bone as init_bone_transform_2;
 pub(super) use crate::blend::channels::input as init_anim_input;
 pub(super) use crate::blend::channels::iterators as init_array_normal_iterator;
@@ -839,7 +805,7 @@ pub(super) use crate::view::release::simplify_model_input as drop_simplify_model
 pub(super) const network_bone_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<64>;
 pub(super) const pair_assign_2: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<8>;
 
-crate::globals::local!(global_blood_inited, bool, false);
+pub(super) static BLOOD_INITED: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(super) use crate::objects::riggedobject::update_attached_item;
 
 pub(super) const init_array_morph_model: unsafe extern "C" fn(Ptr) =

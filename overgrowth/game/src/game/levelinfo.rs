@@ -87,7 +87,7 @@ pub(crate) unsafe extern "C" fn level_info_set_defaults(this: Ptr) {
 // LevelInfo::ReturnPaths
 pub(crate) unsafe extern "C" fn level_info_return_paths(this: Ptr, path_set: Ptr) {
     unsafe {
-        static mut k_buf_size: i32 = 256i32;
+        let k_buf_size: i32 = 256i32;
         let buf_storage = std::pin::pin!(Storage::<256>::new(None));
         let buf = buf_storage.zeroed();
         {

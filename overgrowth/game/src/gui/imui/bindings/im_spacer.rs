@@ -8,4 +8,3 @@ pub(super) use crate::gui::imui::im_support::im_reference_count_tracker_remove_r
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::globals::global_i_mref_count_tracker;
-pub(super) use crate::globals::global_undefinedsize;

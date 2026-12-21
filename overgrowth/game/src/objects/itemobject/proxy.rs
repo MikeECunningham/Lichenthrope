@@ -19,8 +19,8 @@ unsafe fn loose(item: Ptr) -> bool {
     }
 }
 
-unsafe fn now() -> f64 {
-    unsafe { f64::from(ffi::timer_get_wall_time(ffi::global_game_timer())) * 1000. }
+fn now() -> f64 {
+    f64::from(crate::internal::timer::GAME.wall_time.get()) * 1000.
 }
 
 pub(super) unsafe fn receive(item: Ptr, time: f32, transform: &Matrix) {

@@ -1,191 +1,32 @@
 # Lichenthrope
 
-Lichenthrope is a Rust and Bevy port of [Overdone](https://github.com/MikeECunningham/Overdone), built on [Overgrowth Online](https://github.com/crxhvrd/overgrowth-online) and [Wolfire’s Overgrowth](https://github.com/WolfireGames/overgrowth). Play the campaign, host a match with local and remote players, or go back to a recorded fight and try a different move. The client uses the original levels, characters, animations, sounds, menus, combat scripts and mods from your installations.
+Lichenthrope is a Rust and Bevy port of [Overdone](https://github.com/MikeECunningham/Overdone). It adds a deterministic simulation, a new way to play online and replays you can step back into.
 
-## Play
+[Download for Windows or Linux](https://github.com/MikeECunningham/Lichenthrope/releases) · [Play guide](overgrowth/PLAY.md) · [Build and technical guide](DEVELOPMENT.md)
 
-Install Overgrowth through Steam. Download the archive for your computer from
-[Releases](https://github.com/MikeECunningham/Lichenthrope/releases) and extract the entire folder.
-On **Windows 10 or 11 x64**, run **lichenthrope-client.exe**. On **Linux x86-64**
-(Ubuntu 24.04 or newer), run **./lichenthrope-client**. See the [play guide](overgrowth/PLAY.md)
-for alternate Steam libraries, multiplayer and replay controls.
+You'll need [Wolfire's Overgrowth](https://github.com/WolfireGames/overgrowth) installed through Steam. Lichenthrope uses your copy for the levels, characters, animations and sounds. It carries forward Overdone's campaigns, Arena, Survival, PvP, split-screen and multiplayer features, building on the work of [Overgrowth Online](https://github.com/crxhvrd/overgrowth-online).
 
-## Build from source
+## The same fight from the same inputs
 
-The Windows build uses the GNU Rust toolchain and MinGW-w64. On Windows,
-install x64 MinGW-w64, put its bin directory on PATH and run these commands
-in PowerShell with Rustup and Git installed.
+A match runs at **120 simulation ticks per second**, independently of how often your screen redraws. Given the same starting state, seed and human inputs, each computer can work out what the fighters do, where a thrown spear lands and how the bots react. The game checks that those results agree.
 
-~~~powershell
-git clone --depth 1 --branch v0.42.0-alpha.18 https://github.com/MikeECunningham/Overdone.git
-git clone https://github.com/MikeECunningham/Lichenthrope.git
-cd Lichenthrope
-rustup toolchain install stable-x86_64-pc-windows-gnu
-cargo +stable-x86_64-pc-windows-gnu run --release --locked
-~~~
+That shared timeline powers both online play and replays. You'll want matching game builds, data and gameplay mods. A change to a combat script can change the outcome of a fight.
 
-To cross-compile from Linux, install the x64 MinGW-w64 compiler with POSIX
-threads. From the same checkout, run
+## Two ways to play online
 
-~~~sh
-rustup target add x86_64-pc-windows-gnu
-cargo build --release --locked --target x86_64-pc-windows-gnu
-~~~
+**Open lobby** is the flexible option. The new QUIC connection supports late arrivals, shared map editing and watching replays together. Friends can bring local split-screen players along.
 
-For Linux, you need an x86-64 desktop, a recent stable Rust toolchain, a system C compiler and linker, pkg-config, ALSA and udev development files. Some Cargo dependencies build C or assembly. The ordinary client builds with Cargo alone. No C++ SDK, Python, CMake or prebuilt game libraries are required.
+**Command Link** is for a group that wants to play a match together from the start. Each computer simulates the entire fight, including the bots. Players exchange inputs, so another fighter's position, hits and score come from the same simulation on every machine. When an input arrives late, the game can rewind a few ticks and play them forward with the correction. Regular checksums catch disagreements.
 
-On Debian or Ubuntu, install the system packages and use your Rust toolchain of choice.
+## Rewind a fight and change it
 
-```sh
-sudo apt install build-essential pkg-config libasound2-dev libudev-dev git
-git clone --depth 1 --branch v0.42.0-alpha.18 https://github.com/MikeECunningham/Overdone.git
-git clone https://github.com/MikeECunningham/Lichenthrope.git
-cd Lichenthrope
-cargo run --release --locked
-```
+Watch a fight from the other player's perspective, orbit a bot or fly out over the battlefield. Slow it down, step through a counter frame by frame or jump back to the start of an encounter. Local checkpoints keep the game from having to replay the whole match each time you seek.
 
-The client uses Overdone’s scripts and mods alongside your installed game data.
-If you already have the matching Overdone checkout, place it beside Lichenthrope
-under `Overdone`, `overdone` or `overgrowth-online`, or set `OVERDONE_SOURCE`
-to its full path. The **-source.tar.gz** release asset includes the required
-overrides in `sdk/overdone`. In that export, skip both clones and run Cargo
-from the extracted folder.
+- **Take over** a paused solo replay just before the kick that killed you. Try a different move and keep both versions of the fight.
+- **Watch together** in a Replay lobby. Everyone opens the same recording and controls their own camera. The host can share playback controls so a friend can rewind a moment for the whole group.
+- **Resume a saved timeline** with the original match setup and player inputs. You can also watch how you got there.
 
-OpenGL and Vulkan use the installed graphics drivers. Vulkan also uses the glslang shared libraries to compile shaders. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
-
-The Vulkan renderer includes AMD FidelityFX Super Resolution 3.1.4. Legacy VR is disabled. For local DLSS Super Resolution or Ray Reconstruction testing on a compatible NVIDIA GPU, review the [DLSS SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt) and install [SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16) separately, including the Linux x86-64 libraries. Point Cargo at its root for that invocation.
-
-```sh
-DLSS_SDK=/path/to/DLSS cargo run --release --locked
-```
-
-Normal builds and staged releases omit DLSS. Ray Reconstruction currently produces a Vulkan synchronization diagnostic inside the SDK. See [graphics test results](overgrowth/VALIDATION.md#graphics-and-performance).
-
-### Make a local copy
-
-Use a new output directory for each export. The first command checks the inputs. The next two create a movable game folder and an independent source workspace.
-
-```sh
-cargo run --locked -p lichenthrope-stage -- --check
-cargo run --locked -p lichenthrope-stage -- target/Lichenthrope
-cargo run --locked -p lichenthrope-stage -- --sources target/Lichenthrope-source
-```
-
-For a standalone Windows package, build the shared shader runtime on a Linux
-build host and pass it to the staging tool. This uses the same reviewed game
-files as the Linux package. The Windows client runs with OpenGL by default.
-
-~~~sh
-bash ../Overdone/Tools/package/windows_runtime.sh /tmp/overdone-x64-runtime
-cargo run --locked -p lichenthrope-stage -- --windows --shader-runtime /tmp/overdone-x64-runtime target/Lichenthrope-Windows
-~~~
-
-Launch `target/Lichenthrope/lichenthrope-client` or run Cargo in the exported workspace. See the [play guide](overgrowth/PLAY.md). Add `--nrd` to the binary export to include a configured NRD runtime and its license. Use `--help` for optional shader runtime packaging.
-
-Both exports use an explicit list of runtime overrides. Steam assets, personal map builds, navigation caches, user profiles and separately installed AI mods stay on your machine. The scaling adapters can use compatible local mods. Editor saves may contain complete maps, so review their contents and rights before sharing.
-
-## Playing
-
-**Play** opens a private lobby for a solo game, local split-screen, bots or a replay. Select **Game → Mode → Options → Map** to set up a match. **Join** opens saved hosts, direct connections and Command Link.
-
-- **Open to online players** in **Options → Hosting options** opens the QUIC lobby over UDP. All participants need matching Lichenthrope builds. Older GameNetworkingSockets clients cannot join. Use it for late joins, shared editing or watching a replay together. Starting a match with only local players and bots closes the listener. To invite someone during play, choose **Pause → Open to online players**.
-- **Command Link** in the same settings opens a private, deterministic session. Choose **Invite players** when the roster is ready. Guests use **Join → Command Link** and specify how many local players to bring. Each computer simulates the same match, including bots. The roster is fixed during play.
-
-Set `OVERGROWTH_DATA` or pass `--game-data` if Steam is outside the usual location. Lichenthrope keeps its own settings, caches, saves and recordings in `$XDG_DATA_HOME/Lichenthrope`, normally `~/.local/share/Lichenthrope`. Pass `--write-dir` to keep another profile separate.
-
-Open **Settings → Game → Performance HUD** to see FPS, frame time and average traffic in kbit/s. The total combines incoming and outgoing traffic across this computer’s connections. It updates once a second. Command Link counts complete messages including framing. Host and Connect use the transport’s rolling rates.
-
-## Replays and saves
-
-Choose **Play → Game → Replay**. Select a recording, set playback permissions in **Remotes** and choose **Watch**. For remote viewers, use **Open to online players** in Remotes. Everyone needs the same `.lct` recording in their local `Replays` folder or saved timelines. Filenames can differ. Select **Refresh recordings** after adding a file.
-
-The host has the only remote at first. Grant one to any human viewer to let them control playback for everyone. Each person has a local camera, including split-screen viewers. Lobby bots stay in their seats without entering the film. The network carries the recording ID, readiness, transport requests and periodic timing corrections. The recording, camera motion and simulated actors stay on each computer.
-
-**Load game → Replays** also offers solo playback, **Take over** from the last tick and **Host** for eligible multiplayer saves. To change the outcome of a fight, watch alone, pause, seek and press **T** or the controller’s **View** button. The client keeps the original and writes your game to a new branch.
-
-Automatic recordings archive the previous chapter when changing levels or retrying a lobby match. To record multiple consecutive campaign levels in one file from the command line, add `--follow-levels` to `--campaign` and `--record`.
-
-A `.lct` recording stores the setup, human commands and per-tick checksums. New local recordings include the public outfit and weapon skin choices needed to reproduce each character, without saving the player’s private profile in the recording. By default the client caches a local checkpoint every 1,200 simulation ticks (10 seconds at normal speed). Only the current timeline format is accepted. Losing that cache means more simulation work on the next seek. Keep the matching scripts, mods and game data available when moving a recording to another computer.
-
-| During playback | Keyboard and mouse | Controller |
-| --- | --- | --- |
-| Pause or play | K or P | A |
-| Back or forward five seconds | Left / right arrows or J / L | D-pad left / right |
-| Slower or faster | Down / up arrows or minus / equals | D-pad down / up |
-| Step one tick | Comma / period | |
-| Toggle the pointer and clickable controls | Tab, or hold Alt temporarily | |
-| Scrub with the pointer | Drag the timeline | |
-| First / last frame | Home / End | X for first frame |
-| Orbit the target | Move mouse, or middle-drag with cursor visible | Right stick |
-| Fly freely | W A S D | Left stick |
-| Ascend / descend | Space / Ctrl | RB / LB |
-| Fly faster | Hold Shift | Click L3, resets when the left stick centers |
-| Return to target, then cycle next / previous | Left / right click outside controls | Right / left trigger |
-| Show or hide the bar | H | Y |
-| Play from a paused tick when alone | T | View / Back |
-| Ask to leave, then confirm | Esc, then Enter | B, then A |
-
-A player’s camera follows their recorded view until you turn 2.25° in one motion. Small movements separated by 0.3 seconds of rest do not accumulate. Orbit keeps following their position. Panning detaches the camera and the listener. You hear sounds from the free camera without the previous character’s wind noise. A bot starts in orbit, so cycling from there goes straight to the next target.
-
-For example, record 30 seconds of Survival, verify it at a different render cadence, then take over 10 seconds in.
-
-```sh
-client=target/release/lichenthrope-client
-"$client" --level Data/Levels/Project60/4_red_hills.xml --match survival \
-  --bots 1 --seed 157 --record first.lct --ticks 3600
-"$client" --verify first.lct --step-batch 9
-"$client" --resume first.lct --seek 1200 --record second.lct
-```
-
-## Simulation and networking
-
-Bevy schedules the live 120 Hz game loop and supplies the worker pool. The client uses Rust implementations of engine systems, the Bullet 2.89 paths used by the game, and the [AngelScript compiler and virtual machine](overgrowth/language/README.md). A Bevy render app extracts the views and prepares visible geometry for the OpenGL and Vulkan backends. The render graph uses their existing shader and presentation paths. Rendering and audio are presentation, outside the command stream.
-
-Command Link sends authenticated input changes over TCP. The host chooses the playout delay, four ticks by default. Each peer can predict up to six ticks by default and roll back on a correction. A late input never authorizes a client to send a position, hit, bot decision or score. A checksum exchange at startup and every 120 ticks checks whether peers still agree. Set `LICHENTHROPE_DESYNC` to `warn` (default), `log` or `crash`. The command-line interface also supports `--command-host`, `--command-join`, `--command-delay` and `--prediction`. A non-loopback CLI session needs a common `LICHENTHROPE_LINK_KEY` of at least 16 bytes on every computer.
-
-The game uses hardware single and double precision for script arithmetic with explicit conversions, a controlled floating-point environment and pinned simulation math. The renderer and mixer can use native math independently. Determinism is tested on Linux x86-64. Treat a new platform, gameplay mod or engine revision as a new compatibility target.
-
-See [engine and game code](overgrowth/PORT.md), [physics coverage](overgrowth/BULLET-STATUS.md) and [the optional arithmetic verifier](overgrowth/verification/README.md) for details. The separate native comparison tools still require the reference source and toolchain.
-
-## Verification
-
-Run `cargo run --locked -p lichenthrope-stage -- --languages` to count the code in a source export, both with and without the Overdone content overrides. Downloaded crates and original assets are excluded. The development checkout also has `python3 -B overgrowth/port_inventory.py --languages` to inspect the Overdone source manifest and the executable’s direct dynamic dependencies.
-
-See [Linux port checks](overgrowth/VALIDATION.md) for the tested maps, multiplayer scenarios, comparisons with the original game and known differences.
-
-On Windows, run the client, physics, networking, storage, platform and packaging
-tests from the development checkout or the standalone source archive.
-
-~~~powershell
-cargo +stable-x86_64-pc-windows-gnu test --release --locked -p overgrowth-port -p lichenthrope-physics -p lichenthrope-transport -p lichenthrope-storage -p lichenthrope-platform -p lichenthrope-stage
-~~~
-
-The Windows client links the game and AngelScript libraries together with their
-host functions. Standalone tests for those two libraries currently require
-Linux because MinGW retains references to the missing host functions. On
-Linux, run the full workspace suite with
-
-```sh
-cargo test --release --locked --workspace
-```
-
-### Development checks
-
-The development checkout includes comparison tools, game scenarios and an early standalone prototype documented in `docs/PROTOTYPE.md`. The export omits them. The scenarios use separate temporary profiles and a private loopback network. They require a graphical session, Steam data, Overdone’s test dependencies and the `ip` command from iproute2.
-
-```sh
-python3 -B overgrowth/port_inventory.py
-unshare -Urn -- bash -ec '
-  ip link set lo up
-  python3 -B overgrowth/replay.py
-  python3 -B overgrowth/replay_lobby.py
-  python3 -B overgrowth/multiplayer.py --suite lugaru-retry
-  python3 -B overgrowth/campaign_replay.py
-  python3 -B overgrowth/command_menu.py --controls
-'
-```
-
-See [verification on Linux](overgrowth/PORT.md#verification-on-linux) for the native comparisons.
+See the [play guide](overgrowth/PLAY.md) for controls and setup. The [technical guide](DEVELOPMENT.md) covers builds, recording formats, networking options and verification.
 
 ## Credits
 

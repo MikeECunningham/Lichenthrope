@@ -167,7 +167,7 @@ pub(crate) unsafe extern "C" fn get_steer_target(
 ) -> bool {
     unsafe {
         // Find steer target.
-        static mut max_steer_points: i32 = 3i32;
+        let max_steer_points: i32 = 3i32;
         let steer_path_storage = std::pin::pin!(Storage::<36>::new(None));
         let steer_path = steer_path_storage.zeroed();
         let steer_path_flags_storage = std::pin::pin!(Storage::<3>::new(None));
@@ -356,8 +356,8 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
         {
             return;
         }
-        static mut step_size: f32 = 0.5f32;
-        static mut slop: f32 = 0.01_f32;
+        let step_size: f32 = 0.5f32;
+        let slop: f32 = 0.01_f32;
         if *this
             .add(TILE_MESH_TESTER_TOOL_M_PATH_ITER_NUM)
             .cast::<i32>()
@@ -909,8 +909,8 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                         this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
                         target_pos,
                     );
-                    static mut step_size: f32 = 0.5f32;
-                    static mut slop: f32 = 0.01_f32;
+                    let step_size: f32 = 0.5f32;
+                    let slop: f32 = 0.01_f32;
                     *this.add(TILE_MESH_TESTER_TOOL_M_NSMOOTH_PATH).cast::<i32>() = 0i32;
                     ffi::dt_vcopy(
                         array_element::<4>(

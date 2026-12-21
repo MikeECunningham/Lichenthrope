@@ -1,7 +1,7 @@
 //! Program link-time texture units and uniform block bindings.
 //! Derived from Graphics/shaders.cpp. Copyright 2022 Wolfire Games LLC
 //! and Overgrowth Online contributors. SPDX-License-Identifier: Apache-2.0
-use super::{PROGRAM_GL_PROGRAM, PROGRAM_SAMPLER_UNITS, PROGRAM_TEX_UNIFORM, Ptr, ffi, view};
+use super::program::Program;
 use std::{ffi::CStr, sync::LazyLock};
 
 use crate::graphics::drivers::gl;
@@ -37,20 +37,18 @@ fn assign(mut query: impl FnMut(&CStr) -> i32, mut bind: impl FnMut(i32, i32)) -
 /// # Safety
 /// A successfully linked Program in a live GL context. The sampler and
 /// location vectors are exclusive for the duration of this operation.
-pub(super) unsafe fn initialize(program: Ptr) {
+pub(super) unsafe fn initialize(program: &mut Program) {
     unsafe {
-        let id = *program.add(PROGRAM_GL_PROGRAM).cast::<u32>();
-        let active = program.add(PROGRAM_SAMPLER_UNITS);
-        let uniforms = program.add(PROGRAM_TEX_UNIFORM);
-        ffi::vector_clear_6(active);
-        ffi::vector_resize(uniforms, SAMPLERS.len() as u64);
+        let id = program.handle;
+        let active = &mut program.interface.units;
+        active.clear();
         let validate = *CHECK;
         let locations = gl(|ctx| {
             assign(
                 |name| ctx.GetUniformLocation(id, name.as_ptr()),
-                |location, mut unit| {
+                |location, unit| {
                     ctx.ProgramUniform1i(id, location, unit);
-                    ffi::vector_push_back_6(active, (&raw mut unit).cast());
+                    active.push(unit);
                     if validate {
                         // A mod may use texN for a non-sampler matrix.
                         let mut actual = [i32::MIN; 16];
@@ -65,10 +63,7 @@ pub(super) unsafe fn initialize(program: Ptr) {
                 },
             )
         });
-        view::elements::<4>(uniforms)
-            .first
-            .cast::<[i32; 32]>()
-            .write_unaligned(locations);
+        program.interface.samplers = locations;
         if validate {
             let count = locations.iter().filter(|&&location| location >= 0).count();
             if count > 0 {
@@ -81,9 +76,9 @@ pub(super) unsafe fn initialize(program: Ptr) {
 
 /// # Safety
 /// Same program and context requirements as initialize.
-pub(super) unsafe fn bind_blocks(program: Ptr) {
+pub(super) unsafe fn bind_blocks(program: &Program) {
     unsafe {
-        let id = *program.add(PROGRAM_GL_PROGRAM).cast::<u32>();
+        let id = program.handle;
         for (name, binding) in BLOCKS {
             gl(|ctx| {
                 let index = ctx.GetUniformBlockIndex(id, name.as_ptr());

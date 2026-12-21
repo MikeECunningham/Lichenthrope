@@ -33,10 +33,6 @@ bind!(graphics_graphics_drop_deque, crate::graphics::graphics::targets::TIMINGS,
 bind!(graphics_lightprobecollection_init_queue, crate::view::records::geometry::LIGHT_PROBE_UPDATE_ENTRY, (table:Ptr), deque_init(table));
 bind!(graphics_textureatlas_queue_push, crate::view::records::containers::ATLAS_KEY, (table:Ptr,value:Ptr), deque_push(table,value,true,false));
 bind!(graphics_textureatlas_queue_pop, crate::view::records::containers::ATLAS_KEY, (table:Ptr), deque_pop(table,true));
-bind!(graphics_vboringcontainer_deque_iterator_next, crate::view::records::live::FRAME_MARKS, (it:Ptr) -> Ptr, deque_step(it,false));
-bind!(graphics_vboringcontainer_deque_clear, crate::view::records::live::FRAME_MARKS, (table:Ptr), deque_clear(table));
-bind!(graphics_vboringcontainer_deque_pop_front, crate::view::records::live::FRAME_MARKS, (table:Ptr), deque_pop(table,true));
-bind!(graphics_vboringcontainer_deque_push_back, crate::view::records::live::FRAME_MARKS, (table:Ptr,value:Ptr), deque_push(table,value,true,false));
 bind!(gui_dimgui_dimgui_drop_queue, crate::view::records::WIDE, (table:Ptr), deque_release(table));
 bind!(gui_dimgui_dimgui_init_queue, crate::view::records::WIDE, (table:Ptr), deque_init(table));
 bind!(gui_dimgui_dimgui_queue_push, crate::view::records::WIDE, (table:Ptr,value:Ptr), deque_push(table,value,true,false));
@@ -63,10 +59,10 @@ bind!(objects_riggedobject_init_queue, crate::view::records::WIDE, (table:Ptr), 
 bind!(objects_riggedobject_queue_push, crate::view::records::WIDE, (table:Ptr,value:Ptr), deque_push(table,value,true,false));
 bind!(objects_riggedobject_queue_pop, crate::view::records::WIDE, (table:Ptr), deque_pop(table,true));
 bind!(online_match_score_deque_iterator_next, crate::online::match_score::storage::FEED, (it:Ptr) -> Ptr, deque_step(it,false));
-bind!(online_match_score_deque_emplace_back, crate::online::match_score::storage::FEED, (table:Ptr,time:Ptr,value:Ptr), deque_emplace(table,false,|p| {p.cast::<f32>().write(time.cast::<f32>().read());crate::text::move_to(p.add(8),value);}));
+bind!(online_match_score_deque_emplace_back, crate::online::match_score::storage::FEED, (table:Ptr,time:f32,value:Ptr), deque_emplace(table,false,|p| {p.cast::<f32>().write(time);crate::text::move_to(p.add(8),value);}));
 bind!(online_match_score_deque_size, crate::online::match_score::storage::FEED, (table:Ptr) -> u64, deque_size(table));
 bind!(online_match_score_deque_pop_front, crate::online::match_score::storage::FEED, (table:Ptr), deque_pop(table,true));
-bind!(online_match_score_deque_emplace_back_2, crate::online::match_score::storage::FEED, (table:Ptr,time:Ptr,value:Ptr), deque_emplace(table,false,|p| {p.cast::<f32>().write(time.cast::<f32>().read());crate::text::copy(p.add(8),value);}));
+bind!(online_match_score_deque_emplace_back_2, crate::online::match_score::storage::FEED, (table:Ptr,time:f32,value:Ptr), deque_emplace(table,false,|p| {p.cast::<f32>().write(time);crate::text::copy(p.add(8),value);}));
 bind!(online_match_score_init_deque, crate::online::match_score::storage::FEED, (table:Ptr), deque_init(table));
 bind!(online_match_score_deque_clear, crate::online::match_score::storage::FEED, (table:Ptr), deque_clear(table));
 bind!(online_match_score_reverse_iterator_next, crate::online::match_score::storage::FEED, (it:Ptr) -> Ptr, deque_step(it,true));

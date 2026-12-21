@@ -463,7 +463,7 @@ pub(super) struct Batches {
 }
 const _: () = assert!(size_of::<Batches>() == 168);
 #[unsafe(export_name = "_ZN20btBatchedConstraints18s_debugDrawBatchesE")]
-static mut DEBUG: bool = false;
+static DEBUG: crate::physics::tuning::AtomicBool = crate::physics::tuning::AtomicBool::new(false);
 extern "C" fn writable(b: *const Body) -> bool {
     unsafe {
         let rb = (*b).original.cast::<Rigid>();
@@ -550,7 +550,7 @@ pub(super) unsafe extern "C" fn setup(
             p.cast(),
             publish,
         );
-        if grid && DEBUG && !(*p).debug.is_null() {
+        if grid && DEBUG.load(crate::physics::tuning::ORDER) && !(*p).debug.is_null() {
             draw(&*p, &view)
         }
     }

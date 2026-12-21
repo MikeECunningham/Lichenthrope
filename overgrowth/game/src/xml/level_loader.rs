@@ -221,7 +221,7 @@ pub(crate) unsafe extern "C" fn load_all(path_set: Ptr, sound: Ptr) {
                                     .wrapping_sub(space_pos.wrapping_add(1i32) as u64),
                             );
                         });
-                        static mut k_buf_size: i32 = 1024i32;
+                        let k_buf_size: i32 = 1024i32;
                         let buf_storage = std::pin::pin!(Storage::<1024>::new(None));
                         let buf = buf_storage.zeroed();
                         ffi::format_string(
@@ -827,7 +827,7 @@ pub(crate) unsafe extern "C" fn analyze_for_line_breaks(str_value: Ptr, len: i32
                     dst,
                     ffi::global_g_as_text_context(),
                     tmp_4.create(|dst| {
-                        ffi::init_basic_string(dst, *ffi::global_font_path().cast::<Ptr>());
+                        ffi::init_basic_string(dst, crate::c_text(crate::globals::FONT_PATH));
                     }),
                     font_size,
                     0i32,
@@ -890,7 +890,7 @@ pub(crate) unsafe extern "C" fn analyze_for_line_breaks(str_value: Ptr, len: i32
                                 tmp_9.create(|dst| {
                                     ffi::init_basic_string(
                                         dst,
-                                        *ffi::global_font_path().cast::<Ptr>(),
+                                        crate::c_text(crate::globals::FONT_PATH),
                                     );
                                 }),
                                 font_size,
@@ -937,7 +937,7 @@ pub(crate) unsafe extern "C" fn analyze_for_line_breaks(str_value: Ptr, len: i32
                             dst,
                             ffi::global_g_as_text_context(),
                             tmp_14.create(|dst| {
-                                ffi::init_basic_string(dst, *ffi::global_font_path().cast::<Ptr>());
+                                ffi::init_basic_string(dst, crate::c_text(crate::globals::FONT_PATH));
                             }),
                             font_size,
                             0i32,
@@ -1002,8 +1002,7 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
             if ((layout as i32) == (PV_P as i32)) || ((layout as i32) == (PV_P_WEAPONS as i32)) {
                 ffi::lobby_layouts_strip_for_play(li);
             }
-            *ffi::global_g_level_shadows().cast::<bool>() =
-                *li.add(LEVEL_INFO_SHADOWS).cast::<bool>();
+            crate::globals::LEVEL_SHADOWS.set(*li.add(LEVEL_INFO_SHADOWS).cast::<bool>());
             let localized_load_tip: Ptr = {
                 let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -1269,7 +1268,7 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
         }
         {
             let _p449 = crate::graphics::frame_timers::zone(c"Adding objects");
-            static mut k_buf_size: i32 = 256i32;
+            let k_buf_size: i32 = 256i32;
             let buf_storage = std::pin::pin!(Storage::<256>::new(None));
             let buf = buf_storage.zeroed();
             {
@@ -2114,7 +2113,7 @@ pub(crate) unsafe extern "C" fn level_loader_save_level(s: Ptr, type_value: u32)
         shadow_el = ffi::new_ti_xml_element(c_text(c"Shadows"));
         ffi::ti_xml_node_link_end_child(
             shadow_el,
-            ffi::new_ti_xml_text(if *ffi::global_g_level_shadows().cast::<bool>() {
+            ffi::new_ti_xml_text(if crate::globals::LEVEL_SHADOWS.get() {
                 c_text(c"true")
             } else {
                 c_text(c"false")
@@ -2235,7 +2234,7 @@ pub(crate) unsafe extern "C" fn level_loader_save_level(s: Ptr, type_value: u32)
                             NULL,
                         );
                     }),
-                    *ffi::global_default_player_script().cast::<Ptr>(),
+                    crate::c_text(crate::globals::DEFAULT_PLAYER_SCRIPT),
                 )
             } {
                 let element_3: Ptr = ffi::new_ti_xml_element(c_text(c"PCScript"));
@@ -2269,7 +2268,7 @@ pub(crate) unsafe extern "C" fn level_loader_save_level(s: Ptr, type_value: u32)
                             NULL,
                         );
                     }),
-                    *ffi::global_default_enemy_script().cast::<Ptr>(),
+                    crate::c_text(crate::globals::DEFAULT_ENEMY_SCRIPT),
                 )
             } {
                 let element_4: Ptr = ffi::new_ti_xml_element(c_text(c"NPCScript"));

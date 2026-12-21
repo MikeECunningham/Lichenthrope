@@ -27,7 +27,8 @@
 #[rustfmt::skip]
 #[path = "bindings/sky_editor.rs"]
 mod ffi;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
+use crate::graphics::vertex_layout::{self, Source as VertexSource};
+use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view};
 
 const SKY_EDITOR_SUN_DIR: usize = 16;
 const SKY_EDITOR_TRANSLATION_OFFSET: usize = 28;
@@ -330,16 +331,7 @@ pub(crate) unsafe extern "C" fn sky_editor_draw(this: Ptr) {
                 )
             };
             ffi::shaders_set_program(shaders, shader_id);
-            {
-                let tmp_16 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::shaders_set_uniform_mat4(
-                    shaders,
-                    tmp_16.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"mvp"));
-                    }),
-                    ffi::mat4_as_const_float(circle_mvp),
-                );
-            }
+            ffi::shaders_set_uniform_mat4(shaders, c"mvp", ffi::mat4_as_const_float(circle_mvp));
             let data_storage = std::pin::pin!(Storage::<1036>::new(None));
             let data = data_storage.zeroed();
             let mut index: i32 = 0i32;
@@ -405,57 +397,24 @@ pub(crate) unsafe extern "C" fn sky_editor_draw(this: Ptr) {
                 1036u64 as u32,
                 data,
             );
-            static ONCE_LAYOUT: OnceValue<96> = OnceValue::new(Some(ffi::drop_vertex_layout));
-            let layout = ONCE_LAYOUT.get(|dst| {
-                ffi::init_vertex_layout(dst);
+            let layout = crate::graphics::vertex_layout::cached!(layout, {
+                layout.float(c"vert_attrib", 0, 3);
+                layout.float(c"color_attrib", 1, 4);
             });
-            if ffi::vertex_layout_count(layout) == 0i32 {
-                ffi::vertex_layout_add(layout, c_text(c"vert_attrib"), 0i32 as u32, 3i32);
-                ffi::vertex_layout_add(layout, c_text(c"color_attrib"), 1i32 as u32, 4i32);
-            }
             {
-                let buffers_storage = std::pin::pin!(Storage::<8>::new(None));
-                let buffers = buffers_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<u32>() = ffi::vbo_container_id(data_vbo);
-                        *dst.add(4).cast::<u32>() = ffi::vbo_container_id(data_vbo);
-                    };
-                });
-                let offsets_storage = std::pin::pin!(Storage::<16>::new(None));
-                let offsets = offsets_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 16);
-                        *dst.add(0).cast::<i64>() = 4u64.wrapping_mul(4i32 as u64) as i64;
-                        *dst.add(8).cast::<i64>() = 0i32 as i64;
-                    };
-                });
-                let strides_storage = std::pin::pin!(Storage::<8>::new(None));
-                let strides = strides_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<i32>() = (7i32 as u64).wrapping_mul(4u64) as i32;
-                        *dst.add(4).cast::<i32>() = (7i32 as u64).wrapping_mul(4u64) as i32;
-                    };
-                });
-                ffi::graphics_begin_vertex_layout(
+                vertex_layout::begin(
                     graphics,
                     layout,
                     shader_id,
-                    if ffi::vbo_container_valid(data_vbo) {
-                        3u32
-                    } else {
-                        0u32
-                    },
-                    buffers,
-                    offsets,
-                    strides,
-                    0i32 as u32,
+                    &[
+                        VertexSource::model(data_vbo).at(16).interleaved(28),
+                        VertexSource::model(data_vbo).interleaved(28),
+                    ],
+                    0,
                 );
             }
             ffi::graphics_draw_arrays(ffi::graphics_instance(), 3i32 as u32, 0i32, 37i32 as u32);
             ffi::graphics_end_vertex_layout(graphics);
-            ffi::graphics_reset_vertex_attrib_arrays(graphics);
             // Draw handle
             {
                 {
@@ -499,16 +458,7 @@ pub(crate) unsafe extern "C" fn sky_editor_draw(this: Ptr) {
                 let handle_mvp = handle_mvp_storage.create(|dst| {
                     ffi::mat4_star(dst, mvp, translate_mat);
                 });
-                {
-                    let tmp_20 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::shaders_set_uniform_mat4(
-                        shaders,
-                        tmp_20.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"mvp"));
-                        }),
-                        ffi::mat4_as_const_float(handle_mvp),
-                    );
-                }
+                ffi::shaders_set_uniform_mat4(shaders, c"mvp", ffi::mat4_as_const_float(handle_mvp));
                 {
                     let tmp_21 = std::pin::pin!(Storage::<12>::new(None));
                     view::Components::<3>::load(tmp_21.create(|dst| {
@@ -521,13 +471,10 @@ pub(crate) unsafe extern "C" fn sky_editor_draw(this: Ptr) {
                     .store(rgb);
                 }
                 {
-                    let tmp_22 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_23 = std::pin::pin!(Storage::<16>::new(None));
                     ffi::shaders_set_uniform_vec4(
                         shaders,
-                        tmp_22.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"color_uniform"));
-                        }),
+                        c"color_uniform",
                         tmp_23.create(|dst| {
                             ({
                                 let v = view::Components::<3>::load(rgb).0;
@@ -567,43 +514,12 @@ pub(crate) unsafe extern "C" fn sky_editor_draw(this: Ptr) {
                     120u64 as u32,
                     data_2,
                 );
-                let buffers_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let buffers_2 = buffers_2_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<u32>() = ffi::vbo_container_id(data_vbo);
-                        *dst.add(4).cast::<u32>() = 0i32 as u32;
-                    };
-                });
-                let offsets_2_storage = std::pin::pin!(Storage::<16>::new(None));
-                let offsets_2 = offsets_2_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 16);
-                        *dst.add(0).cast::<i64>() = 0i32 as i64;
-                        *dst.add(8).cast::<i64>() = 0i32 as i64;
-                    };
-                });
-                let strides_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let strides_2 = strides_2_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 8);
-                        *dst.add(0).cast::<i32>() = (3i32 as u64).wrapping_mul(4u64) as i32;
-                        *dst.add(4).cast::<i32>() = 0i32;
-                    };
-                });
-                ffi::graphics_begin_vertex_layout(
+                vertex_layout::begin(
                     graphics,
                     layout,
                     shader_id,
-                    if ffi::vbo_container_valid(data_vbo) {
-                        1u32
-                    } else {
-                        0u32
-                    },
-                    buffers_2,
-                    offsets_2,
-                    strides_2,
-                    0i32 as u32,
+                    &[VertexSource::model(data_vbo).interleaved(12)],
+                    0,
                 );
                 ffi::graphics_draw_arrays(
                     ffi::graphics_instance(),
@@ -612,14 +528,11 @@ pub(crate) unsafe extern "C" fn sky_editor_draw(this: Ptr) {
                     10i32 as u32,
                 );
                 {
-                    let tmp_24 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     let tmp_25 = std::pin::pin!(Storage::<12>::new(None));
                     let tmp_26 = std::pin::pin!(Storage::<16>::new(None));
                     ffi::shaders_set_uniform_vec4(
                         shaders,
-                        tmp_24.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"color_uniform"));
-                        }),
+                        c"color_uniform",
                         tmp_26.create(|dst| {
                             ({
                                 let v = view::Components::<3>::load(tmp_25.create(|dst| {
@@ -634,7 +547,6 @@ pub(crate) unsafe extern "C" fn sky_editor_draw(this: Ptr) {
                 }
                 ffi::graphics_draw_arrays(ffi::graphics_instance(), 3i32 as u32, 1i32, 9i32 as u32);
                 ffi::graphics_end_vertex_layout(graphics);
-                ffi::graphics_reset_vertex_attrib_arrays(graphics);
             }
         }
     }
@@ -929,8 +841,8 @@ pub(crate) unsafe extern "C" fn sky_editor_handle_sun_translate(this: Ptr, _angl
                 }
             }
         }
-        *ffi::global_shadow_cache_dirty().cast::<bool>() = true;
-        *ffi::global_shadow_cache_dirty_sun_moved().cast::<bool>() = true;
+        crate::globals::SHADOW_CACHE_DIRTY.set(true);
+        crate::globals::SHADOW_CACHE_DIRTY_SUN_MOVED.set(true);
     }
 }
 

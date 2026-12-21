@@ -1,5 +1,6 @@
 //! Source/Main/main.cpp (Wolfire Games LLC, Apache-2.0), ported to a Bevy schedule.
 //! The world exists only between Engine::Initialize and Engine::Dispose.
+mod diagnostics;
 mod geometry;
 mod renderer;
 use bevy_app::{App, First, Update};
@@ -51,10 +52,6 @@ fn pump(mut game: NonSendMut<Runtime>) {
     game.pump();
 }
 
-fn update(mut game: NonSendMut<Runtime>, mut simulation: NonSendMut<crate::engine::GameLoop>) {
-    game.update(&mut *simulation);
-}
-
 fn frame(app: &mut App) {
     // Bevy's main schedule can run more often than the render sub-app.
     app.sub_apps_mut().main.run_default_schedule();
@@ -89,10 +86,10 @@ pub(crate) fn run(runtime: Runtime, disable_rendering: bool) -> Runtime {
         return runtime;
     }
     // Bound Bevy's executor on many-core hosts. Heavy native-facing jobs use
-    // the scoped pool configured by jobs::install with their own stack/TLS rules.
+    // the scoped simulation pool with their own stack/TLS rules.
     ComputeTaskPool::get_or_init(|| {
         TaskPoolBuilder::new()
-            .num_threads(crate::jobs::workers().clamp(1, 8) as usize)
+            .num_threads(lichenthrope_game::job::workers().clamp(1, 8) as usize)
             .thread_name("Lichenthrope ECS".into())
             .stack_size(8 * 1024 * 1024)
             .on_thread_spawn(crate::portable::rounding)
@@ -100,14 +97,16 @@ pub(crate) fn run(runtime: Runtime, disable_rendering: bool) -> Runtime {
     });
     let mut app = App::new();
     app.insert_non_send(runtime)
-        .insert_non_send(crate::engine::GameLoop::new())
         .insert_resource(Display {
             rendering: !disable_rendering,
             pacer: FramePacer::default(),
         })
         .add_systems(First, pump)
-        .add_systems(Update, update)
-        .add_plugins(renderer::GameRenderer);
+        .add_plugins((
+            crate::engine::Simulation,
+            diagnostics::FrameDiagnostics,
+            renderer::GameRenderer,
+        ));
     // Both schedules only call the non-Send engine owner. Launching an
     // executor per input poll adds an extra barrier before the fixed ticks.
     for label in [First.intern(), Update.intern()] {

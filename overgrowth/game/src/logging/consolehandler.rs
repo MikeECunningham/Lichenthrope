@@ -23,7 +23,18 @@
 //-----------------------------------------------------------------------------
 
 use super::loghandler::Entry;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
+use std::sync::LazyLock;
+
+// Classic Windows consoles print escape sequences literally. Leave the
+// console mode owned by the launcher and keep redirected logs uncolored.
+static COLOR: LazyLock<bool> = LazyLock::new(|| {
+    io::stdout().is_terminal()
+        && std::env::var_os("NO_COLOR").is_none()
+        && (!cfg!(windows)
+            || std::env::var_os("WT_SESSION").is_some()
+            || std::env::var_os("ANSICON").is_some())
+});
 
 pub(super) fn record(entry: &Entry<'_>) {
     let mut out = io::stdout().lock();
@@ -36,10 +47,15 @@ pub(super) fn record(entry: &Entry<'_>) {
     };
     // If a parent closes a pipe the game must still deliver warnings to
     // the log file and to the in-game console.
-    let _ = out.write_all(color);
+    let colored = *COLOR && !color.is_empty();
+    if colored {
+        let _ = out.write_all(color);
+    }
     let _ = out.write_all(entry.prefix);
     let _ = out.write_all(entry.message);
-    let _ = out.write_all(b"\x1b[0m");
+    if colored {
+        let _ = out.write_all(b"\x1b[0m");
+    }
 }
 
 pub(super) fn flush() {

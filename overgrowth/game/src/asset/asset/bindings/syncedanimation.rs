@@ -35,7 +35,6 @@ pub(super) use crate::text::empty as init_basic_string_3;
 pub(super) use crate::sdk::std_add_v2 as std_add;
 pub(super) use crate::asset::asset::animation::mix as mix;
 pub(super) use crate::asset::asset::animation::extension as extension;
-pub(super) use crate::globals::global_animation_config;
 pub(super) use crate::services::physics_instance;
 pub(super) use crate::xml::nodes::{
     attribute as ti_xml_element_attribute,

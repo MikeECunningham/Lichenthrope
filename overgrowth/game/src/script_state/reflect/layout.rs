@@ -176,7 +176,7 @@ pub unsafe fn rebase_draw_clock(context: Handle, actor: bool) {
     };
     unsafe {
         use crate::internal::timer;
-        let now = timer::timer_get_render_time(timer::global_game_timer());
+        let now = timer::GAME.render_time();
         if let Some(index) = layout.draw_clock {
             let cell = vm::module_get_address_of_global_var(module, index).cast::<f32>();
             if !cell.is_null() {

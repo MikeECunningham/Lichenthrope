@@ -2,6 +2,7 @@
 //! Assemble a relocatable Linux or Windows client from the Rust workspace and an
 //! explicit list of Overdone overrides, never a copy of the Steam tree.
 #![forbid(unsafe_code)]
+mod graphics_sdk;
 mod source;
 #[path = "../../source_paths.rs"]
 mod source_paths;
@@ -21,6 +22,8 @@ const CLIENT: &str = "lichenthrope-client";
 const WINDOWS_CLIENT: &str = "lichenthrope-client.exe";
 const WIN64: &str = "x86_64-pc-windows-gnu";
 const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [options]
+  --setup-dlss          Install the pinned NVIDIA SDK for local use (see DEVELOPMENT.md)
+  --play-dlss           Set up, build and play with DLSS. Pass game arguments after --
   --languages           Count source bytes in the export, with and without game overrides
   --sources             Export a detached Rust workspace (requires OUTPUT)
   --source DIR          Overdone checkout or exported content root
@@ -428,7 +431,12 @@ fn main() -> ExitCode {
         .unwrap()
         .parent()
         .unwrap();
-    match Options::parse(project, env::args_os().skip(1)).and_then(|opt| stage(opt, project)) {
+    let mut args = env::args_os().skip(1).peekable();
+    let result = match args.peek().and_then(|a| a.to_str()) {
+        Some("--play-dlss" | "--setup-dlss") => graphics_sdk::command(project, args.collect()),
+        _ => Options::parse(project, args).and_then(|opt| stage(opt, project)),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e}");

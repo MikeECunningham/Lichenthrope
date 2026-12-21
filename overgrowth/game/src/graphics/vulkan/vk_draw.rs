@@ -24,15 +24,11 @@ pub(crate) use pass::{
 };
 
 mod input;
-use crate::{Ptr, Storage, c_text, copy_bytes};
+use crate::{Ptr, Storage, c_text};
 pub(crate) use input::{VertexInput, vk_draw_clear_vertex_input, vk_draw_set_vertex_input};
 pub(crate) use pipeline::Attribute;
 
 const GRAPHICS_CONFIG: usize = 100;
-const STATS_DRAWS: usize = 0;
-const STATS_PIPELINES: usize = 8;
-const STATS_PASSES: usize = 16;
-const STATS_SKIPPED: usize = 24;
 const ERROR: u32 = 16u32;
 const VK_BLEND_FACTOR_ZERO: u32 = 0u32;
 const VK_BLEND_FACTOR_ONE: u32 = 1u32;
@@ -302,18 +298,9 @@ pub(crate) unsafe extern "C" fn vk_draw_anonymous_namespace_reset_for_shutdown()
 pub(crate) use bake::level as vk_draw_precreate_pipelines;
 pub(crate) use bake::start as vk_draw_start_warm_up;
 
-// VkDraw::WarmUpProgress
-pub(crate) unsafe extern "C" fn vk_draw_warm_up_progress(done: Ptr, total: Ptr) -> bool {
-    unsafe {
-        let progress = bake::progress();
-        if progress.is_none() && bake::complete() {
-            return false;
-        }
-        let (made, count) = progress.unwrap_or_default();
-        *done.cast::<u64>() = made;
-        *total.cast::<u64>() = count;
-        true
-    }
+/// `Some((0, 0))` includes the interval before the first pipeline task.
+pub(crate) fn warm_up_progress() -> Option<(u64, u64)> {
+    bake::progress().or_else(|| (!bake::complete()).then_some((0, 0)))
 }
 
 // VkDraw::DrainWarmUp
@@ -334,18 +321,22 @@ pub(crate) unsafe extern "C" fn vk_draw_drain_warm_up() {
     }
 }
 
-// VkDraw::GetStats
-pub(crate) unsafe extern "C" fn vk_draw_get_stats(output: Ptr) -> Ptr {
-    unsafe {
-        let s_storage = std::pin::pin!(Storage::<32>::new(None));
-        let s = s_storage.create(|dst| {
-            ffi::init_stats(dst);
-        });
-        *s.add(STATS_DRAWS).cast::<u64>() = *ffi::global_draws().cast::<u64>();
-        *s.add(STATS_PIPELINES).cast::<u64>() = cache::count();
-        *s.add(STATS_PASSES).cast::<u64>() = *ffi::global_passes().cast::<u64>();
-        *s.add(STATS_SKIPPED).cast::<u64>() = *ffi::global_skipped().cast::<u64>();
-        copy_bytes(s, output, 32);
-        output
-    }
+// Draw submission, command recording and the pipeline cache all live on
+// the same render thread. Sampling never borrows a live command buffer.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Stats {
+    pub draws: u64,
+    pub skipped: u64,
+    pub passes: u64,
+    pub pipelines: u64,
+}
+
+thread_local! {
+    static STATS: std::cell::Cell<Stats> = const { std::cell::Cell::new(Stats {
+        draws: 0, skipped: 0, passes: 0, pipelines: 0,
+    }) };
+}
+
+pub(crate) fn stats() -> Stats {
+    Stats { pipelines: cache::count(), ..STATS.get() }
 }

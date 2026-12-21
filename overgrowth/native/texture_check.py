@@ -18,7 +18,7 @@ def main():
         results = []
         for name, inputs in [
                 ("control", [SOURCE / "Images/texture_data.cpp", BUILD / "libOvergrowthLogging.a"]),
-                ("port", ["-DLICH_TEST_TEXTURE", game_library(work, graphics=True)])]:
+                ("port", ["-DLICH_TEST_TEXTURE", game_library(work, reference=True)])]:
             binary = work / name
             subprocess.run([*cpp, HERE / "tests/texture_trace.cpp", *inputs,
                             BUILD / "crnlib/libcrnlib.a",
