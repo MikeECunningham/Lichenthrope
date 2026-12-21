@@ -4,8 +4,8 @@
 //! SPDX-License-Identifier: Apache-2.0
 use super::{
     FRAGMENT, GEOM, Program, SHADERS_COMPILE_FAILURES, SHADERS_SHADER_DIR_PATH, TESS_CTRL,
-    TESS_EVAL, UNLOADED, VERTEX, catalog::Packages, data, features, gl, lookup, printing, samplers,
-    text, uniforms, use_vulkan,
+    TESS_EVAL, UNLOADED, VERTEX, catalog::Packages, data, explicit_renderer, features, gl, lookup,
+    printing, samplers, text, uniforms,
 };
 use crate::{
     Ptr,
@@ -94,7 +94,7 @@ unsafe fn reload(this: Ptr, id: i32) -> bool {
         };
         match shader.reload(directory, features()) {
             Ok(old) => {
-                if old != UNLOADED && !use_vulkan() {
+                if old != UNLOADED && !explicit_renderer() {
                     gl(|ctx| ctx.DeleteShader(old));
                 }
                 true
@@ -119,7 +119,7 @@ unsafe fn ensure_stage(this: Ptr, id: i32, debug: bool) -> bool {
             if debug {
                 shader.dump_source();
             }
-            if use_vulkan() {
+            if explicit_renderer() {
                 shader.handle = crate::graphics::state::next_render_id();
                 return true;
             }
@@ -237,7 +237,7 @@ unsafe fn link_vk(this: Ptr, program: &mut Program, package: Option<&Path>) {
             failure(
                 this,
                 &[
-                    b"Vulkan program ".as_slice(),
+                    b"SPIR-V program ".as_slice(),
                     &program.name,
                     b" (",
                     dir.as_os_str().as_bytes(),
@@ -306,7 +306,7 @@ pub(super) unsafe fn build(this: Ptr, program: &mut Program) {
                     }
                 }
             }
-            if use_vulkan() {
+            if explicit_renderer() {
                 return link_vk(this, program, package);
             }
             let id = gl(|ctx| ctx.CreateProgram());

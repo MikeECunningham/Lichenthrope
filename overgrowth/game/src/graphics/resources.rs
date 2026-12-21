@@ -12,14 +12,14 @@ use super::{
     drivers::gl,
     vulkan::vk_gl,
 };
-use crate::{Ptr, globals::use_vulkan};
+use crate::{Ptr, globals::explicit_renderer};
 
 /// Static mesh destructors can run after the window and device have
 /// been destroyed. At that point the driver has already released the
 /// resources, and even querying the graphics singleton is too late.
 pub(super) fn live() -> bool {
-    if use_vulkan() {
-        super::vulkan::vk_backend::ready()
+    if explicit_renderer() {
+        crate::globals::direct3d() || super::vulkan::vk_backend::ready()
     } else {
         super::drivers::gl_current()
     }
@@ -28,7 +28,7 @@ pub(super) fn live() -> bool {
 #[inline]
 pub(crate) unsafe fn client_wait_sync(sync: Ptr, flags: u32, timeout: u64) -> u32 {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_client_wait_sync(sync, flags, timeout)
         } else {
             gl(|gl| gl.ClientWaitSync(sync.cast(), flags, timeout))
@@ -48,7 +48,7 @@ pub(crate) unsafe fn compressed_texture_sub_image2_d(
     data: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_compressed_texture_sub_image2_d(
                 texture, level, xoffset, yoffset, width, height, format, image_size, data,
             )
@@ -84,7 +84,7 @@ pub(crate) unsafe fn compressed_texture_sub_image3_d(
     data: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_compressed_texture_sub_image3_d(
                 texture, level, xoffset, yoffset, zoffset, width, height, depth, format,
                 image_size, data,
@@ -110,7 +110,7 @@ pub(crate) unsafe fn compressed_texture_sub_image3_d(
 }
 #[inline]
 pub(super) fn create_buffer() -> u32 {
-    if use_vulkan() {
+    if explicit_renderer() {
         return vk_gl::vkgl_create_buffer();
     }
     let mut id = 0;
@@ -122,7 +122,7 @@ pub(super) fn create_buffer() -> u32 {
 
 #[inline]
 pub(super) fn create_sampler() -> u32 {
-    if use_vulkan() {
+    if explicit_renderer() {
         return vk_gl::vkgl_create_sampler();
     }
     let mut id = 0;
@@ -133,7 +133,7 @@ pub(super) fn create_sampler() -> u32 {
 
 #[inline]
 pub(super) fn create_texture(target: u32) -> u32 {
-    if use_vulkan() {
+    if explicit_renderer() {
         return vk_gl::vkgl_create_texture(target);
     }
     let mut id = 0;
@@ -145,7 +145,7 @@ pub(super) fn create_texture(target: u32) -> u32 {
 // TextureView needs an unused name, not an allocated texture.
 #[inline]
 pub(super) fn texture_view_name() -> u32 {
-    if use_vulkan() {
+    if explicit_renderer() {
         return vk_gl::vkgl_create_texture(0);
     }
     let mut id = 0;
@@ -161,7 +161,7 @@ pub(super) unsafe fn delete_buffer(id: u32) {
     if !live() || id == 0 {
         return;
     }
-    if use_vulkan() {
+    if explicit_renderer() {
         vk_gl::vkgl_delete_buffer(id);
     } else if buffers::with(|names| names.contains(id)) {
         buffers::track(id, false);
@@ -175,7 +175,7 @@ pub(super) fn delete_sampler(id: u32) {
     if !live() || id == 0 {
         return;
     }
-    if use_vulkan() {
+    if explicit_renderer() {
         vk_gl::vkgl_delete_sampler(id);
     } else {
         // SAFETY: the driver reads one local name, ignored if unallocated.
@@ -188,7 +188,7 @@ pub(super) fn delete_texture(id: u32) {
     if !live() || id == 0 {
         return;
     }
-    if use_vulkan() {
+    if explicit_renderer() {
         vk_gl::vkgl_delete_texture(id);
     } else {
         // SAFETY: the driver reads one local name, ignored if unallocated.
@@ -201,7 +201,7 @@ pub(crate) unsafe fn delete_sync(sync: Ptr) {
         return;
     }
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_delete_sync(sync)
         } else {
             gl(|gl| gl.DeleteSync(sync.cast()))
@@ -211,7 +211,7 @@ pub(crate) unsafe fn delete_sync(sync: Ptr) {
 #[inline]
 pub(crate) unsafe fn fence_sync(condition: u32, flags: u32) -> Ptr {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_fence_sync(condition, flags)
         } else {
             gl(|gl| gl.FenceSync(condition, flags)).cast_mut().cast()
@@ -221,7 +221,7 @@ pub(crate) unsafe fn fence_sync(condition: u32, flags: u32) -> Ptr {
 #[inline]
 pub(crate) fn generate_texture_mipmap(texture: u32) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_generate_texture_mipmap(texture)
         } else {
             gl(|gl| gl.GenerateTextureMipmap(texture))
@@ -236,7 +236,7 @@ pub(crate) unsafe fn get_compressed_texture_image(
     pixels: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_get_compressed_texture_image(texture, level, buf_size, pixels)
         } else {
             gl(|gl| gl.GetCompressedTextureImage(texture, level, buf_size, pixels.cast()))
@@ -246,7 +246,7 @@ pub(crate) unsafe fn get_compressed_texture_image(
 #[inline]
 pub(crate) unsafe fn get_floatv(pname: u32, data: Ptr) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_get_floatv(pname, data)
         } else {
             gl(|gl| gl.GetFloatv(pname, data.cast()))
@@ -256,7 +256,7 @@ pub(crate) unsafe fn get_floatv(pname: u32, data: Ptr) {
 #[inline]
 pub(crate) unsafe fn get_integerv(pname: u32, data: Ptr) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_get_integerv(pname, data)
         } else {
             gl(|gl| gl.GetIntegerv(pname, data.cast()))
@@ -273,7 +273,7 @@ pub(crate) unsafe fn get_texture_image(
     pixels: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_get_texture_image(texture, level, format, type_value, buf_size, pixels)
         } else {
             gl(
@@ -292,7 +292,7 @@ pub(crate) unsafe fn get_texture_level_parameteriv(
     params: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_get_texture_level_parameteriv(texture, level, pname, params)
         } else {
             gl(|gl| gl.GetTextureLevelParameteriv(texture, level, pname, params.cast()))
@@ -315,7 +315,7 @@ pub(crate) unsafe fn get_texture_sub_image(
     pixels: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_get_texture_sub_image(
                 texture, level, xoffset, yoffset, zoffset, width, height, depth, format,
                 type_value, buf_size, pixels,
@@ -346,7 +346,7 @@ pub(crate) fn is_texture(texture: u32) -> u8 {
         return 0;
     }
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_is_texture(texture)
         } else {
             gl(|gl| gl.IsTexture(texture))
@@ -376,7 +376,7 @@ pub(crate) unsafe fn map_named_buffer_range(
     access: u32,
 ) -> Ptr {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_map_named_buffer_range(buffer, offset, length, access)
         } else {
             transfer(buffer, "MapNamedBufferRange", || {
@@ -392,7 +392,7 @@ pub(crate) unsafe fn map_named_buffer_range(
 #[inline]
 pub(crate) unsafe fn named_buffer_data(buffer: u32, size: i64, data: Ptr, usage: u32) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_named_buffer_data(buffer, size, data, usage)
         } else {
             transfer(buffer, "NamedBufferData", || {
@@ -405,7 +405,7 @@ pub(crate) unsafe fn named_buffer_data(buffer: u32, size: i64, data: Ptr, usage:
 #[inline]
 pub(crate) unsafe fn named_buffer_storage(buffer: u32, size: i64, data: Ptr, flags: u32) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_named_buffer_storage(buffer, size, data, flags)
         } else {
             transfer(buffer, "NamedBufferStorage", || {
@@ -418,7 +418,7 @@ pub(crate) unsafe fn named_buffer_storage(buffer: u32, size: i64, data: Ptr, fla
 #[inline]
 pub(crate) unsafe fn named_buffer_sub_data(buffer: u32, offset: i64, size: i64, data: Ptr) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_named_buffer_sub_data(buffer, offset, size, data)
         } else {
             transfer(buffer, "NamedBufferSubData", || {
@@ -432,7 +432,7 @@ pub(crate) unsafe fn named_buffer_sub_data(buffer: u32, offset: i64, size: i64, 
 #[inline]
 pub(crate) fn sampler_parameterf(sampler: u32, pname: u32, param: f32) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_sampler_parameterf(sampler, pname, param)
         } else {
             gl(|gl| gl.SamplerParameterf(sampler, pname, param))
@@ -442,7 +442,7 @@ pub(crate) fn sampler_parameterf(sampler: u32, pname: u32, param: f32) {
 #[inline]
 pub(crate) fn sampler_parameteri(sampler: u32, pname: u32, param: i32) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_sampler_parameteri(sampler, pname, param)
         } else {
             gl(|gl| gl.SamplerParameteri(sampler, pname, param))
@@ -453,7 +453,7 @@ pub(crate) fn sampler_parameteri(sampler: u32, pname: u32, param: i32) {
 #[inline]
 pub(crate) fn texture_buffer(texture: u32, internalformat: u32, buffer: u32) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_texture_buffer(texture, internalformat, buffer)
         } else {
             transfer(buffer, "TextureBuffer", || {
@@ -471,7 +471,7 @@ pub(crate) fn texture_storage2_d(
     height: i32,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_texture_storage2_d(texture, levels, internalformat, width, height)
         } else {
             gl(|gl| gl.TextureStorage2D(texture, levels, internalformat, width, height))
@@ -488,7 +488,7 @@ pub(crate) fn texture_storage2_d_multisample(
     fixedsamplelocations: u8,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_texture_storage2_d_multisample(
                 texture,
                 samples,
@@ -521,7 +521,7 @@ pub(crate) fn texture_storage3_d(
     depth: i32,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_texture_storage3_d(texture, levels, internalformat, width, height, depth)
         } else {
             gl(|gl| gl.TextureStorage3D(texture, levels, internalformat, width, height, depth))
@@ -541,7 +541,7 @@ pub(crate) unsafe fn texture_sub_image2_d(
     pixels: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_texture_sub_image2_d(
                 texture, level, xoffset, yoffset, width, height, format, type_value, pixels,
             )
@@ -577,7 +577,7 @@ pub(crate) unsafe fn texture_sub_image3_d(
     pixels: Ptr,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_texture_sub_image3_d(
                 texture, level, xoffset, yoffset, zoffset, width, height, depth, format,
                 type_value, pixels,
@@ -613,7 +613,7 @@ pub(crate) fn texture_view(
     numlayers: u32,
 ) {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_texture_view(
                 texture,
                 target,
@@ -644,7 +644,7 @@ pub(crate) fn texture_view(
 #[inline]
 pub(crate) fn unmap_named_buffer(buffer: u32) -> u8 {
     unsafe {
-        if use_vulkan() {
+        if explicit_renderer() {
             vk_gl::vkgl_unmap_named_buffer(buffer)
         } else {
             transfer(buffer, "UnmapNamedBuffer", || {

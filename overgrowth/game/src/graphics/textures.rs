@@ -1380,7 +1380,7 @@ pub(crate) unsafe extern "C" fn textures_set_samplingi(
         if *tex.add(TEXTURE_TEX_TARGET).cast::<u32>() == (37120i32 as u32) {
             return;
         }
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| {
                 gl.TextureParameteri(*tex.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>(), pname, value)
             });
@@ -1437,7 +1437,7 @@ pub(crate) unsafe extern "C" fn textures_set_samplingf(
                 value = crate::math::scalar::maximum::<f32>(1.0f32, value);
             }
         }
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| {
                 gl.TextureParameterf(*tex.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>(), pname, value)
             });
@@ -1485,7 +1485,7 @@ pub(crate) unsafe extern "C" fn textures_sampling_changed(this: Ptr, tex: Ptr) {
                     {
                         *(array_element::<4>(this.add(TEXTURES_UNIT_SAMPLER), unit as isize))
                             .cast::<u32>() = ffi::textures_sampler_for(this, tex);
-                        if !ffi::use_vulkan() {
+                        if !ffi::explicit_renderer() {
                             gl(|gl| {
                                 gl.BindSampler(
                                     unit,
@@ -1576,7 +1576,7 @@ pub(crate) unsafe extern "C" fn textures_bind_sampler(this: Ptr, which_unit: i32
         let sampler = sampler_id(state.cast::<sampler::State>().read_unaligned());
         *(array_element::<4>(this.add(TEXTURES_UNIT_SAMPLER), which_unit as isize)).cast::<u32>() =
             sampler;
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| gl.BindSampler(which_unit as u32, sampler));
         }
     }
@@ -5425,7 +5425,7 @@ pub(crate) unsafe extern "C" fn textures_rebind_texture(this: Ptr, unit: i32) {
                 .cast::<u32>() = *texture.add(TEXTURE_GL_TEXTURE_ID).cast::<u32>();
                 *(array_element::<4>(this.add(TEXTURES_UNIT_SAMPLER), unit as isize))
                     .cast::<u32>() = sampler;
-                if !ffi::use_vulkan() {
+                if !ffi::explicit_renderer() {
                     gl(|gl| {
                         gl.BindTextureUnit(
                             unit as u32,
@@ -5557,7 +5557,7 @@ pub(crate) unsafe extern "C" fn textures_bind_texture_3(
                     ))
                     .cast::<u32>() = 0i32 as u32;
                 }
-                if (old_tex_target != (0i32 as u32)) && !ffi::use_vulkan() {
+                if (old_tex_target != (0i32 as u32)) && !ffi::explicit_renderer() {
                     gl(|gl| gl.ActiveTexture(33984i32.wrapping_add(which_unit) as u32));
                     gl(|gl| gl.BindTexture(old_tex_target, 0i32 as u32));
                     gl(|gl| {
@@ -5605,7 +5605,7 @@ pub(crate) unsafe extern "C" fn textures_invalidate_bind_cache_internal(this: Pt
                             .cast::<u32>() = 0i32 as u32;
                         }
                         if ((target == (3553i32 as u32)) || (target == (34067i32 as u32)))
-                            && !ffi::use_vulkan()
+                            && !ffi::explicit_renderer()
                         {
                             gl(|gl| gl.ActiveTexture((33984i32 as u32).wrapping_add(i)));
                             gl(|gl| gl.BindTexture(target, 0i32 as u32));
@@ -5618,7 +5618,7 @@ pub(crate) unsafe extern "C" fn textures_invalidate_bind_cache_internal(this: Pt
             }
         }
         // Code with bare GL calls after this expects unit 0 active
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| gl.ActiveTexture(33984i32 as u32));
         }
         *this.add(TEXTURES_ACTIVE_TEXTURE).cast::<i32>() = 0i32;
@@ -6118,7 +6118,7 @@ pub(crate) unsafe extern "C" fn textures_unit_binding(
 // Textures::BindFrameRingTexels
 pub(crate) unsafe extern "C" fn textures_bind_frame_ring_texels(this: Ptr, unit: i32) {
     unsafe {
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| gl.BindTextureUnit(unit as u32, ffi::frame_ring_buffer_texture()));
             gl(|gl| gl.BindSampler(unit as u32, 0i32 as u32));
         }
@@ -6191,7 +6191,7 @@ pub(crate) unsafe fn textures_clear_units(this: Ptr, units: &[i32]) {
             if matches!(target, 3553 | 34067) {
                 this.add(TEXTURES_UNIT_TEXTURE + unit as usize * 28)
                     .cast::<u32>().add(ffi::textures_kind_of(target) as usize).write(0);
-                if !ffi::use_vulkan() {
+                if !ffi::explicit_renderer() {
                     gl(|gl| {
                         gl.ActiveTexture(33984 + unit as u32);
                         gl.BindTexture(target, 0);

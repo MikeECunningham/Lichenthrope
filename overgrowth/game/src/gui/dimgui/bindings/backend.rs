@@ -62,7 +62,7 @@ pub(super) use crate::calls::shaders_return_program as shaders_return_program;
 pub(super) use crate::calls::filename_lookup as find_file_path;
 pub(super) use crate::math::glm::matrix as glm_make_mat4;
 pub(super) use crate::math::glm::reverse_z as reverse_z;
-pub(super) use crate::globals::use_vulkan as use_vulkan;
+pub(super) use crate::globals::explicit_renderer as explicit_renderer;
 
 
 crate::globals::owned!(global_g_font_texture, 4, Some(crate::graphics::textureref::destroy_texture_ref_texture_ref), crate::graphics::textureref::initialize_texture_ref_texture_ref);

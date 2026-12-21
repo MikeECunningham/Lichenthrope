@@ -62,7 +62,9 @@ impl Format {
             gl::DEPTH_COMPONENT32F | gl::DEPTH_COMPONENT32 => (Raw::D32_SFLOAT, Float, 4, 1),
             gl::DEPTH_COMPONENT24 | gl::DEPTH_COMPONENT => {
                 let required = Features::DEPTH_STENCIL_ATTACHMENT | Features::SAMPLED_IMAGE;
-                if vk_backend::format_features(Raw::X8_D24_UNORM_PACK32).contains(required) {
+                if !crate::globals::direct3d()
+                    && vk_backend::format_features(Raw::X8_D24_UNORM_PACK32).contains(required)
+                {
                     (Raw::X8_D24_UNORM_PACK32, Depth24, 4, 1)
                 } else {
                     (Raw::D32_SFLOAT, Float, 4, 1)

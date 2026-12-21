@@ -11,7 +11,6 @@ pub(super) use crate::graphics::shaders::shaders_set_uniform_vec2;
 pub(super) use crate::graphics::shaders::shaders_set_uniform_vec4;
 pub(super) use crate::graphics::shaders::shaders_set_uniform_float;
 pub(super) use crate::graphics::graphics::graphics_set_alpha_to_coverage as graphics_set_alpha_to_coverage;
-pub(super) use crate::graphics::vbocontainer::vbo_container_size as vbo_container_size;
 pub(super) use crate::graphics::graphics::graphics_draw_arrays as graphics_draw_arrays;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
 

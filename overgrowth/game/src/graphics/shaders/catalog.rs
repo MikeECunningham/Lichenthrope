@@ -176,6 +176,14 @@ impl Catalog {
         features: impl Fn() -> Features,
     ) -> Result<[i32; 5], String> {
         let mut defines = definitions(name);
+        let flags = if crate::globals::direct3d() {
+            if short(name) == b"billboard" {
+                defines.push(b"BILLBOARD_QUAD");
+            }
+            0
+        } else {
+            flags
+        };
         let paths: [Vec<u8>; 5] =
             std::array::from_fn(|kind| path(directory, short(name), kind as u32));
         let mut enabled = [true, true, false, false, false];

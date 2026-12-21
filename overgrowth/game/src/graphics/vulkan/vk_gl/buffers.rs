@@ -125,13 +125,30 @@ pub(in crate::graphics::vulkan) fn lookup(id: u32) -> Option<(vk::Buffer, u64)> 
     })
 }
 pub(crate) fn vkgl_create_buffer() -> u32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        let id = next_render_id();
+        dx::dx_create_buffer(id);
+        return id;
+    }
     create(&BUFFERS, Buffer::default())
 }
 pub(crate) fn vkgl_delete_buffer(id: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_buffer_delete(id);
+    }
     delete(&BUFFERS, id);
 }
 
 unsafe fn allocate(id: u32, size: i64, host: bool, immutable: bool, data: Ptr) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        if size >= 0 {
+            unsafe { dx::dx_buffer(id, size as usize, data) }
+        }
+        return;
+    }
     let Ok(size) = u64::try_from(size) else {
         return;
     };
@@ -168,6 +185,13 @@ pub(crate) unsafe fn vkgl_named_buffer_data(id: u32, size: i64, data: Ptr, usage
     unsafe { allocate(id, size, host, false, data) }
 }
 pub(crate) unsafe fn vkgl_named_buffer_sub_data(id: u32, offset: i64, size: i64, data: Ptr) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        if offset >= 0 && size > 0 {
+            unsafe { dx::dx_subdata(id, offset as usize, size as usize, data) }
+        }
+        return;
+    }
     BUFFERS.with_borrow(|buffers| {
         let Some(b) = buffers.get(&id).and_then(|o| o.allocation.as_ref()) else {
             return;
@@ -184,6 +208,20 @@ pub(crate) unsafe fn vkgl_named_buffer_sub_data(id: u32, offset: i64, size: i64,
 }
 
 pub(crate) fn vkgl_map_named_buffer_range(id: u32, offset: i64, length: i64, access: u32) -> Ptr {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        if offset < 0 || length <= 0 {
+            return NULL;
+        }
+        return unsafe {
+            dx::dx_map(
+                id,
+                offset as usize,
+                length as usize,
+                u32::from(access & gl::MAP_PERSISTENT_BIT != 0),
+            )
+        };
+    }
     if access & gl::MAP_READ_BIT != 0 {
         warn("a buffer mapped for reading (unsupported)");
         return NULL;
@@ -216,6 +254,10 @@ pub(crate) fn vkgl_map_named_buffer_range(id: u32, offset: i64, length: i64, acc
         .unwrap_or(NULL)
 }
 pub(crate) fn vkgl_unmap_named_buffer(id: u32) -> u8 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return 1;
+    }
     BUFFERS
         .with_borrow_mut(|buffers| {
             let o = buffers.get_mut(&id)?;

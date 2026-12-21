@@ -45,7 +45,7 @@ const INFO: u32 = 4u32;
 // GetGLVendor
 pub(crate) unsafe extern "C" fn get_gl_vendor() -> u32 {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             {
                 match ffi::vk_backend_vendor_id() {
                     key if key == (4318i32 as u32) => {
@@ -123,7 +123,7 @@ pub(crate) unsafe extern "C" fn query_vram(total_string: Ptr) {
     unsafe {
         let temp_string_storage = std::pin::pin!(Storage::<256>::new(None));
         let temp_string = temp_string_storage.zeroed();
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::format_string(
                 temp_string,
                 256i32,
@@ -194,9 +194,7 @@ pub(crate) unsafe extern "C" fn query_vram(total_string: Ptr) {
 // LazyInit
 pub(crate) unsafe extern "C" fn lazy_init() {
     unsafe {
-        if ((ffi::INITIALIZED.get() as i32) == (false as i32))
-            && ffi::use_vulkan()
-        {
+        if ((ffi::INITIALIZED.get() as i32) == (false as i32)) && ffi::explicit_renderer() {
             let mut value: i32 = 0i32;
             resources::get_integerv(3379i32 as u32, (&raw mut value).cast::<u8>());
             MAX_TEXTURE_SIZE.store(value, std::sync::atomic::Ordering::Relaxed);
@@ -316,7 +314,7 @@ pub(crate) unsafe extern "C" fn print_gpu(total_string: Ptr, short_output: bool)
                         temp_string,
                         256i32,
                         c_text(c"GPU Vendor: %s\x0a"),
-                        if ffi::use_vulkan() {
+                        if ffi::explicit_renderer() {
                             c_text(c"unknown")
                         } else {
                             gl(|gl| gl.GetString(7936i32 as u32))
@@ -341,7 +339,7 @@ pub(crate) unsafe extern "C" fn print_gpu(total_string: Ptr, short_output: bool)
                 _ => {}
             }
         }
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             {
                 let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));

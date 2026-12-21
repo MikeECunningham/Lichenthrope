@@ -455,6 +455,12 @@ pub(in crate::graphics::vulkan) fn texel_buffer(id: u32) -> Option<vk::BufferVie
     TEXTURES.with_borrow(|table| table.get(&id)?.texels())
 }
 pub(crate) fn vkgl_create_texture(target: u32) -> u32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        let id = next_render_id();
+        dx::dx_texture(id, target);
+        return id;
+    }
     create(
         &TEXTURES,
         Texture {
@@ -464,12 +470,20 @@ pub(crate) fn vkgl_create_texture(target: u32) -> u32 {
     )
 }
 pub(crate) fn vkgl_delete_texture(id: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_texture_delete(id);
+    }
     if id != 0 && backend::ready() && vk_draw::attached(id) {
         vk_draw::end_pass();
     }
     delete(&TEXTURES, id);
 }
 pub(crate) fn vkgl_is_texture(texture: u32) -> u8 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return u8::from(dx::dx_is_texture(texture));
+    }
     u8::from(TEXTURES.with_borrow(|t| t.contains_key(&texture)))
 }
 
@@ -492,6 +506,15 @@ fn allocate(
     dimensions: [i32; 3],
     samples: i32,
 ) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        NEXT_WRITABLE.set(false);
+        if levels > 0 && dimensions.iter().all(|&d| d > 0) {
+            let [w, h, d] = dimensions.map(|v| v as u32);
+            dx::dx_storage(id, levels as u32, format, w, h, d, samples.max(1) as u32);
+        }
+        return;
+    }
     let writable = NEXT_WRITABLE.take();
     let Some(target) = TEXTURES.with_borrow(|t| t.get(&id).map(|t| t.target)) else {
         return;
@@ -559,6 +582,10 @@ pub(crate) fn vkgl_texture_view(
     layer: u32,
     layers: u32,
 ) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_view(id, target, original, internal, level, levels, layer, layers);
+    }
     let view = with_image(original, |t, _| {
         t.subview(target, internal, level, levels, layer, layers)
     });
@@ -569,6 +596,10 @@ pub(crate) fn vkgl_texture_view(
     }
 }
 pub(crate) fn vkgl_texture_buffer(id: u32, format: u32, buffer: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_texture_buffer(id, format, buffer);
+    }
     install(
         id,
         Texture {
@@ -581,6 +612,16 @@ pub(crate) fn vkgl_texture_buffer(id: u32, format: u32, buffer: u32) {
 }
 
 pub(crate) unsafe fn vkgl_get_texture_level_parameteriv(id: u32, level: i32, pname: u32, out: Ptr) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        if !out.is_null() {
+            unsafe {
+                out.cast::<i32>()
+                    .write_unaligned(dx::dx_level(id, level as u32, pname) as i32)
+            }
+        }
+        return;
+    }
     let value = with_image(id, |t, s| {
         let (mip, _) = t.subresource(level, 0)?;
         let size = s.dimensions_at(mip);

@@ -130,15 +130,29 @@ impl Sampler {
 }
 
 pub(crate) fn vkgl_create_sampler() -> u32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        let id = next_render_id();
+        dx::dx_sampler(id);
+        return id;
+    }
     create(&SAMPLERS, Sampler::default())
 }
 pub(crate) fn vkgl_delete_sampler(id: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_sampler_delete(id);
+    }
     delete(&SAMPLERS, id);
 }
 pub(crate) fn vkgl_sampler_parameteri(id: u32, key: u32, value: i32) {
     vkgl_sampler_parameterf(id, key, value as f32);
 }
 pub(crate) fn vkgl_sampler_parameterf(id: u32, key: u32, value: f32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_param(id, key, value);
+    }
     SAMPLERS.with_borrow_mut(|table| {
         if let Some(s) = table.get_mut(&id) {
             s.set(key, value);

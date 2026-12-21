@@ -900,7 +900,14 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                         tmp_27.create(|dst| {
                             ffi::init_value_6(
                                 dst,
-                                if ffi::use_vulkan() {
+                                if crate::globals::direct3d() {
+                                    if crate::globals::renderer() == crate::globals::Renderer::D3d11
+                                    {
+                                        c_text(c"d3d11")
+                                    } else {
+                                        c_text(c"d3d12")
+                                    }
+                                } else if ffi::use_vulkan() {
                                     c_text(c"vulkan")
                                 } else {
                                     c_text(c"gl")
@@ -1063,6 +1070,22 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                     ffi::value_at(out_value, c_text(c"progression_ui")),
                     ffi::progression_ui_inspect(),
                 );
+                #[cfg(windows)]
+                if crate::globals::direct3d() {
+                    use overdone_direct3d::driver::api as dx;
+                    for (name, value) in [
+                        (c"dx_frames", dx::dx_frames()),
+                        (c"dx_draws", dx::dx_stat(8)),
+                        (c"dx_draws_skipped", dx::dx_stat(10)),
+                        (c"dx_problems", u64::from(dx::dx_errors())),
+                    ] {
+                        let entry = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
+                        ffi::value_assign(
+                            ffi::value_at(out_value, c_text(name)),
+                            entry.create(|dst| ffi::init_value_7(dst, value)),
+                        );
+                    }
+                }
                 if ffi::use_vulkan() {
                     {
                         let tmp_40 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -7680,7 +7703,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                                                  tmp_497.create(|dst|{ffi::init_value_5(dst, false);})
                                                                                             );
                                                                                         })
-                                                                                    ) && !ffi::use_vulkan()
+                                                                                    ) && !crate::globals::explicit_renderer()
                                                                                 } {
                                                                                     crate::graphics::drivers::gl(|gl| gl.Enable(32767));
                                                                                 }

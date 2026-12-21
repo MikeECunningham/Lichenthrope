@@ -78,17 +78,59 @@ pub(crate) static NO_REFLECTION_CAPTURE: crate::switch::Switch = crate::switch::
 pub(crate) static OPENGL_CALLBACK_ERROR_DIALOG: crate::switch::Switch = crate::switch::Switch::new(true);
 pub(crate) static PARTICLE_FIELD_SIMPLE: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(crate) static PERFORM_OCCLUSION_QUERY: crate::switch::Switch = crate::switch::Switch::new(false);
-static VULKAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub(crate) fn select_vulkan(enabled: bool) {
-    VULKAN.store(enabled, std::sync::atomic::Ordering::Relaxed);
+/// Selected on the window thread before workers start. Values name
+/// the live renderer, including fallback after a failed start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Renderer {
+    Gl = 0,
+    Vulkan = 1,
+    D3d11 = 11,
+    D3d12 = 12,
 }
-
-/// Selected on the window thread before spawning workers. Creation can
-/// fall back to OpenGL, so query the active renderer, not the preference.
+impl Renderer {
+    pub fn from_config(value: &[u8]) -> Self {
+        match value {
+            b"vulkan" | b"auto" => Self::Vulkan,
+            b"d3d11" | b"dx11" if cfg!(windows) => Self::D3d11,
+            b"d3d12" | b"dx12" if cfg!(windows) => Self::D3d12,
+            _ => Self::Gl,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Gl => "OpenGL",
+            Self::Vulkan => "Vulkan",
+            Self::D3d11 => "Direct3D 11",
+            Self::D3d12 => "Direct3D 12",
+        }
+    }
+}
+static RENDERER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(Renderer::Gl as u8);
+pub(crate) fn select_renderer(renderer: Renderer) {
+    RENDERER.store(renderer as u8, std::sync::atomic::Ordering::Relaxed);
+}
+#[inline]
+pub(crate) fn renderer() -> Renderer {
+    match RENDERER.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Renderer::Vulkan,
+        11 => Renderer::D3d11,
+        12 => Renderer::D3d12,
+        _ => Renderer::Gl,
+    }
+}
 #[inline]
 pub(crate) fn use_vulkan() -> bool {
-    VULKAN.load(std::sync::atomic::Ordering::Relaxed)
+    renderer() == Renderer::Vulkan
+}
+#[inline]
+pub(crate) fn direct3d() -> bool {
+    cfg!(windows) && matches!(renderer(), Renderer::D3d11 | Renderer::D3d12)
+}
+/// The non-GL backends use engine-side state tracking and linked SPIR-V.
+#[inline]
+pub(crate) fn explicit_renderer() -> bool {
+    renderer() != Renderer::Gl
 }
 pub(crate) static S3TC_DXT5_SUPPORT: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(crate) static S3TC_DXT5_TEXTURES: crate::switch::Switch = crate::switch::Switch::new(true);

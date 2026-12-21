@@ -63,7 +63,7 @@ impl Device for Driver {
 }
 
 fn queries_available() -> bool {
-    if globals::use_vulkan() {
+    if globals::explicit_renderer() {
         super::vulkan::vk_backend::vk_backend_timestamp_valid_bits() > 0
     } else {
         globals::global_gl_version_3_3() || globals::global_gl_arb_timer_query()
@@ -71,7 +71,7 @@ fn queries_available() -> bool {
 }
 
 pub(crate) fn init(groups: bool, cpu: bool, enabled: bool) {
-    let debug = groups && (globals::use_vulkan() || globals::global_gl_khr_debug());
+    let debug = groups && (globals::explicit_renderer() || globals::global_gl_khr_debug());
     DEBUG.set(debug);
     TIMER.with_borrow_mut(|slot| {
         let sampler = slot.get_or_insert_with(Sampler::default);

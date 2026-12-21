@@ -58,7 +58,7 @@ pub(super) use crate::internal::printing::format_si as format_string_7;
 pub(super) use crate::internal::printing::format_sii as format_string_8;
 pub(super) use crate::view::scan::map_char as std_transform;
 pub(super) const strmtch: unsafe extern "C" fn(Ptr,Ptr) -> bool = crate::text::matching::<false, false>;
-pub(super) use crate::globals::use_vulkan as use_vulkan;
+pub(super) use crate::globals::explicit_renderer as explicit_renderer;
 pub(super) use crate::runtime::c_string::to_int as atoi;
 pub(super) use crate::math::values::matrix_element as ivec2_at;
 

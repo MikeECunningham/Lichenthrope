@@ -5,7 +5,7 @@
 use super::{
     Program, data, gl,
     program::{MEMBER_BASE, Member, Sent, Shadow, Uniform},
-    use_vulkan, vk_programs,
+    explicit_renderer, vk_programs,
 };
 use crate::{Ptr, graphics::vboringcontainer as ring, view};
 use std::ffi::CStr;
@@ -30,7 +30,7 @@ unsafe fn location(program: &mut Program, name: &CStr) -> i32 {
     if let Some(&v) = interface.uniforms.get(name.to_bytes()) {
         return v;
     }
-    let mut id = if use_vulkan() {
+    let mut id = if explicit_renderer() {
         -1
     } else {
         unsafe { gl(|ctx| ctx.GetUniformLocation(program.handle, name.as_ptr())) }
@@ -58,7 +58,7 @@ pub(crate) unsafe fn shaders_return_shader_attrib(this: Ptr, name: &CStr, which:
         if let Some(&v) = p.interface.attributes.get(name.to_bytes()) {
             return v;
         }
-        if use_vulkan() {
+        if explicit_renderer() {
             return -1;
         }
         let v = gl(|ctx| ctx.GetAttribLocation(p.handle, name.as_ptr()));
@@ -79,7 +79,7 @@ pub(crate) unsafe fn shaders_return_shader_variable_index(
         if let Some(&v) = p.interface.indices.get(name.to_bytes()) {
             return v;
         }
-        let v = if use_vulkan() {
+        let v = if explicit_renderer() {
             vk_programs::vk_programs_member_index(p.handle, name.to_bytes())
         } else {
             let mut index = u32::MAX;
@@ -104,7 +104,7 @@ pub(crate) unsafe fn shaders_return_shader_variable_offset(
             return -1;
         };
         *p.interface.offsets.entry(index).or_insert_with(|| {
-            if use_vulkan() {
+            if explicit_renderer() {
                 return vk_programs::vk_programs_member_offset(p.handle, index);
             }
             let mut offset = -1;
@@ -123,7 +123,7 @@ pub(crate) unsafe fn shaders_return_shader_block_size(this: Ptr, index: i32, whi
             return 0;
         };
         *p.interface.sizes.entry(index).or_insert_with(|| {
-            if use_vulkan() {
+            if explicit_renderer() {
                 return vk_programs::vk_programs_block_size(p.handle, index);
             }
             let mut size = 0;
@@ -141,7 +141,7 @@ pub(crate) unsafe fn shaders_get_ubo_bind_index(this: Ptr, which: i32, name: &CS
         if let Some(&v) = p.interface.blocks.get(name.to_bytes()) {
             return v;
         }
-        let index = if use_vulkan() {
+        let index = if explicit_renderer() {
             vk_programs::vk_programs_block_index(p.handle, name.to_bytes())
         } else {
             gl(|ctx| ctx.GetUniformBlockIndex(p.handle, name.as_ptr())) as i32
@@ -287,7 +287,7 @@ unsafe fn submit<'a>(this: Ptr, key: impl Into<Key<'a>>, value: Uniform<'_>, arr
             }
             return;
         }
-        if use_vulkan() {
+        if explicit_renderer() {
             return;
         }
         let count = if let Some(n) = array {

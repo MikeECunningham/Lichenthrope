@@ -36,7 +36,7 @@ debug=0
 debug=0
 
 [workspace]
-members = ["overgrowth", "overgrowth/game", "overgrowth/language", "overgrowth/physics", "overgrowth/transport", "overgrowth/storage", "overgrowth/platform", "overgrowth/interface", "overgrowth/package", "overgrowth/verification"]
+members = ["overgrowth", "overgrowth/direct3d", "overgrowth/game", "overgrowth/language", "overgrowth/physics", "overgrowth/transport", "overgrowth/storage", "overgrowth/platform", "overgrowth/interface", "overgrowth/package", "overgrowth/verification"]
 default-members = ["overgrowth"]
 resolver = "3"
 

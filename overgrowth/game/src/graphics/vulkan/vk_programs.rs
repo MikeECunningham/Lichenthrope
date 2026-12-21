@@ -141,6 +141,13 @@ pub(super) fn for_each(mut visit: impl FnMut(&Info)) {
 
 pub(crate) unsafe extern "C" fn vk_programs_destroy_all() {
     let programs = PROGRAMS.with_borrow_mut(std::mem::take);
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        for name in programs.into_keys() {
+            super::dx::dx_program_delete(name);
+        }
+        return;
+    }
     if !programs.is_empty() {
         unsafe {
             vk_draw::stop_warm();
@@ -154,6 +161,10 @@ pub(crate) unsafe extern "C" fn vk_programs_destroy_all() {
 }
 pub(crate) unsafe fn vk_programs_destroy(name: u32) {
     if let Some(old) = PROGRAMS.with_borrow_mut(|table| table.remove(&name)) {
+        #[cfg(windows)]
+        if crate::globals::direct3d() {
+            return super::dx::dx_program_delete(name);
+        }
         unsafe {
             vk_draw::stop_warm();
             backend::defer(move || old.release());
@@ -177,13 +188,12 @@ pub(crate) unsafe fn vk_programs_create(
             flags: program.flags,
             ..Default::default()
         };
-        if let Err(error) = link(&mut info, program, dir) {
-            eprintln!(
-                "Vulkan shader {} ({error})",
-                String::from_utf8_lossy(&info.name)
-            );
+        if let Err(error) = link(name, &mut info, program, dir) {
+            eprintln!("Shader {} ({error})", String::from_utf8_lossy(&info.name));
             // No submission or worker has seen this partially linked program.
-            info.release();
+            if !crate::globals::direct3d() {
+                info.release();
+            }
             return false;
         }
         PROGRAMS.with_borrow_mut(|table| table.insert(name, Rc::new(info)));
@@ -233,10 +243,34 @@ fn indexed_members_match_qualified_array_names_and_skip_default_block() {
     assert_eq!(info.member_offset(-1), -1);
 }
 
-unsafe fn link(info: &mut Info, program: &mut ShaderProgram, dir: &[u8]) -> Result<(), String> {
+unsafe fn link(
+    _name: u32,
+    info: &mut Info,
+    program: &mut ShaderProgram,
+    dir: &[u8],
+) -> Result<(), String> {
     use lichenthrope_storage::OsStrExt;
     use std::{ffi::OsStr, path::Path};
     let root = Path::new(OsStr::from_bytes(dir));
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        let mut layout = reflect::Layout::default();
+        let mut stage = |file: &str, kind| -> Result<_, String> {
+            let mut words = reflect::read(&root.join(file)).map_err(|e| format!("{file}: {e}"))?;
+            layout
+                .reflect(&mut words, kind)
+                .map_err(|e| format!("{file}: {e}"))?;
+            Ok(words)
+        };
+        let vs = stage("vert.spv", vk::ShaderStageFlags::VERTEX)?;
+        let ps = stage("frag.spv", vk::ShaderStageFlags::FRAGMENT)?;
+        if !super::dx::program(_name, &vs, &ps) {
+            return Err("Direct3D shader compilation failed".into());
+        }
+        unsafe { publish(program, &layout) };
+        info.finish(layout);
+        return Ok(());
+    }
     let dev = unsafe { vk_mem_alloc::device(backend::vk_backend_allocator()) };
     let mut layout = reflect::Layout::default();
     let parts = Arc::get_mut(&mut info.program).unwrap();

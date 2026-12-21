@@ -488,7 +488,7 @@ pub(crate) unsafe fn begin(window: Ptr, ignored: bool) {
         let mut x = 0i32;
         let mut y = 0i32;
         ffi::sdl_get_window_size(window, (&raw mut w).cast(), (&raw mut h).cast());
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_backend_get_drawable_size(window, (&raw mut x).cast(), (&raw mut y).cast());
         } else {
             ffi::sdl_gl_get_drawable_size(window, (&raw mut x).cast(), (&raw mut y).cast());

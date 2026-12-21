@@ -397,6 +397,14 @@ impl Desktop {
             .and_then(|w| w.inner_position().ok())
             .map_or([0, 0], |p| [p.x, p.y])
     }
+    #[cfg(windows)]
+    pub fn hwnd(&self) -> Option<*mut c_void> {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        match self.window.as_ref()?.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(raw) => Some(raw.hwnd.get() as *mut c_void),
+            _ => None,
+        }
+    }
     pub fn size(&self) -> Size {
         self.size
     }

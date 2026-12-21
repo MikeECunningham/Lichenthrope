@@ -9,7 +9,7 @@ use super::{
     graphics, resources, shaders,
     vulkan::vk_draw::{self, Attribute, VertexInput},
 };
-use crate::{Ptr, globals::use_vulkan, services::shaders_instance};
+use crate::{Ptr, globals::explicit_renderer, services::shaders_instance};
 pub(super) use formats::last_label;
 use formats::{Field, Format};
 pub(crate) use formats::{Layout, Source, cached, positions, relink};
@@ -27,7 +27,7 @@ pub(super) fn indexed() -> bool {
 
 pub(super) unsafe fn reset(delete: bool) {
     INDEXED.set(false);
-    let delete = delete && !use_vulkan() && resources::live();
+    let delete = delete && !explicit_renderer() && resources::live();
     formats::clear(|name| {
         if delete {
             // SAFETY: each GL name belongs to precisely one array in this context.
@@ -69,7 +69,7 @@ impl Field {
 
 /// Called with the current driver, on its owner thread.
 unsafe fn create(format: &Format, locations: &[i32]) -> u32 {
-    if use_vulkan() {
+    if explicit_renderer() {
         return super::state::next_render_id();
     }
     context(|gl| unsafe {
@@ -126,7 +126,7 @@ pub(crate) unsafe fn begin(
                 }
                 Some((index, field, location as u32, field.source(streams)?))
             });
-        if use_vulkan() {
+        if explicit_renderer() {
             let mut data = VertexInput::default();
             for (_, attr, loc, src) in inputs {
                 data.push(
@@ -204,8 +204,12 @@ pub(crate) unsafe fn begin(
                     program,
                     vao: vao.name,
                 };
-                driver_debug::binding(binding, index, site, || unsafe {
-                    gl.VertexArrayElementBuffer(vao.name, index)
+                // The selected VAO is already current. Use its ordinary
+                // binding path here, including when detaching old indices.
+                vao.elements.bind(index, |buffer| {
+                    driver_debug::binding(binding, buffer, site, || unsafe {
+                        gl.BindBuffer(gl::ELEMENT_ARRAY_BUFFER, buffer)
+                    });
                 });
             })
         });

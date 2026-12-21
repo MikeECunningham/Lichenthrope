@@ -16689,6 +16689,10 @@ pub(crate) unsafe extern "C" fn as_get_monitor_count() -> i32 {
     ffi::sdl_get_num_video_displays()
 }
 
+extern "C" fn supports_direct3d() -> bool {
+    cfg!(windows)
+}
+
 // AS_RayTracingSupport
 
 // Overgrowth Online (RT): what the ray tracing can use on this PC, for the settings menu:
@@ -17145,6 +17149,11 @@ pub(crate) unsafe extern "C" fn attach_config(context: Ptr) {
         HostCall::Cdecl(self::as_get_monitor_count as *const ()).function(
             context,
             c"int GetMonitorCount()",
+            None,
+        );
+        HostCall::Cdecl(self::supports_direct3d as *const ()).function(
+            context,
+            c"bool SupportsDirect3D()",
             None,
         );
         HostCall::Cdecl(self::as_ray_tracing_support as *const ()).function(

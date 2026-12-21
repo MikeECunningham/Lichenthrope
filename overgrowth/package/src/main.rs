@@ -262,6 +262,16 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         regular(&opt.source, p)?;
     }
     regular(&opt.source, Path::new("LICENSE"))?;
+    if opt.windows || opt.sources {
+        regular(
+            &opt.source,
+            Path::new("Source/Graphics/Direct3D/src/driver/mod.rs"),
+        )?;
+        regular(
+            &opt.source,
+            Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt"),
+        )?;
+    }
     let nrd = if opt.nrd {
         let root = env::var_os("NRD_SDK")
             .filter(|v| !v.is_empty())
@@ -291,7 +301,7 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         }
         regular(dir, Path::new("glslang-copyright.txt"))?;
     } else if !opt.sources {
-        println!("Vulkan will look for glslang on the target machine.");
+        println!("The renderer will look for glslang on the target machine.");
     }
     println!(
         "Checked {} overrides under {}",
@@ -325,7 +335,14 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
             .env("OVERDONE_SOURCE", &opt.source)
             .env("NRD_SDK", nrd.as_deref().unwrap_or(Path::new("")));
         if opt.windows {
-            build.args(["--target", WIN64]);
+            build
+                .args(["--target", WIN64])
+                .env("CXXSTDLIB_STATIC_x86_64_pc_windows_gnu", "1")
+                .env(
+                    "CXXFLAGS_x86_64_pc_windows_gnu",
+                    env::var_os("CXXFLAGS_x86_64_pc_windows_gnu")
+                        .unwrap_or_else(|| "-Wa,-mbig-obj".into()),
+                );
             build_dir.push(WIN64);
         }
         run(&mut build)?;
@@ -385,9 +402,22 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
                     }
                 }
             }
+            if opt.windows {
+                let dx = Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt");
+                copy(&regular(&opt.source, dx)?, &notices.join("Direct3D.txt"))?;
+            }
             if let Some(dir) = &opt.shaders {
                 for name in runtime {
                     copy(&dir.join(name), &out.join(name))?;
+                }
+                // The cross-build runtime prepared by Overdone includes
+                // notices for the static MinGW C++ runtime as well.
+                if opt.windows {
+                    for name in ["MinGW-w64.txt", "GCC-runtime.txt"] {
+                        if dir.join(name).is_file() {
+                            copy(&regular(dir, Path::new(name))?, &notices.join(name))?;
+                        }
+                    }
                 }
                 copy(
                     &dir.join("glslang-copyright.txt"),

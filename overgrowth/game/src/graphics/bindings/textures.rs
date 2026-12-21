@@ -231,7 +231,7 @@ pub(super) use crate::graphics::textures::textures_convert_to_dxt5_if_needed as 
 pub(super) use crate::calls::defaults::textures_dispose_texture_default1 as textures_dispose_texture;
 pub(super) use crate::view::pair::rgba as init_im_vec4;
 pub(super) use crate::view::pair::xy as init_im_vec2;
-pub(super) use crate::globals::use_vulkan as use_vulkan;
+pub(super) use crate::globals::explicit_renderer as explicit_renderer;
 pub(super) const std_min: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::select::<u32, false>;
 pub(super) const sampler_state_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<36>;
 pub(super) const sampler_state_assign_2: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<36>;

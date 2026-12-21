@@ -252,7 +252,7 @@ unsafe fn vk_clear(this: Ptr, color: bool, depth: bool) {
 pub(crate) unsafe extern "C" fn graphics_clear(this: Ptr, clear_color_b: bool) {
     unsafe {
         ffi::graphics_set_depth_write(this, true);
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             vk_clear(this, clear_color_b, true);
             return;
         }
@@ -280,7 +280,7 @@ pub(crate) unsafe extern "C" fn graphics_set_polygon_offset(this: Ptr, new_polyg
             .add(GRAPHICS_SHADOW_STATE)
             .add(GRAPHICS_SHADOW_STATE_POLYGON_OFFSET_ENABLE)
             .cast::<bool>() = new_polygon_offset;
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             (if *this
                 .add(GRAPHICS_SHADOW_STATE)
                 .add(GRAPHICS_SHADOW_STATE_POLYGON_OFFSET_ENABLE)
@@ -309,7 +309,7 @@ pub(crate) unsafe extern "C" fn graphics_set_alpha_to_coverage(this: Ptr, alpha_
             .add(GRAPHICS_SHADOW_STATE)
             .add(GRAPHICS_SHADOW_STATE_ALPHA_TO_COVERAGE)
             .cast::<bool>() = alpha_to_coverage;
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             (if alpha_to_coverage {
                 gl(|gl| gl.Enable(32926i32 as u32))
             } else {
@@ -334,7 +334,7 @@ pub(crate) unsafe extern "C" fn graphics_set_scissor_test(this: Ptr, scissor_tes
             .add(GRAPHICS_SHADOW_STATE)
             .add(GRAPHICS_SHADOW_STATE_SCISSOR_TEST)
             .cast::<bool>() = scissor_test;
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             (if scissor_test {
                 gl(|gl| gl.Enable(3089i32 as u32))
             } else {
@@ -368,7 +368,7 @@ pub(crate) unsafe extern "C" fn graphics_set_color_mask(
             .add(GRAPHICS_SHADOW_STATE)
             .add(GRAPHICS_SHADOW_STATE_COLOR_MASK)
             .cast::<u8>() = mask;
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| gl.ColorMask(red as u8, green as u8, blue as u8, alpha as u8));
         }
     }
@@ -464,7 +464,7 @@ pub(crate) unsafe extern "C" fn graphics_pop_viewport(this: Ptr) {
                 i = i.wrapping_add(1i32);
             }
         }
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| {
                 gl.Scissor(
                     *this.add(GRAPHICS_VIEWPORT_DIM).cast::<i32>(),
@@ -514,7 +514,7 @@ pub(crate) unsafe extern "C" fn graphics_set_blend(this: Ptr, new_blend: bool) {
         }
         *gl_state.add(GL_STATE_BLEND).cast::<bool>() =
             !(*gl_state.add(GL_STATE_BLEND).cast::<bool>());
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             (if *gl_state.add(GL_STATE_BLEND).cast::<bool>() {
                 gl(|gl| gl.Enable(3042i32 as u32))
             } else {
@@ -535,7 +535,7 @@ pub(crate) unsafe extern "C" fn graphics_set_depth_test(this: Ptr, new_depth_tes
         }
         *gl_state.add(GL_STATE_DEPTH_TEST).cast::<bool>() =
             !(*gl_state.add(GL_STATE_DEPTH_TEST).cast::<bool>());
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             (if *gl_state.add(GL_STATE_DEPTH_TEST).cast::<bool>() {
                 gl(|gl| gl.Enable(2929i32 as u32))
             } else {
@@ -556,7 +556,7 @@ pub(crate) unsafe extern "C" fn graphics_set_cull_face(this: Ptr, new_cull_face:
         }
         *gl_state.add(GL_STATE_CULL_FACE).cast::<bool>() =
             !(*gl_state.add(GL_STATE_CULL_FACE).cast::<bool>());
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             (if *gl_state.add(GL_STATE_CULL_FACE).cast::<bool>() {
                 gl(|gl| gl.Enable(2884i32 as u32))
             } else {
@@ -577,7 +577,7 @@ pub(crate) unsafe extern "C" fn graphics_set_depth_write(this: Ptr, new_depth_wr
         }
         *gl_state.add(GL_STATE_DEPTH_WRITE).cast::<bool>() =
             !(*gl_state.add(GL_STATE_DEPTH_WRITE).cast::<bool>());
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             (if *gl_state.add(GL_STATE_DEPTH_WRITE).cast::<bool>() {
                 gl(|gl| gl.DepthMask(1i32 as u8))
             } else {
@@ -663,7 +663,7 @@ pub(crate) unsafe extern "C" fn render_target_key_equal(this: Ptr, o: Ptr) -> bo
 // SetDrawBuffersOf
 pub(crate) unsafe extern "C" fn set_draw_buffers_of(fbo: u32, count: i32) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return;
         }
         let bufs_storage = std::pin::pin!(Storage::<32>::new(None));
@@ -759,7 +759,7 @@ pub(crate) unsafe extern "C" fn graphics_framebuffer_for(this: Ptr, target: Ptr)
             }
         }
         let mut fbo: u32 = 0i32 as u32;
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             fbo = crate::graphics::state::next_render_id();
         } else {
             gl(|gl| gl.CreateFramebuffers(1i32, (&raw mut fbo).cast()));
@@ -873,7 +873,7 @@ pub(crate) unsafe extern "C" fn graphics_bind_render_target(this: Ptr, target: P
     unsafe {
         ffi::render_target_assign(this.add(GRAPHICS_CURRENT_TARGET), target);
         *this.add(GRAPHICS_CURRENT_FBO).cast::<u32>() = ffi::graphics_framebuffer_for(this, target);
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_draw_set_target(vk_target_of(target));
             ffi::vk_draw_set_draw_count(-1);
         } else {
@@ -974,7 +974,7 @@ pub(crate) unsafe extern "C" fn graphics_set_draw_buffers(this: Ptr, count: i32)
         if count == *this.add(GRAPHICS_CURRENT_DRAW_COUNT).cast::<i32>() {
             return;
         }
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_draw_set_draw_count(count);
         }
         {
@@ -1026,7 +1026,7 @@ pub(crate) unsafe extern "C" fn graphics_set_clear_color(this: Ptr, color: Ptr) 
                 i = i.wrapping_add(1i32);
             }
         }
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return;
         }
         gl(|gl| {
@@ -1058,7 +1058,7 @@ pub(crate) unsafe extern "C" fn graphics_blit_render_target(
         let mut mask: u32 = 256i32 as u32;
         if !depth {
             mask = 16384i32 as u32;
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| {
                     gl.NamedFramebufferReadBuffer(
                         src_fbo,
@@ -1107,7 +1107,7 @@ pub(crate) unsafe extern "C" fn graphics_blit_render_target(
                 *this.add(GRAPHICS_CURRENT_DRAW_COUNT).cast::<i32>() = 1i32.wrapping_neg();
             }
         }
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             let endpoints = |r: Ptr| {
                 let [x, y, w, h] = r.cast::<[i32; 4]>().read_unaligned();
                 [x, y, x.saturating_add(w), y.saturating_add(h)]
@@ -1129,7 +1129,7 @@ pub(crate) unsafe extern "C" fn graphics_blit_render_target(
             .add(GRAPHICS_SHADOW_STATE_SCISSOR_TEST)
             .cast::<bool>();
         ffi::graphics_set_scissor_test(this, false);
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| {
                 gl.BlitNamedFramebuffer(
                     src_fbo,
@@ -1152,7 +1152,7 @@ pub(crate) unsafe extern "C" fn graphics_blit_render_target(
             });
         }
         ffi::graphics_set_scissor_test(this, scissor);
-        if (!depth && (src_fbo != (0i32 as u32))) && !ffi::use_vulkan() {
+        if (!depth && (src_fbo != (0i32 as u32))) && !ffi::explicit_renderer() {
             gl(|gl| gl.NamedFramebufferReadBuffer(src_fbo, 36064i32 as u32));
         }
         if (dst_fbo == *this.add(GRAPHICS_CURRENT_FBO).cast::<u32>())
@@ -1249,7 +1249,7 @@ pub(crate) unsafe extern "C" fn graphics_read_pixels(
     color: i32,
 ) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             if (*r.add(PIXEL_RECT_W).cast::<i32>() > 0i32)
                 && (*r.add(PIXEL_RECT_H).cast::<i32>() > 0i32)
             {
@@ -1319,7 +1319,7 @@ pub(crate) unsafe fn bind_words<T: bytemuck::NoUninit>(binding: u32, data: &[T])
 /// The caller has just reserved this complete range in the active frame.
 #[track_caller]
 pub(crate) unsafe fn bind_uniform(binding: u32, buffer: u32, offset: u32, size: u32) {
-    if ffi::use_vulkan() {
+    if ffi::explicit_renderer() {
         ffi::vk_draw_set_uniform_buffer(binding, buffer, offset.into(), size.into());
     } else {
         let live = resources::buffers::with(|names| names.contains(buffer));
@@ -1367,7 +1367,7 @@ pub(crate) unsafe extern "C" fn graphics_max_texture_buffer_size(this: Ptr) -> i
 // Graphics::CreateQuery
 pub(crate) unsafe extern "C" fn graphics_create_query(_this: Ptr, kind: u32) -> u32 {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return ffi::vk_queries_create((kind as i32) == (K_TIMESTAMP_QUERY as i32));
         }
         let mut q: u32 = 0i32 as u32;
@@ -1389,7 +1389,7 @@ pub(crate) unsafe extern "C" fn graphics_create_query(_this: Ptr, kind: u32) -> 
 // Graphics::DeleteQuery
 pub(crate) unsafe extern "C" fn graphics_delete_query(_this: Ptr, mut query: u32) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_queries_delete(query);
             return;
         }
@@ -1400,7 +1400,7 @@ pub(crate) unsafe extern "C" fn graphics_delete_query(_this: Ptr, mut query: u32
 // Graphics::BeginOcclusionQuery
 pub(crate) unsafe extern "C" fn graphics_begin_occlusion_query(_this: Ptr, query: u32) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_queries_begin_occlusion(query);
             return;
         }
@@ -1411,7 +1411,7 @@ pub(crate) unsafe extern "C" fn graphics_begin_occlusion_query(_this: Ptr, query
 // Graphics::EndOcclusionQuery
 pub(crate) unsafe extern "C" fn graphics_end_occlusion_query(_this: Ptr) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_queries_end_occlusion();
             return;
         }
@@ -1422,7 +1422,7 @@ pub(crate) unsafe extern "C" fn graphics_end_occlusion_query(_this: Ptr) {
 // Graphics::WriteTimestamp
 pub(crate) unsafe extern "C" fn graphics_write_timestamp(_this: Ptr, query: u32) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_queries_write_timestamp(query);
             return;
         }
@@ -1433,7 +1433,7 @@ pub(crate) unsafe extern "C" fn graphics_write_timestamp(_this: Ptr, query: u32)
 // Graphics::QueryAvailable
 pub(crate) unsafe extern "C" fn graphics_query_available(_this: Ptr, query: u32) -> bool {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return ffi::vk_queries_available(query);
         }
         let mut available: u32 = 0i32 as u32;
@@ -1445,7 +1445,7 @@ pub(crate) unsafe extern "C" fn graphics_query_available(_this: Ptr, query: u32)
 // Graphics::QueryResult
 pub(crate) unsafe extern "C" fn graphics_query_result(_this: Ptr, query: u32) -> u64 {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return ffi::vk_queries_result(query);
         }
         let mut result_2: u64 = 0i32 as u64;
@@ -1457,7 +1457,7 @@ pub(crate) unsafe extern "C" fn graphics_query_result(_this: Ptr, query: u32) ->
 // Graphics::PushDebugGroup
 pub(crate) unsafe extern "C" fn graphics_push_debug_group(_this: Ptr, name: Ptr) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_backend_begin_label(name);
             return;
         }
@@ -1477,7 +1477,7 @@ pub(crate) unsafe extern "C" fn graphics_push_debug_group(_this: Ptr, name: Ptr)
 // Graphics::PopDebugGroup
 pub(crate) unsafe extern "C" fn graphics_pop_debug_group(_this: Ptr) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_backend_end_label();
             return;
         }
@@ -1491,7 +1491,7 @@ pub(crate) unsafe extern "C" fn graphics_pop_debug_group(_this: Ptr) {
 pub(crate) unsafe extern "C" fn graphics_set_wireframe(this: Ptr, wireframe: bool) {
     unsafe {
         if (wireframe as i32) != (*this.add(GRAPHICS_WIREFRAME).cast::<bool>() as i32) {
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| {
                     gl.PolygonMode(
                         1032i32 as u32,
@@ -1508,7 +1508,7 @@ pub(crate) unsafe extern "C" fn graphics_set_wireframe(this: Ptr, wireframe: boo
 pub(crate) unsafe extern "C" fn graphics_set_point_size(this: Ptr, size: f32) {
     unsafe {
         if size != *this.add(GRAPHICS_POINT_SIZE).cast::<f32>() {
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| gl.PointSize(size));
             }
             *this.add(GRAPHICS_POINT_SIZE).cast::<f32>() = size;
@@ -1529,7 +1529,7 @@ pub(crate) unsafe extern "C" fn graphics_set_scissor_rect(
         *this.add(GRAPHICS_GL_SCISSOR).wrapping_add(4).cast::<i32>() = y;
         *this.add(GRAPHICS_GL_SCISSOR).wrapping_add(8).cast::<i32>() = width;
         *this.add(GRAPHICS_GL_SCISSOR).wrapping_add(12).cast::<i32>() = height;
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return;
         }
         gl(|gl| gl.Scissor(x, y, width, height));
@@ -1552,7 +1552,7 @@ pub(crate) unsafe extern "C" fn graphics_set_viewport_only(
             .add(GRAPHICS_GL_VIEWPORT)
             .wrapping_add(12)
             .cast::<i32>() = height;
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return;
         }
         gl(|gl| gl.Viewport(x, y, width, height));
@@ -1594,7 +1594,7 @@ pub(crate) unsafe extern "C" fn graphics_set_viewport_indexed(
                 *place.cast::<i32>()
             };
         }
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return;
         }
         gl(|gl| gl.ScissorIndexed(index as u32, x, y, width, height));
@@ -1613,7 +1613,7 @@ pub(crate) unsafe extern "C" fn graphics_set_viewport_indexed(
 // Graphics::ClearColorOnly
 pub(crate) unsafe extern "C" fn graphics_clear_color_only(this: Ptr) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             vk_clear(this, true, false);
             return;
         }
@@ -1652,7 +1652,7 @@ pub(crate) unsafe extern "C" fn graphics_forget_render_targets(this: Ptr, textur
                             .add(CACHED_FRAMEBUFFER_FBO))
                         .cast::<u32>()
                     {
-                        if !ffi::use_vulkan() {
+                        if !ffi::explicit_renderer() {
                             gl(|gl| gl.BindFramebuffer(36160i32 as u32, 0i32 as u32));
                         }
                         *this.add(GRAPHICS_CURRENT_FBO).cast::<u32>() = 0i32 as u32;
@@ -1667,7 +1667,7 @@ pub(crate) unsafe extern "C" fn graphics_forget_render_targets(this: Ptr, textur
                             );
                         }
                     }
-                    if !ffi::use_vulkan() {
+                    if !ffi::explicit_renderer() {
                         gl(|gl| {
                             gl.DeleteFramebuffers(
                                 1i32,
@@ -1912,7 +1912,7 @@ pub(crate) unsafe extern "C" fn graphics_swap_to_screen(this: Ptr) {
                     .cast::<bool>(),
             );
         }
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_draw_present();
             ffi::log_slow_frame();
             if ffi::vk_backend_frames_presented() == VULKAN_GUARD_FRAMES {
@@ -1973,7 +1973,7 @@ pub(crate) unsafe extern "C" fn graphics_set_viewport(
                 i = i.wrapping_add(1i32);
             }
         }
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             gl(|gl| {
                 gl.Scissor(
                     *this.add(GRAPHICS_VIEWPORT_DIM).cast::<i32>(),
@@ -2040,7 +2040,7 @@ pub(crate) unsafe extern "C" fn graphics_set_blend_func(
             || (alpha_src != *gl_state.add(GL_STATE_BLEND_ALPHA_SRC).cast::<i32>()))
             || (alpha_dst != *gl_state.add(GL_STATE_BLEND_ALPHA_DST).cast::<i32>())
         {
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| {
                     gl.BlendFuncSeparate(
                         src_value as u32,
@@ -2091,7 +2091,7 @@ pub(crate) unsafe extern "C" fn graphics_set_depth_func(this: Ptr, type_value: i
                     _ => {}
                 }
             }
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| gl.DepthFunc(reversed));
             }
             *this
@@ -2283,7 +2283,7 @@ pub(crate) unsafe extern "C" fn graphics_dispose(this: Ptr) {
             this.add(GRAPHICS_POST_EFFECTS)
                 .add(POST_EFFECTS_MOTION_BLUR_TEX),
         );
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             let presented = ffi::vk_backend_frames_presented();
             ffi::vk_backend_shutdown();
             // Closing the menu normally can take less than 120 frames. Keep
@@ -2327,7 +2327,7 @@ pub(crate) unsafe extern "C" fn gl_error_string(err_code: u32) -> Ptr {
 // CheckGLError
 pub(crate) unsafe extern "C" fn check_gl_error(line: i32, file: Ptr, exterrmsg: Ptr) -> bool {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return false;
         }
         let mut err_code: u32 = 0u32;
@@ -2377,7 +2377,7 @@ pub(crate) unsafe extern "C" fn check_gl_error(line: i32, file: Ptr, exterrmsg: 
 // CheckGLErrorStr
 pub(crate) unsafe extern "C" fn check_gl_error_str(output_2: Ptr, length: u32) -> bool {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return false;
         }
         let mut err_code: u32 = 0u32;
@@ -2443,7 +2443,7 @@ pub(crate) unsafe extern "C" fn graphics_blit_depth_buffer(this: Ptr) {
 }
 
 pub(crate) fn apply_vsync(val: bool) {
-    if ffi::use_vulkan() {
+    if ffi::explicit_renderer() {
         ffi::vk_backend_set_vsync(val);
     } else if val {
         if ffi::sdl_gl_set_swap_interval(-1) == -1 {
@@ -2457,7 +2457,7 @@ pub(crate) fn apply_vsync(val: bool) {
 // Graphics::SetAnisotropy
 pub(crate) unsafe extern "C" fn graphics_set_anisotropy(this: Ptr, val: f32) {
     unsafe {
-        if (ffi::use_vulkan() || (ffi::global_gl_version_4_6()))
+        if (ffi::explicit_renderer() || (ffi::global_gl_version_4_6()))
             || (ffi::global_gl_ext_texture_filter_anisotropic())
         {
             static ONCE_MAX_ANISOTROPY: OnceValue<4> = OnceValue::new(None);
@@ -2483,7 +2483,7 @@ pub(crate) unsafe extern "C" fn graphics_set_anisotropy(this: Ptr, val: f32) {
 // The window's size in pixels, on either renderer (Overgrowth Online stage 5.2)
 pub(crate) unsafe extern "C" fn get_drawable_size(window: Ptr, w: Ptr, h: Ptr) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::vk_backend_get_drawable_size(window, w, h);
         } else {
             ffi::sdl_gl_get_drawable_size(window, w, h);
@@ -2556,23 +2556,20 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                         .newline();
                 }
             }
-            // GL attributes are set either way: a failed Vulkan start makes a GL window.) A
-            // Vulkan start that never reached its first frames (the game or the driver died
-            // there) makes the next start OpenGL's, saved in the config (stage 5.8)
+            use crate::globals::{Renderer, select_renderer};
             let renderer_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let renderer = {
-                renderer_storage.create(|dst| {
-                    ffi::string_variant_str(
-                        dst,
-                        crate::internal::config::lookup::global_value("renderer"),
-                    );
-                })
-            };
-            let mut want_vulkan: bool = ffi::std_equal(renderer, c_text(c"vulkan"))
-                || ffi::std_equal(renderer, c_text(c"auto"));
+            let renderer = renderer_storage.create(|dst| {
+                ffi::string_variant_str(
+                    dst,
+                    crate::internal::config::lookup::global_value("renderer"),
+                );
+            });
+            let requested = Renderer::from_config(crate::text::bytes(renderer));
+            // The startup guard also protects D3D driver initialization.
+            let mut want_explicit = requested != Renderer::Gl;
             if {
                 let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                want_vulkan
+                want_explicit
                     && (ffi::fileexists(
                         view::characters(tmp_6.create(|dst| {
                             ffi::vulkan_start_guard(dst);
@@ -2582,7 +2579,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
             } {
                 {
                     crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1481)
-                        .bytes(b"The last Vulkan start didn't reach its first frames: OpenGL from now on (Settings, Graphics, Renderer)")
+                        .bytes(b"The previous renderer failed during startup. Using OpenGL (Settings, Screen, Renderer).")
                         .newline();
                 }
                 {
@@ -2612,9 +2609,9 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                         }),
                     );
                 }
-                want_vulkan = false;
+                want_explicit = false;
             }
-            if want_vulkan {
+            if want_explicit {
                 {
                     let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::createfile(
@@ -2625,7 +2622,14 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     );
                 }
             }
-            crate::globals::select_vulkan(want_vulkan && ffi::vk_backend_load_vulkan());
+            select_renderer(
+                if want_explicit && (requested != Renderer::Vulkan || ffi::vk_backend_load_vulkan())
+                {
+                    requested
+                } else {
+                    Renderer::Gl
+                },
+            );
             // Set GL attributes
             ffi::sdl_gl_set_attribute_err_check(SDL_GL_RED_SIZE, 8i32);
             ffi::sdl_gl_set_attribute_err_check(SDL_GL_GREEN_SIZE, 8i32);
@@ -2853,14 +2857,19 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 }
             }
             *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
-            if ffi::use_vulkan() {
+            if ffi::explicit_renderer() {
                 *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = ffi::sdl_create_window(
                     window_title,
                     (536805376u32 | (target_monitor as u32)) as i32,
                     (536805376u32 | (target_monitor as u32)) as i32,
                     *this.add(GRAPHICS_WINDOW_DIMS).cast::<i32>(),
                     *this.add(GRAPHICS_WINDOW_DIMS).wrapping_add(4).cast::<i32>(),
-                    window_flags | SDL_WINDOW_VULKAN,
+                    window_flags
+                        | if crate::globals::use_vulkan() {
+                            SDL_WINDOW_VULKAN
+                        } else {
+                            0
+                        },
                 );
                 if {
                     (*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() == NULL)
@@ -2880,7 +2889,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                         let tmp_19 =
                             std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1608)
-                            .bytes(b"The Vulkan renderer didn't start")
+                            .bytes(b"The selected renderer didn't start")
                             .text(
                                 if !(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>()).is_null() {
                                     tmp_16.create(|dst| {
@@ -2914,11 +2923,11 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                         ffi::sdl_destroy_window(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>());
                         *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
                     }
-                    crate::globals::select_vulkan(false);
+                    select_renderer(Renderer::Gl);
                 }
             }
-            if !ffi::use_vulkan() {
-                if want_vulkan {
+            if !ffi::explicit_renderer() {
+                if want_explicit {
                     {
                         let tmp_20 =
                             std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -3014,7 +3023,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     .bytes(b"Set display mode")
                     .newline();
             }
-            if ffi::use_vulkan() {
+            if ffi::explicit_renderer() {
                 ffi::get_drawable_size(
                     *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>(),
                     this.add(GRAPHICS_WINDOW_DIMS),
@@ -3215,7 +3224,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     )
                 );
             }
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 super::driver_debug::install();
             }
             let flag = crate::internal::config::lookup::boolean;
@@ -3224,7 +3233,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 flag("frame_timers_cpu"),
                 flag("frame_timers"),
             );
-            if ffi::use_vulkan() {
+            if ffi::explicit_renderer() {
                 ffi::graphics_features_set_frame_buffer_fsaa_enabled(
                     this.add(GRAPHICS_FEATURES),
                     true,
@@ -3286,11 +3295,11 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
             );
             ffi::graphics_features_set_hdr_enable(
                 this.add(GRAPHICS_FEATURES),
-                (ffi::use_vulkan() || (ffi::global_gl_version_3_0()))
+                (ffi::explicit_renderer() || (ffi::global_gl_version_3_0()))
                     || (ffi::global_gl_arb_texture_float()),
             );
             // Set initial GL state so it is in sync with shadow state
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| gl.Disable(2929i32 as u32));
                 gl(|gl| gl.Disable(2884i32 as u32));
                 gl(|gl| gl.Disable(3042i32 as u32));
@@ -4016,7 +4025,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 .add(GRAPHICS_CONFIG_SEAMLESS_CUBEMAPS)
                 .cast::<bool>(),
         );
-        if !ffi::use_vulkan() {
+        if !ffi::explicit_renderer() {
             if !gl(|gl| gl.GenVertexArrays.is_loaded()) {
                 ffi::fatal_error_2(
                     c_text(c"Error"),
@@ -4584,7 +4593,7 @@ pub(crate) unsafe extern "C" fn graphics_set_line_width(this: Ptr, val: i32) {
     unsafe {
         if *this.add(GRAPHICS_LINE_WIDTH).cast::<i32>() != val {
             *this.add(GRAPHICS_LINE_WIDTH).cast::<i32>() = val;
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| gl.LineWidth(val as f32));
             }
         }
@@ -4594,7 +4603,7 @@ pub(crate) unsafe extern "C" fn graphics_set_line_width(this: Ptr, val: i32) {
 // Graphics::LogGPUMemory
 pub(crate) unsafe extern "C" fn graphics_log_gpu_memory(_this: Ptr, when: Ptr) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             {
                 let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 2149)
@@ -5331,7 +5340,7 @@ pub(crate) unsafe extern "C" fn graphics_set_detail_object_shadows(this: Ptr, va
 // Graphics::SetSeamlessCubemaps
 pub(crate) unsafe extern "C" fn graphics_set_seamless_cubemaps(this: Ptr, val: bool) {
     unsafe {
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             *this
                 .add(GRAPHICS_CONFIG)
                 .add(GRAPHICS_CONFIG_SEAMLESS_CUBEMAPS)
@@ -5442,7 +5451,7 @@ pub(crate) unsafe fn log_slow_frame() {
     if *ENABLED.get_or_init(|| unsafe {
         crate::internal::config::lookup::boolean("debug_frame_log")
     }) {
-        diagnostics::present(ffi::use_vulkan());
+        diagnostics::present(ffi::explicit_renderer());
     }
 }
 
@@ -5457,7 +5466,7 @@ thread_local! {
 // Graphics::VulkanMenuWarmUp
 pub(crate) unsafe extern "C" fn graphics_vulkan_menu_warm_up(_this: Ptr) {
     unsafe {
-        if !ffi::use_vulkan() {
+        if !crate::globals::use_vulkan() {
             return;
         }
         let complete = MENU_SHADERS.with(|queue| {
@@ -5499,7 +5508,7 @@ pub(crate) unsafe extern "C" fn graphics_vulkan_menu_warm_up(_this: Ptr) {
 
 // Graphics::VulkanWarmUpProgress
 pub(crate) fn warm_up_progress() -> Option<(&'static str, u64, u64)> {
-    if !ffi::use_vulkan() {
+    if !ffi::explicit_renderer() {
         return None;
     }
     let (finished, count) = MENU_SHADERS.with(|queue| {
@@ -5595,7 +5604,7 @@ pub(crate) unsafe extern "C" fn graphics_draw_arrays(this: Ptr, mode: u32, first
             return;
         }
         ffi::shaders_flush_shadow_block(ffi::shaders_instance());
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::graphics_vk_draw_call(
                 this,
                 mode,
@@ -5630,7 +5639,7 @@ pub(crate) unsafe extern "C" fn graphics_draw_elements(
             return;
         }
         ffi::shaders_flush_shadow_block(ffi::shaders_instance());
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::graphics_vk_draw_call(
                 this,
                 mode,
@@ -5666,7 +5675,7 @@ pub(crate) unsafe extern "C" fn graphics_draw_elements_instanced(
             return;
         }
         ffi::shaders_flush_shadow_block(ffi::shaders_instance());
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             ffi::graphics_vk_draw_call(
                 this,
                 mode,
@@ -5696,7 +5705,7 @@ pub(super) unsafe fn bind_vertex_array(this: Ptr, name: u32) {
         let active = this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>();
         let bound = this.add(GRAPHICS_LAYOUT_VAO_BOUND).cast::<u32>();
         if !active.read() || bound.read() != name {
-            if !ffi::use_vulkan() {
+            if !ffi::explicit_renderer() {
                 gl(|gl| gl.BindVertexArray(name));
             }
             bound.write(name);
@@ -5710,7 +5719,7 @@ pub(crate) unsafe extern "C" fn graphics_end_vertex_layout(this: Ptr) {
     super::vertex_layout::unbind();
     unsafe {
         if *this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>() {
-            if ffi::use_vulkan() {
+            if ffi::explicit_renderer() {
                 ffi::vk_draw_clear_vertex_input();
             } else {
                 gl(|gl| gl.BindVertexArray(*this.add(GRAPHICS_VAO).cast::<u32>()));
@@ -5729,7 +5738,7 @@ pub(crate) unsafe extern "C" fn graphics_clear_gl_state(this: Ptr) {
         if this.add(GRAPHICS_VERTEX_LAYOUT_BOUND).cast::<bool>().read() {
             layout_left_bound(this, c_text(c"ClearGLState"));
         }
-        if ffi::use_vulkan() {
+        if ffi::explicit_renderer() {
             return;
         }
         {

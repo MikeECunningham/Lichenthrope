@@ -97,11 +97,45 @@ pub(super) unsafe fn defer(release: impl FnOnce() + 'static) {
     retirement::defer(vk_backend_recording_serial(), release)
 }
 
+#[cfg(windows)]
+extern "C" fn direct3d_log(data: *const u8, len: usize) {
+    // SAFETY: the renderer borrows each message through this call.
+    let msg = unsafe { std::slice::from_raw_parts(data, len) };
+    let message = String::from_utf8_lossy(msg);
+    if message.starts_with("Direct3D ") && message.contains(" on ") {
+        report!(4, "{}", message);
+    } else {
+        report!(16, "Direct3D: {}", message);
+    }
+}
+
 pub(crate) fn vk_backend_load_vulkan() -> bool {
     drivers::entry().is_some()
 }
 
 pub(crate) unsafe fn vk_backend_init(_window: Ptr, vsync: bool, validation: i32) -> bool {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        if !super::vk_compile::available() {
+            eprintln!("Direct3D requires the glslang shader compiler");
+            return false;
+        }
+        let window = lichenthrope_platform::window::with(|w| w.hwnd());
+        let Some(hwnd) = window else { return false };
+        let path = crate::internal::filesystem::write_dir().to_string_lossy();
+        let cache = std::path::PathBuf::from(path.as_ref()).join("Data/Direct3D");
+        let renderer = crate::globals::renderer();
+        // SAFETY: graphics shutdown precedes destruction of this winit window.
+        return unsafe {
+            super::dx::start(
+                renderer as u32,
+                hwnd,
+                vsync,
+                Some(cache),
+                Some(direct3d_log),
+            )
+        };
+    }
     if ready() {
         return true;
     }
@@ -130,6 +164,14 @@ pub(crate) unsafe fn vk_backend_init(_window: Ptr, vsync: bool, validation: i32)
 }
 
 pub(crate) unsafe fn vk_backend_shutdown() {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        for stop in hooks::shutdown() {
+            unsafe { stop() };
+        }
+        super::dx::dx_shutdown();
+        return;
+    }
     if !ready() {
         return;
     }
@@ -155,7 +197,7 @@ pub(crate) unsafe fn vk_backend_get_drawable_size(window: Ptr, width: Ptr, heigh
     unsafe { desktop::get_window_size(window, width, height) }
 }
 pub(crate) unsafe fn vk_backend_window_size(width: Ptr, height: Ptr) {
-    if ready() {
+    if crate::globals::direct3d() || ready() {
         unsafe { desktop::get_window_size(NULL, width, height) }
     } else {
         unsafe {
@@ -165,6 +207,10 @@ pub(crate) unsafe fn vk_backend_window_size(width: Ptr, height: Ptr) {
     }
 }
 pub(crate) fn vk_backend_set_vsync(vsync: bool) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_vsync(vsync.into());
+    }
     if ready() {
         stream(|s| s.display.vsync = vsync);
     }
@@ -203,6 +249,10 @@ fn allocator(gpu: &Gpu) -> Ptr {
 // Pointers refer to immutable fields in the published allocation. Workers
 // must finish and release them before the device is destroyed.
 pub(crate) fn vk_backend_frames_presented() -> u64 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_frames();
+    }
     STREAM.with_borrow(|q| q.as_ref().map_or(0, |s| s.display.presented))
 }
 pub(super) fn physical_device() -> vk::PhysicalDevice {
@@ -295,6 +345,10 @@ pub(crate) unsafe fn vk_backend_wait_serial(serial: u64, timeout_ns: u64) -> boo
 }
 
 pub(crate) fn vk_backend_validation_problems() -> i32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_errors() as i32;
+    }
     validation::ERRORS.load(Ordering::Relaxed)
 }
 unsafe fn put(output: Ptr, data: &str) -> Ptr {
@@ -304,9 +358,26 @@ unsafe fn put(output: Ptr, data: &str) -> Ptr {
     output
 }
 pub(crate) unsafe fn vk_backend_device_description(output: Ptr) -> Ptr {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return unsafe {
+            put(
+                output,
+                &format!(
+                    "{} on {}",
+                    crate::globals::renderer().name(),
+                    super::dx::device_name()
+                ),
+            )
+        };
+    }
     gpu(|g| unsafe { put(output, &g.description) }).unwrap_or_else(|| unsafe { put(output, "") })
 }
 pub(crate) fn vk_backend_vendor_id() -> u32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_vendor();
+    }
     gpu(|g| g.properties.vendor_id).unwrap_or_default()
 }
 pub(crate) fn last_frame() -> stream::Diagnostics {
@@ -354,6 +425,15 @@ pub(crate) fn vk_backend_device_local_memory_available() -> Option<u64> {
     .flatten()
 }
 pub(crate) unsafe fn vk_backend_memory_description(output: Ptr) -> Ptr {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        let description = format!(
+            "{} MiB in textures, {} MiB in buffers",
+            super::dx::dx_stat(1) >> 20,
+            super::dx::dx_stat(3) >> 20
+        );
+        return unsafe { put(output, &description) };
+    }
     let desc = gpu(|g| {
         let [available, budget, allocated] = unsafe { vk_mem_alloc::budget(allocator(g)) };
         let status = if g.budget {

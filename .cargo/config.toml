@@ -1,0 +1,4 @@
+# Use MinGW's static C++ runtime for the Windows shader translator.
+[env]
+CXXSTDLIB_STATIC_x86_64_pc_windows_gnu = "1"
+CXXFLAGS_x86_64_pc_windows_gnu = "-Wa,-mbig-obj"

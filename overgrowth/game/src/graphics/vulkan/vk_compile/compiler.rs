@@ -90,7 +90,7 @@ macro_rules! compiler {
                     if driver.version.len() > 63 {
                         driver.version.truncate(driver.version.floor_char_boundary(63));
                     }
-                    log(INFO,&format!("Vulkan: programs missing from the SPIR-V build are compiled with glslang {} ({from})", driver.version));
+                    log(INFO,&format!("SPIR-V: programs missing from the SPIR-V build are compiled with glslang {} ({from})", driver.version));
                     Ok(driver)
                 }
             }
@@ -156,9 +156,9 @@ pub(super) fn load() -> Option<&'static Compiler> {
             let Ok(limits) = open("glslang-default-resource-limits") else { continue };
             let source = dir.to_string_lossy();
             let from = if source.is_empty() { "the library path" } else { source.as_ref() };
-            return unsafe { Compiler::open(lib,limits,from) }.map_err(|e|log(ERROR,&format!("Vulkan: {e}"))).ok();
+            return unsafe { Compiler::open(lib,limits,from) }.map_err(|e|log(ERROR,&format!("SPIR-V: {e}"))).ok();
         }
-        log(ERROR,"Vulkan: no glslang (install the glslang and glslang-default-resource-limits libraries beside the game): programs missing from the SPIR-V build can't be made");
+        log(ERROR,"SPIR-V: no glslang (install the glslang and glslang-default-resource-limits libraries beside the game): programs missing from the SPIR-V build can't be made");
         None
     }).as_ref()
 }

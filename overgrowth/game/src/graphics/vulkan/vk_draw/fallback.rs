@@ -140,6 +140,10 @@ pub(super) fn uniform(binding: u32) -> Uniform {
     UNIFORMS.with(|all| all.get(binding as usize).unwrap_or(&all[0]).get())
 }
 pub(crate) fn vk_draw_set_uniform_buffer(binding: u32, name: u32, offset: u64, range: u64) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::super::dx::dx_uniform(binding, name, offset as usize, range as usize);
+    }
     UNIFORMS.with(|all| {
         if let Some(slot) = all.get(binding as usize) {
             slot.set(Uniform {

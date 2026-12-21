@@ -45,7 +45,56 @@ unsafe fn upload_pixels(
     Some(())
 }
 
+#[cfg(windows)]
+fn direct_region(
+    id: u32,
+    level: i32,
+    region: Option<([i32; 3], [i32; 3])>,
+) -> Option<(formats::Format, [u32; 3], [u32; 3])> {
+    let field = |key| dx::dx_level(id, level as u32, key);
+    let full = [gl::TEXTURE_WIDTH, gl::TEXTURE_HEIGHT, gl::TEXTURE_DEPTH].map(field);
+    let (at, extent) = region.map_or(([0; 3], full), |(at, size)| {
+        (at.map(|v| v as u32), size.map(|v| v as u32))
+    });
+    if !(0..3).all(|i| extent[i] > 0 && at[i].saturating_add(extent[i]) <= full[i]) {
+        return None;
+    }
+    Some((
+        formats::Format::new(field(gl::TEXTURE_INTERNAL_FORMAT)),
+        at,
+        extent,
+    ))
+}
+
 unsafe fn upload(id: u32, level: i32, offset: [i32; 3], size: [i32; 3], data: Data, src: Ptr) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        let Some((fmt, at, extent)) = direct_region(id, level, Some((offset, size))) else {
+            return;
+        };
+        let bytes = fmt.size(extent) as usize;
+        if fmt.compressed() != matches!(data, Data::Blocks(_))
+            || matches!(data,Data::Blocks(n) if n<0 || (n as usize)<bytes)
+        {
+            return;
+        }
+        if !src.is_null() && fmt.compressed() {
+            dx::upload(id, level as u32, at, extent, unsafe {
+                std::slice::from_raw_parts(src, bytes)
+            });
+        } else {
+            let mut gpu = vec![0; bytes];
+            if !src.is_null()
+                && let Data::Pixels(format, ty) = data
+                && unsafe { upload_pixels(fmt, extent, format, ty, src, gpu.as_mut_ptr(), bytes) }
+                    .is_none()
+            {
+                return;
+            }
+            dx::upload(id, level as u32, at, extent, &gpu);
+        }
+        return;
+    }
     with_image(id, |t, s| {
         let Some(mut region) = readback::region(t, s, level, offset, size) else {
             warn("upload outside a single-sampled texture");
@@ -179,6 +228,29 @@ unsafe fn download(
         return;
     }
     let capacity = cap as usize;
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        unsafe { dst.write_bytes(0, capacity) };
+        let Some((fmt, at, extent)) = direct_region(id, level, region) else {
+            return;
+        };
+        if fmt.compressed() != layout.is_none() {
+            return;
+        }
+        let mut gpu = vec![0; fmt.size(extent) as usize];
+        if dx::read(id, level as u32, at, extent, &mut gpu) {
+            let out = unsafe { std::slice::from_raw_parts_mut(dst, capacity) };
+            if let Some((format, ty)) = layout {
+                if let Some(transfer) = fmt.transfer(format, ty, extent) {
+                    transfer.readback(&gpu, out);
+                }
+            } else {
+                let n = capacity.min(gpu.len());
+                out[..n].copy_from_slice(&gpu[..n]);
+            }
+        }
+        return;
+    }
     let ok = with_image(id, |t, s| {
         if s.format.compressed() != layout.is_none() {
             return None;
@@ -281,6 +353,10 @@ fn blit(src: vk::Image, dst: vk::Image, region: vk::ImageBlit, linear: bool) {
     });
 }
 pub(crate) fn vkgl_generate_texture_mipmap(id: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_mips(id);
+    }
     with_image(id, |t, s| {
         if t.levels < 2 {
             return None;
@@ -465,6 +541,25 @@ pub(crate) fn vkgl_blit(
     depth: bool,
     linear: bool,
 ) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return dx::dx_blit(
+            &dx::Attachment {
+                texture: src,
+                mip: sl,
+                layer: sa,
+            },
+            &sr,
+            &dx::Attachment {
+                texture: dst,
+                mip: dl,
+                layer: da,
+            },
+            &dr,
+            depth.into(),
+            linear.into(),
+        );
+    }
     vk_draw::end_pass();
     let valid = with_image(src, |t, s| {
         let a = Region::get(t, s, sl, sa, sr)?;

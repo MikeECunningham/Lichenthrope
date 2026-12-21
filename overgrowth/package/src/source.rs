@@ -63,6 +63,8 @@ fn visit(
     Ok(())
 }
 
+const DIRECT3D: &str = "Source/Graphics/Direct3D/src/driver";
+
 fn language(path: &Path) -> Option<&'static str> {
     Some(
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
@@ -102,6 +104,9 @@ pub(super) fn languages(project: &Path, source: &Path) -> Result<()> {
         Path::new(""),
         &mut |path, _| add(path, true),
     )?;
+    visit(&source.join(DIRECT3D), Path::new(""), &mut |path, _| {
+        add(path, false)
+    })?;
     for path in overrides()? {
         add(&regular(source, path)?, false)?;
     }
@@ -133,7 +138,14 @@ fn pins(lock: &str) -> HashSet<&str> {
 }
 
 pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
-    for name in ["LICENSE", "README.md", "DEVELOPMENT.md", "Cargo.lock", ".gitignore"] {
+    for name in [
+        "LICENSE",
+        "README.md",
+        "DEVELOPMENT.md",
+        "Cargo.lock",
+        ".gitignore",
+        ".cargo/config.toml",
+    ] {
         copy(&regular(project, Path::new(name))?, &out.join(name))?;
     }
     let manifest = fs::read_to_string(project.join("Cargo.toml"))?;
@@ -150,7 +162,13 @@ pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
         Path::new(""),
         &mut |source, rel| copy(source, &out.join("overgrowth").join(rel)),
     )?;
-    for p in overrides()?.into_iter().chain([Path::new("LICENSE")]) {
+    visit(&source.join(DIRECT3D), Path::new(""), &mut |file, rel| {
+        copy(file, &out.join("sdk/overdone").join(DIRECT3D).join(rel))
+    })?;
+    for p in overrides()?.into_iter().chain([
+        Path::new("LICENSE"),
+        Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt"),
+    ]) {
         copy(&regular(source, p)?, &out.join("sdk/overdone").join(p))?;
     }
     // Retire unused optional packages of the independent prototype. Cargo
@@ -186,6 +204,8 @@ mod tests {
             "Cargo.toml",
             "language/LICENSE",
             "game/build/nrd.rs",
+            "direct3d/build.rs",
+            "direct3d/src/lib.rs",
             "game/src/graphics/vulkan/vk_ffx/shaders/upsample.glsl",
             "src/chronicle/link/transport.rs",
             "transport/tests/loopback.rs",

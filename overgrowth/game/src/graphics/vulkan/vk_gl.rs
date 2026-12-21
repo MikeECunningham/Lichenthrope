@@ -3,6 +3,8 @@
 //! GL-style mutable resource names backed by immutable Vulkan allocations.
 //! This table is local to the thread that owns the active context. Only
 //! device handles and fences outlive a name, never an engine pointer.
+#[cfg(windows)]
+use super::dx;
 use super::{vk_backend as backend, vk_draw, vk_formats as formats, vk_mem_alloc as mem};
 use crate::{
     NULL, Ptr,
@@ -98,6 +100,15 @@ pub(crate) fn vkgl_next_texture_writable() {
 }
 
 pub(crate) unsafe fn vkgl_get_stats(output: Ptr) -> Ptr {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        unsafe {
+            output
+                .cast::<[u64; 8]>()
+                .write_unaligned(std::array::from_fn(|i| dx::dx_stat(i as u32)))
+        };
+        return output;
+    }
     let mut seen = HashSet::new();
     let mut bytes = 0;
     TEXTURES.with_borrow(|map| {
@@ -162,6 +173,16 @@ fn limit(pname: u32, l: &vk::PhysicalDeviceLimits) -> i32 {
 }
 
 pub(crate) unsafe fn vkgl_get_integerv(pname: u32, data: Ptr) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        if !data.is_null() {
+            unsafe {
+                data.cast::<i32>()
+                    .write_unaligned(dx::dx_limit(pname) as i32)
+            }
+        }
+        return;
+    }
     if !data.is_null() && backend::ready() {
         unsafe {
             data.cast::<i32>()
@@ -170,6 +191,16 @@ pub(crate) unsafe fn vkgl_get_integerv(pname: u32, data: Ptr) {
     }
 }
 pub(crate) unsafe fn vkgl_get_floatv(pname: u32, data: Ptr) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        if !data.is_null() {
+            unsafe {
+                data.cast::<f32>()
+                    .write_unaligned(dx::dx_limit(pname) as f32)
+            }
+        }
+        return;
+    }
     if !data.is_null() && backend::ready() {
         let value = backend::with_device(|_, p, _| {
             if pname == gl::MAX_TEXTURE_MAX_ANISOTROPY {
@@ -183,6 +214,12 @@ pub(crate) unsafe fn vkgl_get_floatv(pname: u32, data: Ptr) {
 }
 
 pub(crate) fn vkgl_fence_sync(_: u32, _: u32) -> Ptr {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        // Uploads snapshot the engine's CPU ring before returning. The device
+        // tracks its own GPU pages and fences independently.
+        return std::ptr::dangling_mut();
+    }
     if backend::ready() {
         backend::vk_backend_fence_serial() as Ptr
     } else {
@@ -190,6 +227,10 @@ pub(crate) fn vkgl_fence_sync(_: u32, _: u32) -> Ptr {
     }
 }
 pub(crate) fn vkgl_client_wait_sync(sync: Ptr, flags: u32, timeout: u64) -> u32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return gl::ALREADY_SIGNALED;
+    }
     let serial = sync as u64;
     if !backend::ready() {
         gl::WAIT_FAILED

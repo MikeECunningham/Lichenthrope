@@ -17,7 +17,7 @@ Visual Studio 2022 with **Desktop development with C++** and the Windows SDK.
 Run these commands in Developer PowerShell.
 
 ~~~powershell
-git clone --depth 1 --branch v0.42.0-alpha.18 https://github.com/MikeECunningham/Overdone.git
+git clone --depth 1 https://github.com/MikeECunningham/Overdone.git
 git clone https://github.com/MikeECunningham/Lichenthrope.git
 cd Lichenthrope
 rustup toolchain install stable-x86_64-pc-windows-msvc
@@ -42,7 +42,7 @@ On Debian or Ubuntu, install the system packages and use your Rust toolchain of 
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev libudev-dev git
-git clone --depth 1 --branch v0.42.0-alpha.18 https://github.com/MikeECunningham/Overdone.git
+git clone --depth 1 https://github.com/MikeECunningham/Overdone.git
 git clone https://github.com/MikeECunningham/Lichenthrope.git
 cd Lichenthrope
 cargo run --release --locked
@@ -55,7 +55,9 @@ to its full path. The **-source.tar.gz** release asset includes the required
 overrides in `sdk/overdone`. In that export, skip both clones and run Cargo
 from the extracted folder.
 
-OpenGL and Vulkan use the installed graphics drivers. Vulkan also uses the glslang shared libraries to compile shaders. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
+Windows supports DirectX 11 and 12 alongside OpenGL and Vulkan. Use **Settings → Screen → Renderer** and restart, or launch with `-c "renderer: d3d11"` or `-c "renderer: d3d12"`. The Windows build compiles the Rust Direct3D renderer from Overdone and uses a C++ compiler for SPIRV-Cross.
+
+Vulkan and DirectX use glslang to compile shaders. On Windows, put the glslang 16.2.0 libraries `glslang.dll` and `glslang-default-resource-limits.dll` beside the executable or install the matching Vulkan SDK. DirectX uses the Windows graphics runtime. Ray tracing and upscaling require Vulkan. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
 
 The Vulkan renderer includes AMD FidelityFX Super Resolution 3.1.4. Legacy VR is disabled.
 
@@ -157,7 +159,7 @@ client=target/release/lichenthrope-client
 
 ## Simulation and networking
 
-Bevy schedules the live 120 Hz game loop and supplies the worker pool. The client uses Rust implementations of engine systems, the Bullet 2.89 paths used by the game, and the [AngelScript compiler and virtual machine](overgrowth/language/README.md). A Bevy render app extracts the views and prepares visible geometry for the OpenGL and Vulkan backends. The render graph uses their existing shader and presentation paths. Rendering and audio are presentation, outside the command stream.
+Bevy schedules the live 120 Hz game loop and supplies the worker pool. The client uses Rust implementations of engine systems, the Bullet 2.89 paths used by the game, and the [AngelScript compiler and virtual machine](overgrowth/language/README.md). A Bevy render app extracts the views and prepares visible geometry for the OpenGL, Vulkan and Direct3D backends. The render graph uses their existing shader and presentation paths. Rendering and audio are presentation, outside the command stream.
 
 Command Link sends authenticated input changes over TCP. The host chooses the playout delay, four ticks by default. Each peer can predict up to six ticks by default and roll back on a correction. A late input never authorizes a client to send a position, hit, bot decision or score. A checksum exchange at startup and every 120 ticks checks whether peers still agree. Set `LICHENTHROPE_DESYNC` to `warn` (default), `log` or `crash`. The command-line interface also supports `--command-host`, `--command-join`, `--command-delay` and `--prediction`. A non-loopback CLI session needs a common `LICHENTHROPE_LINK_KEY` of at least 16 bytes on every computer.
 

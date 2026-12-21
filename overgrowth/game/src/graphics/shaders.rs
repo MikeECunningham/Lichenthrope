@@ -33,7 +33,7 @@ mod uniforms;
 
 use crate::{
     Ptr, c_text,
-    globals::use_vulkan,
+    globals::explicit_renderer,
     graphics::{drivers, drivers::gl, textures, vulkan::vk_programs},
     internal::{config::lookup, printing},
     text,
@@ -57,7 +57,7 @@ const K_TESSELATION: u32 = 2;
 
 fn features() -> source::Features {
     source::Features {
-        vulkan: use_vulkan(),
+        vulkan: explicit_renderer(),
         sample_shading: drivers::global_gl_arb_sample_shading(),
         lod: drivers::global_gl_arb_shader_texture_lod(),
     }
@@ -77,7 +77,7 @@ unsafe fn fatal(message: String) {
 unsafe fn destroy_program(program: &mut Program) {
     unsafe {
         if program.handle != UNLOADED {
-            if use_vulkan() {
+            if explicit_renderer() {
                 vk_programs::vk_programs_destroy(program.handle);
             } else {
                 gl(|ctx| ctx.DeleteProgram(program.handle));
@@ -95,7 +95,7 @@ pub(crate) unsafe fn shaders_dispose(this: Ptr) {
         data::programs_mut(this).clear();
         super::vertex_layout::relink();
         let catalog = data::catalog_mut(this);
-        if !use_vulkan() {
+        if !explicit_renderer() {
             for shader in &catalog.shaders {
                 if shader.handle != UNLOADED {
                     gl(|ctx| ctx.DeleteShader(shader.handle));
@@ -130,7 +130,7 @@ pub(crate) unsafe fn shaders_reload(this: Ptr, force: bool) {
                 match shader.reload(dir, features()) {
                     Ok(old) => {
                         *dirty = true;
-                        if old != UNLOADED && !use_vulkan() {
+                        if old != UNLOADED && !explicit_renderer() {
                             gl(|ctx| ctx.DeleteShader(old));
                         }
                     }
@@ -269,7 +269,7 @@ pub(crate) unsafe fn shaders_set_program(this: Ptr, which: i32) {
         if program.handle == UNLOADED {
             return shaders_no_program(this);
         }
-        if !use_vulkan() {
+        if !explicit_renderer() {
             gl(|ctx| ctx.UseProgram(program.handle));
         }
         // A draw which leaves a sampler unbound must see zero, without
@@ -286,7 +286,7 @@ pub(crate) unsafe fn shaders_no_program(this: Ptr) {
     unsafe {
         let bound = this.add(SHADERS_BOUND_PROGRAM).cast::<i32>();
         if bound.read() != -1 {
-            if !use_vulkan() {
+            if !explicit_renderer() {
                 gl(|ctx| ctx.UseProgram(0));
             }
             bound.write(-1);

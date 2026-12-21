@@ -100,6 +100,19 @@ pub(super) struct Array {
     pub name: u32,
     pub locations: Vec<i32>,
     pub enabled: u32,
+    pub elements: Elements,
+}
+#[derive(Default)]
+pub(super) struct Elements(bool);
+impl Elements {
+    /// GL retains this binding on the VAO. A recycled nonzero name can
+    /// refer to a different allocation, so only skip empty-to-empty binds.
+    pub(super) fn bind(&mut self, buffer: u32, bind: impl FnOnce(u32)) {
+        if buffer != 0 || self.0 {
+            bind(buffer);
+            self.0 = buffer != 0;
+        }
+    }
 }
 pub(super) struct Cache {
     pub format: Format,
@@ -139,6 +152,7 @@ impl Cache {
                         name,
                         locations,
                         enabled: 0,
+                        elements: Elements::default(),
                     });
                     self.arrays.len() - 1
                 });
@@ -239,6 +253,16 @@ fn attribute_streams_follow_bindings_and_skip_missing_data() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn array_draws_only_detach_elements_when_switching_from_indexed_draws() {
+        let mut layout = Cache::new(Format::default());
+        let (_, vao) = layout.resolve(78, |_| 0, |_, _| 22);
+        let mut bound = Vec::new();
+        for buffer in [0, 0, 4, 4, 6, 0, 0, 4] {
+            vao.elements.bind(buffer, |name| bound.push(name));
+        }
+        assert_eq!(bound, [4, 4, 6, 0, 4]);
+    }
     #[test]
     fn a_relink_resolves_new_locations_and_can_reuse_an_interface() {
         let id = Layout::new(|f| {

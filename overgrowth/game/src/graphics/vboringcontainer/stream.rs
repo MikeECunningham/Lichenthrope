@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     NULL, Ptr,
-    globals::use_vulkan,
+    globals::explicit_renderer,
     graphics::{drivers::api as gl, resources},
 };
 use std::{cell::RefCell, mem::MaybeUninit, ptr::NonNull};
@@ -79,7 +79,7 @@ impl Ring {
             // timeline serial of zero is valid before the first submit.
             let fence = unsafe { resources::fence_sync(gl::SYNC_GPU_COMMANDS_COMPLETE, 0) };
             assert!(
-                use_vulkan() || !fence.is_null(),
+                explicit_renderer() || !fence.is_null(),
                 "GPU fence creation failed"
             );
             fence
@@ -110,6 +110,10 @@ impl Ring {
             )
         };
         fill(dst);
+        #[cfg(windows)]
+        if crate::globals::direct3d() {
+            super::super::vulkan::dx::dx_written(map.buffer, offset as usize, bytes as usize);
+        }
         Allocation {
             buffer: map.buffer,
             offset,

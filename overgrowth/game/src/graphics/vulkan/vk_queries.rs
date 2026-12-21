@@ -289,6 +289,10 @@ fn ensure() -> bool {
 }
 
 pub(crate) fn vk_queries_create(timestamp: bool) -> u32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return crate::graphics::state::next_render_id();
+    }
     let id = crate::graphics::state::next_render_id();
     STATE.with_borrow_mut(|q| {
         q.names.insert(
@@ -302,6 +306,10 @@ pub(crate) fn vk_queries_create(timestamp: bool) -> u32 {
     id
 }
 pub(crate) fn vk_queries_delete(id: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_query_delete(id);
+    }
     STATE.with_borrow_mut(|q| {
         if q.active == Some(id) {
             q.finish();
@@ -310,6 +318,10 @@ pub(crate) fn vk_queries_delete(id: u32) {
     });
 }
 pub(crate) fn vk_queries_begin_occlusion(id: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_query_begin(id);
+    }
     if !ensure() {
         return;
     }
@@ -323,9 +335,17 @@ pub(crate) fn vk_queries_begin_occlusion(id: u32) {
     });
 }
 pub(crate) fn vk_queries_end_occlusion() {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_query_end();
+    }
     STATE.with_borrow_mut(Queries::finish)
 }
 pub(crate) fn vk_queries_write_timestamp(id: u32) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return;
+    }
     if !ensure() {
         return;
     }
@@ -354,6 +374,10 @@ pub(crate) fn vk_queries_write_timestamp(id: u32) {
     });
 }
 pub(crate) fn vk_queries_available(id: u32) -> bool {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_query_ready(id);
+    }
     STATE.with_borrow(|q| {
         if q.active == Some(id) {
             return false;
@@ -365,6 +389,10 @@ pub(crate) fn vk_queries_available(id: u32) -> bool {
     })
 }
 pub(crate) fn vk_queries_result(id: u32) -> u64 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_query_result(id);
+    }
     let pending = STATE.with_borrow(|q| {
         if q.pools.is_none() {
             return Err(VISIBLE);

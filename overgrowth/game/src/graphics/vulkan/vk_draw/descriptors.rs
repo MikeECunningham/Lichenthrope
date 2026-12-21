@@ -38,7 +38,7 @@ fn target_depth() -> vk::Image {
     let id = pass::depth_texture();
     gpu::image(id).map_or(vk::Image::null(), |i| i.image)
 }
-unsafe fn unit(textures: Ptr, b: &Binding, kind: u32) -> (u32, u32) {
+pub(super) unsafe fn unit(textures: Ptr, b: &Binding, kind: u32) -> (u32, u32) {
     let (mut tex, mut sampler) = (0u32, 0u32);
     unsafe {
         ffi::textures_unit_binding(

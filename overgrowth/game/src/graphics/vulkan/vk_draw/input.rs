@@ -42,9 +42,17 @@ impl VertexInput {
 }
 thread_local! {pub(super) static INPUT:RefCell<Option<VertexInput>>=const{RefCell::new(None)};}
 pub(crate) fn vk_draw_set_vertex_input(input: VertexInput) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::direct::input(input);
+    }
     INPUT.set(Some(input));
 }
 pub(crate) fn vk_draw_clear_vertex_input() {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::direct::input(VertexInput::default());
+    }
     INPUT.set(None);
 }
 

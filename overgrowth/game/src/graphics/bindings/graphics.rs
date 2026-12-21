@@ -157,7 +157,6 @@ pub(super) use crate::text::replace as basic_string_assign;
 pub(super) use crate::text::compare_c as basic_string_compare;
 pub(super) use crate::text::from_c as init_basic_string_2;
 pub(super) use crate::sdk::std_add as std_add;
-pub(super) use crate::text::equal_c as std_equal;
 pub(super) use crate::sdk::drop_basic_ostringstream as drop_basic_ostringstream;
 pub(super) use crate::sdk::init_basic_ostringstream as init_basic_ostringstream;
 pub(super) use crate::sdk::std_append as std_append;
@@ -278,7 +277,7 @@ pub(super) use crate::graphics::graphics::targets::depth_mip as render_target_de
 pub(super) use crate::graphics::graphics::targets::color as render_target_color_2;
 pub(super) use crate::graphics::graphics::targets::depth as render_target_depth_2;
 pub(super) const std_make_pair: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<u32, u32>;
-pub(super) use crate::globals::use_vulkan as use_vulkan;
+pub(super) use crate::globals::explicit_renderer as explicit_renderer;
 pub(super) use crate::runtime::c_string::to_double as atof;
 pub(super) use crate::view::fixed::ivec2 as init_ivec2;
 pub(super) const render_target_key_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<108>;

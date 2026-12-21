@@ -6,6 +6,8 @@
 #[path = "bindings/vk_draw.rs"]
 mod ffi;
 use super::{vk_backend as backend, vk_programs::Info};
+#[cfg(windows)]
+mod direct;
 mod descriptors;
 mod submit;
 pub(crate) use submit::{Draw, State, vk_draw_draw};
@@ -286,6 +288,10 @@ pub(super) unsafe fn stop_warm() {
 
 // VkDraw::(anonymous namespace)::ResetForShutdown
 pub(crate) unsafe extern "C" fn vk_draw_anonymous_namespace_reset_for_shutdown() {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        pass::reset(); input::INPUT.set(None);return;
+    }
     unsafe {
         bake::shutdown();
         pass::reset();
@@ -338,5 +344,10 @@ thread_local! {
 }
 
 pub(crate) fn stats() -> Stats {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        use super::dx::dx_stat;
+        return Stats{draws:dx_stat(8),skipped:dx_stat(10),pipelines:dx_stat(9),passes:dx_stat(11)};
+    }
     Stats { pipelines: cache::count(), ..STATS.get() }
 }

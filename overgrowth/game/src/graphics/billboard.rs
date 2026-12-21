@@ -232,14 +232,12 @@ pub(crate) unsafe extern "C" fn draw_billboard(
         }
         {
             let _p127 = crate::graphics::frame_timers::gpu_zone(c"DrawArrays");
-            ffi::graphics_draw_arrays(
-                graphics,
-                0i32 as u32,
-                0i32,
-                ((ffi::vbo_container_size(ffi::reference_counter_get(ffi::global_vbo())) as u64)
-                    .wrapping_div(4u64))
-                .wrapping_div(3i32 as u64) as u32,
-            );
+            use super::drivers::api as gl;
+            if crate::globals::direct3d() {
+                ffi::graphics_draw_arrays(graphics, gl::TRIANGLE_STRIP, 0, 4);
+            } else {
+                ffi::graphics_draw_arrays(graphics, gl::POINTS, 0, 1);
+            }
         }
         ffi::graphics_end_vertex_layout(graphics);
         if *graphics

@@ -218,6 +218,10 @@ impl Draw {
 }
 
 pub(crate) unsafe fn vk_draw_draw(state: State, draw: Draw) {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return unsafe { direct::draw(state, draw) };
+    }
     unsafe {
         let drawn = input::INPUT
             .with_borrow(|slot| draw.submit(&state, slot.as_ref()?))

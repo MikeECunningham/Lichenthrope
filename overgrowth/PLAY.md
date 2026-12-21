@@ -7,6 +7,11 @@ Install Overgrowth through Steam and extract the complete archive into its own f
 | Windows 10 or 11 x64 | **lichenthrope-client.exe** | %LOCALAPPDATA%\Lichenthrope |
 | Linux x86-64 | ./lichenthrope-client | $XDG_DATA_HOME/Lichenthrope, usually ~/.local/share/Lichenthrope |
 
+On Windows, choose **DirectX 11**, **DirectX 12**, **Vulkan** or **OpenGL**
+under **Settings → Screen → Renderer**, then restart. The first time you
+load a level with a new renderer, the game may take a little longer to
+prepare its shaders. Use Vulkan for ray tracing and upscaling.
+
 For a rendering error, copy **logfile.txt** from this folder before launching again. On Windows, paste `%LOCALAPPDATA%\Lichenthrope` into File Explorer. Include the map and your Steam branch. For an OpenGL buffer error, keep the nearby lines with the buffer number and the operation that used it.
 
 To copy a save, open **Data/SessionSaves** under that folder. Take **slotN.json** and the matching **slotN-ID.lct** together. The ID is the **image_id** in the JSON. Slot 0 is the autosave. Full recordings are in **Replays**. If you launched with **--write-dir**, look under that directory instead.

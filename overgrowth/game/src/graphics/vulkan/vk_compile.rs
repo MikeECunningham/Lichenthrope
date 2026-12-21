@@ -1,9 +1,13 @@
-//! Runtime GLSL compilation for Vulkan. The shipped and local cache keys are
+//! Runtime GLSL compilation for Vulkan and Direct3D. The shipped and local cache keys are
 //! part of Overdone's file format, including the trailing NUL on every input.
 // Portions copyright Wolfire Games LLC and Overgrowth Online contributors.
 // SPDX-License-Identifier: Apache-2.0
 
 mod compiler;
+#[cfg(windows)]
+pub(super) fn available() -> bool {
+    compiler::load().is_some()
+}
 mod spirv;
 
 use crate::{Ptr, Storage, globals, internal::filesystem, text};
@@ -38,7 +42,7 @@ fn shipped() -> Option<&'static Path> {
         }
         log(
             INFO,
-            &format!("Vulkan: shipped shaders in {}", path.display()),
+            &format!("SPIR-V: shipped shaders in {}", path.display()),
         );
         Some(path)
     })
@@ -96,7 +100,7 @@ pub(crate) fn program(name: &[u8], sources: &[Option<&CStr>; 5]) -> Option<PathB
             log(
                 ERROR,
                 &format!(
-                    "Vulkan: {label} doesn't compile: {}",
+                    "SPIR-V: {label} doesn't compile: {}",
                     &error[..error.floor_char_boundary(2000.min(error.len()))]
                 ),
             );
@@ -106,7 +110,7 @@ pub(crate) fn program(name: &[u8], sources: &[Option<&CStr>; 5]) -> Option<PathB
     if let Err(e) = fs::create_dir_all(&dir) {
         log(
             ERROR,
-            &format!("Vulkan: can't create {} ({e})", dir.display()),
+            &format!("SPIR-V: can't create {} ({e})", dir.display()),
         );
         return None;
     }
@@ -114,7 +118,7 @@ pub(crate) fn program(name: &[u8], sources: &[Option<&CStr>; 5]) -> Option<PathB
         if !words.is_empty() && fs::write(dir.join(file), bytemuck::cast_slice(words)).is_err() {
             log(
                 ERROR,
-                &format!("Vulkan: can't write {}/{file}", dir.display()),
+                &format!("SPIR-V: can't write {}/{file}", dir.display()),
             );
             return None;
         }
@@ -123,12 +127,12 @@ pub(crate) fn program(name: &[u8], sources: &[Option<&CStr>; 5]) -> Option<PathB
     if let Err(e) = fs::write(&done, [name, b"\n"].concat()) {
         log(
             ERROR,
-            &format!("Vulkan: can't write {} ({e})", done.display()),
+            &format!("SPIR-V: can't write {} ({e})", done.display()),
         );
         return None;
     }
     let ms = lichenthrope_platform::ticks().wrapping_sub(start);
-    log(INFO, &format!("Vulkan: compiled {label} ({ms} ms)"));
+    log(INFO, &format!("SPIR-V: compiled {label} ({ms} ms)"));
     Some(dir)
 }
 
