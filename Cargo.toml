@@ -1,6 +1,6 @@
 [package]
 name = "lichenthrope"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 license = "Apache-2.0"
 default-run = "lichenthrope"
@@ -35,6 +35,12 @@ debug=0
 [profile.test]
 debug=0
 
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = "fat"
+incremental = false
+
 [workspace]
 members = ["overgrowth", "overgrowth/direct3d", "overgrowth/game", "overgrowth/language", "overgrowth/physics", "overgrowth/transport", "overgrowth/storage", "overgrowth/platform", "overgrowth/interface", "overgrowth/package", "overgrowth/verification"]
 default-members = ["overgrowth"]
@@ -45,13 +51,7 @@ resolver = "3"
 [profile.dev.package.lichenthrope-game]
 opt-level = 2
 overflow-checks = false
-[profile.release.package.lichenthrope-game]
-opt-level = 2
-codegen-units = 6
 
 # The compiler is recursive. Keep temporary storage out of debug frames.
 [profile.dev.package.lichenthrope-language]
 opt-level = 2
-[profile.release.package.lichenthrope-language]
-opt-level = 2
-codegen-units = 6
