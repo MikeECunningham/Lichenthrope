@@ -2535,6 +2535,12 @@ pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_an
     }
 }
 
+// AngelScript stores pointer operands after a one-word opcode. The
+// bytecode buffer guarantees word alignment only, including on x86-64.
+unsafe fn pointer_operand(bc: Ptr, n: u32) -> *mut u64 {
+    unsafe { array::Array::<u32>::at(bc, n + 1).cast::<u64>() }
+}
+
 // asCScriptFunction::AddReferences
 
 // internal
@@ -2660,20 +2666,14 @@ pub(crate) unsafe extern "C" fn as_c_script_function_add_references(this: Ptr) {
                                     || key == (AS_BC_REFCPY as i32)
                                     || key == (AS_BC_REF_CPY_V as i32) =>
                                 {
-                                    let mut obj_type: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                        .wrapping_offset((1i32 as isize) * 4))
-                                    .cast::<u64>()
-                                        as Ptr);
+                                    let mut obj_type: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
 
                                     if (!obj_type.is_null()) {
                                         super::dispatch::c_type_info_add_ref_internal(obj_type);
                                     }
                                 }
                                 key if key == (AS_BC_ALLOC as i32) => {
-                                    let mut obj_type_2: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                        .wrapping_offset((1i32 as isize) * 4))
-                                    .cast::<u64>()
-                                        as Ptr);
+                                    let mut obj_type_2: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
 
                                     if (!obj_type_2.is_null()) {
                                         super::dispatch::c_type_info_add_ref_internal(obj_type_2);
@@ -2705,10 +2705,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_add_references(this: Ptr) {
                                     || key == (AS_BC_SET_G4 as i32) =>
                                 {
                                     {
-                                        let mut gvar_ptr: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                            .wrapping_offset((1i32 as isize) * 4))
-                                        .cast::<u64>()
-                                            as Ptr);
+                                        let mut gvar_ptr: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
                                         if gvar_ptr.is_null() {
                                             break 'choice_4;
                                         }
@@ -2761,9 +2758,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_add_references(this: Ptr) {
                                                         super::as_string::address(str_value),
                                                         length,
                                                     );
-                                                *(array::Array::<u32>::at(bc, n)
-                                                    .wrapping_offset((1i32 as isize) * 4))
-                                                .cast::<u64>() = (gvar_ptr as u64);
+                                                pointer_operand(bc, n).write_unaligned(gvar_ptr as u64);
                                             }
 
                                             break 'choice_4;
@@ -2839,10 +2834,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_add_references(this: Ptr) {
                                     }
                                 }
                                 key if key == (AS_BC_FUNC_PTR as i32) => {
-                                    let mut func: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                        .wrapping_offset((1i32 as isize) * 4))
-                                    .cast::<u64>()
-                                        as Ptr);
+                                    let mut func: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
 
                                     if (!func.is_null()) {
                                         self::as_c_script_function_add_ref_internal(func);
@@ -2982,19 +2974,13 @@ pub(crate) unsafe extern "C" fn as_c_script_function_release_references(this: Pt
                                     || key == (AS_BC_REFCPY as i32)
                                     || key == (AS_BC_REF_CPY_V as i32) =>
                                 {
-                                    let mut obj_type: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                        .wrapping_offset((1i32 as isize) * 4))
-                                    .cast::<u64>()
-                                        as Ptr);
+                                    let mut obj_type: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
                                     if (!obj_type.is_null()) {
                                         super::dispatch::c_type_info_release_internal(obj_type);
                                     }
                                 }
                                 key if key == (AS_BC_ALLOC as i32) => {
-                                    let mut obj_type_2: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                        .wrapping_offset((1i32 as isize) * 4))
-                                    .cast::<u64>()
-                                        as Ptr);
+                                    let mut obj_type_2: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
                                     if (!obj_type_2.is_null()) {
                                         super::dispatch::c_type_info_release_internal(obj_type_2);
                                     }
@@ -3024,10 +3010,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_release_references(this: Pt
                                     || key == (AS_BC_SET_G4 as i32) =>
                                 {
                                     {
-                                        let mut gvar_ptr: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                            .wrapping_offset((1i32 as isize) * 4))
-                                        .cast::<u64>()
-                                            as Ptr);
+                                        let mut gvar_ptr: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
                                         if gvar_ptr.is_null() {
                                             break 'choice_4;
                                         }
@@ -3116,10 +3099,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_release_references(this: Pt
                                     }
                                 }
                                 key if key == (AS_BC_FUNC_PTR as i32) => {
-                                    let mut func: Ptr = (*(array::Array::<u32>::at(bc, n)
-                                        .wrapping_offset((1i32 as isize) * 4))
-                                    .cast::<u64>()
-                                        as Ptr);
+                                    let mut func: Ptr = pointer_operand(bc, n).read_unaligned() as Ptr;
                                     if (!func.is_null()) {
                                         self::as_c_script_function_release_internal(func);
                                     }

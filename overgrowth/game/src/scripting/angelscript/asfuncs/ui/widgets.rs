@@ -4,12 +4,13 @@
 #![forbid(unsafe_code)]
 use super::label;
 use crate::{
-    EngineText, Ptr,
+    Ptr,
     gui::{
         controls::{self, with},
         dimgui::format,
     },
     math::script::operand::Arg,
+    text::ScriptText as EngineText,
 };
 use lichenthrope_interface::{Vec2, rgba_float};
 

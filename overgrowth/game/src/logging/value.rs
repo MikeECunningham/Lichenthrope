@@ -113,7 +113,7 @@ impl Message {
     /// The pointed-to engine string must stay initialized for this call.
     pub(crate) unsafe fn text(&mut self, p: Ptr) -> &mut Self {
         if self.open {
-            self.bytes(unsafe { (&*p.cast::<crate::EngineText>()).bytes() });
+            self.bytes(unsafe { crate::text::bytes(p) });
         }
         self
     }

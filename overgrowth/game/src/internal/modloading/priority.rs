@@ -24,26 +24,9 @@ fn leaf(path: &[u8]) -> &[u8] {
         .unwrap_or_default()
 }
 
-struct Folder {
-    path: Vec<u8>,
-    id: Vec<u8>,
-}
-
-impl Folder {
-    unsafe fn read(directory: Ptr) -> Self {
-        // local_manifest_id handles the same encodings and missing-id case
-        // as source/installed duplicate detection.
-        unsafe {
-            let id = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let value = id.create(|p| {
-                local_manifest_id(p, directory);
-            });
-            Self {
-                path: crate::text::bytes(directory).to_vec(),
-                id: crate::text::bytes(value).to_vec(),
-            }
-        }
-    }
+pub(super) struct Folder {
+    pub path: Vec<u8>,
+    pub id: Vec<u8>,
 }
 
 fn sort_folders(folders: &mut [Folder]) {
@@ -97,7 +80,7 @@ pub(super) unsafe fn mounts(loader: Ptr, activating: Option<Ptr>) {
 
 /// Own the names across every callback. Removing a mod can invalidate
 /// strings in the instance and the loader's vector of live instances.
-pub(super) unsafe fn reconcile(loader: Ptr, folders: Ptr) {
+pub(super) unsafe fn reconcile(loader: Ptr, folders: Vec<Folder>) {
     unsafe {
         let mut current: Vec<_> = providers::catalog(loader)
             .iter()
@@ -112,10 +95,9 @@ pub(super) unsafe fn reconcile(loader: Ptr, folders: Ptr) {
         let known: BTreeSet<_> = current.iter().map(Vec::as_slice).collect();
         let mut paths = BTreeSet::<Vec<u8>>::new();
         let mut added = vec![];
-        for path in view::elements::<32>(folders).iter() {
-            let name = crate::text::bytes(path);
-            if paths.insert(name.to_vec()) && !known.contains(name) {
-                added.push(Folder::read(path));
+        for folder in folders {
+            if paths.insert(folder.path.clone()) && !known.contains(folder.path.as_slice()) {
+                added.push(folder);
             }
         }
         sort_folders(&mut added);

@@ -6,7 +6,6 @@ use crate::view::{
 };
 pub(crate) const TEXT_ID: Ops = elements::<Pair<Text, Int>>();
 pub(crate) const ATLAS_KEY: Ops = elements::<Pair<Text, Word>>();
-pub(crate) const MOD_LIST: Ops = elements::<Pair<Word, Array<8>>>();
 pub(crate) const BODY_EXTRA: Ops = elements::<Pair<Word, crate::json::jsoncpp::Value>>();
 pub(crate) const INDICES: Ops = elements::<Pair<Int, Array<4>>>();
 pub(crate) const BYTES: Ops = elements::<Array<1>>();

@@ -34,8 +34,6 @@ pub(super) use crate::xml::parsers::activemodsparser::active_mods_parser_set_mod
 pub(super) use crate::internal::modloading::mod_loading_trigger_mod_activation_callback as mod_loading_trigger_mod_activation_callback;
 pub(super) use crate::internal::modloading::mod_loading_rebuild_localization as mod_loading_rebuild_localization;
 pub(super) use crate::internal::modloading::mod_instance_is_active as mod_instance_is_active;
-pub(super) use crate::internal::modloading::mod_loading_detect_mods as mod_loading_detect_mods;
-pub(super) use crate::compat::unix::unix_compat::get_subdirectories as get_subdirectories;
 pub(super) use crate::online::local_profiles::local_profiles_mods_changed as local_profiles_mods_changed;
 pub(super) use crate::internal::filesystem::clear_file_lookups as clear_file_lookups;
 pub(super) use crate::compat::unix::unix_compat::is_file as is_file;
@@ -55,7 +53,6 @@ pub(super) use crate::sdk::std_add_v2 as std_add;
 pub(super) use crate::sdk::ti_xml_base_row as ti_xml_base_row;
 pub(super) use crate::text::from_c as init_basic_string_3;
 pub(super) use crate::sdk::std_add_v3 as std_add_2;
-pub(super) use crate::text::replace as basic_string_assign_2;
 pub(super) use crate::text::different_c as std_different;
 pub(super) use crate::text::equal as std_equal_2;
 pub(super) use crate::runtime::length as strlen;
@@ -82,7 +79,6 @@ pub(super) use crate::sdk::init_basic_stringstream as init_basic_stringstream;
 pub(super) use crate::sdk::std_append as std_append;
 pub(super) use crate::sdk::basic_stringstream_str as basic_stringstream_str;
 pub(super) use crate::sdk::std_append_v2 as std_append_2;
-pub(super) use crate::sdk::init_vector_v16 as init_vector_14;
 pub(super) use crate::sdk::std_add as std_add_4;
 pub(super) use crate::text::append as basic_string_add_assign;
 pub(super) use crate::text::append_c as basic_string_add_assign_2;
@@ -101,7 +97,6 @@ pub(super) use crate::internal::modloading::mod_instance_get_file_collisions as 
 pub(super) use crate::internal::modloading::mod_instance_generate_validity_errors_arr as mod_instance_generate_validity_errors_arr;
 pub(super) use crate::internal::modloading::mod_instance_generate_validity_errors as mod_instance_generate_validity_errors;
 pub(super) use crate::internal::modloading::mod_loading_get_mod as mod_loading_get_mod;
-pub(super) use crate::compat::unix::unix_compat::case_correct as case_correct;
 pub(super) use crate::view::first_component as fixed_string_as_const_char;
 pub(super) use crate::view::first_component as fixed_string_as_const_char_2;
 pub(super) use crate::view::first_component as fixed_string_as_const_char_3;
@@ -204,7 +199,6 @@ pub(super) use crate::globals::global_k_validity_unsupported_overgrowth_version;
 pub(super) use crate::globals::global_k_validity_valid;
 pub(super) use crate::globals::global_k_validity_version_too_long;
 pub(super) use crate::globals::global_modloading_instance as global_instance;
-pub(super) use crate::globals::global_write_path;
 pub(super) use crate::services::online_instance;
 pub(super) use crate::xml::nodes::{
     attribute as ti_xml_element_attribute,
@@ -285,8 +279,6 @@ crate::view::vector::bind!(crate::view::records::WIDE, vector_erase_2, erase(dst
 crate::view::vector::bind!(crate::view::records::TEXT, vector_insert, insert_iter(dst: Ptr, object: Ptr, a0: Ptr, a1: Ptr, a2: Ptr));
 pub(super) use crate::internal::config::variant::boolean as string_variant_to_bool;
 pub(super) use crate::text::copy as string_variant_str;
-pub(super) use crate::view::tree_ops::sdk_drop_set as drop_set;
-pub(super) use crate::view::tree_ops::sdk_set_insert_v3 as set_insert;
 pub(super) use crate::view::tree_ops::sdk_set_clear_v3 as set_clear;
 pub(super) use crate::view::tree_ops::sdk_set_insert as set_insert_2;
 pub(super) use crate::view::tree_ops::internal_modloading_map_at as map_at;
@@ -316,7 +308,6 @@ pub(super) use crate::view::initial::mod_dependency as init_mod_dependency;
 pub(super) use crate::view::initial::pose as init_pose;
 pub(super) use crate::view::initial::language_data as init_language_data;
 pub(super) use crate::calls::owned::config_remove_config as config_remove_config;
-pub(super) use crate::calls::owned::mod_loading_set_mods as mod_loading_set_mods;
 pub(super) use crate::runtime::c_string::init_type as init_fixed_string_2;
 pub(super) const fixed_string_set:unsafe fn(Ptr,Ptr)->i32=crate::runtime::c_string::fill::<65>;
 pub(super) const fixed_string_set_2:unsafe fn(Ptr,Ptr)->i32=crate::runtime::c_string::fill::<33>;

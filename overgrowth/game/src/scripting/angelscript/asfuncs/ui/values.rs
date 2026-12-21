@@ -3,7 +3,10 @@
 //! scratch values on the stack and only write back an accepted edit.
 #![forbid(unsafe_code)]
 use super::label;
-use crate::{EngineText, gui::controls::with, math::script::operand::Arg, view::Components};
+use crate::{
+    gui::controls::with, math::script::operand::Arg, text::ScriptText as EngineText,
+    view::Components,
+};
 use lichenthrope_interface::{Numeric, Vec2};
 
 pub(in super::super) trait Scalar: Copy + Into<f64> {

@@ -352,7 +352,14 @@ impl Interface {
         let flags = self.w().info.flags;
         let item_flags = self.item_flags.last().copied().unwrap_or(0);
         let disabled = self.is_disabled();
-        let nav = interactive && !disabled && flags & NO_NAV == 0 && item_flags & 8 == 0;
+        // The editor bar is drawn above scripted menus. It must not be
+        // the first navigation target for a pad press in the game below.
+        // A click or explicit focus on the bar still enables navigation.
+        let nav = interactive
+            && !disabled
+            && flags & NO_NAV == 0
+            && item_flags & 8 == 0
+            && (self.w().kind != WindowKind::Menu || self.focus_window == window);
         let target = Target { id, window, rect };
         if nav {
             self.widgets.push(target);

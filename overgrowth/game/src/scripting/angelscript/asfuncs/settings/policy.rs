@@ -73,6 +73,7 @@ pub(in crate::scripting::angelscript::asfuncs) fn shared(key: &[u8]) -> bool {
                 | b"simple_shadows"
                 | b"simple_water"
                 | b"split_screen"
+                | b"steam_workshop_mods"
                 | b"target_monitor"
                 | b"temporal_aa"
                 | b"temporal_aa_sharpness"
@@ -116,6 +117,7 @@ fn graphics_reload(key: &[u8]) -> bool {
                 | b"music_volume"
                 | b"show_difficulty_readout"
                 | b"show_stats_readout"
+                | b"steam_workshop_mods"
                 | b"temporal_aa_sharpness"
                 | b"use_raw_input"
         )
@@ -162,6 +164,9 @@ mod tests {
         assert!(!match_setting(b"auto_ledge_grab"));
         assert!(shared(b"auto_ledge_grab"));
         assert!(!graphics_reload(b"auto_ledge_grab"));
+        assert!(!match_setting(b"steam_workshop_mods"));
+        assert!(shared(b"steam_workshop_mods"));
+        assert!(!graphics_reload(b"steam_workshop_mods"));
         assert!(!shared(b"invert_x_mouse_look"));
         assert!(shared(b"rt_bounces"));
         assert!(shared(b"renderer"));

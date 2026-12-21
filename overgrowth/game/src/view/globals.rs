@@ -230,8 +230,6 @@ owned_nodes!(
     nodes::Pair::<Text, nodes::Byte>::COPY,
     clear
 );
-const CATEGORIES: super::element::Ops = nodes::elements::<nodes::Pair<Word, Array<8>>>();
-owned_nodes!(mod_categories, 24, owners::vector, CATEGORIES, free);
 
 pub(crate) unsafe extern "C" fn activation_checks() -> Ptr {
     use super::flat::Kind::Mod;

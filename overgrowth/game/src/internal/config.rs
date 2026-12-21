@@ -144,6 +144,42 @@ unsafe fn set(cfg: Ptr, key: &[u8], value: &[u8]) {
         });
     }
 }
+
+/// Snapshot the persistent folder slots. Neither profile names nor paths
+/// belong in the session's synchronized rule set.
+pub(crate) unsafe fn mod_folders() -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    unsafe {
+        let cfg = global_config();
+        view::tree::visit(cfg.add(CONFIG_MAP), |entry| {
+            let key = text::bytes(entry.add(PAIR_FIRST));
+            let Some(index) = key.strip_prefix(b"mod_path") else {
+                return;
+            };
+            if index.is_empty() || !index.iter().all(u8::is_ascii_digit) {
+                return;
+            }
+            if let Ok(folder) = std::str::from_utf8(text::bytes(lookup::get(cfg, key))) {
+                rows.push((String::from_utf8_lossy(key).into_owned(), folder.to_owned()));
+            }
+        });
+    }
+    rows.sort_by(|(a, _), (b, _)| a.len().cmp(&b.len()).then(a.cmp(b)));
+    rows
+}
+
+pub(crate) unsafe fn change_mod_folder(key: &str, folder: Option<&str>) {
+    unsafe {
+        let cfg = global_config();
+        if let Some(folder) = folder {
+            set(cfg, key.as_bytes(), folder.as_bytes());
+        } else {
+            with_text(key.as_bytes(), |name| config_remove_config(cfg, name));
+        }
+        cfg.add(CONFIG_HAS_CHANGED_SINCE_SAVE).write(1);
+    }
+}
+
 unsafe fn names(output: Ptr, difficulty: bool) -> Ptr {
     unsafe {
         ffi::init_vector_2(output);

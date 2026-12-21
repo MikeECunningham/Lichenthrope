@@ -323,10 +323,10 @@ impl Interface {
         let request = self.focus_in == Some(0);
         let item = self.submit(key, rect, true, false);
         let id = Id::unique(("edit", key));
-        let focus = request
-            || item.clicked
-            || item.hovered && self.input.mouse[0].press.pressed
-            || item.focused && self.input.activate;
+        // submit already routes confirm to the previously selected item.
+        // A newly opened panel can focus its first field during this draw,
+        // but the press that opened the panel belongs to the previous menu.
+        let focus = request || item.clicked || item.hovered && self.input.mouse[0].press.pressed;
         if focus && !item.disabled {
             self.state.input_text_state = key;
             self.state.active_id = key;

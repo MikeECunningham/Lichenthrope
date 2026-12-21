@@ -13461,31 +13461,7 @@ pub(crate) unsafe extern "C" fn engine_load_config_file(this: Ptr) {
             c_text(c"Data/GLSL/"),
         );
         ffi::basic_string_assign_2(ffi::global_script_dir_path(), c_text(c"Data/Scripts/"));
-        let mod_path_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let mod_path = {
-            mod_path_storage.create(|dst| {
-                ffi::string_variant_str(
-                    dst,
-                    crate::internal::config::lookup::global_value("mod_path0"),
-                );
-            })
-        };
-        if !view::characters(mod_path).is_empty() {
-            if ffi::check_file_access(view::characters(mod_path).first) {
-                ffi::add_path(view::characters(mod_path).first, K_MOD_PATHS);
-            } else {
-                let k_buf_size_2: i32 = 512i32;
-                let err_storage = std::pin::pin!(Storage::<512>::new(None));
-                let err = err_storage.zeroed();
-                ffi::format_string(
-                    err,
-                    k_buf_size_2,
-                    c_text(c"Could not open path: %s\x0a"),
-                    view::characters(mod_path).first,
-                );
-                ffi::display_error(c_text(c"Error"), err);
-            }
-        }
+        // Mod discovery owns mod_pathN. Only activated mods may be mounted.
     }
 }
 

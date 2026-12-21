@@ -823,120 +823,55 @@ pub(crate) unsafe extern "C" fn al_audio_load_ogg(
     }
 }
 
-// ParseWAV
-pub(crate) unsafe extern "C" fn parse_wav(
-    file_data: Ptr,
-    format: Ptr,
-    data: Ptr,
-    size: Ptr,
-    freq: Ptr,
-) -> bool {
-    unsafe {
-        let mut data_index: Ptr = file_data;
-        let xbuffer_storage = std::pin::pin!(Storage::<5>::new(None));
-        let xbuffer = xbuffer_storage.zeroed();
-        *xbuffer.wrapping_add(4).cast::<i8>() = 0i8;
-        ffi::memcpy(xbuffer, data_index, 4i32 as u64);
-        data_index = data_index.wrapping_offset(4i32 as isize);
-        if ffi::strcmp(xbuffer, c_text(c"RIFF")) != 0i32 {
-            {
-                crate::logging::Line::new(ERROR, b"al", b"al_audio.cpp", 546)
-                    .bytes(b"WAV file has invalid header")
-                    .newline();
-            }
-            return false;
-        }
-        data_index = data_index.wrapping_offset(4i32 as isize);
-        ffi::memcpy(xbuffer, data_index, 4i32 as u64);
-        data_index = data_index.wrapping_offset(4i32 as isize);
-        if ffi::strcmp(xbuffer, c_text(c"WAVE")) != 0i32 {
-            {
-                crate::logging::Line::new(ERROR, b"al", b"al_audio.cpp", 553)
-                    .bytes(b"WAV file has invalid header")
-                    .newline();
-            }
-            return false;
-        }
-        let mut found_format_chunk: bool = false;
-        loop {
-            {
-                ffi::memcpy(xbuffer, data_index, 4i32 as u64);
-                data_index = data_index.wrapping_offset(4i32 as isize);
-                if ffi::strcmp(xbuffer, c_text(c"fmt ")) == 0i32 {
-                    found_format_chunk = true;
-                } else {
-                    let chunk_size: i32 = *data_index.cast::<i32>();
-                    data_index = data_index.wrapping_offset(4i32.wrapping_add(chunk_size) as isize);
+// WAV chunks are only word-aligned. In particular, the menu sounds can
+// put the sample rate two bytes off a 32-bit boundary after a metadata chunk.
+fn parse_wav(bytes: &[u8]) -> Option<(i32, i32, &[u8])> {
+    if !bytes.starts_with(b"RIFF") || bytes.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let mut chunks = &bytes[12..];
+    let mut format = None;
+    loop {
+        let (header, rest) = chunks.split_first_chunk::<8>()?;
+        let len = u32::from_le_bytes(header[4..].try_into().ok()?) as usize;
+        let (chunk, rest) = rest.split_at_checked(len)?;
+        match &header[..4] {
+            b"fmt " => {
+                let fmt = chunk.first_chunk::<16>()?;
+                if u16::from_le_bytes([fmt[0], fmt[1]]) != 1 {
+                    return None;
                 }
+                let channels = u16::from_le_bytes([fmt[2], fmt[3]]);
+                let rate = i32::from_le_bytes(fmt[4..8].try_into().ok()?);
+                let bits = u16::from_le_bytes([fmt[14], fmt[15]]);
+                let al_format = match (channels, bits) {
+                    (1, 8) => 4352,
+                    (1, 16) => 4353,
+                    (2, 8) => 4354,
+                    (2, 16) => 4355,
+                    _ => return None,
+                };
+                format = Some((al_format, rate));
             }
-            if !(!found_format_chunk) {
-                break;
+            b"data" => {
+                let (al_format, rate) = format?;
+                return (rate > 0 && !chunk.is_empty()).then_some((al_format, rate, chunk));
             }
+            _ => {}
         }
-        data_index = data_index.wrapping_offset(4i32 as isize);
-        let audio_format: i16 = *data_index.cast::<i16>();
-        data_index = data_index.wrapping_offset(2i32 as isize);
-        let channels: i16 = *data_index.cast::<i16>();
-        data_index = data_index.wrapping_offset(2i32 as isize);
-        let sample_rate: i32 = *data_index.cast::<i32>();
-        data_index = data_index.wrapping_offset(4i32 as isize);
-        data_index = data_index.wrapping_offset(6i32 as isize);
-        let bits_per_sample: i16 = *data_index.cast::<i16>();
-        data_index = data_index.wrapping_offset(2i32 as isize);
-        if (audio_format as i32) != 1i32 {
-            {
-                crate::logging::Line::new(ERROR, b"al", b"al_audio.cpp", 584)
-                    .bytes(b"WAV file has unsupported non-PCM format")
-                    .newline();
-            }
-            return false;
-        }
-        let mut found_data_chunk: bool = false;
-        loop {
-            {
-                ffi::memcpy(xbuffer, data_index, 4i32 as u64);
-                data_index = data_index.wrapping_offset(4i32 as isize);
-                if ffi::strcmp(xbuffer, c_text(c"data")) == 0i32 {
-                    found_data_chunk = true;
-                } else {
-                    let chunk_size_2: i32 = *data_index.cast::<i32>();
-                    data_index =
-                        data_index.wrapping_offset(4i32.wrapping_add(chunk_size_2) as isize);
-                }
-            }
-            if !(!found_data_chunk) {
-                break;
-            }
-        }
-        let data_chunk_size: i32 = *data_index.cast::<i32>();
-        data_index = data_index.wrapping_offset(4i32 as isize);
-        if ((channels as i32) == 1i32) && ((bits_per_sample as i32) == 8i32) {
-            *format.cast::<i32>() = 4352i32;
-        } else {
-            if ((channels as i32) == 2i32) && ((bits_per_sample as i32) == 8i32) {
-                *format.cast::<i32>() = 4354i32;
-            } else {
-                if ((channels as i32) == 1i32) && ((bits_per_sample as i32) == 16i32) {
-                    *format.cast::<i32>() = 4353i32;
-                } else {
-                    if ((channels as i32) == 2i32) && ((bits_per_sample as i32) == 16i32) {
-                        *format.cast::<i32>() = 4355i32;
-                    } else {
-                        {
-                            crate::logging::Line::new(ERROR, b"al", b"al_audio.cpp", 612)
-                                .bytes(b"WAV file has unknown format")
-                                .newline();
-                        }
-                        return false;
-                    }
-                }
-            }
-        }
-        *freq.cast::<i32>() = sample_rate;
-        *data.cast::<Ptr>() = ffi::og_malloc(data_chunk_size as u64, 0i32 as u8);
-        *size.cast::<i32>() = data_chunk_size;
-        ffi::memcpy(*data.cast::<Ptr>(), data_index, data_chunk_size as u64);
-        true
+        // RIFF pad bytes aren't included in the advertised chunk length.
+        chunks = rest.get(len % 2..)?;
+    }
+}
+
+#[test]
+fn menu_wav_with_padded_metadata_and_unaligned_pcm_header() {
+    let wav = b"RIFF0\0\0\0WAVEJUNK\x01\0\0\0x\0fmt \x10\0\0\0\
+                \x01\0\x01\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x10\0\
+                data\x02\0\0\0\x01\xff";
+    assert_eq!(parse_wav(wav), Some((4353, 44100, &[1, 255][..])));
+    for end in 0..wav.len() {
+        assert!(parse_wav(&wav[..end]).is_none());
     }
 }
 
@@ -978,8 +913,12 @@ pub(crate) unsafe extern "C" fn load_wav_from_file(
             }
             return false;
         }
-        ffi::fseek(file, 0i32 as i64, 2i32);
-        let file_size: i32 = ffi::ftell(file) as i32;
+        ffi::fseek(file, 0, 2);
+        let file_size = ffi::ftell(file);
+        if !(12..=i64::from(i32::MAX)).contains(&file_size) {
+            ffi::fclose(file);
+            return false;
+        }
         ffi::rewind(file);
         let mem: Ptr = ffi::og_malloc(file_size as u64, 0i32 as u8);
         if mem.is_null() {
@@ -992,11 +931,29 @@ pub(crate) unsafe extern "C" fn load_wav_from_file(
             ffi::fclose(file);
             return false;
         }
-        ffi::fread(mem, 1i32 as u64, file_size as u64, file);
+        let read = ffi::fread(mem, 1, file_size as u64, file);
         ffi::fclose(file);
-        let ret: bool = ffi::parse_wav(mem, format, data, size, freq);
+        let bytes = std::slice::from_raw_parts(mem.cast::<u8>(), read as usize);
+        let Some((al_format, rate, samples)) = parse_wav(bytes) else {
+            crate::logging::Line::new(ERROR, b"al", b"al_audio.cpp", 546)
+                .bytes(b"Invalid or unsupported PCM WAV file: ")
+                .c_string(file_path)
+                .newline();
+            ffi::og_free(mem);
+            return false;
+        };
+        let pcm = ffi::og_malloc(samples.len() as u64, 0);
+        if pcm.is_null() {
+            ffi::og_free(mem);
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(samples.as_ptr(), pcm.cast::<u8>(), samples.len());
+        *format.cast::<i32>() = al_format;
+        *freq.cast::<i32>() = rate;
+        *size.cast::<i32>() = samples.len() as i32;
+        *data.cast::<Ptr>() = pcm;
         ffi::og_free(mem);
-        ret
+        true
     }
 }
 

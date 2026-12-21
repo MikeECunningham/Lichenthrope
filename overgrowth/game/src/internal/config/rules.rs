@@ -161,7 +161,7 @@ const DIFFICULTY: [(&str, Difficulty); 3] = [
             level: 0.,
             time_scale: 0.8,
             tutorials: true,
-            ledge: true,
+            ledge: false,
         },
     ),
     (
@@ -170,7 +170,7 @@ const DIFFICULTY: [(&str, Difficulty); 3] = [
             level: 0.5,
             time_scale: 1.,
             tutorials: true,
-            ledge: true,
+            ledge: false,
         },
     ),
     (
@@ -374,6 +374,7 @@ mod tests {
     #[cfg_attr(test, test)]
     fn exact_preset_and_campaign_floor_are_independent() {
         for (name, d) in DIFFICULTY {
+            assert!(!d.ledge, "{name} defaults to manual ledge grab");
             assert_eq!(d.label(true, false), name);
             assert_eq!(d.label(false, true), name);
             let manual = Difficulty {

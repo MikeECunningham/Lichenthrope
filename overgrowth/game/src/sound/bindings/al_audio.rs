@@ -32,7 +32,6 @@ pub(super) use crate::sound::al_audio_buffer::al_audio_buffer_allocate as al_aud
 pub(super) use crate::sound::al_audio_buffer::al_audio_buffer_buffer_data as al_audio_buffer_buffer_data;
 pub(super) use crate::memory::allocation::og_malloc as og_malloc;
 pub(super) use crate::compat::fileio::my_fopen as my_fopen;
-pub(super) use crate::sound::al_audio::parse_wav as parse_wav;
 pub(super) use crate::memory::allocation::og_free as og_free;
 pub(super) use crate::sound::al_audio::generate_empty_data as generate_empty_data;
 pub(super) use crate::sound::al_audio::load_wav_from_file as load_wav_from_file;
@@ -60,7 +59,6 @@ pub(super) use crate::sound::al_audio::get_al_error_string as get_al_error_strin
 pub(super) use crate::sound::al_audio_source::al_audio_source_dequeue_buffers as al_audio_source_dequeue_buffers;
 unsafe extern "C" {
     #[link_name = "_Z15SDL_TS_GetTicksv"] pub(super) fn sdl_ts_get_ticks() -> u32;
-    #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
     #[cfg_attr(unix, link_name = "__errno_location")] #[cfg_attr(windows, link_name = "_errno")] pub(super) fn errno_location() -> Ptr;
     #[link_name = "strerror"] pub(super) fn strerror(a0: i32) -> Ptr;
     #[link_name = "fseek"] pub(super) fn fseek(a0: Ptr, a1: i64, a2: i32) -> i32;

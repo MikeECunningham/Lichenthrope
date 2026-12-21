@@ -1,7 +1,7 @@
 // Copyright 2022 Wolfire Games LLC. SPDX-License-Identifier: Apache-2.0
 //! The shared text field is observable through the script API. It belongs
 //! to the UI thread. Editing a caller's draft updates the shared one too.
-use crate::{EngineText, gui::controls};
+use crate::{gui::controls, text::ScriptText as EngineText};
 use lichenthrope_interface::Vec2;
 use std::{borrow::Cow, cell::RefCell};
 

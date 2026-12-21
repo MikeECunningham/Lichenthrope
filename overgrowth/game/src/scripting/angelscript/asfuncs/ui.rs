@@ -3,7 +3,7 @@
 //! The script ABI uses references to VM slots. Read inputs by value,
 //! keep counted strings bounded, and commit edits through aliasable slots.
 use super::*;
-use crate::{EngineText, gui::controls, math::script::operand::Arg};
+use crate::{gui::controls, math::script::operand::Arg, text::ScriptText as EngineText};
 // AS_ImGui_SetNextWindowPosCenter
 pub(super) extern "C" fn as_im_gui_set_next_window_pos_center(cond: i32) {
     let [width, height] = controls::display();

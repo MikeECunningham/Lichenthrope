@@ -36,6 +36,7 @@ mod priority;
 mod providers;
 #[path = "modloading/session.rs"]
 mod session;
+pub(crate) mod sources;
 pub(crate) mod translations;
 pub(crate) mod validity;
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
@@ -6061,72 +6062,15 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                     .cast::<bool>() = true;
             }
         }
-        if ffi::strmtch(
-            c_text(c"com-wolfire-lugaru-campaign"),
-            ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-        ) {
-            *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-        } else {
-            if ffi::strmtch(
-                c_text(c"com-wolfire-overgrowth-campaign"),
-                ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-            ) {
-                *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-            } else {
-                if ffi::strmtch(
-                    c_text(c"com-wolfire-overgrowth-core"),
-                    ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                ) {
-                    *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-                } else {
-                    if ffi::strmtch(
-                        c_text(c"com-wolfire-timbles-therium"),
-                        ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                    ) {
-                        *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-                    } else {
-                        if ffi::strmtch(
-                            c_text(c"com-wolfire-drika"),
-                            ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                        ) {
-                            *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-                        } else {
-                            if ffi::strmtch(
-                                c_text(c"com-wolfire-versus"),
-                                ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                            ) {
-                                *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-                            } else {
-                                if ffi::strmtch(
-                                    c_text(c"com-wolfire-versus-online"),
-                                    ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                                ) {
-                                    *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-                                } else {
-                                    if ffi::strmtch(
-                                        c_text(c"com-wolfire-sandbox-levels"),
-                                        ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                                    ) {
-                                        *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-                                    } else {
-                                        if ffi::strmtch(
-                                            c_text(c"com-wolfire-arena"),
-                                            ffi::fixed_string_as_const_char(
-                                                this.add(MOD_INSTANCE_ID),
-                                            ),
-                                        ) {
-                                            *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = true;
-                                        } else {
-                                            *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = false;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        let group = source_group(this);
+        let id = std::ffi::CStr::from_ptr(this.add(MOD_INSTANCE_ID).cast()).to_bytes();
+        *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() = group == sources::LOCAL && matches!(
+            id,
+            b"com-wolfire-lugaru-campaign" | b"com-wolfire-overgrowth-campaign"
+            | b"com-wolfire-overgrowth-core" | b"com-wolfire-timbles-therium"
+            | b"com-wolfire-drika" | b"com-wolfire-versus" | b"com-wolfire-versus-online"
+            | b"com-wolfire-sandbox-levels" | b"com-wolfire-arena"
+        );
         if *this.add(MOD_INSTANCE_IS_CORE).cast::<bool>() {
             if !ffi::mod_instance_activate(this, true) {
                 {
@@ -6139,10 +6083,11 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
             }
         } else {
             if ffi::mod_instance_can_activate(this) {
+                let preference = preference_source(this);
                 if ffi::active_mods_parser_has_mod_instance(
                     ffi::mod_loading_instance().add(MOD_LOADING_ACP),
                     ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                    *this.add(MOD_INSTANCE_MODSOURCE).cast::<u32>(),
+                    preference,
                 ) {
                     let mi_2_storage = std::pin::pin!(Storage::<108>::new(None));
                     let mi_2 = mi_2_storage.create(|dst| {
@@ -6150,7 +6095,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                             dst,
                             ffi::mod_loading_instance().add(MOD_LOADING_ACP),
                             ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-                            *this.add(MOD_INSTANCE_MODSOURCE).cast::<u32>(),
+                            preference,
                         );
                     });
                     ffi::mod_instance_activate(
@@ -6164,9 +6109,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                     let active_index_ss = active_index_ss_storage.create(|dst| {
                         ffi::init_basic_stringstream(dst);
                     });
-                    if (*this.add(MOD_INSTANCE_MODSOURCE).cast::<u32>() as i32)
-                        == (MOD_SOURCE_STEAMWORKS as i32)
-                    {
+                    if preference == MOD_SOURCE_STEAMWORKS {
                         ffi::std_append(
                             ffi::std_append(
                                 ffi::std_append(
@@ -6268,6 +6211,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                                     ffi::mod_instance_activate(
                                         this,
                                         enabled_by_default
+                                            && group == sources::LOCAL
                                             && ffi::anonymous_namespace_is_bundled_mod(
                                                 this.add(MOD_INSTANCE_PATH),
                                             ),
@@ -6436,7 +6380,7 @@ pub(crate) unsafe extern "C" fn mod_instance_activate(this: Ptr, mut value: bool
         ffi::active_mods_parser_set_mod_instance_active(
             ffi::mod_loading_instance().add(MOD_LOADING_ACP),
             ffi::fixed_string_as_const_char(this.add(MOD_INSTANCE_ID)),
-            *this.add(MOD_INSTANCE_MODSOURCE).cast::<u32>(),
+            preference_source(this),
             *this.add(MOD_INSTANCE_ACTIVE).cast::<bool>(),
             ffi::fixed_string_as_const_char_4(this.add(MOD_INSTANCE_VERSION)),
         );
@@ -6561,6 +6505,11 @@ pub(crate) unsafe extern "C" fn mod_instance_request_favorite_set(_this: Ptr, _f
 // ModInstance::GetModsourceString
 pub(crate) unsafe extern "C" fn mod_instance_get_modsource_string(this: Ptr) -> Ptr {
     unsafe {
+        match source_group(this) {
+            sources::WORKSHOP => return c_text(c"Steam Workshop"),
+            sources::LOCAL => {}
+            _ => return c_text(c"Custom folder"),
+        }
         {
             match *this.add(MOD_INSTANCE_MODSOURCE).cast::<u32>() as i32 {
                 key if key == (MOD_SOURCE_LOCAL_MOD_FOLDER as i32) => {
@@ -8289,377 +8238,39 @@ pub(crate) unsafe extern "C" fn mod_loading_reload_mod(this: Ptr, path: Ptr) {
     }
 }
 
-// ModLoading::Reload
+// Discovery reconciles and refreshes all disk mods, including Workshop items.
 pub(crate) unsafe extern "C" fn mod_loading_reload(this: Ptr) {
-    unsafe {
-        ffi::mod_loading_detect_mods(this);
-        let modit_storage = std::pin::pin!(Storage::<8>::new(None));
-        let modit = modit_storage.create(|dst| {
-            view::set_pointer(dst, view::elements::<8>(this.add(MOD_LOADING_MODS)).first);
-        });
-        while {
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            view::cursor(modit)
-                != view::cursor(tmp_2.create(|dst| {
-                    view::set_pointer(dst, view::elements::<8>(this.add(MOD_LOADING_MODS)).last);
-                }))
-        } {
-            {
-                ffi::mod_instance_reload(*view::cursor(modit).cast::<Ptr>());
-            }
-            {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                tmp.create(|dst| {
-                    ffi::normal_iterator_next_2(dst, modit, 0i32);
-                });
-            }
-        }
-    }
+    unsafe { mod_loading_detect_mods(this) }
 }
 
-// ModLoading::InitMods
 pub(crate) unsafe extern "C" fn mod_loading_init_mods(this: Ptr) {
-    unsafe {
-        ffi::mod_loading_detect_mods(this);
-    }
+    unsafe { mod_loading_detect_mods(this) }
 }
 
-// LocalManifestID
-unsafe fn local_manifest_id(output: Ptr, directory: Ptr) -> Ptr {
-    unsafe {
-        let document_storage = std::pin::pin!(Storage::<160>::new(Some(ffi::drop_ti_xml_document)));
-        let document = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            document_storage.create(|dst| {
-                ffi::init_ti_xml_document(
-                    dst,
-                    view::characters(tmp_2.create(|dst| {
-                        ffi::assemble_path_2(
-                            dst,
-                            directory,
-                            tmp.create(|dst| {
-                                ffi::init_basic_string_3(dst, c_text(c"mod.xml"));
-                            }),
-                        );
-                    }))
-                    .first,
-                );
-            })
-        };
-        if !ffi::ti_xml_document_load_file(document) {
-            ffi::init_basic_string(output);
-            return output;
-        }
-        let id: Ptr = {
-            let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_4 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_5 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::ti_xml_handle_element(tmp_5.create(|dst| {
-                ffi::ti_xml_handle_first_child(
-                    dst,
-                    tmp_4.create(|dst| {
-                        ffi::ti_xml_handle_first_child_element(
-                            dst,
-                            tmp_3.create(|dst| {
-                                ffi::init_ti_xml_handle(dst, document);
-                            }),
-                        );
-                    }),
-                    c_text(c"Id"),
-                );
-            }))
-        };
-        ffi::init_basic_string_3(
-            output,
-            if !id.is_null() && !ffi::ti_xml_element_get_text(id).is_null() {
-                ffi::ti_xml_element_get_text(id)
-            } else {
-                c_text(c"")
-            },
-        );
-        output
-    }
-}
-
-// ModLoading::DetectMods
 pub(crate) unsafe extern "C" fn mod_loading_detect_mods(this: Ptr) {
+    unsafe { priority::reconcile(this, sources::discover()) }
+}
+
+pub(crate) unsafe fn source_group(item: Ptr) -> i32 {
     unsafe {
-        let new_mods_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let new_mods = new_mods_storage.create(|dst| {
-            ffi::init_vector_2(dst);
-        });
-        let source_mods_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let source_mods = source_mods_storage.create(|dst| {
-            ffi::init_vector_2(dst);
-        });
-        {
-            for root in &crate::internal::filesystem::mounts().data {
-                {
-                    // Source checkouts keep optional, separately installable mods here.
-                    let source_storage =
-                        std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let source = source_storage.create(|dst| {
-                        ffi::assemble_path_3(
-                            dst,
-                            root.path.as_ptr().cast_mut().cast(),
-                            c_text(c"mod"),
-                        );
-                    });
-                    if ffi::check_file_access(view::characters(source).first) {
-                        ffi::get_subdirectories(view::characters(source).first, source_mods);
-                    }
-                    let ss_storage =
-                        std::pin::pin!(Storage::<392>::new(Some(ffi::drop_basic_stringstream)));
-                    let ss = ss_storage.create(|dst| {
-                        ffi::init_basic_stringstream(dst);
-                    });
-                    ffi::std_append(ss.add(16), root.path.as_ptr().cast_mut().cast());
-                    // TODO: Use config var instead.
-                    ffi::std_append(ss.add(16), c_text(c"Data/Mods/"));
-                    let path_storage =
-                        std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let path = path_storage.create(|dst| {
-                        ffi::init_basic_string(dst);
-                    });
-                    {
-                        let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_2 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::basic_string_assign_2(
-                            path,
-                            tmp_2.create(|dst| {
-                                ffi::case_correct(
-                                    dst,
-                                    tmp.create(|dst| {
-                                        ffi::basic_stringstream_str(dst, ss);
-                                    }),
-                                );
-                            }),
-                        );
-                    }
-                    if ffi::check_file_access(view::characters(path).first) {
-                        ffi::get_subdirectories(view::characters(path).first, new_mods);
-                    }
-                }
-            }
-        }
-        let ss_2_storage = std::pin::pin!(Storage::<392>::new(Some(ffi::drop_basic_stringstream)));
-        let ss_2 = ss_2_storage.create(|dst| {
-            ffi::init_basic_stringstream(dst);
-        });
-        ffi::std_append(ss_2.add(16), ffi::global_write_path());
-        // TODO: Use config var instead.
-        ffi::std_append(ss_2.add(16), c_text(c"Data/Mods/"));
-        let path_2_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let path_2 = path_2_storage.create(|dst| {
-            ffi::init_basic_string(dst);
-        });
-        {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::basic_string_assign_2(
-                path_2,
-                tmp_4.create(|dst| {
-                    ffi::case_correct(
-                        dst,
-                        tmp_3.create(|dst| {
-                            ffi::basic_stringstream_str(dst, ss_2);
-                        }),
-                    );
-                }),
-            );
-        }
-        {
-            crate::logging::Line::new(INFO, b"__", b"modloading.cpp", 2769)
-                .bytes(b"Looking for mods in ")
-                .text(path_2)
-                .newline();
-        }
-        if ffi::check_file_access(view::characters(path_2).first) {
-            ffi::get_subdirectories(view::characters(path_2).first, new_mods);
-        }
-        let verified_mods_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let verified_mods = verified_mods_storage.create(|dst| {
-            ffi::init_vector_2(dst);
-        });
-        {
-            let range1: Ptr = new_mods;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<32>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<32>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let new_mod: Ptr = view::cursor(begin1);
-                    {
-                        let mut already_in_list: bool = false;
-                        let mut has_mod_xml: bool = false;
-                        if {
-                            let tmp_6 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::check_file_access(
-                                view::characters(tmp_6.create(|dst| {
-                                    ffi::std_add_2(dst, new_mod, c_text(c"/mod.xml"));
-                                }))
-                                .first,
-                            )
-                        } {
-                            has_mod_xml = true;
-                        }
-                        if has_mod_xml {
-                            {
-                                let range3: Ptr = verified_mods;
-                                let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let begin3 = begin3_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<32>(range3).first);
-                                });
-                                let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let end3 = end3_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<32>(range3).last);
-                                });
-                                while view::cursor(begin3) != view::cursor(end3) {
-                                    {
-                                        let verified_mod: Ptr = view::cursor(begin3);
-                                        {
-                                            if {
-                                                let tmp_7 = std::pin::pin!(Storage::<32>::new(
-                                                    Some(ffi::drop_basic_string,)
-                                                ));
-                                                let tmp_8 = std::pin::pin!(Storage::<32>::new(
-                                                    Some(ffi::drop_basic_string,)
-                                                ));
-                                                ffi::are_same(
-                                                    view::characters(tmp_7.create(|dst| {
-                                                        ffi::std_add_2(
-                                                            dst,
-                                                            new_mod,
-                                                            c_text(c"/mod.xml"),
-                                                        );
-                                                    }))
-                                                    .first,
-                                                    view::characters(tmp_8.create(|dst| {
-                                                        ffi::std_add_2(
-                                                            dst,
-                                                            verified_mod,
-                                                            c_text(c"/mod.xml"),
-                                                        );
-                                                    }))
-                                                    .first,
-                                                )
-                                            } {
-                                                already_in_list = true;
-                                            }
-                                        }
-                                    }
-                                    view::advance_cursor(begin3, 32);
-                                }
-                            }
-                            if (already_in_list as i32) == (false as i32) {
-                                ffi::vector_push_back_11(verified_mods, new_mod);
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 32);
-            }
-        }
-        if !(view::elements::<32>(source_mods).is_empty()) {
-            // An installed copy may be renamed, modified or linked to the tree.
-            // It owns the menu row and the saved activation choice in all cases.
-            let installed_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
-            let installed = installed_storage.create(|dst| {
-                ffi::init_set(dst);
-            });
-            {
-                let range2: Ptr = verified_mods;
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let directory: Ptr = view::cursor(begin2);
-                        {
-                            {
-                                let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_10 = std::pin::pin!(Storage::<16>::new(None));
-                                tmp_10.create(|dst| {
-                                    ffi::set_insert_2(
-                                        dst,
-                                        installed,
-                                        tmp_9.create(|dst| {
-                                            local_manifest_id(dst, directory);
-                                        }),
-                                    );
-                                });
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin2, 32);
-                }
-            }
-            {
-                let range2_2: Ptr = source_mods;
-                let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2_2 = begin2_2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2_2).first);
-                });
-                let end2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2_2 = end2_2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2_2).last);
-                });
-                while view::cursor(begin2_2) != view::cursor(end2_2) {
-                    {
-                        let directory_2: Ptr = view::cursor(begin2_2);
-                        {
-                            let id_storage =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let id = id_storage.create(|dst| {
-                                local_manifest_id(dst, directory_2);
-                            });
-                            if {
-                                let tmp_11 = std::pin::pin!(Storage::<16>::new(None));
-                                !view::characters(id).is_empty()
-                                    && *((tmp_11.create(|dst| {
-                                        ffi::set_insert(dst, installed, id);
-                                    }))
-                                    .add(PAIR_SECOND_2))
-                                    .cast::<bool>()
-                            } {
-                                ffi::vector_push_back_11(verified_mods, directory_2);
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin2_2, 32);
-                }
-            }
-        }
-        {
-            let tmp_12 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-            ffi::mod_loading_set_mods(
-                this,
-                tmp_12.create(|dst| {
-                    ffi::init_vector_14(dst, verified_mods);
-                }),
-            );
+        if item.add(MOD_INSTANCE_MODSOURCE).cast::<u32>().read() == MOD_SOURCE_STEAMWORKS {
+            sources::WORKSHOP
+        } else {
+            sources::group(crate::text::bytes(item.add(MOD_INSTANCE_PATH)))
         }
     }
 }
 
-// ModLoading::SetMods
-pub(crate) unsafe extern "C" fn mod_loading_set_mods(this: Ptr, modpaths: Ptr) {
-    unsafe { priority::reconcile(this, modpaths) }
+// Workshop content still loads off disk. Its activation preferences remain
+// separate from local copies, without requiring a live Steamworks UGC handle.
+pub(crate) unsafe fn preference_source(item: Ptr) -> u32 {
+    unsafe {
+        if source_group(item) == sources::WORKSHOP {
+            MOD_SOURCE_STEAMWORKS
+        } else {
+            item.add(MOD_INSTANCE_MODSOURCE).cast::<u32>().read()
+        }
+    }
 }
 
 // ModLoading::TriggerModActivationCallback

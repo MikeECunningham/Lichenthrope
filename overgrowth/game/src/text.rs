@@ -5,6 +5,7 @@
 #[path = "text/buffer.rs"]
 mod buffer;
 pub use buffer::Buffer as EngineText;
+pub(crate) use buffer::ScriptText;
 #[path = "text/edit.rs"]
 pub(crate) mod edit;
 use crate::Ptr;
@@ -23,7 +24,7 @@ pub(crate) fn digit(byte: i32) -> i32 {
 // Mutating functions use raw spans to allow self-assignment and self-append.
 #[inline]
 pub(crate) unsafe fn bytes<'a>(s: Ptr) -> &'a [u8] {
-    unsafe { (&*s.cast::<EngineText>()).bytes() }
+    unsafe { (&*s.cast::<ScriptText>()).bytes() }
 }
 #[inline]
 unsafe fn literal<'a>(p: Ptr) -> &'a [u8] {
@@ -255,6 +256,26 @@ pub(crate) unsafe fn assign_part(out: Ptr, s: Ptr, start: u64, n: u64) -> Ptr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn script_folder_draft_works_at_odd_word_offsets() {
+        // A 32-bit argument can precede a string on the script stack.
+        let mut words = [0_u64; 5];
+        let address = words.as_mut_ptr().cast::<u8>().wrapping_add(4);
+        assert_eq!(address.addr() % 8, 4);
+        let path = b"D:/Steam Library/steamapps/workshop/content/25000";
+        // SAFETY: The stack slot has 36 bytes left, aligned for ScriptText.
+        // It stays in place until destroy releases any heap allocation.
+        unsafe {
+            let text = ScriptText::create(address.cast(), b"Mods");
+            assert_eq!(bytes(address), b"Mods");
+            (*text).set(path);
+            assert_eq!(bytes(address), path);
+            buffer::reserve(address, 256);
+            assert_eq!((*text).bytes(), path);
+            destroy(address);
+        }
+    }
+
     #[test]
     fn counted_ranges_and_packet_storage_preserve_zeros() {
         let mut data = [0u8; 257];

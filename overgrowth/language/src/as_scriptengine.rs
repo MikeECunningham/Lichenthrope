@@ -9308,11 +9308,13 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_template_factory_stu
             .cast::<bool>())
         {
             *bc.cast::<u8>() = (AS_BC_JIT_ENTRY as u8);
-            *(bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() = (0i32 as u64);
+            bc.add(4).cast::<u64>().write_unaligned(0);
             bc = bc.wrapping_offset((forms::layout(AS_BC_JIT_ENTRY as usize).words as isize) * 4);
         }
         *bc.cast::<u8>() = (AS_BC_OBJTYPE as u8);
-        *(bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() = (ot as u64);
+        // AngelScript bytecode starts operands one 32-bit word after
+        // the opcode. A pointer there need not be 64-bit aligned.
+        bc.add(4).cast::<u64>().write_unaligned(ot as u64);
         bc = bc.wrapping_offset((forms::layout(AS_BC_OBJTYPE as usize).words as isize) * 4);
         if ((*template_type.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() & AS_OBJ_VALUE) != 0u32) {
             // Swap the object pointer with the object type
@@ -13194,7 +13196,8 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_destroy_sub_list(
                                     };
                                 }
                                 // Call the release behaviour
-                                let mut ptr_3: Ptr = *(*buffer.cast::<Ptr>()).cast::<Ptr>();
+                                // List handles are only aligned to a script word, even on 64-bit hosts.
+                                let ptr_3 = (*buffer.cast::<Ptr>()).cast::<Ptr>().read_unaligned();
                                 if (!ptr_3.is_null()) {
                                     super::dispatch::c_script_engine_release_script_object(
                                         this, ptr_3, ti,

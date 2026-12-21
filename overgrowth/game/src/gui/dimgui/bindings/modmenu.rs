@@ -19,7 +19,6 @@ pub(super) use crate::gui::controls::ui_end as im_gui_end;
 pub(super) use crate::gui::controls::ui_begin_menu_bar as im_gui_begin_menu_bar;
 pub(super) use crate::gui::controls::ui_end_menu as im_gui_end_menu;
 pub(super) use crate::gui::controls::ui_end_menu_bar as im_gui_end_menu_bar;
-pub(super) use crate::gui::dimgui::modmenu::get_cached_categorized_mods as get_cached_categorized_mods;
 pub(super) use crate::gui::dimgui::modmenu::can_activate_mod_instance as can_activate_mod_instance;
 pub(super) use crate::gui::dimgui::modmenu::imgui_draw_parameter as imgui_draw_parameter;
 pub(super) use crate::gui::dimgui::modmenu::mod_activation_changed as mod_activation_changed;
@@ -31,9 +30,6 @@ use crate::Ptr;
 
 pub(super) use crate::internal::modloading::mod_loading_instance as mod_loading_instance;
 pub(super) use crate::internal::modloading::mod_instance_is_core as mod_instance_is_core;
-pub(super) use crate::internal::modloading::mod_instance_is_owned_by_current_user as mod_instance_is_owned_by_current_user;
-pub(super) use crate::internal::modloading::mod_instance_is_favorite as mod_instance_is_favorite;
-pub(super) use crate::internal::modloading::mod_instance_is_subscribed as mod_instance_is_subscribed;
 pub(super) use crate::internal::modloading::mod_instance_can_activate as mod_instance_can_activate;
 pub(super) use crate::internal::modloading::mod_instance_is_active as mod_instance_is_active;
 pub(super) use crate::internal::modloading::mod_instance_activate as mod_instance_activate;
@@ -52,8 +48,6 @@ pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::runtime::length as strlen;
 pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::sdk::drop_vector as drop_vector_3;
-pub(super) use crate::internal::modloading::mod_loading_get_all_mods as mod_loading_get_all_mods;
-pub(super) use crate::gui::dimgui::modmenu::get_categorized_mods as get_categorized_mods;
 pub(super) use crate::internal::modloading::mod_instance_get_sid as mod_instance_get_sid;
 pub(super) use crate::internal::modloading::mod_instance_get_validity_errors as mod_instance_get_validity_errors;
 pub(super) use crate::internal::filesystem::assemble_path as assemble_path;
@@ -75,18 +69,7 @@ pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::assign as asset_ref_assign;
 pub(super) use crate::asset::assetref::get as asset_ref_get;
 pub(super) use crate::asset::assetmanager::sync::texture_asset::with_options as asset_manager_load_sync;
-pub(super) const normal_iterator_next: unsafe fn(crate::Ptr,crate::Ptr,i32) = crate::view::iter::post_contiguous::<32>;
-pub(super) use crate::view::owners::vector as init_vector;
-pub(super) use crate::view::owners::vector as init_vector_2;
-pub(super) use crate::view::owners::free as drop_vector_2;
-pub(super) use crate::view::owners::take as init_vector_3;
 
-crate::view::vector::bind!(crate::view::records::containers::MOD_LIST, drop_vector, free(object: Ptr));
-crate::view::vector::bind!(crate::view::records::containers::MOD_LIST, vector_push_back, push_move(object: Ptr, a0: Ptr));
-crate::view::vector::bind!(crate::view::records::WIDE, vector_push_back_2, push(object: Ptr, a0: Ptr));
-crate::view::vector::bind!(crate::view::records::containers::MOD_LIST, vector_assign, assign_move(object: Ptr, a0: Ptr) -> Ptr);
-crate::view::vector::bind!(crate::view::records::WIDE, init_vector_4, init_copy(object: Ptr, a0: Ptr));
-crate::view::vector::bind!(crate::view::records::containers::MOD_LIST, vector_clear, clear(object: Ptr));
 pub(super) use crate::internal::config::variant::get_ref_c as config_get_ref;
 pub(super) use crate::internal::config::variant::assign_bool as string_variant_assign;
 pub(super) use crate::internal::printing::format_sss as format_string;
@@ -95,13 +78,6 @@ pub(super) const strmtch: unsafe extern "C" fn(Ptr,Ptr) -> bool = crate::text::m
 pub(super) use crate::calls::asset_lookup as find_file_path;
 pub(super) use crate::internal::modloading::mod_loading_get_mod_2 as mod_loading_get_mod;
 pub(super) use crate::gui::dimgui::modmenu::im_gui_yes_no as im_gui_yes_no;
-pub(super) const init_pair: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Address, crate::view::pair::TakeVector>;
-pub(super) const drop_pair: unsafe extern "C" fn(Ptr) = crate::view::pair::dispose::<Ptr, crate::view::pair::TakeVector>;
-pub(super) const init_pair_2: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Address, crate::view::pair::TakeVector>;
-pub(super) const init_pair_3: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Address, crate::view::pair::TakeVector>;
-pub(super) const init_pair_4: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Address, crate::view::pair::TakeVector>;
-pub(super) const init_pair_5: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Address, crate::view::pair::TakeVector>;
-pub(super) const init_pair_6: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<crate::view::pair::Address, crate::view::pair::TakeVector>;
 pub(super) const init_pair_7: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<Ptr, u8>;
 pub(super) use crate::view::pair::xy as init_im_vec2;
 pub(super) use crate::view::pair::rgba as init_im_vec4;
@@ -130,6 +106,5 @@ pub(super) use crate::gui::imgui::selectable_3 as im_gui_selectable;
 
 
 
-pub(super) use crate::view::globals::mod_categories as global_categorized_mods_cache;
 pub(super) use crate::view::globals::activation_checks as global_mod_can_activate_check_cache_map;
 pub(super) use crate::view::globals::activation_listener as global_imgui_mod_loading_callback;

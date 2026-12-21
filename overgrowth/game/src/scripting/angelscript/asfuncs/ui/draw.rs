@@ -3,7 +3,7 @@
 //! lookup and submission inside the same borrow of the interface.
 #![forbid(unsafe_code)]
 use super::label;
-use crate::{EngineText, gui::controls::with, math::script::operand::Arg};
+use crate::{gui::controls::with, math::script::operand::Arg, text::ScriptText as EngineText};
 use lichenthrope_interface::{Canvas, Layer, Pos2, Rect, color};
 
 pub(super) type Point = Arg<[f32; 2]>;

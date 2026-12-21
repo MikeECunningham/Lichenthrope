@@ -53,6 +53,67 @@ fn navigation_crosses_windows_without_stealing_clicks() {
     assert!(ui.state.nav_disable_highlight);
 }
 #[test]
+fn unfocused_editor_bar_does_not_claim_game_menu_navigation() {
+    let mut ui = Interface::default();
+    let bar = |ui: &mut Interface| {
+        ui.new_frame(String::new);
+        assert!(ui.begin_main_menu());
+        let open = ui.menu("File", true);
+        let button = ui.last;
+        if open {
+            ui.end_popup();
+        }
+        ui.end();
+        ui.end_frame();
+        (button, open)
+    };
+    let (file, _) = bar(&mut ui);
+    // Right and confirm are already consumed by the scripted Mods menu.
+    for button in [5, 0, 0] {
+        ui.state.io.nav_inputs[button] = 1.;
+        assert!(!bar(&mut ui).1);
+        assert_eq!(ui.state.nav_id, 0);
+        bar(&mut ui);
+    }
+    // Explicit pointer interaction with the editor must still work.
+    ui.state.io.mouse_pos = file.rect.center().into();
+    ui.state.io.mouse_down[0] = true;
+    bar(&mut ui);
+    ui.state.io.mouse_down[0] = false;
+    assert!(bar(&mut ui).1);
+}
+
+#[test]
+fn opening_sources_with_confirm_does_not_start_typing() {
+    let mut ui = Interface::default();
+    let draw = |ui: &mut Interface, opening: bool| {
+        ui.new_frame(String::new);
+        ui.begin("Mod sources", None, 1);
+        ui.edit("##folder", &mut String::new(), 256, None, 0);
+        let field = ui.last.id;
+        if opening {
+            ui.focus_here(0);
+        } else {
+            ui.focus_here(-1);
+        }
+        ui.button("Rescan", vec2(90., 36.), false, false, 0);
+        ui.end();
+        ui.end_frame();
+        field
+    };
+    // The script has already used this press to open the panel. The first
+    // input rendered before Rescan can receive focus in that same frame.
+    ui.state.io.nav_inputs[0] = 1.;
+    draw(&mut ui, true);
+    assert_eq!(ui.state.input_text_state, 0);
+    let field = draw(&mut ui, false);
+    assert_eq!(ui.state.nav_id, field);
+    ui.state.io.nav_inputs[0] = 1.;
+    draw(&mut ui, false);
+    assert_eq!(ui.state.input_text_state, field);
+}
+
+#[test]
 fn popup_blocks_controls_underneath() {
     let mut ui = Interface::default();
     for i in 0..4 {

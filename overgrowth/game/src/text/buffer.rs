@@ -20,8 +20,14 @@ pub(super) struct Span {
 /// Borrowed engine text. The owner initializes it at its final address,
 /// keeps its backing storage alive and invokes the in-place destructor.
 /// Use an owned Vec or String for ordinary Rust data.
-#[repr(C)]
-pub struct Buffer {
+#[repr(C, align(8))]
+pub struct Buffer(ScriptText);
+
+// A native Buffer is pointer-aligned. Script temporaries use the same
+// layout on a stack of 32-bit words, so raw operations must also work
+// at a four-byte offset. Never form a &Buffer to a script stack slot.
+#[repr(C, packed(4))]
+pub(crate) struct ScriptText {
     data: Ptr,
     len: usize,
     tail: [std::mem::MaybeUninit<u8>; INLINE + 1],
@@ -33,23 +39,43 @@ impl Buffer {
     /// Only bytes() and retire() accept this state. No engine
     /// operation is called until create() has installed a real pointer.
     pub(crate) const fn vacant() -> Self {
-        Self {
+        Self(ScriptText {
             data: ptr::null_mut(),
             len: 0,
             tail: [std::mem::MaybeUninit::uninit(); INLINE + 1],
             pinned: std::marker::PhantomData,
-        }
+        })
     }
 
     /// End the in-place lifetime before returning a message to the pool.
     pub(crate) fn retire(&mut self) {
-        if !self.data.is_null() {
+        if !self.0.data.is_null() {
             // SAFETY: a placed field owns its storage until this call.
             unsafe { destroy(ptr::from_mut(self).cast()) };
             *self = Self::vacant();
         }
     }
 
+    /// Borrow exactly the live bytes, including embedded zeroes.
+    #[inline]
+    pub fn bytes(&self) -> &[u8] {
+        self.0.bytes()
+    }
+
+    /// # Safety
+    /// The destination must be writable, aligned, uninitialized and at its
+    /// final address. Destroy the resulting string once, before releasing
+    /// this storage. The input must not alias the destination.
+    pub unsafe fn create(out: *mut Self, bytes: &[u8]) -> *mut Self {
+        unsafe { ScriptText::create(out.cast(), bytes).cast() }
+    }
+
+    pub fn set(&mut self, bytes: &[u8]) {
+        self.0.set(bytes);
+    }
+}
+
+impl ScriptText {
     /// Borrow exactly the live bytes, including embedded zeroes.
     #[inline]
     pub fn bytes(&self) -> &[u8] {
@@ -79,27 +105,28 @@ impl Buffer {
 
 const _: () = {
     assert!(size_of::<Buffer>() == 32 && align_of::<Buffer>() == 8);
-    assert!(std::mem::offset_of!(Buffer, tail) == 16);
+    assert!(size_of::<ScriptText>() == 32 && align_of::<ScriptText>() == 4);
+    assert!(std::mem::offset_of!(ScriptText, tail) == 16);
 };
 
 #[inline]
-unsafe fn local(b: *mut Buffer) -> Ptr {
+unsafe fn local(b: *mut ScriptText) -> Ptr {
     unsafe { (&raw mut (*b).tail).cast() }
 }
 
 #[inline]
-unsafe fn capacity(b: *mut Buffer) -> usize {
+unsafe fn capacity(b: *mut ScriptText) -> usize {
     unsafe {
         if (*b).data == local(b) {
             INLINE
         } else {
-            local(b).cast::<usize>().read()
+            local(b).cast::<usize>().read_unaligned()
         }
     }
 }
 
 #[inline]
-unsafe fn finish(b: *mut Buffer, n: usize) {
+unsafe fn finish(b: *mut ScriptText, n: usize) {
     unsafe {
         (*b).len = n;
         (*b).data.add(n).write(0);
@@ -107,17 +134,17 @@ unsafe fn finish(b: *mut Buffer, n: usize) {
 }
 
 #[inline]
-unsafe fn attach(b: *mut Buffer, storage: Ptr, n: usize) {
+unsafe fn attach(b: *mut ScriptText, storage: Ptr, n: usize) {
     unsafe {
         (*b).data = storage;
-        local(b).cast::<usize>().write(n);
+        local(b).cast::<usize>().write_unaligned(n);
     }
 }
 
 #[cfg_attr(lich_value_fixture, unsafe(no_mangle))]
 pub(super) unsafe extern "C" fn lich_std_string(src: *const u8) -> Span {
     unsafe {
-        let b = src.cast::<Buffer>();
+        let b = src.cast::<ScriptText>();
         Span {
             data: (*b).data,
             len: (*b).len,
@@ -129,7 +156,7 @@ pub(crate) unsafe fn reserve(dst: Ptr, n: u64) {
     let n = n as usize;
     assert!(n <= MAX);
     unsafe {
-        let b = dst.cast::<Buffer>();
+        let b = dst.cast::<ScriptText>();
         let old = capacity(b);
         if n <= old {
             return;
@@ -143,9 +170,9 @@ pub(crate) unsafe fn reserve(dst: Ptr, n: u64) {
     }
 }
 
-unsafe fn prepare(dst: Ptr, n: usize) -> *mut Buffer {
+unsafe fn prepare(dst: Ptr, n: usize) -> *mut ScriptText {
     unsafe {
-        let b = dst.cast::<Buffer>();
+        let b = dst.cast::<ScriptText>();
         if n > INLINE {
             assert!(n <= MAX);
             attach(b, allocate(n + 1), n);
@@ -179,7 +206,7 @@ pub(crate) unsafe fn repeated(dst: Ptr, len: u64, ch: i8) {
 
 pub(crate) unsafe extern "C" fn destroy(obj: Ptr) {
     unsafe {
-        let b = obj.cast::<Buffer>();
+        let b = obj.cast::<ScriptText>();
         if (*b).data != local(b) {
             release((*b).data, capacity(b) + 1);
         }
@@ -191,11 +218,11 @@ pub(crate) unsafe extern "C" fn destroy(obj: Ptr) {
 // Two long values exchange allocations and only the source length is reset.
 pub(crate) unsafe extern "C" fn move_to(dst: Ptr, src: Ptr) {
     unsafe {
-        let a = src.cast::<Buffer>();
+        let a = src.cast::<ScriptText>();
         if (*a).data == local(a) {
             lich_std_create(dst, (*a).data, (*a).len);
         } else {
-            let b = dst.cast::<Buffer>();
+            let b = dst.cast::<ScriptText>();
             attach(b, (*a).data, capacity(a));
             (*b).len = (*a).len;
             (*a).data = local(a);
@@ -206,8 +233,8 @@ pub(crate) unsafe extern "C" fn move_to(dst: Ptr, src: Ptr) {
 
 pub(crate) unsafe extern "C" fn replace(dst: Ptr, src: Ptr) -> Ptr {
     unsafe {
-        let a = src.cast::<Buffer>();
-        let b = dst.cast::<Buffer>();
+        let a = src.cast::<ScriptText>();
+        let b = dst.cast::<ScriptText>();
         if a != b {
             if (*a).data == local(a) {
                 ptr::copy_nonoverlapping((*a).data, (*b).data, (*a).len + 1);
@@ -233,7 +260,7 @@ pub(crate) unsafe extern "C" fn replace(dst: Ptr, src: Ptr) -> Ptr {
 // during growth. Copy both pieces before releasing any previous storage.
 unsafe fn write(obj: Ptr, prefix: usize, data: *const u8, n: usize) {
     unsafe {
-        let b = obj.cast::<Buffer>();
+        let b = obj.cast::<ScriptText>();
         let cap = capacity(b);
         assert!(n <= MAX - prefix);
         let total = prefix + n;
@@ -259,7 +286,7 @@ pub(super) unsafe extern "C" fn lich_std_assign(dst: Ptr, data: *const u8, len: 
 pub(crate) unsafe extern "C" fn append_n(dst: Ptr, data: Ptr, n: u64) -> Ptr {
     unsafe {
         if n != 0 {
-            write(dst, (*dst.cast::<Buffer>()).len, data, n as usize);
+            write(dst, (*dst.cast::<ScriptText>()).len, data, n as usize);
         }
         dst
     }
@@ -287,7 +314,7 @@ pub(super) unsafe fn splice(
     len: usize,
 ) -> Ptr {
     unsafe {
-        let b = dst.cast::<Buffer>();
+        let b = dst.cast::<ScriptText>();
         let old = (*b).data;
         let n = (*b).len;
         assert!(at <= n);
@@ -336,7 +363,7 @@ pub(super) unsafe fn concat(dst: Ptr, a: Span, b: Span) {
     unsafe {
         assert!(b.len <= MAX - a.len);
         let n = a.len + b.len;
-        let object = dst.cast::<Buffer>();
+        let object = dst.cast::<ScriptText>();
         if n > INLINE {
             let cap = n.max(2 * INLINE);
             attach(object, allocate(cap + 1), cap);

@@ -3992,8 +3992,9 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_output(this: Ptr, mut array: Ptr)
                         {
                             *(ap.wrapping_offset((1i32 as isize) * 2)).cast::<u16>() =
                                 (*instr.add(AS_C_BYTE_INSTRUCTION_W_ARG).cast::<i16>() as u16);
-                            *(ap.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() =
-                                *instr.add(AS_C_BYTE_INSTRUCTION_ARG).cast::<u64>();
+                            ap.add(4).cast::<u64>().write_unaligned(
+                                instr.add(AS_C_BYTE_INSTRUCTION_ARG).cast::<u64>().read(),
+                            );
                         }
                         key if key == (AS_BCTYPE_W_ARG as i32)
                             || key == (AS_BCTYPE_R_W_ARG as i32)

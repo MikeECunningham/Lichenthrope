@@ -3,7 +3,7 @@
 //! Retain the platform text-mode descriptor and mod path resolution. Keep
 //! the cursor and allocation together so a reset cannot leave a stale index.
 use super::*;
-use crate::EngineText;
+use crate::text::ScriptText as EngineText;
 use std::sync::Mutex;
 
 #[derive(Default)]

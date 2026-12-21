@@ -17865,26 +17865,39 @@ pub(crate) unsafe extern "C" fn as_mod_can_activate(sid: Ptr) -> bool {
     }
 }
 
-// ASModGetSource
+unsafe fn source_mod(sid: Ptr) -> Ptr {
+    unsafe {
+        ffi::mod_loading_get_mod(ffi::mod_loading_instance(), sid.cast::<i32>().read_unaligned())
+    }
+}
+
 pub(crate) unsafe extern "C" fn as_mod_get_source(sid: Ptr) -> i32 {
     unsafe {
-        let mod_value: Ptr = {
-            let tmp = std::pin::pin!(Storage::<4>::new(None));
-            ffi::mod_loading_get_mod(
-                ffi::mod_loading_instance(),
-                (tmp.create(|dst| {
-                    copy_bytes(sid, dst, 4);
-                }))
-                .cast::<i32>()
-                .read_unaligned(),
-            )
-        };
-        if !mod_value.is_null() {
-            *mod_value.add(MOD_INSTANCE_MODSOURCE).cast::<u32>() as i32
-        } else {
-            0i32
-        }
+        let item = source_mod(sid);
+        if item.is_null() { 0 } else { crate::internal::modloading::preference_source(item) as i32 }
     }
+}
+
+unsafe extern "C" fn as_mod_get_source_group(sid: Ptr) -> i32 {
+    unsafe {
+        let item = source_mod(sid);
+        if item.is_null() { -1 } else { crate::internal::modloading::source_group(item) }
+    }
+}
+
+unsafe extern "C" fn as_mod_source_path(output: Ptr, group: i32) -> Ptr {
+    let path = crate::internal::modloading::sources::path(group);
+    unsafe { crate::text::ScriptText::create(output.cast(), path.as_bytes()) };
+    output
+}
+
+unsafe extern "C" fn as_change_mod_source(output: Ptr, group: i32, path: Ptr) -> Ptr {
+    unsafe {
+        let folder = std::str::from_utf8(crate::text::bytes(path)).unwrap_or_default();
+        let error = crate::internal::modloading::sources::change(group, folder);
+        crate::text::ScriptText::create(output.cast(), error.as_bytes());
+    }
+    output
 }
 
 // ASModGetID
@@ -19220,25 +19233,7 @@ pub(crate) unsafe extern "C" fn as_is_workshop_subscribed(sid: Ptr) -> bool {
 
 // ASIsWorkshopMod
 pub(crate) unsafe extern "C" fn as_is_workshop_mod(sid: Ptr) -> bool {
-    unsafe {
-        let mod_value: Ptr = {
-            let tmp = std::pin::pin!(Storage::<4>::new(None));
-            ffi::mod_loading_get_mod(
-                ffi::mod_loading_instance(),
-                (tmp.create(|dst| {
-                    copy_bytes(sid, dst, 4);
-                }))
-                .cast::<i32>()
-                .read_unaligned(),
-            )
-        };
-        if !mod_value.is_null() {
-            (*mod_value.add(MOD_INSTANCE_MODSOURCE).cast::<u32>() as i32)
-                == (MOD_SOURCE_STEAMWORKS as i32)
-        } else {
-            true
-        }
-    }
+    unsafe { as_mod_get_source_group(sid) == crate::internal::modloading::sources::WORKSHOP }
 }
 
 // ASOpenModWorkshopPage
@@ -19803,6 +19798,18 @@ pub(crate) unsafe extern "C" fn attach_modding(context: Ptr) {
             context,
             c"int ModGetSource(ModID& id)",
             None,
+        );
+        HostCall::Cdecl(self::as_mod_get_source_group as *const ()).function(
+            context, c"int ModGetSourceGroup(ModID& id)", None,
+        );
+        HostCall::Cdecl(crate::internal::modloading::sources::count as *const ()).function(
+            context, c"int ModSourceCount()", None,
+        );
+        HostCall::Cdecl(self::as_mod_source_path as *const ()).function(
+            context, c"string ModSourcePath(int)", None,
+        );
+        HostCall::Cdecl(self::as_change_mod_source as *const ()).function(
+            context, c"string ChangeModSource(int, const string &in)", None,
         );
         HostCall::Cdecl(self::as_mod_get_id as *const ()).function(
             context,

@@ -172,8 +172,6 @@ forward! {
         => crate::internal::modloading::mod_loading_get_mod_id;
     mod_loading_get_mod_name(output: Ptr, this: Ptr, sid: Ptr => identifier)
         => crate::internal::modloading::mod_loading_get_mod_name;
-    mod_loading_set_mods(this: Ptr, modpaths: Ptr => strings)
-        => crate::internal::modloading::mod_loading_set_mods;
     initialize_engine_state_engine_state_2(this: Ptr, id: Ptr => string, type_value: u32)
         => crate::main::engine::initialize_engine_state_engine_state_2;
     as_network_create_socket_tcp(this: Ptr, host: Ptr => string, port: u16) -> u32

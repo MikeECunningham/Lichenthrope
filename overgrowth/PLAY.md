@@ -37,10 +37,17 @@ On Linux, use the same option with the path to your Steam library.
 
 ## Playing
 
+- Hold **Grab** to catch a ledge. To grab automatically, turn on **Settings → Game → Automatic Ledge Grab**.
 - **Play** opens a local lobby. Pick a game and mode, set options and choose a map. Add controllers and bots as needed. Use **Load game** to reopen a save.
 - For friends on other computers, choose **Play → Options → Hosting options → Open to online players**. Guests choose **Join** and enter your address or select a saved host. The lobby uses QUIC over UDP. Use matching Lichenthrope builds on every computer. Starting without remote players closes the listener. You can reopen it from **Pause → Open to online players**.
 - For a fixed roster with prediction and rollback, enable **Command Link** in Hosting options, then choose **Invite players**. Guests use **Join → Command Link**. Agree on the number of seats and use matching game builds, data and gameplay mods.
 - Turn on **Settings → Game → Performance HUD** for FPS, TPS, frame time and average network traffic. **TPS** counts simulation steps per real second. **Net avg** shows total traffic on this computer with incoming and outgoing rates in kbit/s.
+
+## Mods
+
+**Mods** groups your local mods, installed Steam Workshop items and any extra folders. Subscribe through Overgrowth's Workshop in Steam. Once Steam finishes downloading, choose **Mods → Sources → Rescan** and enable the mods you want.
+
+To add another source, paste the full path to one mod or a directory of mods in **Sources** and choose **Add folder**. Removing a source leaves its files in place. When copies share an ID, the local copy takes priority, followed by Workshop and then the extra folders. Enable the same gameplay mods on every computer in a session.
 
 ## Watching together
 

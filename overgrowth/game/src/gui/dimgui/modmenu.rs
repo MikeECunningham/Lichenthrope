@@ -28,16 +28,14 @@
 mod ffi;
 
 thread_local! {
-    static RECHECK: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    static SOURCE_REVISION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static SELECTED_MOD: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
 }
 
 use crate::{NULL, Ptr, Storage, c_text, view};
 
-const PAIR_SECOND: usize = 8;
 const MOD_INSTANCE_MODSOURCE: usize = 256;
 const PAIR_SECOND_2: usize = 8;
-const PAIR_FIRST: usize = 0;
 const MOD_ID_ID: usize = 0;
 const MOD_INSTANCE_NAME: usize = 361;
 const MOD_INSTANCE_VERSION: usize = 555;
@@ -65,7 +63,6 @@ const LEVEL_PARAMETER: usize = 616;
 const CAMPAIGN_ID: usize = 0;
 const CAMPAIGN_PARAMETER: usize = 952;
 const MOD_INSTANCE_MANIFEST: usize = 9136;
-const MOD_SOURCE_LOCAL_MOD_FOLDER: u32 = 1u32;
 const MOD_SOURCE_STEAMWORKS: u32 = 2u32;
 const IM_GUI_TREE_NODE_FLAGS_DEFAULT_OPEN: u32 = 32u32;
 const IM_GUI_COL_TEXT: u32 = 0u32;
@@ -81,217 +78,51 @@ const PX_NOCONVERT: u32 = 4u32;
 const IM_GUI_COND_FIRST_USE_EVER: u32 = 4u32;
 const IM_GUI_WINDOW_FLAGS_MENU_BAR: u32 = 1024u32;
 
-// GetCategorizedMods
-pub(crate) unsafe extern "C" fn get_categorized_mods(output: Ptr) -> Ptr {
-    unsafe {
-        let categorized_mods_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let categorized_mods = categorized_mods_storage.create(|dst| {
-            ffi::init_vector(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_pair)));
-            ffi::vector_push_back(
-                categorized_mods,
-                tmp_2.create(|dst| {
-                    ffi::init_pair(
-                        dst,
-                        c_text(c"Local Mods"),
-                        tmp.create(|dst| {
-                            ffi::init_vector_2(dst);
-                        }),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_3 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_pair)));
-            ffi::vector_push_back(
-                categorized_mods,
-                tmp_4.create(|dst| {
-                    ffi::init_pair_2(
-                        dst,
-                        c_text(c"Subscribed Steam Workshop Mods"),
-                        tmp_3.create(|dst| {
-                            ffi::init_vector_2(dst);
-                        }),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_5 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_pair)));
-            ffi::vector_push_back(
-                categorized_mods,
-                tmp_6.create(|dst| {
-                    ffi::init_pair_3(
-                        dst,
-                        c_text(c"Unsubscribed Steam Workshop Mods"),
-                        tmp_5.create(|dst| {
-                            ffi::init_vector_2(dst);
-                        }),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_7 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_pair)));
-            ffi::vector_push_back(
-                categorized_mods,
-                tmp_8.create(|dst| {
-                    ffi::init_pair_4(
-                        dst,
-                        c_text(c"My Steam Workshop Mods"),
-                        tmp_7.create(|dst| {
-                            ffi::init_vector_2(dst);
-                        }),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_9 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_pair)));
-            ffi::vector_push_back(
-                categorized_mods,
-                tmp_10.create(|dst| {
-                    ffi::init_pair_5(
-                        dst,
-                        c_text(c"My Favorites"),
-                        tmp_9.create(|dst| {
-                            ffi::init_vector_2(dst);
-                        }),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_11 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_pair)));
-            ffi::vector_push_back(
-                categorized_mods,
-                tmp_12.create(|dst| {
-                    ffi::init_pair_6(
-                        dst,
-                        c_text(c"Core Packages"),
-                        tmp_11.create(|dst| {
-                            ffi::init_vector_2(dst);
-                        }),
-                    );
-                }),
-            );
-        }
-        let mods_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-        let mods = mods_storage.create(|dst| {
-            ffi::mod_loading_get_all_mods(dst, ffi::mod_loading_instance());
-        });
-        {
-            let range1: Ptr = mods;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let mut mod_value: Ptr = *view::cursor(begin1).cast::<Ptr>();
-                    {
-                        if ffi::mod_instance_is_core(mod_value) {
-                            ffi::vector_push_back_2(
-                                (view::elements::<32>(categorized_mods).get(5i32 as u64))
-                                    .add(PAIR_SECOND),
-                                (&raw mut mod_value).cast::<u8>(),
-                            );
-                        } else {
-                            if (*mod_value.add(MOD_INSTANCE_MODSOURCE).cast::<u32>() as i32)
-                                == (MOD_SOURCE_LOCAL_MOD_FOLDER as i32)
-                            {
-                                ffi::vector_push_back_2(
-                                    (view::elements::<32>(categorized_mods).get(0i32 as u64))
-                                        .add(PAIR_SECOND),
-                                    (&raw mut mod_value).cast::<u8>(),
-                                );
-                            } else {
-                                if (*mod_value.add(MOD_INSTANCE_MODSOURCE).cast::<u32>() as i32)
-                                    == (MOD_SOURCE_STEAMWORKS as i32)
-                                {
-                                    if ffi::mod_instance_is_owned_by_current_user(mod_value) {
-                                        ffi::vector_push_back_2(
-                                            (view::elements::<32>(categorized_mods)
-                                                .get(3i32 as u64))
-                                            .add(PAIR_SECOND),
-                                            (&raw mut mod_value).cast::<u8>(),
-                                        );
-                                    } else {
-                                        if ffi::mod_instance_is_favorite(mod_value) {
-                                            ffi::vector_push_back_2(
-                                                (view::elements::<32>(categorized_mods)
-                                                    .get(4i32 as u64))
-                                                .add(PAIR_SECOND),
-                                                (&raw mut mod_value).cast::<u8>(),
-                                            );
-                                        } else {
-                                            if ffi::mod_instance_is_subscribed(mod_value) {
-                                                ffi::vector_push_back_2(
-                                                    (view::elements::<32>(categorized_mods)
-                                                        .get(1i32 as u64))
-                                                    .add(PAIR_SECOND),
-                                                    (&raw mut mod_value).cast::<u8>(),
-                                                );
-                                            } else {
-                                                ffi::vector_push_back_2(
-                                                    (view::elements::<32>(categorized_mods)
-                                                        .get(2i32 as u64))
-                                                    .add(PAIR_SECOND),
-                                                    (&raw mut mod_value).cast::<u8>(),
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 8);
-            }
-        }
-        ffi::init_vector_3(output, categorized_mods);
-        output
+// Snapshot the loader's pointers only for the current draw. A rescan can
+// remove an instance and reuse its address before the next frame.
+unsafe fn categorized_mods() -> Vec<(std::ffi::CString, Vec<Ptr>)> {
+    use crate::internal::modloading::{source_group, sources};
+
+    let revision = sources::revision();
+    if SOURCE_REVISION.replace(revision) != revision {
+        unsafe { ffi::sherwood_v3_table_clear(ffi::global_mod_can_activate_check_cache_map()) };
     }
+    let mut groups = Vec::new();
+    for group in 0..sources::count() {
+        let title = match group {
+            sources::LOCAL => "Local Mods".to_owned(),
+            sources::WORKSHOP => "Steam Workshop".to_owned(),
+            _ => {
+                let folder = sources::path(group);
+                let leaf = folder
+                    .rsplit('/')
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&folder);
+                format!("{}. {leaf}", group - 1)
+            }
+        };
+        // Duplicate leaf names are valid in different libraries.
+        let label = std::ffi::CString::new(format!("{title}##source_{group}"))
+            .expect("validated mod paths are NUL-free");
+        groups.push((label, Vec::new()));
+    }
+    let core = groups.len();
+    groups.push((c"Core Packages".to_owned(), Vec::new()));
+    unsafe {
+        let mods = ffi::mod_loading_get_mods(ffi::mod_loading_instance());
+        for &item in view::elements::<8>(mods).read_slice::<Ptr>() {
+            let group = if ffi::mod_instance_is_core(item) {
+                core
+            } else {
+                source_group(item) as usize
+            };
+            groups[group].1.push(item);
+        }
+    }
+    groups
 }
 
-// GetCachedCategorizedMods
-pub(crate) unsafe extern "C" fn get_cached_categorized_mods() -> Ptr {
-    unsafe {
-        let remaining = RECHECK.get().saturating_sub(1);
-        RECHECK.set(remaining);
-        if remaining <= 0 {
-            RECHECK.set((30_f32
-                + (((crate::random::draw() as f32) * (30i32.wrapping_sub(1i32) as f32))
-                    / (2147483647i32 as f32)))
-                as i32);
-            {
-                let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-                ffi::vector_assign(
-                    ffi::global_categorized_mods_cache(),
-                    tmp.create(|dst| {
-                        ffi::get_categorized_mods(dst);
-                    }),
-                );
-            }
-        }
-        ffi::global_categorized_mods_cache()
-    }
-}
-
-// CanActivateModInstance
 pub(crate) unsafe extern "C" fn can_activate_mod_instance(mut mod_value: Ptr) -> bool {
     unsafe {
         let mut can_activate: bool = false;
@@ -350,161 +181,100 @@ pub(crate) unsafe extern "C" fn can_activate_mod_instance(mut mod_value: Ptr) ->
 // DrawSimpleModMenu
 pub(crate) unsafe extern "C" fn draw_simple_mod_menu() {
     unsafe {
-        let categmods: Ptr = ffi::get_cached_categorized_mods();
-        let modcatit_storage = std::pin::pin!(Storage::<8>::new(None));
-        let modcatit = modcatit_storage.create(|dst| {
-            view::set_pointer(dst, view::elements::<32>(categmods).first);
-        });
-        while {
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            view::cursor(modcatit)
-                != view::cursor(tmp_2.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(categmods).last);
-                }))
-        } {
+        for (label, mods) in categorized_mods() {
+            if mods.is_empty()
+                || !ffi::im_gui_tree_node_ex(
+                    label.as_ptr().cast_mut().cast(),
+                    IM_GUI_TREE_NODE_FLAGS_DEFAULT_OPEN as i32,
+                )
             {
-                let mods_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-                let mods = mods_storage.create(|dst| {
-                    ffi::init_vector_4(dst, view::cursor(modcatit).add(PAIR_SECOND));
-                });
-                if (view::elements::<8>(mods).len() > (0i32 as u64))
-                    && ffi::im_gui_tree_node_ex(
-                        *view::cursor(modcatit).add(PAIR_FIRST).cast::<Ptr>(),
-                        IM_GUI_TREE_NODE_FLAGS_DEFAULT_OPEN as i32,
-                    )
-                {
-                    {
-                        let range3: Ptr = mods;
-                        let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let begin3 = begin3_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(range3).first);
-                        });
-                        let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let end3 = end3_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(range3).last);
-                        });
-                        while view::cursor(begin3) != view::cursor(end3) {
-                            {
-                                let mod_value: Ptr = *view::cursor(begin3).cast::<Ptr>();
-                                {
-                                    let mut active: bool = ffi::mod_instance_is_active(mod_value);
-                                    let sid_storage = std::pin::pin!(Storage::<4>::new(None));
-                                    let sid = sid_storage.put(ffi::mod_instance_get_sid(mod_value));
-                                    ffi::im_gui_push_id(*sid.add(MOD_ID_ID).cast::<i32>());
-                                    if ffi::can_activate_mod_instance(mod_value) {
-                                        if ffi::im_gui_checkbox(
-                                            ffi::fixed_string_as_const_char(
-                                                mod_value.add(MOD_INSTANCE_NAME),
-                                            ),
-                                            (&raw mut active).cast::<u8>(),
-                                        ) {
-                                            {
-                                                let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
-                                                ffi::mod_instance_activate(
-                                                    ffi::mod_loading_get_mod(
-                                                        ffi::mod_loading_instance(),
-                                                        (tmp_3.put(ffi::mod_instance_get_sid(
-                                                            mod_value,
-                                                        )))
-                                                        .cast::<i32>()
-                                                        .read_unaligned(),
-                                                    ),
-                                                    active,
-                                                );
-                                            }
-                                            ffi::sherwood_v3_table_clear(
-                                                ffi::global_mod_can_activate_check_cache_map(),
-                                            );
-                                        }
-                                    } else {
-                                        ffi::im_gui_push_style_color(
-                                            IM_GUI_COL_TEXT as i32,
-                                            crate::gui::controls::with(|ui| {
-                                                ui.style.colors[IM_GUI_COL_TEXT_DISABLED as usize]
-                                            })
-                                            .as_mut_ptr()
-                                            .cast(),
-                                        );
-                                        ffi::im_gui_checkbox(
-                                            ffi::fixed_string_as_const_char(
-                                                mod_value.add(MOD_INSTANCE_NAME),
-                                            ),
-                                            (&raw mut active).cast::<u8>(),
-                                        );
-                                        ffi::im_gui_pop_style_color(1i32);
-                                    }
-                                    ffi::im_gui_pop_id();
-                                    if ffi::im_gui_is_item_hovered() {
-                                        ffi::im_gui_begin_tooltip();
-                                        ffi::im_gui_push_text_wrap_pos(450.0f32);
-                                        let k_buf_size: i32 = 512i32;
-                                        let buf_storage = std::pin::pin!(Storage::<512>::new(None));
-                                        let buf = buf_storage.zeroed();
-                                        if {
-                                            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(
-                                                ffi::drop_basic_string
-                                            )));
-                                            view::characters(tmp_4.create(|dst| {
-                                                ffi::mod_instance_get_validity_errors(
-                                                    dst, mod_value,
-                                                );
-                                            }))
-                                            .len()
-                                                > (0i32 as u64)
-                                        } {
-                                            {
-                                                let tmp_5 = std::pin::pin!(Storage::<32>::new(
-                                                    Some(ffi::drop_basic_string,)
-                                                ));
-                                                ffi::format_string(
-                                                    buf,
-                                                    k_buf_size,
-                                                    c_text(c"%s %s\x0aWarnings:\x0a%s"),
-                                                    ffi::fixed_string_c_str(
-                                                        mod_value.add(MOD_INSTANCE_NAME),
-                                                    ),
-                                                    ffi::fixed_string_c_str_2(
-                                                        mod_value.add(MOD_INSTANCE_VERSION),
-                                                    ),
-                                                    view::characters(tmp_5.create(|dst| {
-                                                        ffi::mod_instance_get_validity_errors(
-                                                            dst, mod_value,
-                                                        );
-                                                    }))
-                                                    .first,
-                                                );
-                                            }
-                                        } else {
-                                            ffi::format_string_2(
-                                                buf,
-                                                k_buf_size,
-                                                c_text(c"%s %s\x0a"),
-                                                ffi::fixed_string_c_str(
-                                                    mod_value.add(MOD_INSTANCE_NAME),
-                                                ),
-                                                ffi::fixed_string_c_str_2(
-                                                    mod_value.add(MOD_INSTANCE_VERSION),
-                                                ),
-                                            );
-                                        }
-                                        ffi::im_gui_text_unformatted(buf);
-                                        ffi::im_gui_pop_text_wrap_pos();
-                                        ffi::im_gui_end_tooltip();
-                                    }
-                                }
-                            }
-                            view::advance_cursor(begin3, 8);
+                continue;
+            }
+            for mod_value in mods {
+                let mut active: bool = ffi::mod_instance_is_active(mod_value);
+                let sid_storage = std::pin::pin!(Storage::<4>::new(None));
+                let sid = sid_storage.put(ffi::mod_instance_get_sid(mod_value));
+                ffi::im_gui_push_id(*sid.add(MOD_ID_ID).cast::<i32>());
+                if ffi::can_activate_mod_instance(mod_value) {
+                    if ffi::im_gui_checkbox(
+                        ffi::fixed_string_as_const_char(mod_value.add(MOD_INSTANCE_NAME)),
+                        (&raw mut active).cast::<u8>(),
+                    ) {
+                        {
+                            let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
+                            ffi::mod_instance_activate(
+                                ffi::mod_loading_get_mod(
+                                    ffi::mod_loading_instance(),
+                                    (tmp_3.put(ffi::mod_instance_get_sid(mod_value)))
+                                        .cast::<i32>()
+                                        .read_unaligned(),
+                                ),
+                                active,
+                            );
                         }
+                        ffi::sherwood_v3_table_clear(ffi::global_mod_can_activate_check_cache_map());
                     }
-                    ffi::im_gui_tree_pop();
+                } else {
+                    ffi::im_gui_push_style_color(
+                        IM_GUI_COL_TEXT as i32,
+                        crate::gui::controls::with(|ui| {
+                            ui.style.colors[IM_GUI_COL_TEXT_DISABLED as usize]
+                        })
+                        .as_mut_ptr()
+                        .cast(),
+                    );
+                    ffi::im_gui_checkbox(
+                        ffi::fixed_string_as_const_char(mod_value.add(MOD_INSTANCE_NAME)),
+                        (&raw mut active).cast::<u8>(),
+                    );
+                    ffi::im_gui_pop_style_color(1i32);
+                }
+                ffi::im_gui_pop_id();
+                if ffi::im_gui_is_item_hovered() {
+                    ffi::im_gui_begin_tooltip();
+                    ffi::im_gui_push_text_wrap_pos(450.0f32);
+                    let k_buf_size: i32 = 512i32;
+                    let buf_storage = std::pin::pin!(Storage::<512>::new(None));
+                    let buf = buf_storage.zeroed();
+                    if {
+                        let tmp_4 =
+                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                        view::characters(tmp_4.create(|dst| {
+                            ffi::mod_instance_get_validity_errors(dst, mod_value);
+                        }))
+                        .len()
+                            > (0i32 as u64)
+                    } {
+                        {
+                            let tmp_5 =
+                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string,)));
+                            ffi::format_string(
+                                buf,
+                                k_buf_size,
+                                c_text(c"%s %s\x0aWarnings:\x0a%s"),
+                                ffi::fixed_string_c_str(mod_value.add(MOD_INSTANCE_NAME)),
+                                ffi::fixed_string_c_str_2(mod_value.add(MOD_INSTANCE_VERSION)),
+                                view::characters(tmp_5.create(|dst| {
+                                    ffi::mod_instance_get_validity_errors(dst, mod_value);
+                                }))
+                                .first,
+                            );
+                        }
+                    } else {
+                        ffi::format_string_2(
+                            buf,
+                            k_buf_size,
+                            c_text(c"%s %s\x0a"),
+                            ffi::fixed_string_c_str(mod_value.add(MOD_INSTANCE_NAME)),
+                            ffi::fixed_string_c_str_2(mod_value.add(MOD_INSTANCE_VERSION)),
+                        );
+                    }
+                    ffi::im_gui_text_unformatted(buf);
+                    ffi::im_gui_pop_text_wrap_pos();
+                    ffi::im_gui_end_tooltip();
                 }
             }
-            {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                tmp.create(|dst| {
-                    ffi::normal_iterator_next(dst, modcatit, 0i32);
-                });
-            }
+            ffi::im_gui_tree_pop();
         }
     }
 }
@@ -624,7 +394,6 @@ pub(crate) unsafe extern "C" fn imgui_draw_parameter(p: Ptr, parent_type: Ptr, p
 // DrawAdvancedModMenu
 pub(crate) unsafe extern "C" fn draw_advanced_mod_menu(engine: Ptr) {
     unsafe {
-        let _mods: Ptr = ffi::mod_loading_get_mods(ffi::mod_loading_instance());
         // Automatic size
         {
             let tmp = std::pin::pin!(Storage::<8>::new(None));
@@ -639,184 +408,118 @@ pub(crate) unsafe extern "C" fn draw_advanced_mod_menu(engine: Ptr) {
             );
         }
         ffi::im_gui_columns(1i32);
-        let categmods: Ptr = ffi::get_cached_categorized_mods();
-        let modcatit_storage = std::pin::pin!(Storage::<8>::new(None));
-        let modcatit = modcatit_storage.create(|dst| {
-            view::set_pointer(dst, view::elements::<32>(categmods).first);
-        });
-        while {
-            let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-            view::cursor(modcatit)
-                != view::cursor(tmp_3.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(categmods).last);
-                }))
-        } {
+        for (label, mods) in categorized_mods() {
+            if mods.is_empty()
+                || !ffi::im_gui_tree_node_ex(
+                    label.as_ptr().cast_mut().cast(),
+                    IM_GUI_TREE_NODE_FLAGS_DEFAULT_OPEN as i32,
+                )
             {
-                let mods_2_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-                let mods_2 = mods_2_storage.create(|dst| {
-                    ffi::init_vector_4(dst, view::cursor(modcatit).add(PAIR_SECOND));
-                });
-                if (view::elements::<8>(mods_2).len() > (0i32 as u64))
-                    && ffi::im_gui_tree_node_ex(
-                        *view::cursor(modcatit).add(PAIR_FIRST).cast::<Ptr>(),
-                        IM_GUI_TREE_NODE_FLAGS_DEFAULT_OPEN as i32,
-                    )
-                {
-                    {
-                        let range3: Ptr = mods_2;
-                        let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let begin3 = begin3_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(range3).first);
-                        });
-                        let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let end3 = end3_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(range3).last);
-                        });
-                        while view::cursor(begin3) != view::cursor(end3) {
-                            {
-                                let mod_value: Ptr = *view::cursor(begin3).cast::<Ptr>();
-                                {
-                                    let _active: bool = ffi::mod_instance_is_active(mod_value);
-                                    let sid_storage = std::pin::pin!(Storage::<4>::new(None));
-                                    let sid = sid_storage.put(ffi::mod_instance_get_sid(mod_value));
-                                    ffi::im_gui_push_id(*sid.add(MOD_ID_ID).cast::<i32>());
-                                    if ffi::can_activate_mod_instance(mod_value) {
-                                        if ffi::mod_instance_is_active(mod_value) {
-                                            {
-                                                let tmp_4 =
-                                                    std::pin::pin!(Storage::<16>::new(None));
-                                                ffi::im_gui_push_style_color(
-                                                    IM_GUI_COL_TEXT as i32,
-                                                    tmp_4.create(|dst| {
-                                                        ffi::init_im_vec4(
-                                                            dst, 0.0f32, 1.0f32, 0.0f32, 1.0f32,
-                                                        );
-                                                    }),
-                                                );
-                                            }
-                                        }
-                                        if ffi::im_gui_selectable(
-                                            ffi::fixed_string_as_const_char(
-                                                mod_value.add(MOD_INSTANCE_NAME),
-                                            ),
-                                            SELECTED_MOD.get()
-                                                == sid.cast::<i32>().read(),
-                                            IM_GUI_SELECTABLE_FLAGS_SPAN_ALL_COLUMNS as i32,
-                                        ) {
-                                            SELECTED_MOD.set(sid.cast::<i32>().read());
-                                        }
-                                        if ffi::mod_instance_is_active(mod_value) {
-                                            ffi::im_gui_pop_style_color(1i32);
-                                        }
-                                    } else {
-                                        if ffi::mod_instance_is_installed(mod_value) {
-                                            ffi::im_gui_push_style_color(
-                                                IM_GUI_COL_TEXT as i32,
-                                                crate::gui::controls::with(|ui| {
-                                                    ui.style.colors
-                                                        [IM_GUI_COL_TEXT_DISABLED as usize]
-                                                })
-                                                .as_mut_ptr()
-                                                .cast(),
-                                            );
-                                        } else {
-                                            {
-                                                let tmp_5 =
-                                                    std::pin::pin!(Storage::<16>::new(None));
-                                                ffi::im_gui_push_style_color(
-                                                    IM_GUI_COL_TEXT as i32,
-                                                    tmp_5.create(|dst| {
-                                                        ffi::init_im_vec4(
-                                                            dst, 0.6_f32, 0.3_f32, 0.1_f32, 1.0f32,
-                                                        );
-                                                    }),
-                                                );
-                                            }
-                                        }
-                                        if ffi::im_gui_selectable(
-                                            ffi::fixed_string_as_const_char(
-                                                mod_value.add(MOD_INSTANCE_NAME),
-                                            ),
-                                            SELECTED_MOD.get()
-                                                == sid.cast::<i32>().read(),
-                                            IM_GUI_SELECTABLE_FLAGS_SPAN_ALL_COLUMNS as i32,
-                                        ) {
-                                            SELECTED_MOD.set(sid.cast::<i32>().read());
-                                        }
-                                        ffi::im_gui_pop_style_color(1i32);
-                                    }
-                                    ffi::im_gui_pop_id();
-                                    if ffi::im_gui_is_item_hovered() {
-                                        ffi::im_gui_begin_tooltip();
-                                        ffi::im_gui_push_text_wrap_pos(450.0f32);
-                                        let k_buf_size: i32 = 512i32;
-                                        let buf_storage = std::pin::pin!(Storage::<512>::new(None));
-                                        let buf = buf_storage.zeroed();
-                                        if {
-                                            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(
-                                                ffi::drop_basic_string
-                                            )));
-                                            view::characters(tmp_6.create(|dst| {
-                                                ffi::mod_instance_get_validity_errors(
-                                                    dst, mod_value,
-                                                );
-                                            }))
-                                            .len()
-                                                > (0i32 as u64)
-                                        } {
-                                            {
-                                                let tmp_7 = std::pin::pin!(Storage::<32>::new(
-                                                    Some(ffi::drop_basic_string,)
-                                                ));
-                                                ffi::format_string(
-                                                    buf,
-                                                    k_buf_size,
-                                                    c_text(c"%s %s\x0aWarnings:\x0a%s"),
-                                                    ffi::fixed_string_c_str(
-                                                        mod_value.add(MOD_INSTANCE_NAME),
-                                                    ),
-                                                    ffi::fixed_string_c_str_2(
-                                                        mod_value.add(MOD_INSTANCE_VERSION),
-                                                    ),
-                                                    view::characters(tmp_7.create(|dst| {
-                                                        ffi::mod_instance_get_validity_errors(
-                                                            dst, mod_value,
-                                                        );
-                                                    }))
-                                                    .first,
-                                                );
-                                            }
-                                        } else {
-                                            ffi::format_string_2(
-                                                buf,
-                                                k_buf_size,
-                                                c_text(c"%s %s\x0a"),
-                                                ffi::fixed_string_c_str(
-                                                    mod_value.add(MOD_INSTANCE_NAME),
-                                                ),
-                                                ffi::fixed_string_c_str_2(
-                                                    mod_value.add(MOD_INSTANCE_VERSION),
-                                                ),
-                                            );
-                                        }
-                                        ffi::im_gui_text_unformatted(buf);
-                                        ffi::im_gui_pop_text_wrap_pos();
-                                        ffi::im_gui_end_tooltip();
-                                    }
-                                }
-                            }
-                            view::advance_cursor(begin3, 8);
+                continue;
+            }
+            for mod_value in mods {
+                let _active: bool = ffi::mod_instance_is_active(mod_value);
+                let sid_storage = std::pin::pin!(Storage::<4>::new(None));
+                let sid = sid_storage.put(ffi::mod_instance_get_sid(mod_value));
+                ffi::im_gui_push_id(*sid.add(MOD_ID_ID).cast::<i32>());
+                if ffi::can_activate_mod_instance(mod_value) {
+                    if ffi::mod_instance_is_active(mod_value) {
+                        {
+                            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
+                            ffi::im_gui_push_style_color(
+                                IM_GUI_COL_TEXT as i32,
+                                tmp_4.create(|dst| {
+                                    ffi::init_im_vec4(dst, 0.0f32, 1.0f32, 0.0f32, 1.0f32);
+                                }),
+                            );
                         }
                     }
-                    ffi::im_gui_tree_pop();
+                    if ffi::im_gui_selectable(
+                        ffi::fixed_string_as_const_char(mod_value.add(MOD_INSTANCE_NAME)),
+                        SELECTED_MOD.get() == sid.cast::<i32>().read(),
+                        IM_GUI_SELECTABLE_FLAGS_SPAN_ALL_COLUMNS as i32,
+                    ) {
+                        SELECTED_MOD.set(sid.cast::<i32>().read());
+                    }
+                    if ffi::mod_instance_is_active(mod_value) {
+                        ffi::im_gui_pop_style_color(1i32);
+                    }
+                } else {
+                    if ffi::mod_instance_is_installed(mod_value) {
+                        ffi::im_gui_push_style_color(
+                            IM_GUI_COL_TEXT as i32,
+                            crate::gui::controls::with(|ui| {
+                                ui.style.colors[IM_GUI_COL_TEXT_DISABLED as usize]
+                            })
+                            .as_mut_ptr()
+                            .cast(),
+                        );
+                    } else {
+                        {
+                            let tmp_5 = std::pin::pin!(Storage::<16>::new(None));
+                            ffi::im_gui_push_style_color(
+                                IM_GUI_COL_TEXT as i32,
+                                tmp_5.create(|dst| {
+                                    ffi::init_im_vec4(dst, 0.6_f32, 0.3_f32, 0.1_f32, 1.0f32);
+                                }),
+                            );
+                        }
+                    }
+                    if ffi::im_gui_selectable(
+                        ffi::fixed_string_as_const_char(mod_value.add(MOD_INSTANCE_NAME)),
+                        SELECTED_MOD.get() == sid.cast::<i32>().read(),
+                        IM_GUI_SELECTABLE_FLAGS_SPAN_ALL_COLUMNS as i32,
+                    ) {
+                        SELECTED_MOD.set(sid.cast::<i32>().read());
+                    }
+                    ffi::im_gui_pop_style_color(1i32);
+                }
+                ffi::im_gui_pop_id();
+                if ffi::im_gui_is_item_hovered() {
+                    ffi::im_gui_begin_tooltip();
+                    ffi::im_gui_push_text_wrap_pos(450.0f32);
+                    let k_buf_size: i32 = 512i32;
+                    let buf_storage = std::pin::pin!(Storage::<512>::new(None));
+                    let buf = buf_storage.zeroed();
+                    if {
+                        let tmp_6 =
+                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                        view::characters(tmp_6.create(|dst| {
+                            ffi::mod_instance_get_validity_errors(dst, mod_value);
+                        }))
+                        .len()
+                            > (0i32 as u64)
+                    } {
+                        {
+                            let tmp_7 =
+                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string,)));
+                            ffi::format_string(
+                                buf,
+                                k_buf_size,
+                                c_text(c"%s %s\x0aWarnings:\x0a%s"),
+                                ffi::fixed_string_c_str(mod_value.add(MOD_INSTANCE_NAME)),
+                                ffi::fixed_string_c_str_2(mod_value.add(MOD_INSTANCE_VERSION)),
+                                view::characters(tmp_7.create(|dst| {
+                                    ffi::mod_instance_get_validity_errors(dst, mod_value);
+                                }))
+                                .first,
+                            );
+                        }
+                    } else {
+                        ffi::format_string_2(
+                            buf,
+                            k_buf_size,
+                            c_text(c"%s %s\x0a"),
+                            ffi::fixed_string_c_str(mod_value.add(MOD_INSTANCE_NAME)),
+                            ffi::fixed_string_c_str_2(mod_value.add(MOD_INSTANCE_VERSION)),
+                        );
+                    }
+                    ffi::im_gui_text_unformatted(buf);
+                    ffi::im_gui_pop_text_wrap_pos();
+                    ffi::im_gui_end_tooltip();
                 }
             }
-            {
-                let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-                tmp_2.create(|dst| {
-                    ffi::normal_iterator_next(dst, modcatit, 0i32);
-                });
-            }
+            ffi::im_gui_tree_pop();
         }
         ffi::im_gui_end_child();
         ffi::im_gui_same_line();
@@ -1377,7 +1080,9 @@ pub(crate) unsafe extern "C" fn im_gui_mod_menu_loading_callback_mod_activation_
 pub(crate) unsafe extern "C" fn initialize_mod_menu() {
     unsafe {
         {
-            ffi::ADVANCED_MENU.set(crate::internal::config::lookup::boolean("advanced_mod_menu"));
+            ffi::ADVANCED_MENU.set(crate::internal::config::lookup::boolean(
+                "advanced_mod_menu",
+            ));
         }
         ffi::mod_loading_register_callback(
             ffi::mod_loading_instance(),
@@ -1398,7 +1103,11 @@ pub(crate) unsafe extern "C" fn draw_mod_menu(engine: Ptr) {
                 IM_GUI_COND_FIRST_USE_EVER as i32,
             );
         }
-        crate::gui::controls::begin_window("Mods", &crate::globals::SHOW_MOD_MENU, IM_GUI_WINDOW_FLAGS_MENU_BAR as i32);
+        crate::gui::controls::begin_window(
+            "Mods",
+            &crate::globals::SHOW_MOD_MENU,
+            IM_GUI_WINDOW_FLAGS_MENU_BAR as i32,
+        );
         if ffi::im_gui_begin_menu_bar() {
             if ffi::im_gui_begin_menu(c_text(c"Menu")) {
                 if crate::gui::controls::menu_switch("Advanced", "", &ffi::ADVANCED_MENU) {
@@ -1462,15 +1171,12 @@ pub(crate) unsafe extern "C" fn draw_mod_menu(engine: Ptr) {
 pub(crate) unsafe extern "C" fn cleanup_mod_menu() {
     unsafe {
         ffi::sherwood_v3_table_clear(ffi::global_mod_can_activate_check_cache_map());
-        ffi::vector_clear(ffi::global_categorized_mods_cache());
-        RECHECK.set(0i32);
     }
 }
 
 // ModActivationChanged
 pub(crate) unsafe extern "C" fn mod_activation_changed(_mod_value: Ptr) {
     unsafe {
-        // TODO: Can mods get added or removed during runtime?
         ffi::sherwood_v3_table_clear(ffi::global_mod_can_activate_check_cache_map());
     }
 }
