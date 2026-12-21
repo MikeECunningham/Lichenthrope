@@ -360,7 +360,7 @@ pub(crate) fn decode(
 }
 
 pub(crate) unsafe extern "C" fn parse_document(data: Ptr, root: Ptr, comments: bool) -> bool {
-    unsafe { decode(text::bytes(data), &mut *root.cast::<Value>(), comments).is_ok() }
+    unsafe { decode(text::bytes(data), api::cell(root), comments).is_ok() }
 }
 pub(crate) unsafe extern "C" fn parse_range(
     start: Ptr,
@@ -374,7 +374,7 @@ pub(crate) unsafe extern "C" fn parse_range(
     unsafe {
         decode(
             std::slice::from_raw_parts(start, end.addr() - start.addr()),
-            &mut *root.cast::<Value>(),
+            api::cell(root),
             comments,
         )
         .is_ok()
@@ -404,7 +404,7 @@ unsafe fn read_bytes(stream: Ptr) -> Vec<u8> {
 }
 pub(crate) unsafe extern "C" fn from_stream(stream: Ptr, root: Ptr, errors: Ptr) -> bool {
     unsafe {
-        let result = decode(&read_bytes(stream), &mut *root.cast::<Value>(), true);
+        let result = decode(&read_bytes(stream), api::cell(root), true);
         if !errors.is_null() {
             let message = result.as_ref().err().map_or(&[][..], Vec::as_slice);
             text::assign_n(errors, message.as_ptr().cast_mut(), message.len() as u64);

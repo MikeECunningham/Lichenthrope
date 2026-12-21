@@ -257,7 +257,7 @@ pub(crate) fn encode(v: &Value, pretty: bool) -> Vec<u8> {
 
 pub(crate) unsafe extern "C" fn write<const PRETTY: bool>(out: Ptr, root: Ptr) {
     unsafe {
-        api::string(out, &encode(&*root.cast::<Value>(), PRETTY));
+        api::string(out, &encode(api::val(root), PRETTY));
     }
 }
 

@@ -23,11 +23,36 @@ pub(super) unsafe fn string(out: Ptr, bytes: &[u8]) -> Ptr {
     out
 }
 
-unsafe fn val<'a>(p: Ptr) -> &'a Value {
-    unsafe { &*p.cast::<Value>() }
+// AngelScript locals sit on a stack of four-byte words. A native Value
+// needs eight-byte alignment, and the compiler can introduce an odd word
+// before a temporary, even in an otherwise aligned call frame. Keep the
+// inline layout for native storage, children and aligned VM slots. A
+// misaligned slot owns an aligned allocation for its entire lifetime.
+// These non-POD values are always constructed/copied/destroyed via the API.
+unsafe fn construct(p: Ptr, value: Value) {
+    let slot = p.cast::<Value>();
+    if slot.is_aligned() {
+        unsafe { slot.write(value) };
+    } else {
+        unsafe {
+            p.cast::<*mut Value>()
+                .write_unaligned(Box::into_raw(Box::new(value)))
+        };
+    }
 }
-unsafe fn cell<'a>(p: Ptr) -> &'a mut Value {
-    unsafe { &mut *p.cast::<Value>() }
+unsafe fn storage(p: Ptr) -> *mut Value {
+    let slot = p.cast::<Value>();
+    if slot.is_aligned() {
+        slot
+    } else {
+        unsafe { p.cast::<*mut Value>().read_unaligned() }
+    }
+}
+pub(super) unsafe fn val<'a>(p: Ptr) -> &'a Value {
+    unsafe { &*storage(p) }
+}
+pub(super) unsafe fn cell<'a>(p: Ptr) -> &'a mut Value {
+    unsafe { &mut *storage(p) }
 }
 fn pointer(v: &Value) -> Ptr {
     ptr::from_ref(v).cast_mut().cast()
@@ -38,7 +63,7 @@ macro_rules! init {
         #[unsafe(export_name=$mangled)]
         pub(crate) unsafe extern "C" fn $name(p: Ptr, $n: $ty) {
             unsafe {
-                p.cast::<Value>().write(Value::new($data));
+                construct(p, Value::new($data));
             }
         }
     };
@@ -62,13 +87,18 @@ pub(crate) unsafe extern "C" fn initialize(p: Ptr) {
 #[unsafe(export_name = "_ZN4Json5ValueC1ERKS0_")]
 pub(crate) unsafe extern "C" fn copy(p: Ptr, src: Ptr) {
     unsafe {
-        p.cast::<Value>().write(val(src).clone());
+        construct(p, val(src).clone());
     }
 }
 #[unsafe(export_name = "_ZN4Json5ValueD1Ev")]
 pub(crate) unsafe extern "C" fn destroy(p: Ptr) {
     unsafe {
-        ptr::drop_in_place(p.cast::<Value>());
+        let value = storage(p);
+        if p.cast::<Value>().is_aligned() {
+            ptr::drop_in_place(value);
+        } else {
+            drop(Box::from_raw(value));
+        }
     }
 }
 pub(crate) unsafe extern "C" fn assign(p: Ptr, src: Ptr) -> Ptr {
@@ -248,7 +278,8 @@ macro_rules! member {
         #[unsafe(export_name=$get_symbol)]
         pub(crate) unsafe extern "C" fn $get(dst: Ptr, p: Ptr, key: Ptr, fallback: Ptr) {
             unsafe {
-                dst.cast::<Value>().write(
+                construct(
+                    dst,
                     val(p)
                         .lookup($bytes(key))
                         .unwrap_or_else(|| val(fallback))
@@ -283,8 +314,7 @@ member!(
 
 pub(crate) unsafe extern "C" fn remove_c(dst: Ptr, p: Ptr, key: Ptr) {
     unsafe {
-        dst.cast::<Value>()
-            .write(cell(p).remove_key(c_string(key)).unwrap_or_default());
+        construct(dst, cell(p).remove_key(c_string(key)).unwrap_or_default());
     }
 }
 unsafe fn extracted(out: Ptr, entry: Option<Value>) -> bool {
@@ -375,5 +405,30 @@ pub(crate) unsafe extern "C" fn advance(p: Ptr) -> Ptr {
             _ => NULL,
         };
         p
+    }
+}
+
+#[test]
+fn script_values_survive_copy_and_assignment_on_odd_stack_words() {
+    // The same script can put the source and destination at either word
+    // parity. Child references and a wrapper's root share these entry points.
+    for (a, b) in [(0, 4), (4, 0), (4, 4), (0, 0)] {
+        let mut words = [0_u64; 8];
+        unsafe {
+            let raw = words.as_mut_ptr().cast::<u8>();
+            let src = raw.add(a);
+            let dst = raw.add(32 + b);
+            initialize(src);
+            reader::decode(br#"{"items":[3]}"#, cell(src), false).unwrap();
+            copy(dst, src);
+            let member = member_c(src, c"items".as_ptr().cast_mut().cast());
+            assign(src, member);
+            assert_eq!(as_int(at(src, 0)), 3);
+            assert!(is_object(dst));
+            assign(dst, src);
+            destroy(src);
+            assert_eq!(as_int(at(dst, 0)), 3);
+            destroy(dst);
+        }
     }
 }
