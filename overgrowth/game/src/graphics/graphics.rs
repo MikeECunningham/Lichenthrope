@@ -1913,6 +1913,7 @@ pub(crate) unsafe extern "C" fn graphics_swap_to_screen(this: Ptr) {
             );
         }
         if ffi::explicit_renderer() {
+            PRESENT_ATTEMPTED.set(true);
             ffi::vk_draw_present();
             ffi::log_slow_frame();
             if ffi::vk_backend_frames_presented() == VULKAN_GUARD_FRAMES {
@@ -2286,10 +2287,9 @@ pub(crate) unsafe extern "C" fn graphics_dispose(this: Ptr) {
         if ffi::explicit_renderer() {
             let presented = ffi::vk_backend_frames_presented();
             ffi::vk_backend_shutdown();
-            // Closing the menu normally can take less than 120 frames. Keep
-            // the recovery file until shutdown returns, and preserve it on a
-            // failed start with no successful presentation.
-            if (1..VULKAN_GUARD_FRAMES).contains(&presented) {
+            // A rejected replay can close the app before the first draw.
+            // Keep the file if presentation was attempted but never worked.
+            if clear_on_shutdown(presented, PRESENT_ATTEMPTED.get()) {
                 retire_vulkan_start_guard();
             }
         }
@@ -2612,6 +2612,7 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                 want_explicit = false;
             }
             if want_explicit {
+                PRESENT_ATTEMPTED.set(false);
                 {
                     let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::createfile(
@@ -5525,6 +5526,23 @@ pub(crate) fn warm_up_progress() -> Option<(&'static str, u64, u64)> {
 }
 
 const VULKAN_GUARD_FRAMES: u64 = 120;
+
+thread_local! {
+    static PRESENT_ATTEMPTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn clear_on_shutdown(presented: u64, attempted: bool) -> bool {
+    presented < VULKAN_GUARD_FRAMES && (!attempted || presented != 0)
+}
+
+#[test]
+fn startup_recovery_distinguishes_an_early_exit_from_failed_presentation() {
+    assert!(clear_on_shutdown(0, false));
+    assert!(!clear_on_shutdown(0, true));
+    assert!(clear_on_shutdown(1, true));
+    assert!(clear_on_shutdown(VULKAN_GUARD_FRAMES - 1, true));
+    assert!(!clear_on_shutdown(VULKAN_GUARD_FRAMES, true));
+}
 
 unsafe fn retire_vulkan_start_guard() {
     unsafe {
