@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<Type>generic</Type>
+<Hotspot>
+    <BillboardColorMap>Data/Textures/ui/whiteblock.tga</BillboardColorMap>
+    <Script>hotspots/test_volume.as</Script>
+</Hotspot>

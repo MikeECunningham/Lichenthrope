@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<Mod>
+    <Id>test-trigger-checkpoint</Id>
+    <Name>Trigger checkpoint test</Name>
+    <Author>Lichenthrope contributors</Author>
+    <Description>Exercise trigger contacts and dynamic character lifetimes on fight_test.</Description>
+    <Category>Test</Category>
+    <Thumbnail>Data/Textures/ui/whiteblock.tga</Thumbnail>
+    <Version>0.1.0</Version>
+    <SupportedVersion>0.41.36</SupportedVersion>
+    <LevelHookFile>Data/Scripts/trigger_checkpoint.as</LevelHookFile>
+</Mod>

@@ -4,6 +4,7 @@ Use a private loopback namespace. The test records its own two-character
 Freeplay match unless given an equivalent 14+ second recording.
 """
 import argparse
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -11,6 +12,7 @@ import tempfile
 import time
 
 from replay import PROJECT, instance, pin_client, scenarios
+from workshop_replay import mount, requested_stack, require_stack
 from ogmp.campaign_scaling_suite import RENDER_KEYS
 from ogmp.mode_settings_suite import SANDBOX_MAP, _code, _probe
 
@@ -48,8 +50,13 @@ def waiting(g, n):
     time.sleep(.3)
 
 
-def play(g):
-    g.start()
+def start(g, stack):
+    mount(g, stack)
+    g.start(reuse_profile=True)
+
+
+def play(g, stack):
+    start(g, stack)
     _code(g, 'imGUI.receiveMessage(IMMessage("Play"));')
     waiting(g, 1)
     assert not g.bridge.status()["online"]["network_worker"]
@@ -67,15 +74,17 @@ def console(g):
     return (Path(g.dir) / "console.log").read_text(errors="replace")
 
 
-def record():
+def record(stack=()):
     g = game("record", 71)
     try:
-        play(g)
+        play(g, stack)
         _code(g, f'LobbyAddBot();LobbySetSelection("freeplay","","{SANDBOX_MAP}",false);'
                  'StartSelectedLobbyMap();')
         scenarios.wait_loaded(g)
         g.bridge.wait(lambda: clock(g) > 14, 90, what="source match")
         assert not scenarios.script_errors(g)
+        if stack:
+            require_stack(console(g), stack)
     finally:
         g.stop()
     return Path(g.writedir) / "Replays/Last game.lct"
@@ -100,7 +109,7 @@ def leave(g):
     key(g, "return")
 
 
-def exercise(out, tape):
+def exercise(out, tape, stack=()):
     host, guest = game("host", 72), game("guest", 73)
     viewers = [host, guest]
 
@@ -112,7 +121,7 @@ def exercise(out, tape):
         assert both(), (expected, [clock(g) for g in viewers])
 
     try:
-        play(host)
+        play(host, stack)
         install(host, tape)
         host.bridge.call("virtual_pad", action="attach", slot=0)
         time.sleep(.2)
@@ -128,7 +137,7 @@ def exercise(out, tape):
         assert control(host, "title") == "host"
         assert control(host, "ready") == "1"
         assert _probe(host, "LobbyOpenToNetwork()") == "true"
-        guest.start()
+        start(guest, stack)
         _code(guest, 'imGUI.receiveMessage(IMMessage("Join"));')
         guest.bridge.call("menu", script="multiplayer_connect.as")
         _code(guest, 'address="127.0.0.1:28721";Connect(false);')
@@ -240,9 +249,19 @@ if __name__ == "__main__":
         raise SystemExit("Use an isolated network namespace with only loopback enabled.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tape", type=Path, nargs="?")
+    parser.add_argument("--workshop", action="append", default=[], type=Path,
+                        help="trusted Workshop package to enable in each test profile")
+    parser.add_argument("--mod", action="append", default=[], type=Path,
+                        help="trusted local package to enable in each test profile")
     args = parser.parse_args()
+    stack = requested_stack(args.workshop, args.mod)
+    # A virtual display with no window manager never gives either game
+    # focus. Only these private test windows should accept the injected pad.
+    os.environ.setdefault("LICH_TEST_HIDE_WINDOW", "1")
+    if stack:
+        os.environ["LICH_TRACE_MENUS"] = "1"
     root = Path(tempfile.mkdtemp(dir=PROJECT/"target", prefix="shared-replay-"))
     print("Shared replay test", root, flush=True)
     pin_client(root)
     instance.RUN_DIR = str(root)
-    exercise(root, args.tape or record())
+    exercise(root, args.tape or record(stack), stack)

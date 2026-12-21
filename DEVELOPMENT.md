@@ -162,6 +162,87 @@ client=target/release/lichenthrope-client
 "$client" --resume first.lct --seek 1200 --record second.lct
 ```
 
+### Replaying a mod level
+
+Some levels use `GetSavedLevel(level_name)` during startup to decide what to
+generate. A local recording can contain that level's starting record, including
+strings a mod wrote there. Review what a mod stores before sharing a recording.
+The recorder accepts one matching record up to 128 KiB. A first visit plays
+back as a first visit even on a computer with later progress. Command Link
+starts this record empty on both machines. Campaign history and versioned
+session data have their own contracts.
+
+If a map also reads a setting shared with another map, its author can
+[declare additional strings](overgrowth/PORT.md#saved-inputs-for-a-generator).
+The declaration and recording are both local. A recording used for shared
+viewing can carry those strings, so choose them with care.
+
+Use [the mod replay check](overgrowth/workshop_replay.py) with trusted mods.
+It needs an Overdone checkout with `Tools/mod_audit.py`, a built client and
+the corresponding game data. This example uses an installed Workshop item.
+
+```sh
+steam="$HOME/.local/share/Steam/steamapps"
+python3 overgrowth/workshop_replay.py --reference ../overgrowth-online \
+  --game-data "$steam/common/Overgrowth" \
+  --workshop "$steam/workshop/content/25000/1241215386" \
+  --level Data/Levels/t2/vs/ghostvscat.xml
+```
+
+Repeat `--workshop` or `--mod` for dependencies. Use `--save` with a copy of
+`savefile.sav3` to test a returning player. The check starts three clients
+in turn with private write directories. It records the level, replays with
+rollback and a different worker count, then requires a seek from a real
+checkpoint. It checks the requested mod IDs and versions in each run.
+`--viewer-save` supplies separate progress on the playback machine. The test
+checks that both playback passes leave that file unchanged. Without a viewer
+save, neither pass may create one.
+
+Add `--report-inputs` to see the names and types of unscoped saved fields
+the game actually reads while recording. The report marks fields in the
+map's own record as `level`, strings selected by the map as `declared`,
+and other reads as `external`. It never prints field values or adds fields
+to a recording. External reads are leads to investigate. Some follow a write
+in the same run, or affect only a menu. Try different starting saves to tell
+which ones change the simulation. See [declaring a saved input](overgrowth/PORT.md#saved-inputs-for-a-generator).
+
+This trace covers the string, integer and array accessors on unscoped
+`SavedLevel` records. It does not cover campaign data, the contents of
+external files, or branches the test skipped. It reports up to 256 distinct
+names and types per level. A mod can use a player name as a key, so review
+the output before sharing it.
+`--output` keeps logs and private test data in a new directory. Repeat
+`--expect` to require messages from the mod in every pass. Choose events
+that happen after the seek point, about one third of the way through.
+Try commands that exercise the mod and allow enough ticks to reach the
+relevant event. Check graphics, menu transitions and multiplayer separately.
+
+The [trigger test](overgrowth/tests/trigger_checkpoint/mod.xml) uses a stock
+map. It duplicates a trigger, moves both volumes, creates a character, disables both boxes
+and deletes the character during the rollback window. With 240 ticks the
+first checkpoint lands at tick 80 while both boxes are disabled.
+
+```sh
+python3 overgrowth/workshop_replay.py --reference ../overgrowth-online \
+  --game-data "$steam/common/Overgrowth" \
+  --mod overgrowth/tests/trigger_checkpoint \
+  --level Data/Levels/fight_test.xml --ticks 240 --expect "Trigger contacts verified"
+```
+
+For mods that support ordinary multiplayer, [the shared replay test](overgrowth/replay_lobby.py)
+also accepts repeated `--workshop` and `--mod` arguments. It records a Freeplay
+match, checks that a guest needs the same recording, tries playback with
+and without guest controls, and starts a live game after both viewers leave.
+Run it from the development checkout in a private network namespace with
+only loopback enabled. On Linux with unprivileged user namespaces available,
+use the following command.
+
+```sh
+unshare -Urn sh -ec 'ip link set lo up
+  exec python3 overgrowth/replay_lobby.py --workshop "$1"' \
+  sh "$steam/workshop/content/25000/1936037827"
+```
+
 ## Simulation and networking
 
 Bevy schedules the live 120 Hz game loop and supplies the worker pool. The client uses Rust implementations of engine systems, the Bullet 2.89 paths used by the game, and the [AngelScript compiler and virtual machine](overgrowth/language/README.md). A Bevy render app extracts the views and prepares visible geometry for the OpenGL, Vulkan and Direct3D backends. The render graph uses their existing shader and presentation paths. Rendering and audio are presentation, outside the command stream.

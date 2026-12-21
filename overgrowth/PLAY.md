@@ -77,6 +77,16 @@ If a recording reports a different mod list or map, check **Overgrowth → Prope
 
 A player’s camera follows their recorded view until you turn 2.25° in one motion. Small movements separated by 0.3 seconds of rest do not accumulate. Orbit keeps following their position. Panning detaches the camera and the listener. You hear sounds from the free camera without the previous character’s wind noise. A bot starts in orbit, so cycling from there goes straight to the next target.
 
+## Loading a standalone level
+
+Keep the save card's JSON and matching `.lct` file together in
+`Data/SessionSaves`. Previews live in `Data/Textures/SessionSaves`.
+For a standalone level with a recording, the game checks
+the recording and installed mods before opening the level. It replays to the
+saved moment and gives you control. Save to another slot to keep both outcomes.
+This branch has its own progress. Campaign saves and lobbies use their usual
+setup steps.
+
 ## Trying a different move
 
 When watching alone, pause and step to the moment you want to change. Choose **Take over** or press **T** or **View** to start a new branch. **Load game → Replays** also lets you take over from the end of a recording or host an eligible saved party.

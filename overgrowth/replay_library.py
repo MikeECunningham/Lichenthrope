@@ -8,7 +8,55 @@ import time
 from replay import pin_client, PROJECT, drive, instance, scenarios
 from ogmp.mode_settings_suite import _code, _probe
 
-def exercise(out, paused=False):
+
+def load_slot(folder, original):
+    """Exercise the real save-card path independently of Watch and Take over."""
+    menu = instance.Instance("live", index=61, keys={"jobs": "1"})
+    cards = folder / "Data/SessionSaves"
+    before = original.read_bytes()
+    saved_tick = json.loads((cards / "slot2.json").read_bytes())["timeline"]["ticks"]
+    try:
+        menu.start(reuse_profile=True)
+        log = Path(menu.dir) / "console.log"
+
+        def wait_for_control(tick):
+            marker = f"Control returned at tick {tick}"
+            menu.bridge.wait(lambda: marker in log.read_text(errors="replace"),
+                             160, what=marker)
+            menu.bridge.wait(lambda: menu.bridge.status()["level_loaded"] and
+                             menu.bridge.status()["game_time"] > tick / 120 + .25,
+                             45, what="live input after loading the card")
+
+        # A broken or swapped recording must not open a freshly generated
+        # world or disturb a running session.
+        original.write_bytes(before[:16])
+        try:
+            assert _probe(menu, "SessionLoad(2)") == "false"
+            assert not menu.bridge.status()["level_loaded"]
+        finally:
+            original.write_bytes(before)
+        assert _probe(menu, "SessionLoad(2)") == "true"
+        wait_for_control(saved_tick)
+        assert menu.bridge.call("key", key="w")["ok"]
+        assert _probe(menu, "SessionSave(3)", "level") == "true"
+        next_card = cards / "slot3.json"
+        menu.bridge.wait(next_card.is_file, 35, what="save after resume")
+        entry = json.loads(next_card.read_bytes())
+        tick = entry["timeline"]["ticks"]
+        assert tick > saved_tick
+        next_tape = cards / f"slot3-{entry['image_id']}.lct"
+        assert next_tape.is_file()
+        assert _probe(menu, "SessionLoad(3)", "level") == "true"
+        wait_for_control(tick)
+        assert not scenarios.script_errors(menu)
+    finally:
+        menu.stop()
+    assert original.read_bytes() == before
+    assert "matching observations" in drive("resaved", ["--verify", next_tape, "--step-batch", 7], 0)
+    print("Loaded from menu, saved again and reloaded in play at ticks", saved_tick, tick)
+
+
+def exercise(out, paused=False, slot=False):
     level="Data/Levels/fight_test.xml"
     record=instance.Instance("live",index=61,keys={"jobs":"1"},level=level,extra_args="--seed 157")
     folder=Path(record.writedir)
@@ -38,6 +86,8 @@ def exercise(out, paused=False):
     for name,path in [("live_tape",tape),("save_tape",card)]:
         message=drive(name,["--verify",path,"--step-batch",7],4)
         assert "matching observations" in message
+    if slot:
+        return load_slot(folder, card)
     menu=instance.Instance("live",index=61,keys={"jobs":"1"},width=1280,height=720)
     try:
         # Keep the profile and the recordings, return to the main menu.
@@ -111,11 +161,14 @@ if __name__=="__main__":
     if {n for _,n in socket.if_nameindex()}!={"lo"}:
         raise SystemExit("Requires a network namespace with only loopback enabled.")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--paused", action="store_true",
+    path = parser.add_mutually_exclusive_group()
+    path.add_argument("--paused", action="store_true",
                         help="use the paused playback controls to take over")
+    path.add_argument("--slot", action="store_true",
+                      help="load a standalone save card and save again while playing")
     args = parser.parse_args()
     root=Path(tempfile.mkdtemp(dir=PROJECT/"target",prefix="library-"))
     pin_client(root)
     instance.RUN_DIR=str(root)
     print("Library test",root,flush=True)
-    exercise(root, args.paused)
+    exercise(root, args.paused, args.slot)

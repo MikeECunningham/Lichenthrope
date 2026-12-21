@@ -160,7 +160,7 @@ The mixed tree and linear compound test runs only on the port. The native parall
 
 ### Timeline persistence
 
-[The tape](src/chronicle/tape.rs) accepts only revision 41 of the simulation record and requires a matching simulation environment for playback. Checkpoints default to every 1,200 ticks. They can be discarded and rebuilt from the command stream. A local [checkpoint index](src/chronicle/checkpoint/cache.rs) accelerates seeking. Each entry identifies a completed tick, an offset and input state, and contains compressed engine state with an integrity check. The [scene visitor](src/chronicle/checkpoint/scene.rs) and [VM visitor](src/chronicle/checkpoint/vm.rs) resolve engine references locally. Some unsupported scene or mod state can require replaying a longer prefix. A command game can only predict across a state it can restore.
+[The tape](src/chronicle/tape.rs) accepts only revision 42 of the simulation record and requires a matching simulation environment for playback. Checkpoints default to every 1,200 ticks. They can be discarded and rebuilt from the command stream. A local [checkpoint index](src/chronicle/checkpoint/cache.rs) accelerates seeking. Each entry identifies a completed tick, an offset and input state, and contains compressed engine state with an integrity check. The [scene visitor](src/chronicle/checkpoint/scene.rs) and [VM visitor](src/chronicle/checkpoint/vm.rs) resolve engine references locally. Some unsupported scene or mod state can require replaying a longer prefix. A command game can only predict across a state it can restore.
 
 Timed slow motion stores the remaining delay and duration of each cue in units of 1/120 millisecond. A simulation step consumes its unscaled duration divided by the current game speed. This lets a tenfold slowdown wear off in real time. A checkpoint carries the remaining intervals and the current speed, so a seek or rollback gives the same combat timing.
 
@@ -184,6 +184,50 @@ In the simulation callback, read `SessionInputCount(channel)` entries with `Sess
 
 ### Deterministic mod state
 
+For a recording, cold replay and checkpoint seek on an installed mod, see
+[Replaying a mod level](../DEVELOPMENT.md#replaying-a-mod-level).
+The recorder captures the standalone level's exact, unscoped save key before
+its startup script runs. The checkpoint also carries the values at the
+checkpoint tick. Restoring that record in place keeps a script's existing
+`SavedLevel@` valid. Other keys, external files and menu preferences used as
+gameplay inputs still need an explicit contract. Use versioned session data
+for persistent rules and commands for player choices.
+
+#### Saved inputs for a generator
+
+A map that calls `save_file.GetSavedLevel("world_rules").GetValue("settings")`
+can include that string in **local recordings** without changing its script.
+For a map named `grove.xml`, place `grove.replay.json` in the same directory
+as the loaded XML. The engine checks that specific file, so a lower-priority
+package with a different copy of the map cannot add fields.
+
+```json
+{
+  "strings": [
+    { "record": "world_rules", "key": "settings" }
+  ]
+}
+```
+
+Use only settings that are safe to share with anyone who receives a replay.
+The whole string travels with the recording. Split private values out before
+declaring a field that contains JSON. The player’s other records and other
+keys in the same record stay out of this import.
+
+An absent value reads as an empty string. The engine restores the declared
+values before level initialization and snapshots them again at checkpoints.
+Only unscoped string fields are supported. The current level’s own record
+already travels separately. Use up to 32 distinct fields, names of at most
+128 UTF-8 bytes, a declaration of at most 8 KiB and at most 64 KiB of
+imported values. Run a cold replay with a nondefault setting and verify a
+seek after world generation.
+
+Command Link starts without these private imports. To use a shared world
+size online, publish a validated setting through the session rules for the
+whole room. A map must still define how multiple players enter and resume.
+
+#### Random streams and accumulators
+
 The [match random streams](game/src/random/draws.rs) implement the Linux `rand()` sequence in Rust. Existing AngelScript calls share the simulation streams. A draw from one of those streams is affected by earlier draws from the same stream. The runtime splits presentation, simulation and actor streams to keep rendering independent. It also implements [MT19937](game/src/random/mt.rs) for engine features that use that sequence.
 
 The [script services](src/chronicle/mod_sync.rs) expose independent random draws and signed totals to every AngelScript module. Use them in fixed simulation callbacks. A minimal example for a level script follows.
@@ -202,6 +246,7 @@ void AwardPoint(uint actor) {
 ```
 
 - `LichInTick()` reports the fixed simulation window. `LichTick()` is the one-based timeline tick there and zero elsewhere.
+  Legacy `ImGui_GetTime()` calls inside that window use the same 120 Hz clock as `ui_time`. Menus and draw callbacks keep their presentation clock. Use tick numbers for new gameplay timers so that a rollback rewinds the timer too.
 - `LichRandom(key, actor = 0, lane = 0)` returns a repeatable 32-bit word for the match seed, tick, key, actor and lane. Use a stable actor ID. Give different decisions different keys or lanes. Repeating the same arguments within one tick gives the same value, regardless of unrelated draws. It returns zero for invalid keys or outside the simulation window.
 - `LichRegisterAccumulator(key, initial = 0)` is idempotent when the initial value agrees. `LichAccumulate(key, signedAmount)` queues a change. A new key defaults to zero unless explicitly registered during that tick. Submissions return false outside simulation. A contradictory declaration of a new key fails the entire tick's accumulator update. Changing the initial value of an existing key is rejected.
 - `LichAccumulator(key)` reads the previously committed signed 64-bit value or zero for a missing key, including the tick of first registration. Changes from all scripts add in signed 128-bit precision. The runtime clamps once at commit, after script finalization. Entries are level-scoped, sorted for checksums and stored in rollback snapshots and seek checkpoints.
@@ -319,6 +364,7 @@ The [build and run instructions](../DEVELOPMENT.md) use the same Overdone checko
 | Timeline | `python3 -B overgrowth/replay_chapters.py --branch` | Record two campaign maps, seek into the second one, rewind to the first and replay the transition |
 | Shared replay | `python3 -B overgrowth/replay_lobby.py` | Local split-screen, remote playback permissions, camera independence, repeated playback and lobby restoration |
 | Branching | `python3 -B overgrowth/replay_library.py --paused` | Watch a local recording, take over, verify the branch and confirm the original recording and save are intact |
+| Standalone save | `python3 -B overgrowth/replay_library.py --slot` | Reject a damaged recording. Load a valid card, save again, reload during play and verify the new recording separately. |
 | Long Survival | `python3 -B overgrowth/match_replay.py --endurance` | 133,377 ticks, serial playback, a late checkpoint seek and 48 speculative corrections |
 | Scrubbing | `python3 -B overgrowth/replay_controls.py --scrub FILE.lct` | Use a recording longer than 1,080 ticks. Exercise the pointer controls, reject a replaced source, take over and verify from tick zero and from the branch checkpoint. |
 | Matches | `python3 -B overgrowth/match_replay.py` | Verify all nine PvP modes, Arena, Survival, team changes, AI targeting, escorts and script state. Pass a list of mode keys for a shorter run. |

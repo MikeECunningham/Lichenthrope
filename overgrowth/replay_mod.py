@@ -69,6 +69,38 @@ class Ring {
     ~Ring() { lich_sync_cyclicLabels += label; }
 }
 Ring@ lich_sync_retainedCycle;
+// A long chain can represent a graph of connected hotspots. Verify both
+// traversal past the old recursion limit and the identity of a shared tail.
+class RouteNode {
+    RouteNode@ next;
+    int number;
+}
+RouteNode@ lich_sync_route;
+RouteNode@ lich_sync_destination;
+void CheckDeepRoute(int64 tick) {
+    if (tick == 212) {
+        @lich_sync_destination = RouteNode();
+        @lich_sync_route = lich_sync_destination;
+        for (int i = 1; i <= 192; ++i) {
+            RouteNode@ head = RouteNode();
+            @head.next = lich_sync_route;
+            head.number = i;
+            @lich_sync_route = head;
+        }
+    }
+    if (tick != 350 && tick != 475) return;
+    RouteNode@ part = lich_sync_route;
+    for (int i = 192; i > 0; --i) {
+        if (part is null || part.number != i) {
+            Log(error,"Mod sync failed restoring deep route");
+            return;
+        }
+        @part = part.next;
+    }
+    if (part is null || part !is lich_sync_destination)
+        Log(error,"Mod sync failed restoring route alias");
+    else Log(info,"Deep route verified " + tick);
+}
 void ReplaceRing(int label) {
     @lich_sync_retainedCycle = Ring();
     lich_sync_retainedCycle.label = label;
@@ -314,6 +346,7 @@ void CheckTestGraph() {
         @inner["parent"]=@lich_test;
     }
     lich_test["tick"]=n+1;
+    CheckDeepRoute(n);
     if (!LichInTick() || LichTick() < 1) Log(error,"Mod sync failed outside the tick");
     string key = "session-rules/party";
     int64 prior = LichAccumulator(key);
@@ -336,6 +369,8 @@ void CheckTestGraph() {
         uint64 duration = StopAndReportStopwatch();
         Log(info, "Script stopwatch ns " + duration);
         if(StopAndReportStopwatch()==0) Log(info, "Same tick stopwatch verified");
+        if(abs(ImGui_GetTime() - float(LichTick()) / 120.0f) < 0.0001f)
+            Log(info, "Simulation UI timer verified");
     }
     if (n == 113) {
         checkpoint_icon = LoadTexture("Data/Textures/Cursors/minus_nocompress.png", TextureLoadFlags_NoMipmap);
@@ -476,6 +511,8 @@ def run(out):
                     row for row in log.splitlines() if "Mod sync" in row
                 ][:8]
                 assert "Same tick stopwatch verified" in log
+                assert "Simulation UI timer verified" in log
+                assert all(f"Deep route verified {tick}" in log for tick in (350, 475)), log[-1200:]
                 assert "Release chain verified" in log, log[-1200:]
                 assert "Expected cleanup order 62" in log and "Wrong cleanup order" not in log, log[-1200:]
                 for tick in (350,367,415,475):
