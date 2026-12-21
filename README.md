@@ -1,10 +1,10 @@
 # Lichenthrope
 
-Lichenthrope is a Rust and Bevy port of [Overdone](https://github.com/MikeECunningham/Overdone). It adds a deterministic simulation, a new way to play online and replays you can step back into.
+Lichenthrope is a Rust and Bevy port of [Wolfire’s Overgrowth](https://github.com/WolfireGames/overgrowth), based on the [Overdone](https://github.com/MikeECunningham/Overdone) fork. Overdone builds on the multiplayer work of [Overgrowth Online](https://github.com/crxhvrd/overgrowth-online). Lichenthrope adds a deterministic simulation, a new way to play online and replays you can step back into.
 
 [Download for Windows or Linux](https://github.com/MikeECunningham/Lichenthrope/releases) · [Play guide](overgrowth/PLAY.md) · [Build and technical guide](DEVELOPMENT.md)
 
-You'll need [Wolfire's Overgrowth](https://github.com/WolfireGames/overgrowth) installed through Steam. Lichenthrope uses your copy for the levels, characters, animations and sounds. It carries forward Overdone's campaigns, Arena, Survival, PvP, split-screen and multiplayer features, building on the work of [Overgrowth Online](https://github.com/crxhvrd/overgrowth-online).
+You'll need Overgrowth installed through Steam. Lichenthrope uses your copy for the levels, characters, animations and sounds. It carries forward Overdone’s campaigns, Arena, Survival, PvP, split-screen and multiplayer features.
 
 ## The same fight from the same inputs
 
