@@ -351,7 +351,9 @@ fn authority(
             .map(|p| (p.id, p.peer, p.local))
             .collect(),
     );
-    let eligible = |p: &Seat| !p.bot && (!affiliation || p.team == team);
+    let eligible = |p: &Seat| {
+        !p.bot && !crate::online::lobby::party::watching(p.id) && (!affiliation || p.team == team)
+    };
     if reserved || players.iter().any(|p| p.id == *main && eligible(p)) {
         return;
     }

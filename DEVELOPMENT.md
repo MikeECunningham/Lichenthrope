@@ -291,6 +291,7 @@ unshare -Urn -- bash -ec '
   ip link set lo up
   python3 -B overgrowth/replay.py
   python3 -B overgrowth/replay_lobby.py
+  python3 -B overgrowth/party_load.py
   python3 -B overgrowth/multiplayer.py --suite lugaru-retry
   python3 -B overgrowth/campaign_replay.py
   python3 -B overgrowth/command_menu.py --controls

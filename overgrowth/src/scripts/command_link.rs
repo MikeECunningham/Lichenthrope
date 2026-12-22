@@ -50,6 +50,15 @@ const SETUP:Group=Group{
     name:b"game_setup.as",label:"Command Link setup",
     rules:&[
         (b"if(!single_player) LobbyUpdate();", b"if(!single_player) { if(film_opening) return; LobbyUpdate(); if(FilmUpdate()) return; }"),
+        (b"void LobbyReplayAction(float height, float scale) {}", br#"void LobbyReplayAction(float height, float scale) {
+    if(LichLink("replay_recent",last_match["map"].asString()) != "1") return;
+    ImGui_SameLine(0,lobby_gap);
+    if(MPButton("Watch replay",vec2(158*scale,height))) QueueLastFilm();
+    LobbyHint("Select this recording for the current party. Press Start to watch together.");
+}"#),
+        (b"int save_slot = LobbyGetSaveSlot();", br#"int save_slot = LobbyGetSaveSlot();
+    if(save_slot >= 0 && notice == "" && LobbyIsHost()) notice = SessionSaveStatus();"#),
+        (b"&& selected_launcher is null;", b"&& selected_launcher is null && !ViewingLobby() && !LinkHosting();"),
         (b"LobbyCaption(single_player ? subtitle :", br#"LobbyCaption(ViewingLobby() ? "Replay   /   " + LichLink("replay_title","") : single_player ? subtitle :"#),
         (b"if(lobby_page == lp_games || (selected < 0 && lobby_page == lp_root))",
          br#"if(ViewingLobby() && (lobby_page == lp_root || lobby_page == lp_options)) FilmBrowser(scale);
@@ -73,6 +82,7 @@ const CARDS: Group = Group {
     if(ViewingLobby()) { FilmCards(); LobbyEndForm(); return; }"###),
         (br#"if(!single_player) games.insertLast("PvP");"#,
          br#"if(!single_player) { games.insertLast("PvP"); games.insertLast("Replay"); }"#),
+        (b"LobbyQueueMod(menu);",b"{ FilmClose(); LobbyQueueMod(menu); }"),
         (b"int index = LobbyDefaultMode(games[i]);",
          br#"if(games[i]=="Replay") {
             if(LobbyCard("replay","","Replay",kLobbyArt+"dusk.png",vec2(game_width,card_h),ViewingLobby(),can_edit,lobby_focus_choices))
@@ -246,11 +256,31 @@ const PERSONAL:Group=Group{
             JSON doc; doc.parseString(LobbyProfileView(player.id));"#,
          br#"        if(!linked && !player.bot && !player.placeholder) {
             JSON doc; doc.parseString(LobbyProfileView(player.id));"#),
-        (br#"        if(player.placeholder || player.bot) {
-            if(LobbyIsHost()) {"#,
-         br#"        if(linked) {
+        (b"if(watching && LobbyIsHost()) {",
+         br#"if(linked) {
             if(player.bot) PlayerTeamsNote("Companion", row_content);
-        } else if(player.placeholder || player.bot) {
-            if(LobbyIsHost()) {"#),
+        } else if(watching && LobbyIsHost()) {"#),
     ]
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stock_menu_and_session_bindings_are_complete() {
+        let root = Path::new(env!("OVERDONE_ROOT"));
+        if root.as_os_str().is_empty() || !root.join("Data/Scripts/game_setup.as").is_file() {
+            return;
+        }
+        let scripts = root.join("Data/Scripts");
+        for group in [&MENU, &SETUP, &CARDS, &PERSONAL, &PLAY, &REQUESTS] {
+            let name = std::str::from_utf8(group.name).unwrap();
+            let mut source = std::fs::read_to_string(scripts.join(name))
+                .unwrap()
+                .replace("\r\n", "\n")
+                .into_bytes();
+            assert!(group.bind(&mut source), "{}", group.label);
+        }
+    }
+}

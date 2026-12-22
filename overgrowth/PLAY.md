@@ -38,10 +38,21 @@ On Linux, use the same option with the path to your Steam library.
 ## Playing
 
 - Hold **Grab** to catch a ledge. To grab automatically, turn on **Settings → Game → Automatic Ledge Grab**.
+- **Profiles** on the main menu lets you create a profile and choose your default. In the lobby, use **…** beside a player to edit their seat.
 - **Play** opens a local lobby. Pick a game and mode, set options and choose a map. Add controllers and bots as needed. Use **Load game** to reopen a save.
 - For friends on other computers, choose **Play → Options → Hosting options → Open to online players**. Guests choose **Join** and enter your address or select a saved host. The lobby uses QUIC over UDP. Use matching Lichenthrope builds on every computer. Starting without remote players closes the listener. You can reopen it from **Pause → Open to online players**.
 - For a fixed roster with prediction and rollback, enable **Command Link** in Hosting options, then choose **Invite players**. Guests use **Join → Command Link**. Agree on the number of seats and use matching game builds, data and gameplay mods.
 - Turn on **Settings → Game → Performance HUD** for FPS, TPS, frame time and average network traffic. **TPS** counts simulation steps per real second. **Net avg** shows total traffic on this computer with incoming and outgoing rates in kbit/s.
+
+### Playing with friends
+
+**Ready check** in **Hosting options** gives each computer with active players one vote. The local leader readies the whole party. Anyone can withdraw their vote during the five-second countdown. One party can start right away.
+
+When **Allow latecomers** is on, set **Late arrivals** to join now, join next round or spectate. Spectators can switch between fighters with **Q / E** or **LB / RB**. The host can admit them from **Pause → Players**.
+
+For **Teammate revival**, choose the mode default, **Manual** (crouch and hold Grab to drag an ally for three seconds), **Auto after combat** (six seconds out of combat) or **Off**. Lives and round limits still apply.
+
+After a match, open **Last match** to check scores. **Queue rematch** restores the map and rules for the current party. If you recorded the match, **Watch replay** selects that recording for playback.
 
 ### Generated maps
 
@@ -51,9 +62,9 @@ The host selects a seed when the match starts. Each computer uses its own Overgr
 
 ### Insane AI
 
-Select **Insane** in the lobby to put Overhaul tactics on top of Expert rules. Tune skill variation, aerial combat, jump kicks, weapon throws and feints under **Insane AI**. A bot can inherit the room difficulty or have its own. Its last two training upgrades are **Insane** for tactics and **Scaling** for automatic stat training.
+Select **Insane** in the lobby to put Overhaul tactics on top of Expert rules. Tune skill variation, aerial combat, jump kicks, weapon throws and feints under **Insane AI**. A bot can inherit the room difficulty or have its own. Its last two training upgrades are **Insane** for tactics (10,000 XP) and **Scaling** for automatic stat training (15,000 XP).
 
-With AI scaling enabled, the director can also spend points on better judgment, pressure or interception for individual enemies. The command host supplies the AI settings. Recordings retain those choices and the seed used for fighter styles.
+With AI scaling enabled, the director can improve judgment, feints, jump kicks, aerial combat and throws independently for each enemy. Each skill has five ranks and costs one point per rank. The command host supplies the AI settings. Recordings retain those choices and the seed used for fighter styles.
 
 ## Mods
 
@@ -89,21 +100,22 @@ If a recording reports a different mod list or map, check **Overgrowth → Prope
 
 A player’s camera follows their recorded view until you turn 2.25° in one motion. Small movements separated by 0.3 seconds of rest do not accumulate. Orbit keeps following their position. Panning detaches the camera and the listener. You hear sounds from the free camera without the previous character’s wind noise. A bot starts in orbit, so cycling from there goes straight to the next target.
 
-## Loading a standalone level
+## Loading a game
+
+Use **Pause → Load game** to resume a save directly with the current party. If seats need to be reassigned or a new ready check is required, the lobby opens first. Loading from the main menu still opens setup for a lobby save.
 
 Keep the save card's JSON and matching `.lct` file together in
 `Data/SessionSaves`. Previews live in `Data/Textures/SessionSaves`.
 For a standalone level with a recording, the game checks
 the recording and installed mods before opening the level. It replays to the
 saved moment and gives you control. Save to another slot to keep both outcomes.
-This branch has its own progress. Campaign saves and lobbies use their usual
-setup steps.
+The new branch keeps its own progress.
 
 ## Trying a different move
 
 When watching alone, pause and step to the moment you want to change. Choose **Take over** or press **T** or **View** to start a new branch. **Load game → Replays** also lets you take over from the end of a recording or host an eligible saved party.
 
-Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer.
+Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.7 uses timeline revision 44. Recordings and saves that require a different timeline revision need their original build.
 
 If Command Link reports a mismatch, the two simulations have diverged. Recording stops at the last confirmed history. Check the game version, mod versions and data on both machines before starting another game.
 

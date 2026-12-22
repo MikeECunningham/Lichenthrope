@@ -1161,52 +1161,13 @@ impl RenderFrame {
         }
     }
     pub fn world_debug(&mut self) {
-        let Some(world) = self.world.as_ref() else {
+        if self.world.is_none() {
             return;
-        };
+        }
         let this = self.runtime.engine.as_ptr();
         unsafe {
-            let num_screens = world.count;
             let graphics = ffi::graphics_instance();
-            // Clear background if we have more than one screen, since the screens might not
-            // completely cover everything
-            if ((num_screens > (1i32 as u32))
-                || (*graphics.add(GRAPHICS_RENDER_OUTPUT_DIMS).cast::<i32>()
-                    != *graphics.add(GRAPHICS_WINDOW_DIMS).cast::<i32>()))
-                || (*graphics
-                    .add(GRAPHICS_RENDER_OUTPUT_DIMS)
-                    .wrapping_add(4)
-                    .cast::<i32>()
-                    != *graphics
-                        .add(GRAPHICS_WINDOW_DIMS)
-                        .wrapping_add(4)
-                        .cast::<i32>())
-            {
-                {
-                    let tmp_31 = std::pin::pin!(Storage::<8>::new(None));
-                    let tmp_32 = std::pin::pin!(Storage::<8>::new(None));
-                    ffi::graphics_start_draw(
-                        graphics,
-                        crate::view::Components::<2>::load(tmp_31.create(|dst| {
-                            (view::Components::<2>([0.0f32, 0.0f32])).store(dst);
-                        })),
-                        crate::view::Components::<2>::load(tmp_32.create(|dst| {
-                            (view::Components::<2>([1.0f32, 1.0f32])).store(dst);
-                        })),
-                        K_WINDOW,
-                    );
-                }
-                {
-                    let tmp_33 = std::pin::pin!(Storage::<16>::new(None));
-                    ffi::graphics_set_clear_color(
-                        graphics,
-                        tmp_33.create(|dst| {
-                            (view::Components::<4>::splat(0.0f32)).store(dst);
-                        }),
-                    );
-                }
-                ffi::graphics_clear(graphics, true);
-            }
+            crate::graphics::graphics::begin_window_frame(graphics);
             // Draw voxel spans
             let k_draw_spans: bool = false;
             if k_draw_spans {
@@ -1600,26 +1561,7 @@ impl RenderFrame {
             // No level loaded, so draw menu instead
             ffi::graphics_vulkan_menu_warm_up(graphics);
             super::shader_notice::draw();
-            ffi::graphics_set_viewport(
-                graphics,
-                0i32,
-                0i32,
-                *graphics.add(GRAPHICS_WINDOW_DIMS).cast::<i32>(),
-                *graphics
-                    .add(GRAPHICS_WINDOW_DIMS)
-                    .wrapping_add(4)
-                    .cast::<i32>(),
-            );
-            {
-                let tmp_9 = std::pin::pin!(Storage::<16>::new(None));
-                ffi::graphics_set_clear_color(
-                    graphics,
-                    tmp_9.create(|dst| {
-                        (view::Components::<4>::splat(0.0f32)).store(dst);
-                    }),
-                );
-            }
-            ffi::graphics_clear(graphics, true);
+            crate::graphics::graphics::begin_window_frame(graphics);
             if !(*this.add(ENGINE_SCRIPTABLE_MENU).cast::<Ptr>()).is_null() {
                 let _p4796 = crate::graphics::frame_timers::gpu_zone(c"Draw scriptable menu");
                 ffi::scriptable_ui_draw(*this.add(ENGINE_SCRIPTABLE_MENU).cast::<Ptr>());
@@ -2451,7 +2393,7 @@ impl RenderFrame {
         unsafe {
             ffi::decal_textures_draw(ffi::decal_textures_instance());
             ffi::active_cameras_update_prev_view_mats(ffi::active_cameras_instance());
-            PREV_VIEW_TIME.set(crate::internal::timer::GAME.time.get() + crate::internal::timer::GAME.error.get() / 120.);
+            PREV_VIEW_TIME.set(crate::internal::timer::GAME.render_time());
             {
                 let _p5409 = crate::graphics::frame_timers::gpu_zone(c"Error check");
                 if (*this

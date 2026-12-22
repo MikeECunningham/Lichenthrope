@@ -1,6 +1,6 @@
 # Port checks
 
-The latest checks used Linux x86-64 and Overdone based on `b7892bb1e8f8`. The Windows tests below ran under Wine. A matching replay tests agreement between Lichenthrope clients. The native comparisons separately test how closely a subsystem follows Overdone. Earlier results retain the conditions of their original runs.
+The original port checks used Linux x86-64 and Overdone based on `b7892bb1e8f8`. The Windows tests below ran under Wine. A matching replay tests agreement between Lichenthrope clients. The native comparisons separately test how closely a subsystem follows Overdone. Earlier results retain the conditions of their original runs.
 
 ## What was built
 

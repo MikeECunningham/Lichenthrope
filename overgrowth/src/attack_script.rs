@@ -128,18 +128,24 @@ pub(super) unsafe fn load(p: Ptr, name: &[u8]) -> bool {
     true
 }
 
-pub(super) unsafe extern "C" fn path(out: *mut Text, this: &Getter) -> *mut Text {
-    unsafe { Text::create(out, this.path.bytes()) }
+pub(super) unsafe extern "C" fn path(
+    out: *mut crate::text::ScriptText,
+    this: &Getter,
+) -> *mut crate::text::ScriptText {
+    unsafe { crate::text::ScriptText::create(out, this.path.bytes()) }
 }
-pub(super) unsafe extern "C" fn reaction(out: *mut Text, this: &Getter) -> *mut Text {
+pub(super) unsafe extern "C" fn reaction(
+    out: *mut crate::text::ScriptText,
+    this: &Getter,
+) -> *mut crate::text::ScriptText {
     let Some(asset) = this.asset() else {
-        return unsafe { Text::create(out, b"") };
+        return unsafe { crate::text::ScriptText::create(out, b"") };
     };
     let s = asset.reaction.bytes();
     if this.mirror && asset.direction != 1 {
-        unsafe { Text::create(out, &[s, b" m"].concat()) }
+        unsafe { crate::text::ScriptText::create(out, &[s, b" m"].concat()) }
     } else {
-        unsafe { Text::create(out, s) }
+        unsafe { crate::text::ScriptText::create(out, s) }
     }
 }
 pub(super) extern "C" fn impact(this: &Getter) -> Vec3 {
@@ -171,9 +177,12 @@ macro_rules! field {
 }
 macro_rules! text {
     ($name:ident) => {
-        pub(super) unsafe extern "C" fn $name(out: *mut Text, this: &Getter) -> *mut Text {
+        pub(super) unsafe extern "C" fn $name(
+            out: *mut crate::text::ScriptText,
+            this: &Getter,
+        ) -> *mut crate::text::ScriptText {
             let value = this.asset().map_or(&[][..], |a| a.$name.bytes());
-            unsafe { Text::create(out, value) }
+            unsafe { crate::text::ScriptText::create(out, value) }
         }
     };
 }

@@ -912,6 +912,21 @@ pub(crate) unsafe extern "C" fn graphics_bind_render_target_2(
     }
 }
 
+/// Initialize every swap image, even when the only scene viewport is
+/// clipped or gets skipped during a change of map or camera.
+pub(crate) unsafe fn begin_window_frame(this: Ptr) {
+    unsafe {
+        let [width, height] = this.add(GRAPHICS_WINDOW_DIMS).cast::<[i32; 2]>().read();
+        graphics_bind_window(this);
+        graphics_set_scissor_test(this, false);
+        graphics_set_color_mask(this, true, true, true, true);
+        graphics_set_viewport(this, 0, 0, width, height);
+        let mut black = [0.0f32, 0., 0., 1.];
+        graphics_set_clear_color(this, black.as_mut_ptr().cast());
+        graphics_clear(this, true);
+    }
+}
+
 // Graphics::BindWindow
 pub(crate) unsafe extern "C" fn graphics_bind_window(this: Ptr) {
     unsafe {

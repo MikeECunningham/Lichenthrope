@@ -123,6 +123,13 @@ pub(super) fn action(operation: &str, value: &str) -> String {
                 return flag(s.active);
             }
             "mode" => return flag(s.active),
+            "recent" if host => return flag(library::recent(value).is_some()),
+            "recent_index" if host => {
+                return library::recent(value)
+                    .and_then(|id| library::find_film(&id, false))
+                    .map(|index| index.to_string())
+                    .unwrap_or_default();
+            }
             _ if !s.active => (),
             "select" if host => {
                 if let Some(f) = value.parse().ok().and_then(library::film) {

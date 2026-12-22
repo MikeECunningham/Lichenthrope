@@ -15,7 +15,7 @@ struct Group {
 
 const GROUPS: &[Group] = include!("scripts/groups.rs");
 const SURVIVAL: Group = include!("scripts/survival.rs");
-const SURVIVAL_DIGEST: &str = "994367db4a8980f1949a05c4f57d6c5fffc82a4f4597276ae8c8b1870f4a7eb8";
+const SURVIVAL_DIGEST: &str = "a6e6906243c5fdba3f5ad6efcea3b3f0f55a8c1ab74a23b1b39119b89e923d26";
 
 // Compare the source *before* applying any edits. Custom versions and
 // differently formatted overrides must retain their original behavior.
@@ -89,8 +89,6 @@ pub fn adapt(path: &Path, core: bool, mut text: Vec<u8>, log: &mut dyn FnMut(&[u
     }
     if core && path.ends_with("Data/Scripts/mainmenu.as") {
         let films=Group{name:b"mainmenu.as",label:"replay library",rules:&[
-            (b"left_panel.append(IMSpacer(DOVertical, 100));",b"left_panel.append(IMSpacer(DOVertical, 14));"),
-            (b"logo_holder.append(IMSpacer(DOVertical, 50));",b"logo_holder.append(IMSpacer(DOVertical, 22));"),
             (b"void BuildUI(){",b"void BuildUI(){\n    default_button_width = 590.0f;"),
             (br#"if(LobbyBeginHost(true))"#, br#"LichLink("role","ordinary");
             if(LobbyBeginHost(true))"#),

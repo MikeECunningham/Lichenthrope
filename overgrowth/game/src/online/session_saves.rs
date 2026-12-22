@@ -6,14 +6,23 @@
 #[path = "bindings/session_saves.rs"]
 mod ffi;
 
+enum Resume {
+    ChooseSeats,
+    Continue(Occupants),
+}
+
 thread_local! {
     // Match state is advanced and restored by the owner of the simulation.
     static ARENA_ROUND: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+    // Set only by an in-world load. A cold Load or Continue still offers the
+    // lobby for editing.
+    static DIRECT_LOAD: std::cell::Cell<Option<Resume>> = const { std::cell::Cell::new(None) };
     static PENDING_SLOT: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
 }
 
 pub mod archive;
 pub mod cards;
+use super::lobby::party::Occupants;
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
 use crate::{
     json::jsoncpp::{Value, reader, writer},
@@ -2065,6 +2074,7 @@ pub(crate) unsafe extern "C" fn session_saves_scene_closed() {
 pub(crate) unsafe extern "C" fn session_saves_leave_lobby() {
     unsafe {
         enter(Stage::Idle);
+        DIRECT_LOAD.set(None);
         PENDING_SLOT.set(1i32.wrapping_neg());
         ffi::value_clear(cards::pending());
         ffi::LEDGER_APPLIED.set(false);
@@ -2395,6 +2405,14 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
         ffi::WORLD_APPLIED.set(false);
         ffi::value_assign(cards::pending(), ffi::std_move(r));
         PENDING_SLOT.set(slot_2);
+        DIRECT_LOAD.set(
+            (route & 2 != 0 && ffi::engine_is_level_loaded(ffi::engine_instance())).then(|| {
+                let saved = &*cards::pending().cast::<Value>();
+                Occupants::current(net)
+                    .filter(|people| people.fits(saved.field(b"slots")))
+                    .map_or(Resume::ChooseSeats, Resume::Continue)
+            }),
+        );
         if (route & 2i32) != 0i32 {
             ffi::online_clear_single_player(net);
             let local_only: bool = {
@@ -2654,6 +2672,29 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
             );
             enter(Stage::WaitingForStart);
             ffi::online_broadcast_lobby(net);
+            if let Some(before) = DIRECT_LOAD.take() {
+                // Let normal teardown release the old scene before launching.
+                // Never bypass the saved ready check or start a different map
+                // if a mod rejected the saved selection.
+                let reason = if !matches!((before, Occupants::current(net)),
+                    (Resume::Continue(a), Some(b)) if a.same_party(&b))
+                {
+                    c"Check the saved player assignments before continuing."
+                } else if !super::lobby::party::can_start() {
+                    c"Ready up with the other parties to resume."
+                } else {
+                    let empty = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                    let blank = empty.create(|dst| text::empty(dst));
+                    let host = ffi::online_lobby_host_player_id(net);
+                    if super::lobby::online_lobby_save_slot(net) == PENDING_SLOT.get()
+                        && super::lobby::online_start_lobby_game(net, blank, blank, false, host)
+                    {
+                        return;
+                    }
+                    c"Check the saved map and players before continuing."
+                };
+                ffi::basic_string_assign(cards::status(), c_text(reason));
+            }
         }
         if (!ffi::session_saves_anonymous_namespace_world_ready()
             || *engine.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>())
@@ -3460,6 +3501,9 @@ pub(crate) unsafe extern "C" fn session_saves_capture_frame() {
                     ffi::value_at_3(record, c_text(c"slots")),
                     tmp_39.create(|dst| {
                         ffi::online_save_lobby_slots(dst, net);
+                        if let Some(people) = Occupants::current(net) {
+                            people.remember(&mut *dst.cast::<Value>());
+                        }
                     }),
                 );
             }

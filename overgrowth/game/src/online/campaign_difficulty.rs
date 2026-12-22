@@ -96,7 +96,7 @@ const PAIR_SECOND_5: usize = 8;
 const CAMPAIGN_DIFFICULTY_STATE_APPLIED: usize = 56;
 const PAIR_SECOND_6: usize = 4;
 const APPLIED_SCALE_THROW_RANKS: usize = 20;
-const APPLIED_SCALE_DRILLS: usize = 21;
+const APPLIED_SCALE_DRILLS: usize = 22;
 const RIGGED_OBJECT_DISPLAY_BONE_TRANSFORMS: usize = 2472;
 const SKELETON_FILE_DATA_SIMPLE_IK_BONES: usize = 216;
 const ATTACHED_ENV_OBJECT_LEGACY_OBJ_ID: usize = 16;
@@ -1747,27 +1747,18 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_loadout(
     online: Ptr,
     actor: Ptr,
     unit: Ptr,
-) -> i32 {
+) -> i64 {
     unsafe {
-        let p: Ptr = ffi::object_get_script_params(actor);
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::online_is_survival_mode(online)
-                && ffi::script_params_has_param(
-                    p,
-                    tmp.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"Survival Loadout"));
-                    }),
-                )
-        } {
-            {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                return ffi::script_params_as_get_int(
-                    p,
-                    tmp_2.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"Survival Loadout"));
-                    }),
-                );
+        if ffi::online_is_survival_mode(online) {
+            let params = ffi::object_get_script_params(actor);
+            let read = |name: &[u8]| {
+                crate::calls::with_text(name, |key| {
+                    ffi::script_params_has_param(params, key)
+                        .then(|| ffi::script_params_as_get_int(params, key))
+                })
+            };
+            if let Some(base) = read(b"Survival Loadout") {
+                return crate::director::from_words(base, read(b"Survival Drills").unwrap_or(0));
             }
         }
         let mut credits: i32 = ffi::difficulty_director_credits(unit);
@@ -3848,7 +3839,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_publish_armor(
                 let applied = ffi::rb_tree_const_iterator_get_3(it).add(PAIR_SECOND_6);
                 (
                     *applied.add(APPLIED_SCALE_THROW_RANKS),
-                    *applied.add(APPLIED_SCALE_DRILLS),
+                    *applied.add(APPLIED_SCALE_DRILLS).cast::<u16>(),
                 )
             }
         };
@@ -5135,7 +5126,8 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_update_equipment(
                                     });
                                 });
                                 let purchases: i32 =
-                                    ffi::anonymous_namespace_loadout(online, actor_3, unit_2);
+                                    ffi::anonymous_namespace_loadout(online, actor_3, unit_2)
+                                        as i32;
                                 if (purchases != *gear_2.add(EQUIPMENT_PURCHASES).cast::<i32>())
                                     || (reserved
                                         != *gear_2.add(EQUIPMENT_RESERVED_REGIONS).cast::<i32>())
@@ -8138,7 +8130,8 @@ pub(crate) unsafe extern "C" fn online_enemy_tactics_boost(this: Ptr, id: i32) -
         let unit = unit_storage.create(|dst| {
             ffi::online_enemy_difficulty_for(dst, this, id);
         });
-        let plan: i32 = ffi::anonymous_namespace_loadout(ffi::online_instance(), actor, unit);
+        let plan: i32 =
+            ffi::anonymous_namespace_loadout(ffi::online_instance(), actor, unit) as i32;
         {
             if *unit.add(SAMPLE_AI).cast::<bool>() {
                 crate::math::scalar::minimum::<f32>(
@@ -8682,7 +8675,7 @@ pub(crate) unsafe extern "C" fn online_receive_campaign_scale(
     armor_regions: i32,
     base: f32,
     throw_ranks: u8,
-    drills: u8,
+    drills: u16,
 ) {
     unsafe {
         if ((((((((((((((((!ffi::std_isfinite(vitality)
@@ -8729,7 +8722,7 @@ pub(crate) unsafe extern "C" fn online_receive_campaign_scale(
         }
         let human = ffi::online_is_player_character(this, ffi::object_get_id(actor))
             && !ffi::anonymous_namespace_lobby_bot(this, ffi::object_get_id(actor));
-        if drills > 7
+        if !crate::director::valid_drills(i32::from(drills))
             || (human
                 && (vitality != 1.
                     || damage != 1.
@@ -9621,7 +9614,7 @@ pub(crate) unsafe extern "C" fn online_progression_encounter_scope(
                         ),
                         options,
                         seed,
-                    );
+                    ) as i32;
                     let factors_storage = std::pin::pin!(Storage::<16>::new(None));
                     let factors = factors_storage.create(|dst| {
                         ffi::difficulty_director_factors(
@@ -11243,13 +11236,14 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
             let scale_fighter: bool = hostile
                 && (ffi::online_is_competitive(this)
                     || !(ffi::anonymous_namespace_lobby_bot(this, ffi::object_get_id(actor))));
-            let plan: i32 = if scale_fighter {
+            let purchases = if scale_fighter {
                 ffi::anonymous_namespace_loadout(this, actor, unit)
             } else {
-                0i32
+                0
             };
+            let plan = purchases as i32;
             let drills = if *unit.add(SAMPLE_AI).cast::<bool>() {
-                crate::director::drills(plan) as u8
+                crate::director::drills(purchases)
             } else {
                 0
             };
@@ -11427,7 +11421,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
                     prior.add(APPLIED_SCALE_FACTORS).cast::<[f32; 5]>().read()
                         == values.cast::<[f32; 5]>().read()
                         && *prior.add(APPLIED_SCALE_THROW_RANKS) == throws
-                        && *prior.add(APPLIED_SCALE_DRILLS) == drills
+                        && *prior.add(APPLIED_SCALE_DRILLS).cast::<u16>() == drills
                 } else {
                     false
                 }
@@ -11504,7 +11498,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
                             zero_bytes(dst, 24);
                             copy_bytes(values, dst.add(APPLIED_SCALE_FACTORS), 20);
                             *dst.add(APPLIED_SCALE_THROW_RANKS).cast::<u8>() = throws;
-                            *dst.add(APPLIED_SCALE_DRILLS) = drills;
+                            *dst.add(APPLIED_SCALE_DRILLS).cast::<u16>() = drills;
                         };
                     }),
                 );
@@ -12423,7 +12417,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_hud_profile_add(
                 },
                 options,
                 seed,
-            );
+            ) as i32;
             let predicted_storage = std::pin::pin!(Storage::<16>::new(None));
             let predicted = predicted_storage.create(|dst| {
                 ffi::difficulty_director_factors(

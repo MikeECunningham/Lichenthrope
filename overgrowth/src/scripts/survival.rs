@@ -94,11 +94,11 @@ Group {
             if (item >= 0 || kind == 5 || number < first_armed_battery) mask &= ~(1 << 4);
             int base_cost = offer.cost;
             int remaining = budget - base_cost;
-            array<int> seen = {0};
+            array<int64> seen = {0};
             for (uint b = 0; mask != 0 && remaining > 0 && b < training_budgets.length(); ++b) {
                 // A five-point sword is affordable even when the next sampled budget is seven.
                 int allowance = min(remaining, training_budgets[b]);
-                int plan = Online_BuyEnemyUpgrades(allowance, mask,
+                int64 plan = Online_BuyEnemyUpgrades(allowance, mask,
                     MixSeed(random.state + uint(kind * 31 + item + 1) + b));
                 if (seen.find(plan) < 0) {
                     seen.insertLast(plan);
@@ -162,10 +162,10 @@ Group {
 "###.as_bytes(), r###"    array<int> rows;
     LichPlanWave(seed,number,wave,members,credits,options,total_waves,rows);
     array<Raider@> result;
-    for (uint i=0;i<rows.length();i+=4) {
+    for (uint i=0;i<rows.length();i+=5) {
         Raider@ r=Raider();
         r.team=team; r.slot=int(result.length());
-        r.kind=rows[i]; r.weapon=rows[i+1]; r.upgrades=rows[i+2]; r.squad=rows[i+3];
+        r.kind=rows[i]; r.weapon=rows[i+1]; r.upgrades=int64(rows[i+2])|(int64(rows[i+4])<<32); r.squad=rows[i+3];
         result.insertLast(r);
     }
     return result;

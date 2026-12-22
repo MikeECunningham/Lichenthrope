@@ -107,6 +107,13 @@ pub(super) unsafe fn find<'a>(stored: &[u8]) -> Option<Rule<'a>> {
             });
         }
         let (key, team) = split_team(stored)?;
+        if stored == b"teammate_revival" {
+            return Some(Rule {
+                regular: 4,
+                choices: 4,
+                ..Rule::default()
+            });
+        }
         if matches!(stored, b"shared_vision" | b"unseen_chokeholds") {
             return Some(Rule {
                 regular: 2,

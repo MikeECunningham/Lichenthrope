@@ -1008,6 +1008,10 @@ pub(crate) unsafe extern "C" fn item_object_moved(this: Ptr, type_value: u32) {
                 );
             }
             ffi::bullet_object_update_transform(*this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>());
+            ffi::bullet_object_get_transform(
+                this.add(ITEM_OBJECT_OLD_TRANSFORM),
+                this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>().read(),
+            );
             ffi::bullet_object_activate(*this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>());
             *this.add(ITEM_OBJECT_THROWN).cast::<u32>() = K_THROWN;
             if *this.add(ITEM_OBJECT_STUCK_IN_ENVIRONMENT).cast::<bool>() {
@@ -1486,6 +1490,13 @@ pub(crate) unsafe extern "C" fn item_object_activate_physics(this: Ptr) {
         *this.add(ITEM_OBJECT_USING_PHYSICS).cast::<bool>() = true;
         if !(*this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>()).is_null() {
             *this.add(ITEM_OBJECT_THROWN).cast::<u32>() = K_SAFE;
+            if !ffi::online_is_client(ffi::online_instance()) {
+                updates::guard_floor(
+                    this,
+                    this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>().read(),
+                    true,
+                );
+            }
             ffi::bullet_object_activate(*this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>());
             *this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>() = 1i32;
             *this.add(ITEM_OBJECT_INTERP_COUNT).cast::<i32>() = 1i32;

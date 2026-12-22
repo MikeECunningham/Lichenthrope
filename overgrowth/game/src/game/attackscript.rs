@@ -42,7 +42,8 @@ pub(crate) unsafe fn assign(dst: Ptr, src: Ptr) -> Ptr {
 }
 
 pub(crate) unsafe fn load(object: Ptr, path: Ptr) -> bool {
-    unsafe { getter::load(object, (&*path.cast::<crate::EngineText>()).bytes()) }
+    // AngelScript stacks are word-aligned. A path temporary need not have native pointer alignment.
+    unsafe { getter::load(object, text::bytes(path)) }
 }
 
 unsafe fn open(reference: Ptr, data: &[u8]) {

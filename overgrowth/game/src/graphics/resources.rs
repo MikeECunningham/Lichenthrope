@@ -478,6 +478,26 @@ pub(crate) fn texture_storage2_d(
         }
     }
 }
+
+/// Scene, bloom and motion targets only write certain mip levels. The
+/// explicit backend initializes these on first use. Core GL storage is
+/// undefined until a write, even when filtered from an adjacent level.
+pub(super) fn initialize_screen_texture(texture: u32, levels: i32, depth: bool) {
+    if !explicit_renderer() {
+        const DEPTH_COMPONENT: u32 = 0x1902;
+        const RGBA: u32 = 0x1908;
+        const FLOAT: u32 = 0x1406;
+        let format = if depth { DEPTH_COMPONENT } else { RGBA };
+        gl(|gl| {
+            for level in 0..levels {
+                // SAFETY: the caller just allocated this full chain. Null
+                // asks the driver to zero the image, with no CPU transfer.
+                unsafe { gl.ClearTexImage(texture, level, format, FLOAT, std::ptr::null()) };
+            }
+        });
+    }
+}
+
 #[inline]
 pub(crate) fn texture_storage2_d_multisample(
     texture: u32,

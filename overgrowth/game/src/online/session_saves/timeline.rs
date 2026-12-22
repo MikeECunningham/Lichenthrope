@@ -1,7 +1,7 @@
 //! Capture the pre-level state, before the scene scripts create any actors.
 //! A replay queues the same campaign transition as the original Play button.
 //! Never keep a JsonCpp value or engine reference across an update boundary.
-use super::{CAMPAIGN_LEVELS, Ptr, SAVE, Storage, c_text, ffi, view};
+use super::{Ptr, SAVE, Storage, c_text, ffi, view};
 use crate::online::escorts;
 use std::cell::RefCell;
 
@@ -282,20 +282,10 @@ pub unsafe fn prepare(
                 if text(map)? != level {
                     return Err("Timeline map mismatch".into());
                 }
-                if !view::characters(campaign).is_empty() {
-                    let data = std::pin::pin!(Storage::<1168>::new(Some(ffi::drop_campaign)));
-                    let campaign = data.create(|p| {
-                        ffi::mod_loading_get_campaign(p, ffi::mod_loading_instance(), campaign)
-                    });
-                    let levels = view::elements::<824>(campaign.add(CAMPAIGN_LEVELS));
-                    for i in 0..levels.len() {
-                        let path = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        if text(path.create(|p| ffi::level_asset_path(p, levels.get(i))))? == level
-                        {
-                            return Ok(());
-                        }
-                    }
-                    return Err("Map is not in the mounted campaign".into());
+                let id = text(campaign)?;
+                if !id.is_empty() && !crate::internal::modloading::campaign_declares_map(&id, level)
+                {
+                    return Err("Map is not declared by the mounted campaign or its mod".into());
                 }
                 Ok(())
             })?;

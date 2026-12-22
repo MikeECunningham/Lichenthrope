@@ -30,6 +30,11 @@ use crate::{Ptr, c_text};
 
 const TEXTURE_ASSET_ID: usize = 56;
 
+/// A cached asset can outlive a failed decode, with no allocated texture.
+pub(crate) unsafe fn has_texture(asset: Ptr) -> bool {
+    !asset.is_null() && unsafe { asset.add(TEXTURE_ASSET_ID).cast::<u32>().read() != u32::MAX }
+}
+
 // TextureAsset::GetTextureRef
 pub(crate) unsafe extern "C" fn texture_asset_get_texture_ref(output: Ptr, this: Ptr) -> Ptr {
     unsafe {

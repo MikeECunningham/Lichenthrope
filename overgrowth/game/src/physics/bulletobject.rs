@@ -1006,9 +1006,9 @@ pub(crate) unsafe extern "C" fn bullet_object_set_mass(this: Ptr, mass: f32) {
 // BulletObject::IsActive
 pub(crate) unsafe extern "C" fn bullet_object_is_active(this: Ptr) -> bool {
     unsafe {
-        ffi::lich_game_awake(ffi::bt_collision_object_get_activation_state(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-        )) != 0i32
+        let body = this.add(BULLET_OBJECT_BODY).cast::<Ptr>().read();
+        !body.is_null()
+            && ffi::lich_game_awake(ffi::bt_collision_object_get_activation_state(body)) != 0
     }
 }
 

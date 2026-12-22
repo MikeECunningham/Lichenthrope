@@ -1416,6 +1416,7 @@ pub(crate) unsafe extern "C" fn online_change_level(this: Ptr, id: Ptr) {
         ffi::basic_string_assign_2(this.add(ONLINE_LEVEL_NAME), id);
         ffi::online_remove_all_avatar_ids(this);
         *this.add(ONLINE_LOADING).cast::<bool>() = true;
+        super::lobby::party::next_round(this);
         ffi::vector_clear_2(this.add(ONLINE_HELD_HITS));
         *this.add(ONLINE_COOP_CUTSCENE).cast::<bool>() = false;
         *this.add(ONLINE_REMOTE_CUTSCENE_ACTIVE).cast::<bool>() = false;
@@ -1704,7 +1705,6 @@ pub(crate) unsafe extern "C" fn online_create_character(this: Ptr) -> i32 {
             // Overgrowth Online: near the host's character on solid ground (not in the water)
             view::Components::<3>::load(mymo.add(MOVEMENT_OBJECT_POSITION)).store(position);
             course_anchor = ffi::object_get_id(mymo);
-            let mut placed: bool = false;
             {
                 let range2: Ptr = (*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>())
                     .add(ONLINE_SESSION_PLAYER_STATES);
@@ -1733,103 +1733,17 @@ pub(crate) unsafe extern "C" fn online_create_character(this: Ptr) -> i32 {
                             {
                                 break 'body_1;
                             }
-                            let anchor_2: Ptr = object;
-                            {
-                                let mut candidate: i32 = 1i32;
-                                'cycle_2: while candidate <= 8i32 {
-                                    'body_2: {
-                                        let spot_storage = std::pin::pin!(Storage::<12>::new(None));
-                                        let spot = spot_storage.create(|dst| {
-                                            (view::Components::<3>::splat(0.0)).store(dst);
-                                        });
-                                        if {
-                                            let tmp_4 = std::pin::pin!(Storage::<12>::new(None));
-                                            !(ffi::online_find_safe_spot(
-                                                this,
-                                                anchor_2.add(MOVEMENT_OBJECT_POSITION),
-                                                tmp_4.create(|dst| {
-                                                    ffi::movement_object_get_facing(anchor_2)
-                                                        .store(dst);
-                                                }),
-                                                candidate,
-                                                spot,
-                                                ffi::object_get_id(anchor_2),
-                                            ))
-                                        } {
-                                            break 'body_2;
-                                        }
-                                        let mut occupied: bool = false;
-                                        {
-                                            let range4: Ptr =
-                                                scenegraph.add(SCENE_GRAPH_MOVEMENT_OBJECTS);
-                                            let begin4_storage =
-                                                std::pin::pin!(Storage::<8>::new(None));
-                                            let begin4 = begin4_storage.create(|dst| {
-                                                view::set_pointer(
-                                                    dst,
-                                                    view::elements::<8>(range4).first,
-                                                );
-                                            });
-                                            let end4_storage =
-                                                std::pin::pin!(Storage::<8>::new(None));
-                                            let end4 = end4_storage.create(|dst| {
-                                                view::set_pointer(
-                                                    dst,
-                                                    view::elements::<8>(range4).last,
-                                                );
-                                            });
-                                            'cycle_3: while view::cursor(begin4)
-                                                != view::cursor(end4)
-                                            {
-                                                {
-                                                    let character: Ptr =
-                                                        *view::cursor(begin4).cast::<Ptr>();
-                                                    {
-                                                        let d_storage = std::pin::pin!(
-                                                            Storage::<12>::new(None)
-                                                        );
-                                                        let d = d_storage.create(|dst| {
-                                                            view::Components::<3>::load(
-                                                                character
-                                                                    .add(MOVEMENT_OBJECT_POSITION),
-                                                            )
-                                                            .sub(view::Components::<3>::load(spot))
-                                                            .store(dst);
-                                                        });
-                                                        if (ffi::std_fabs(
-                                                            *d.wrapping_add(4).cast::<f32>(),
-                                                        ) < 1.5f32)
-                                                            && (((*d
-                                                                .wrapping_add(0)
-                                                                .cast::<f32>()
-                                                                * *d.wrapping_add(0)
-                                                                    .cast::<f32>())
-                                                                + (*d
-                                                                    .wrapping_add(8)
-                                                                    .cast::<f32>()
-                                                                    * *d.wrapping_add(8)
-                                                                        .cast::<f32>()))
-                                                                < 1.0f32)
-                                                        {
-                                                            occupied = true;
-                                                            break 'cycle_3;
-                                                        }
-                                                    }
-                                                }
-                                                view::advance_cursor(begin4, 8);
-                                            }
-                                        }
-                                        if !occupied {
-                                            view::Components::<3>::load(spot).store(position);
-                                            course_anchor = ffi::object_get_id(anchor_2);
-                                            placed = true;
-                                            break 'cycle_2;
-                                        }
-                                    }
-                                    candidate = candidate.wrapping_add(1i32);
-                                }
-                            }
-                            if placed {
+                            let mut facing = ffi::movement_object_get_facing(object).0;
+                            if find_safe_spot(
+                                this,
+                                object.add(MOVEMENT_OBJECT_POSITION),
+                                facing.as_mut_ptr().cast(),
+                                1,
+                                position,
+                                ffi::object_get_id(object),
+                                true,
+                            ) {
+                                course_anchor = ffi::object_get_id(object);
                                 break 'cycle_1;
                             }
                         }
@@ -2013,7 +1927,6 @@ pub(crate) unsafe extern "C" fn online_create_lobby_bot(this: Ptr, mut id: u32) 
         let position = position_storage.create(|dst| {
             copy_bytes(anchor.add(MOVEMENT_OBJECT_POSITION), dst, 12);
         });
-        let mut placed: bool = false;
         {
             let range1: Ptr =
                 (*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>()).add(ONLINE_SESSION_PLAYER_STATES);
@@ -2041,97 +1954,16 @@ pub(crate) unsafe extern "C" fn online_create_lobby_bot(this: Ptr, mut id: u32) 
                         {
                             break 'body_1;
                         }
-                        let beside: Ptr = object;
-                        {
-                            let mut candidate: i32 = 1i32;
-                            'cycle_2: while candidate <= 8i32 {
-                                'body_2: {
-                                    let spot_storage = std::pin::pin!(Storage::<12>::new(None));
-                                    let spot = spot_storage.create(|dst| {
-                                        (view::Components::<3>::splat(0.0)).store(dst);
-                                    });
-                                    if {
-                                        let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
-                                        !(ffi::online_find_safe_spot(
-                                            this,
-                                            beside.add(MOVEMENT_OBJECT_POSITION),
-                                            tmp_2.create(|dst| {
-                                                ffi::movement_object_get_facing(beside).store(dst);
-                                            }),
-                                            candidate,
-                                            spot,
-                                            ffi::object_get_id(beside),
-                                        ))
-                                    } {
-                                        break 'body_2;
-                                    }
-                                    let mut occupied: bool = false;
-                                    {
-                                        let range3: Ptr = graph.add(SCENE_GRAPH_MOVEMENT_OBJECTS);
-                                        let begin3_storage =
-                                            std::pin::pin!(Storage::<8>::new(None));
-                                        let begin3 = begin3_storage.create(|dst| {
-                                            view::set_pointer(
-                                                dst,
-                                                view::elements::<8>(range3).first,
-                                            );
-                                        });
-                                        let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                                        let end3 = end3_storage.create(|dst| {
-                                            view::set_pointer(
-                                                dst,
-                                                view::elements::<8>(range3).last,
-                                            );
-                                        });
-                                        'cycle_3: while view::cursor(begin3) != view::cursor(end3) {
-                                            {
-                                                let character: Ptr =
-                                                    *view::cursor(begin3).cast::<Ptr>();
-                                                {
-                                                    let offset_storage =
-                                                        std::pin::pin!(Storage::<12>::new(None));
-                                                    let offset = offset_storage.create(|dst| {
-                                                        view::Components::<3>::load(
-                                                            character.add(MOVEMENT_OBJECT_POSITION),
-                                                        )
-                                                        .sub(view::Components::<3>::load(spot))
-                                                        .store(dst);
-                                                    });
-                                                    if (ffi::std_fabs(
-                                                        *offset.wrapping_add(4).cast::<f32>(),
-                                                    ) < 1.5f32)
-                                                        && (((*offset
-                                                            .wrapping_add(0)
-                                                            .cast::<f32>()
-                                                            * *offset
-                                                                .wrapping_add(0)
-                                                                .cast::<f32>())
-                                                            + (*offset
-                                                                .wrapping_add(8)
-                                                                .cast::<f32>()
-                                                                * *offset
-                                                                    .wrapping_add(8)
-                                                                    .cast::<f32>()))
-                                                            < 1.0f32)
-                                                    {
-                                                        occupied = true;
-                                                        break 'cycle_3;
-                                                    }
-                                                }
-                                            }
-                                            view::advance_cursor(begin3, 8);
-                                        }
-                                    }
-                                    if !occupied {
-                                        view::Components::<3>::load(spot).store(position);
-                                        placed = true;
-                                        break 'cycle_2;
-                                    }
-                                }
-                                candidate = candidate.wrapping_add(1i32);
-                            }
-                        }
-                        if placed {
+                        let mut facing = ffi::movement_object_get_facing(object).0;
+                        if find_safe_spot(
+                            this,
+                            object.add(MOVEMENT_OBJECT_POSITION),
+                            facing.as_mut_ptr().cast(),
+                            1,
+                            position,
+                            ffi::object_get_id(object),
+                            true,
+                        ) {
                             break 'cycle_1;
                         }
                     }
@@ -4187,6 +4019,7 @@ pub(crate) unsafe fn begin_session(
 ) {
     unsafe {
         screening::reset();
+        super::lobby::party::reset();
         if !adopting_world {
             ffi::online_clear_single_player(this);
         }
@@ -13089,7 +12922,12 @@ pub(crate) unsafe extern "C" fn online_send_raw_chat_message(this: Ptr, raw_chat
 
 // Online::GetPlayerStates
 pub(crate) unsafe extern "C" fn online_get_player_states(output: Ptr, this: Ptr) -> Ptr {
-    unsafe { super::roster::copy_into(output, this) }
+    unsafe { super::roster::copy_into(output, this, false) }
+    output
+}
+
+pub(crate) unsafe fn lobby_players(output: Ptr, this: Ptr) -> Ptr {
+    unsafe { super::roster::copy_into(output, this, true) }
     output
 }
 
@@ -14018,6 +13856,20 @@ pub(crate) unsafe extern "C" fn online_find_safe_spot(
     spot: Ptr,
     context: i32,
 ) -> bool {
+    unsafe { find_safe_spot(this, base, facing, index, spot, context, false) }
+}
+
+// Test occupancy while searching all three rings, before accepting a safe floor.
+// The caller supplies a scene and live position and facing vectors for the search.
+unsafe fn find_safe_spot(
+    this: Ptr,
+    base: Ptr,
+    facing: Ptr,
+    index: i32,
+    spot: Ptr,
+    context: i32,
+    arriving: bool,
+) -> bool {
     unsafe {
         let sg: Ptr = ffi::engine_get_scene_graph(ffi::engine_instance());
         if (sg == NULL) || (*sg.add(SCENE_GRAPH_BULLET_WORLD).cast::<Ptr>() == NULL) {
@@ -14404,16 +14256,24 @@ pub(crate) unsafe extern "C" fn online_find_safe_spot(
                             break 'body_3;
                         }
                         {
-                            let tmp_33 = std::pin::pin!(Storage::<12>::new(None));
-                            view::Components::<3>::load(tmp_33.create(|dst| {
-                                (view::Components::<3>([
-                                    *g.wrapping_add(0).cast::<f32>(),
-                                    (*g.wrapping_add(4).cast::<f32>() + above),
-                                    *g.wrapping_add(8).cast::<f32>(),
-                                ]))
-                                .store(dst);
-                            }))
-                            .store(spot);
+                            let [x, y, z] = view::Components::<3>::load(g).0;
+                            let landing = view::Components::<3>([x, y + above, z]);
+                            if arriving
+                                && view::elements::<8>(sg.add(SCENE_GRAPH_MOVEMENT_OBJECTS))
+                                    .iter()
+                                    .any(|slot| {
+                                        let actor = slot.cast::<Ptr>().read();
+                                        let [dx, dy, dz] = view::Components::<3>::load(
+                                            actor.add(MOVEMENT_OBJECT_POSITION),
+                                        )
+                                        .sub(landing)
+                                        .0;
+                                        dy.abs() < 1.5 && dx * dx + dz * dz < 1.0
+                                    })
+                            {
+                                break 'body_3;
+                            }
+                            landing.store(spot);
                         }
                         return true;
                     }
@@ -15776,6 +15636,7 @@ pub(crate) unsafe extern "C" fn online_coop_checkpoint(this: Ptr, mut by: i32) {
         {
             return;
         }
+        super::lobby::party::next_round(this);
         let players_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_5)));
         let players = players_storage.create(|dst| {
             ffi::online_player_avatar_i_ds(dst, this);

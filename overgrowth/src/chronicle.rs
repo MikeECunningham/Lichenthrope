@@ -1014,7 +1014,11 @@ fn close(mut s: Session, automatic: bool) -> Result<(), String> {
     if let Some(writer) = s.writer.take() {
         let digest = writer.commit().map_err(|e| e.to_string())?;
         s.checkpoints.commit(&digest);
-        eprintln!("Recorded {} ticks", s.rollback.confirmed(s.frame));
+        let ticks = s.rollback.confirmed(s.frame);
+        if automatic && ticks > 1 {
+            library::remember(s.header.level.clone(), digest);
+        }
+        eprintln!("Recorded {ticks} ticks");
     } else if s.link.is_some() || s.branch.is_some() {
         return Ok(());
     } else if s.strict && s.frame < s.until {

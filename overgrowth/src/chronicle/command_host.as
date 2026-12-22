@@ -4,7 +4,7 @@ bool LinkHosting() {
 }
 
 bool LinkStart() {
-    if(!LinkHosting()) return StartSelectedLobbyMap();
+    if(selected_launcher !is null || !LinkHosting()) return StartSelectedLobbyMap();
     if(!LobbyCanStart()) return false;
     string level = LobbyGetMap();
     if(level.findFirst(kRandomMapPrefix) == 0) {

@@ -43,6 +43,7 @@ thread_local! {
 }
 
 use crate::online::races;
+pub(crate) mod party;
 pub(crate) mod team_changes;
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
 
@@ -1333,17 +1334,18 @@ pub(crate) unsafe extern "C" fn online_can_promote_lobby_host(
     actor: u32,
 ) -> bool {
     unsafe {
-        ffi::anonymous_namespace_allowed(
-            PROMOTE_HOST,
-            *this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>(),
-            this.add(ONLINE_LOBBY_SLOTS),
-            this.add(ONLINE_LOBBY_AUTHORITY),
-            ffi::online_resolve_lobby_actor(this, actor),
-            target,
-            ffi::online_is_active(this),
-            ffi::online_lobby_waiting(this),
-            ffi::online_lobby_migration_busy(this),
-        )
+        !party::watching(target)
+            && ffi::anonymous_namespace_allowed(
+                PROMOTE_HOST,
+                *this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>(),
+                this.add(ONLINE_LOBBY_SLOTS),
+                this.add(ONLINE_LOBBY_AUTHORITY),
+                ffi::online_resolve_lobby_actor(this, actor),
+                target,
+                ffi::online_is_active(this),
+                ffi::online_lobby_waiting(this),
+                ffi::online_lobby_migration_busy(this),
+            )
     }
 }
 
@@ -2940,6 +2942,9 @@ pub(crate) unsafe extern "C" fn online_establish_peer_players(
                             ),
                             ffi::std_move(player),
                         );
+                        if !ffi::online_lobby_waiting(this) {
+                            party::late(id);
+                        }
                         if (peer as i32) != (ffi::online_local_peer_id(this) as i32) {
                             ffi::online_assign_new_controller_for_player(this, id);
                         }
@@ -3136,7 +3141,9 @@ pub(crate) unsafe extern "C" fn online_assign_peer_avatars(this: Ptr, peer: u8) 
 pub(crate) unsafe extern "C" fn online_assign_peer_avatars_callback(ctx: Ptr, mut id: u32) {
     unsafe {
         {
-            ffi::vector_push_back_10(ctx, (&raw mut id).cast::<u8>());
+            if !party::watching(id) {
+                ffi::vector_push_back_10(ctx, (&raw mut id).cast::<u8>());
+            }
         }
     }
 }
@@ -3354,6 +3361,7 @@ pub(crate) unsafe extern "C" fn online_save_lobby_slots(output: Ptr, this: Ptr) 
             ffi::init_value(output);
             return output;
         }
+        party::save(&mut *result_2.cast());
         ffi::local_profiles_save_slots(result_2);
         ffi::init_value_7(output, result_2);
         output
@@ -3507,6 +3515,7 @@ pub(crate) unsafe extern "C" fn online_restore_lobby_slots(this: Ptr, saved: Ptr
         )) {
             return false;
         }
+        let observers = party::observers(this);
         {
             let range1: Ptr =
                 (*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>()).add(ONLINE_SESSION_PLAYER_STATES);
@@ -3585,6 +3594,7 @@ pub(crate) unsafe extern "C" fn online_restore_lobby_slots(this: Ptr, saved: Ptr
                     );
                 }));
         }
+        party::restore(this, &*saved.cast(), observers);
         *this.add(ONLINE_NEXT_LOCAL_PLAYER_ID).cast::<u32>() = next;
         ffi::map_clear_4(ffi::global_initialized_appearances());
         if !(ffi::map_count_2(
@@ -4204,7 +4214,10 @@ pub(crate) unsafe extern "C" fn online_swap_lobby_slots(
 ) -> bool {
     unsafe {
         actor = ffi::online_resolve_lobby_actor(this, actor);
-        if ((((!ffi::online_lobby_waiting(this) || ffi::online_lobby_migration_busy(this))
+        let admit =
+            !ffi::online_lobby_waiting(this) && party::watching(first) && party::open(this, second);
+        if (((((!ffi::online_lobby_waiting(this) && !admit)
+            || ffi::online_lobby_migration_busy(this))
             || !ffi::online_is_lobby_host(this, actor))
             || (first == second))
             || !(ffi::map_count_2(this.add(ONLINE_LOBBY_SLOTS), (&raw mut first).cast::<u8>())
@@ -4412,6 +4425,10 @@ pub(crate) unsafe extern "C" fn online_swap_lobby_slots(
         }
         ffi::local_profiles_swap(first, second);
         ffi::roles_apply(roles, this.add(ONLINE_LOBBY_AUTHORITY));
+        party::moved(first, second);
+        if admit {
+            return party::action(this, b"admit", second, 0, actor);
+        }
         ffi::online_apply_local_lobby_screens(this);
         ffi::online_broadcast_lobby(this);
         true
@@ -5156,6 +5173,7 @@ pub(crate) unsafe extern "C" fn online_lobby_payload(output: Ptr, this: Ptr) -> 
                 }
             }
         }
+        party::publish(&mut *message.cast(), ffi::online_lobby_migration_busy(this));
         anonymous_namespace_encode(output, message);
         output
     }
@@ -5314,6 +5332,7 @@ pub(crate) unsafe extern "C" fn online_export_lobby_for_migration(output: Ptr, t
                 }),
             );
         }
+        party::handoff(&mut *message.cast());
         anonymous_namespace_encode(output, message);
         output
     }
@@ -6008,6 +6027,8 @@ pub(crate) unsafe extern "C" fn online_restore_lobby_for_migration(
                     );
                 }));
         }
+        party::receive(&*message.cast());
+        party::take_over(this, &*message.cast());
         *this.add(ONLINE_NEXT_LOCAL_PLAYER_ID).cast::<u32>() = crate::math::scalar::maximum::<u32>(
             (this.add(ONLINE_NEXT_LOCAL_PLAYER_ID)).cast::<u32>().read(),
             slot_next,
@@ -7576,6 +7597,7 @@ pub(crate) unsafe extern "C" fn online_remove_lobby_player(
 
 // Online::PrepareReturnToLobby
 pub(crate) unsafe extern "C" fn online_prepare_return_to_lobby(this: Ptr) {
+    party::clear_votes();
     super::escorts::reset();
     unsafe {
         *this.add(ONLINE_HOST_STARTED_LEVEL).cast::<bool>() = false;
@@ -7874,6 +7896,7 @@ pub(crate) unsafe extern "C" fn online_end_lobby_game(this: Ptr, mut actor: u32)
             }
             return true;
         }
+        party::finish(this);
         ffi::session_saves_on_return_to_lobby();
         ffi::online_prepare_return_to_lobby(this);
         ffi::client_connection_manager_park_connections_in_lobby(
@@ -10517,6 +10540,9 @@ unsafe fn launch(
             }
             return true;
         }
+        if !party::can_start() {
+            return false;
+        }
         let selected_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
         let selected = selected_storage.create(|dst| {
             ffi::init_basic_string_5(
@@ -11134,6 +11160,7 @@ pub(crate) unsafe extern "C" fn online_receive_lobby_control(
                     view::advance_cursor(begin2_4, 4);
                 }
             }
+            party::receive(&*message.cast());
             ffi::local_profiles_receive(ffi::value_at_2(message, c_text(c"profiles")));
             if {
                 let tmp_30 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -12280,6 +12307,12 @@ pub(crate) unsafe extern "C" fn online_receive_lobby_control(
                     .cast::<u8>() as i32)
                     == (from as i32))
         };
+        if ffi::std_equal(action, c_text(c"party")) {
+            if valid_actor {
+                party::request(this, actor, &*message.cast());
+            }
+            return;
+        }
         if ffi::std_equal(action, c_text(c"profile")) {
             if (((!valid_actor || !(ffi::value_is_u_int(ffi::value_at_2(message, c_text(c"id")))))
                 || !(ffi::value_is_string(ffi::value_at_2(message, c_text(c"op")))))

@@ -193,7 +193,7 @@ pub(crate) unsafe extern "C" fn imui_image_load_image(this: Ptr, filename: Ptr) 
             );
         }
         // If this was loaded then we can populate some attributes
-        if ffi::asset_ref_valid(this.add(IMUI_IMAGE_TEXTURE_REF)) {
+        if imui_image_is_valid(this) {
             // Record the original texture dimensions
             *(this
                 .add(IMUI_IMAGE_TEXTURE_SIZE)
@@ -224,7 +224,15 @@ pub(crate) unsafe extern "C" fn imui_image_load_image(this: Ptr, filename: Ptr) 
                 .store(this.add(IMUI_IMAGE_RENDER_SIZE));
             true
         } else {
-            // We're not good, tell the caller
+            crate::asset::assetref::clear(this.add(IMUI_IMAGE_TEXTURE_REF));
+            for field in [
+                IMUI_IMAGE_TEXTURE_SIZE,
+                IMUI_IMAGE_TEXTURE_OFFSET,
+                IMUI_IMAGE_TEXTURE_SOURCE_SIZE,
+                IMUI_IMAGE_RENDER_SIZE,
+            ] {
+                view::Components::<2>::splat(0.0).store(this.add(field));
+            }
             false
         }
     }
@@ -232,7 +240,11 @@ pub(crate) unsafe extern "C" fn imui_image_load_image(this: Ptr, filename: Ptr) 
 
 // IMUIImage::isValid
 pub(crate) unsafe extern "C" fn imui_image_is_valid(this: Ptr) -> bool {
-    unsafe { ffi::asset_ref_valid(this.add(IMUI_IMAGE_TEXTURE_REF)) }
+    unsafe {
+        crate::asset::asset::texture::has_texture(ffi::asset_ref_get(
+            this.add(IMUI_IMAGE_TEXTURE_REF),
+        ))
+    }
 }
 
 // IMUIImage::getTextureWidth

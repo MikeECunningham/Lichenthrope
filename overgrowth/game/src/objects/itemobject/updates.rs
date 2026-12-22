@@ -188,6 +188,72 @@ unsafe fn sync_abstract(item: Ptr) {
     }
 }
 
+// Sweep only the missing segment (including the last hand pose on release).
+// Use the static scene, not a terrain height query that could lift a weapon
+// through a bridge. A real sticking impact still owns the weapon.
+pub(super) unsafe fn guard_floor(item: Ptr, physics: Ptr, release: bool) {
+    unsafe {
+        if !item.add(ITEM_OBJECT_USING_PHYSICS).cast::<bool>().read()
+            || item
+                .add(ITEM_OBJECT_STUCK_IN_ENVIRONMENT)
+                .cast::<bool>()
+                .read()
+            || item
+                .add(ITEM_OBJECT_STICKING_COLLISION_OCCURED)
+                .cast::<bool>()
+                .read()
+            || (!release && item_object_is_held(item))
+            || item_object_stuck_in_whom(item) != -1
+        {
+            return;
+        }
+        let asset = ffi::asset_ref_get(item.add(ITEM_OBJECT_ITEM_REF));
+        if asset.is_null() || ffi::item_get_item_type(asset) != WEAPON {
+            return;
+        }
+        let mut end = Vec3::from(ffi::bullet_object_get_position(physics));
+        let mut start = if release {
+            end + Vec3(0., 0.18, 0.)
+        } else {
+            motion::origin(&item.add(ITEM_OBJECT_OLD_TRANSFORM).cast::<Matrix>().read())
+        };
+        if start.1 - end.1 < 0.001 || (end - start).dot(end - start) > 4. {
+            return;
+        }
+        let world = item
+            .add(OBJECT_SCENEGRAPH)
+            .cast::<Ptr>()
+            .read()
+            .add(SCENE_GRAPH_BULLET_WORLD)
+            .cast::<Ptr>()
+            .read();
+        let mut hit = Vec3(0., 0., 0.);
+        let mut normal = hit;
+        if crate::physics::bulletworld::bullet_world_check_ray_collision(
+            world,
+            (&raw mut start).cast(),
+            (&raw mut end).cast(),
+            (&raw mut hit).cast(),
+            (&raw mut normal).cast(),
+            true,
+        )
+        .is_null()
+            || normal.1 < 0.55
+        {
+            return;
+        }
+        let mut position = hit + normal * 0.025;
+        let mut velocity = Vec3::from(ffi::bullet_object_get_linear_velocity(physics));
+        let inward = velocity.dot(normal);
+        ffi::bullet_object_set_position(physics, (&raw mut position).cast());
+        if inward < 0. {
+            velocity = velocity - normal * inward;
+            ffi::bullet_object_set_linear_velocity(physics, (&raw mut velocity).cast());
+        }
+        ffi::bullet_object_update_transform(physics);
+    }
+}
+
 pub(super) unsafe fn local(item: Ptr, dt: f32) {
     unsafe {
         let physics = body(item);
@@ -195,6 +261,9 @@ pub(super) unsafe fn local(item: Ptr, dt: f32) {
             return;
         }
         let active = ffi::bullet_object_is_active(physics);
+        if active {
+            guard_floor(item, physics, false);
+        }
         let velocity = Vec3::from(ffi::bullet_object_get_linear_velocity(physics));
         let attached = active && item_object_stuck_in_whom(item) != -1;
         let thrown = item.add(ITEM_OBJECT_THROWN).cast::<u32>().read();

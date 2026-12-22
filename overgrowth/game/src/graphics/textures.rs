@@ -4923,13 +4923,10 @@ pub(crate) unsafe extern "C" fn textures_make_rectangular_texture_internal(
         {
             storage_format = 6408i32 as u32;
         }
-        resources::texture_storage2_d(
-            id,
-            mip_levels_2d(width, height),
-            ffi::sized_format(storage_format),
-            width,
-            height,
-        );
+        let levels = mip_levels_2d(width, height);
+        resources::texture_storage2_d(id, levels, ffi::sized_format(storage_format), width, height);
+        let depth = format == 0x1902 && storage_format != 0x1908;
+        resources::initialize_screen_texture(id, levels, depth);
         ffi::textures_set_samplingi(this, texture, 10241i32 as u32, 9987i32);
         ffi::textures_set_samplingi(this, texture, 10240i32 as u32, 9729i32);
         ffi::textures_set_samplingi(this, texture, 10242i32 as u32, 33071i32);

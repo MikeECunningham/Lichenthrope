@@ -159,7 +159,6 @@ pub(super) use crate::online::pvp_settings::pv_p_rules_title as pv_p_rules_title
 pub(super) use crate::online::lobby_variants::pv_p_rules_variants as pv_p_rules_variants;
 pub(super) use crate::online::local_profiles::local_profiles_lobby_view as local_profiles_lobby_view;
 pub(super) use crate::online::lobby::online_get_local_player_states as online_get_local_player_states;
-pub(super) use crate::online::online::online_get_player_states as online_get_player_states;
 pub(super) use crate::online::online::online_get_peers as online_get_peers;
 pub(super) use crate::online::campaign_factions::online_campaign_team_affiliation as online_campaign_team_affiliation;
 pub(super) use crate::online::lobby_migration::online_lobby_migration_status as online_lobby_migration_status;

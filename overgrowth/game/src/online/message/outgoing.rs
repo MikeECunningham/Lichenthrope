@@ -578,7 +578,7 @@ pub(crate) unsafe fn send_campaign_scale(
     a5: i32,
     a6: f32,
     a7: u8,
-    drills: u8,
+    drills: u16,
 ) {
     unsafe {
         handler::send(object, None, PacketKind::CampaignScale, |payload| {
@@ -621,7 +621,7 @@ pub(crate) unsafe fn send_campaign_scale_3(
     a5: i32,
     a6: f32,
     a7: u8,
-    drills: u8,
+    drills: u16,
 ) {
     unsafe {
         handler::send(object, None, PacketKind::CampaignScale, |payload| {

@@ -1,13 +1,13 @@
 //! Host-side party sampling and deterministic enemy plans. Port of
 //! Online/{campaign_difficulty,campaign_equipment,difficulty_director}.
-//! Save files store seven rank nibbles followed by three one-off tactical drills.
+//! Save files store seven rank nibbles and a separate word with five tactical ranks.
 //! SPDX-License-Identifier: Apache-2.0
 
 #![cfg_attr(not(lich_reference), forbid(unsafe_code))]
 
 pub(crate) mod survival;
 
-// Four consecutive script integers per planned actor. Neither the director
+// Five consecutive script integers per planned actor. Neither the director
 // nor the roster borrows script memory or keeps handles to live actors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::NoUninit)]
 #[repr(C)]
@@ -16,6 +16,7 @@ pub struct WaveRaider {
     pub item: i32,
     pub upgrades: i32,
     pub squad: i32,
+    pub drills: i32,
 }
 
 #[derive(Clone, Copy)]
@@ -375,42 +376,71 @@ const TRAINING: i32 = 2;
 const PROTECTION: i32 = 3;
 const ARMAMENT: i32 = 4;
 const JUDGMENT: i32 = 7;
-const PRESSURE: i32 = 8;
-const INTERCEPTION: i32 = 9;
-pub(crate) const LIMITS: [i32; 10] = [12, 8, 6, 9, 3, 6, 6, 1, 1, 1];
-// Bits 0..27 are the original seven rank nibbles. The next three bits
-// identify one-off tactical drills and the sign bit remains clear.
+const FEINTS: i32 = 8;
+const JUMP_KICKS: i32 = 9;
+const AERIAL: i32 = 10;
+const THROWS: i32 = 11;
+const DRILL_LIMIT: i32 = 5;
+pub(crate) const LIMITS: [i32; 12] = [
+    12,
+    8,
+    6,
+    9,
+    3,
+    6,
+    6,
+    DRILL_LIMIT,
+    DRILL_LIMIT,
+    DRILL_LIMIT,
+    DRILL_LIMIT,
+    DRILL_LIMIT,
+];
+
+// The low word stays compatible with map/script equipment ranks. Three
+// bits per drill keep all five tactical preferences in a single wire u16.
 fn shift(option: i32) -> i32 {
     if option < JUDGMENT {
         option * 4
     } else {
-        28 + option - JUDGMENT
+        32 + 3 * (option - JUDGMENT)
     }
 }
-pub(crate) fn drills(plan: i32) -> i32 {
-    (plan >> 28) & 7
+pub(crate) fn drills(plan: i64) -> u16 {
+    (plan >> 32) as u16
 }
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Rank"))]
-pub(crate) extern "C" fn rank(plan: i32, option: i32) -> i32 {
+pub(crate) fn valid_drills(bits: i32) -> bool {
+    (0..32768).contains(&bits) && (0..5).all(|i| ((bits >> (3 * i)) & 7) <= DRILL_LIMIT)
+}
+pub(crate) fn from_words(base: i32, bits: i32) -> i64 {
+    let ranks = if valid_drills(bits) {
+        i64::from(bits)
+    } else {
+        0
+    };
+    i64::from(base & 0x0fff_ffff) | (ranks << 32)
+}
+fn full_rank(plan: i64, option: i32) -> i32 {
     if !(0..LIMITS.len() as i32).contains(&option) {
         return 0;
     }
-    (plan >> shift(option)) & if option < JUDGMENT { 15 } else { 1 }
+    (plan >> shift(option)) as i32 & if option < JUDGMENT { 15 } else { 7 }
+}
+#[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Rank"))]
+pub(crate) extern "C" fn rank(plan: i32, option: i32) -> i32 {
+    full_rank(i64::from(plan), option)
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_RankPrice"))]
 pub(crate) extern "C" fn price(option: i32, level: i32) -> i32 {
     match option {
-        JUDGMENT => 4,
-        PRESSURE | INTERCEPTION => 3,
         ARMAMENT if level != 1 => 4,
         TRAINING | PROTECTION => 2,
         _ => 1,
     }
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Cost"))]
-pub extern "C" fn cost(plan: i32) -> i32 {
+pub extern "C" fn cost(plan: i64) -> i32 {
     (0..LIMITS.len() as i32)
-        .map(|i| (1..=rank(plan, i)).map(|n| price(i, n)).sum::<i32>())
+        .map(|i| (1..=full_rank(plan, i)).map(|n| price(i, n)).sum::<i32>())
         .sum()
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Options"))]
@@ -423,8 +453,10 @@ pub(crate) extern "C" fn options(s: &Sample) -> i32 {
     for (on, index) in [
         (s.ai, TRAINING),
         (s.ai, JUDGMENT),
-        (s.ai, PRESSURE),
-        (s.ai, INTERCEPTION),
+        (s.ai, FEINTS),
+        (s.ai, JUMP_KICKS),
+        (s.ai, AERIAL),
+        (s.ai, THROWS),
         (s.armor, PROTECTION),
         (s.weapons, ARMAMENT),
     ] {
@@ -447,14 +479,14 @@ pub(crate) extern "C" fn credits(s: &Sample) -> i32 {
     ((s.pressure * 10. + party).round() as i32).clamp(-4, 60)
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Buy"))]
-pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32) -> i32 {
+pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32) -> i64 {
     let mut plan = 0;
     while budget > 0 {
         let mut choices = [0; LIMITS.len()];
         let mut n = 0;
         for (index, &limit) in LIMITS.iter().enumerate() {
             let i = index as i32;
-            let next = rank(plan, i) + 1;
+            let next = full_rank(plan, i) + 1;
             if mask & (1 << i) != 0 && next <= limit && price(i, next) <= budget {
                 choices[n] = i;
                 n += 1;
@@ -466,7 +498,7 @@ pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32) -> i32 {
         seed = mix(seed.wrapping_add(1));
         let chosen = choices[seed as usize % n];
         plan += 1 << shift(chosen);
-        budget -= price(chosen, rank(plan, chosen));
+        budget -= price(chosen, full_rank(plan, chosen));
     }
     plan
 }
@@ -561,21 +593,25 @@ fn strategic_drills_share_the_budget_and_preserve_existing_ranks() {
     sample.ai = true;
     let all = options(&sample);
     let training = all & !classic;
-    assert_eq!(
-        training,
-        (1 << TRAINING) | (1 << JUDGMENT) | (1 << PRESSURE) | (1 << INTERCEPTION)
-    );
-    assert_eq!(buy(10, training & !(1 << TRAINING), 5), 0x70000000);
-    assert_eq!(cost(0x70000000), 10);
-    let legacy = 0x06339628;
-    assert_eq!(cost(legacy | 0x70000000), cost(legacy) + 10);
+    assert_eq!(training, (1 << TRAINING) | (31 << JUDGMENT));
+    for option in JUDGMENT..=THROWS {
+        for credits in 0..=8 {
+            let plan = buy(credits, 1 << option, 5);
+            assert_eq!(full_rank(plan, option), credits.min(DRILL_LIMIT));
+            assert_eq!(cost(plan), credits.min(DRILL_LIMIT));
+            assert_eq!(from_words(0, drills(plan).into()), plan);
+        }
+        assert!(!valid_drills(6 << (3 * (option - JUDGMENT))));
+    }
+    assert!(!valid_drills(32768));
+    assert_eq!(cost(buy(40, 31 << JUDGMENT, 5)), 25);
     for seed in 0..512 {
         let budget = seed as i32 % 61;
         let plan = buy(budget, all, seed);
         assert!(plan >= 0 && cost(plan) <= budget);
         assert_eq!(drills(buy(budget, classic, seed)), 0);
         for (index, cap) in LIMITS.iter().enumerate() {
-            assert!(rank(plan, index as i32) <= *cap);
+            assert!(full_rank(plan, index as i32) <= *cap);
         }
     }
 }

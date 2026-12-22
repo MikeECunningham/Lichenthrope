@@ -223,6 +223,24 @@ pub(super) fn branch_path(root: &Path) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+// A filename alone could point to an older match, a previous chapter, or
+// even a file replaced outside the game. Select the committed tape by ID.
+thread_local! {
+    static RECENT: std::cell::RefCell<Option<(String,[u8;32])>> = const {std::cell::RefCell::new(None)};
+}
+
+pub(super) fn remember(level: String, id: [u8; 32]) {
+    RECENT.set(Some((level, id)));
+}
+
+pub(super) fn recent(level: &str) -> Option<[u8; 32]> {
+    RECENT.with_borrow(|r| {
+        r.as_ref()
+            .filter(|(map, _)| map == level)
+            .map(|(_, id)| *id)
+    })
+}
+
 pub(super) fn root() -> PathBuf {
     LOCAL.with_borrow(|s| s.root.clone())
 }

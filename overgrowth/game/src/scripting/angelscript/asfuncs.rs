@@ -49,6 +49,7 @@ const PLAYER_STATE_PLAYERNAME: usize = 24;
 const PLAYER_STATE_OBJECT_ID: usize = 56;
 const PLAYER_STATE_TEAM: usize = 12;
 const PLAYER_STATE_PLAYER_ID: usize = 0;
+const PLAYER_STATE_PEER_ID: usize = 4;
 const PLAYER_STATE_LOCAL_INDEX: usize = 8;
 const PLAYER_STATE_SCREEN: usize = 16;
 const PLAYER_STATE_IS_BOT: usize = 21;
@@ -847,6 +848,12 @@ pub(crate) unsafe extern "C" fn attach_as_network(context: Ptr) {
             c_text(c"PlayerState"),
             c_text(c"int team"),
             PLAYER_STATE_TEAM as i32,
+        );
+        ffi::as_context_register_object_property(
+            context,
+            c_text(c"PlayerState"),
+            c_text(c"uint8 peer_id"),
+            PLAYER_STATE_PEER_ID as i32,
         );
         ffi::as_context_register_object_property(
             context,
@@ -5052,10 +5059,35 @@ pub(crate) unsafe extern "C" fn attach_movement_object_camera(context: Ptr, mo: 
     }
 }
 
+// Script Camera objects hold a stable view index. Never expose an engine
+// camera pointer or a reference into a growable list.
+unsafe extern "C" fn local_view_camera(index: u32) -> Ptr {
+    static VIEWS: [i32; 4096] = {
+        let mut ids = [0; 4096];
+        let mut i = 0;
+        while i < ids.len() {
+            ids[i] = i as i32;
+            i += 1;
+        }
+        ids
+    };
+    if index < unsafe { ffi::active_cameras_num_cameras() } as u32
+        && let Some(id) = VIEWS.get(index as usize)
+    {
+        return std::ptr::from_ref(id).cast_mut().cast();
+    }
+    ZERO_CAMERA_ID.as_ptr().cast()
+}
+
 // AttachActiveCamera
 pub(crate) unsafe extern "C" fn attach_active_camera(context: Ptr) {
     unsafe {
         ffi::attach_movement_object_camera(context, NULL);
+        HostCall::Cdecl(local_view_camera as *const ()).function(
+            context,
+            c"Camera &LocalViewCamera(uint)",
+            None,
+        );
     }
 }
 
@@ -14887,6 +14919,11 @@ pub(crate) unsafe extern "C" fn attach_online(context: Ptr) {
             crate::online::match_score::match_score_competitive_seat_alive as *const (),
         )
         .function(context, c"bool CompetitiveSeatAlive(int seat)", None);
+        HostCall::Cdecl(crate::online::match_score::revive_seat as *const ()).function(
+            context,
+            c"bool CompetitiveReviveSeat(int seat)",
+            None,
+        );
         HostCall::Cdecl(crate::online::match_score::match_score_confirmed_defeat as *const ())
             .function(context, c"bool CompetitiveAvatarDefeated(int avatar)", None);
         HostCall::Cdecl(crate::online::match_score::match_score_set_ctf_spawn_base as *const ())
@@ -15056,12 +15093,12 @@ pub(crate) unsafe extern "C" fn attach_online(context: Ptr) {
         );
         HostCall::Cdecl(crate::director::buy as *const ()).function(
             context,
-            c"int Online_BuyEnemyUpgrades(int credits, int options, uint seed)",
+            c"int64 Online_BuyEnemyUpgrades(int credits, int options, uint seed)",
             None,
         );
         HostCall::Cdecl(crate::director::cost as *const ()).function(
             context,
-            c"int Online_EnemyUpgradeCost(int plan)",
+            c"int Online_EnemyUpgradeCost(int64 plan)",
             None,
         );
         HostCall::Cdecl(self::as_enemy_tactics_boost as *const ()).function(

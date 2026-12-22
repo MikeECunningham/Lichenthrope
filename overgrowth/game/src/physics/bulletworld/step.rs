@@ -47,43 +47,106 @@ unsafe fn active(body: Ptr) -> bool {
     }
 }
 
+// The dispatcher uses swap-remove. A callback may destroy the current pair,
+// so take at most the original number of visits and retry the vacated slot.
+fn visit_pairs<K: Copy + Eq>(
+    count: impl Fn() -> i32,
+    pair: impl Fn(i32) -> K,
+    mut visit: impl FnMut(K, &dyn Fn() -> bool),
+) {
+    let mut i = 0;
+    for _ in 0..count() {
+        if i >= count() {
+            break;
+        }
+        let key = pair(i);
+        let present = || i < count() && pair(i) == key;
+        visit(key, &present);
+        if present() {
+            i += 1;
+        }
+    }
+}
+
 pub(super) unsafe fn effects(world: Ptr) {
     unsafe {
         let dispatcher = world
             .add(BULLET_WORLD_COLLISION_DISPATCHER)
             .cast::<Ptr>()
             .read();
-        let count = body::manifold_count(dispatcher);
-        for i in 0..count {
-            if i >= body::manifold_count(dispatcher) {
-                break;
-            }
-            let m = body::manifold(dispatcher, i);
-            let points = body::count(m);
-            if points <= 0 {
-                continue;
-            }
-            let a = body::body_a(m);
-            let b = body::body_b(m);
-            if !active(a) && !active(b) {
-                continue;
-            }
-            for j in 0..points {
-                // A collision handler can remove a constraint or body and
-                // replace this slot. Don't send stale effects to a new pair.
-                if j > 0
-                    && (i >= body::manifold_count(dispatcher)
-                        || body::manifold(dispatcher, i) != m
-                        || body::body_a(m) != a
-                        || body::body_b(m) != b
-                        || body::count(m) <= j)
-                {
-                    break;
+        visit_pairs(
+            || body::manifold_count(dispatcher),
+            |i| {
+                let m = body::manifold(dispatcher, i);
+                (m, body::body_a(m), body::body_b(m))
+            },
+            |(m, a, b), present| {
+                if body::count(m) == 0 || (!active(a) && !active(b)) {
+                    return;
                 }
-                bullet_world_handle_contact_effect(world, a, b, body::contact(m, j));
-            }
-        }
+                let mut j = 0;
+                for _ in 0..body::count(m) {
+                    let before = body::count(m);
+                    if j >= before {
+                        break;
+                    }
+                    // Read the complete effect before entering either callback.
+                    let pt = body::contact(m, j);
+                    let impulse = body::impulse(pt);
+                    let (mut position, true_impact) = contacts::effect(
+                        xyz(body::contact_a(pt)),
+                        xyz(body::contact_b(pt)),
+                        body::distance(pt),
+                        body::life(pt),
+                        impulse,
+                    );
+                    let mut info = Impact {
+                        normal: xyz(pt.add(BT_MANIFOLD_POINT_M_NORMAL_WORLD_ON_B)),
+                        true_impact,
+                    };
+                    for object in [a, b] {
+                        let item = body::user(object);
+                        if !item.is_null()
+                            && !item.add(BULLET_OBJECT_BODY).cast::<Ptr>().read().is_null()
+                        {
+                            ffi::bullet_object_collided(
+                                item,
+                                (&raw mut position).cast(),
+                                impulse,
+                                (&raw mut info).cast(),
+                            );
+                            if !present() {
+                                return;
+                            }
+                        }
+                    }
+                    if body::count(m) >= before {
+                        j += 1;
+                    }
+                }
+            },
+        );
     }
+}
+
+#[test]
+fn collision_callbacks_revisit_replacements_and_skip_dead_partners() {
+    let pairs = std::cell::RefCell::new(vec![1, 2, 3]);
+    let mut calls = Vec::new();
+    visit_pairs(
+        || pairs.borrow().len() as i32,
+        |i| pairs.borrow()[i as usize],
+        |pair, present| {
+            calls.push(pair);
+            if pair != 2 {
+                pairs.borrow_mut().swap_remove(0);
+            }
+            if present() {
+                calls.push(-pair);
+            }
+        },
+    );
+    assert_eq!(calls, [1, 3, 2, -2]);
 }
 
 #[derive(Clone, Copy)]

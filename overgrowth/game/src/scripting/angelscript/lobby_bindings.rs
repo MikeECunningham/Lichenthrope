@@ -884,6 +884,45 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_open_slot() -> bool {
 }
 
 // (anonymous namespace)::AllowLatecomers
+unsafe extern "C" fn last_match(output: Ptr) -> Ptr {
+    unsafe { crate::online::lobby::party::last_into(output, ffi::online_instance()) }
+}
+unsafe extern "C" fn match_result(note: Ptr) {
+    unsafe {
+        crate::online::lobby::party::result(ffi::online_instance(), crate::text::bytes(note));
+    }
+}
+unsafe extern "C" fn queue_rematch() -> bool {
+    unsafe {
+        crate::online::lobby::party::rematch(
+            ffi::online_instance(),
+            ffi::anonymous_namespace_menu_player_id(),
+        )
+    }
+}
+unsafe extern "C" fn party_view(output: Ptr) -> Ptr {
+    unsafe { crate::online::lobby::party::view_into(output, ffi::online_instance()) }
+}
+unsafe extern "C" fn party_action(op: Ptr, id: u32, value: i32) -> bool {
+    unsafe {
+        crate::online::lobby::party::action(
+            ffi::online_instance(),
+            crate::text::bytes(op),
+            id,
+            value,
+            ffi::anonymous_namespace_menu_player_id(),
+        )
+    }
+}
+unsafe extern "C" fn next_round() {
+    unsafe {
+        crate::online::lobby::party::next_round(ffi::online_instance());
+    }
+}
+unsafe extern "C" fn watcher_input(view: u32) -> i32 {
+    unsafe { crate::online::lobby::party::input_for(ffi::online_instance(), view) }
+}
+
 pub(crate) unsafe extern "C" fn anonymous_namespace_allow_latecomers() -> bool {
     unsafe { ffi::online_lobby_allow_latecomers(ffi::online_instance()) }
 }
@@ -977,7 +1016,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_can_start() -> bool {
         }
         let players_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
         let players = players_storage.create(|dst| {
-            ffi::online_get_player_states(dst, online);
+            crate::online::online::lobby_players(dst, online);
         });
         {
             let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
@@ -1797,7 +1836,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_players(output: Ptr) -> Ptr 
         let players_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
         let players = players_storage.create(|dst| {
             (if ffi::online_is_active(ffi::online_instance()) {
-                ffi::online_get_player_states(dst, ffi::online_instance())
+                crate::online::online::lobby_players(dst, ffi::online_instance())
             } else {
                 ffi::online_get_local_player_states(dst, ffi::online_instance())
             });
@@ -4023,6 +4062,37 @@ pub(crate) unsafe extern "C" fn attach_lobby(context: Ptr) {
         HostCall::Cdecl(self::anonymous_namespace_open_slot as *const ()).function(
             context,
             c"bool LobbyAddSlot()",
+            None,
+        );
+        HostCall::Cdecl(last_match as *const ()).function(
+            context,
+            c"string LobbyLastMatch()",
+            None,
+        );
+        HostCall::Cdecl(match_result as *const ()).function(
+            context,
+            c"void LobbyMatchResult(const string &in)",
+            None,
+        );
+        HostCall::Cdecl(queue_rematch as *const ()).function(
+            context,
+            c"bool LobbyQueueRematch()",
+            None,
+        );
+        HostCall::Cdecl(party_view as *const ()).function(
+            context,
+            c"string LobbyPartyView()",
+            None,
+        );
+        HostCall::Cdecl(party_action as *const ()).function(
+            context,
+            c"bool LobbyPartyAction(const string &in, uint, int)",
+            None,
+        );
+        HostCall::Cdecl(next_round as *const ()).function(context, c"void LobbyNextRound()", None);
+        HostCall::Cdecl(watcher_input as *const ()).function(
+            context,
+            c"int LobbyWatcherInput(uint)",
             None,
         );
         HostCall::Cdecl(self::anonymous_namespace_allow_latecomers as *const ()).function(

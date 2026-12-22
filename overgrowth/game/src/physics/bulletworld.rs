@@ -2961,41 +2961,6 @@ pub(crate) unsafe extern "C" fn bullet_world_get_d6_axis(
     }
 }
 
-// BulletWorld::HandleContactEffect
-pub(crate) unsafe extern "C" fn bullet_world_handle_contact_effect(
-    _this: Ptr,
-    obj_a: Ptr,
-    obj_b: Ptr,
-    pt: Ptr,
-) {
-    unsafe {
-        // Copy the values needed by both handlers before either callback
-        // can change the underlying manifold.
-        let impulse = body::impulse(pt);
-        let (mut position, true_impact) = contacts::effect(
-            xyz(body::contact_a(pt)),
-            xyz(body::contact_b(pt)),
-            body::distance(pt),
-            body::life(pt),
-            impulse,
-        );
-        let mut info = Impact {
-            normal: xyz(pt.add(BT_MANIFOLD_POINT_M_NORMAL_WORLD_ON_B)),
-            true_impact,
-        };
-        for object in [body::user(obj_a), body::user(obj_b)] {
-            if !object.is_null() {
-                ffi::bullet_object_collided(
-                    object,
-                    (&raw mut position).cast(),
-                    impulse,
-                    (&raw mut info).cast(),
-                );
-            }
-        }
-    }
-}
-
 // BulletWorld::UpdateBulletObjectTransforms
 pub(crate) unsafe extern "C" fn bullet_world_update_bullet_object_transforms(this: Ptr) {
     unsafe {

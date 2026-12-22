@@ -484,7 +484,7 @@ unsafe fn daylight() -> Option<Ptr> {
 
 // The stock skybox mesh is loaded in LoadResources. Draw the six views
 // once per lighting bake. Terrain, water and reflections share this result.
-unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr) {
+unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr, size: i32) {
     unsafe {
         let model = sky.add(SKY_SKY_BOX_MODEL);
         let vertices = model.add(MODEL_VBO_VERTICES);
@@ -517,7 +517,25 @@ unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr) {
             ffi::vbo_container_id(model.add(MODEL_VBO_FACES)),
         );
         let indices = view::elements::<4>(model.add(MODEL_FACES));
-        ffi::graphics_draw_elements(graphics, 4, indices.len() as u32, 5125, NULL);
+        let draw = || ffi::graphics_draw_elements(graphics, 4, indices.len() as u32, 5125, NULL);
+        if crate::globals::direct3d() {
+            // Limit each Windows submission to 128k rays. Each one can
+            // march 72 cloud steps with nested lighting samples. Clipping
+            // preserves the original sample positions and resolution.
+            use super::graphics::graphics_set_scissor_rect as clip;
+            ffi::graphics_set_scissor_test(graphics, true);
+            let rows = (128 * 1024 / size.max(1)).max(1);
+            for y in (0..size).step_by(rows as usize) {
+                clip(graphics, 0, y, size, rows.min(size - y));
+                draw();
+                #[cfg(windows)]
+                super::vulkan::dx::dx_wait();
+            }
+            clip(graphics, 0, 0, size, size);
+            ffi::graphics_set_scissor_test(graphics, false);
+        } else {
+            draw();
+        }
         ffi::graphics_end_vertex_layout(graphics);
     }
 }
@@ -632,12 +650,13 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                     ffi::graphics_set_gl_state(graphics, temp_gl_state);
                     // Clear framebuffer and draw skydome (if valid texture)
                     if let Some(graph) = natural {
-                        let _zone = crate::graphics::frame_timers::gpu_zone(c"Draw natural sky");
-                        natural_face(this, graph, proj_mat, view_mat);
-                        ffi::shaders_set_program(shaders, shader_id);
-                        let white = std::pin::pin!(Storage::<16>::new(None));
-                        let white = white.create(|dst| view::Components::<4>::splat(1.0).store(dst));
-                        ffi::shaders_set_uniform_vec4(shaders, c"color", white);
+                        // Draw land over the original face. The first pass
+                        // only sampled its mips to build the specular map.
+                        if flags & DRAW_LAND as i32 == 0 {
+                            let _zone =
+                                crate::graphics::frame_timers::gpu_zone(c"Draw natural sky");
+                            natural_face(this, graph, proj_mat, view_mat, size);
+                        }
                     } else if ffi::asset_ref_valid(this.add(SKY_SKY_TEXTURE_REF)) {
                         let _p252 = crate::graphics::frame_timers::gpu_zone(c"Draw skydome");
                         {
@@ -1628,32 +1647,18 @@ pub(crate) unsafe extern "C" fn sky_bake_first_pass(this: Ptr) {
 pub(crate) unsafe extern "C" fn sky_bake_second_pass(this: Ptr, land_texture_ref: Ptr) {
     unsafe {
         if !(*this.add(SKY_CACHED).cast::<bool>()) {
-            ffi::sky_render_cube_map(this, DRAW_LAND as i32, land_texture_ref);
-            {
-                let tmp = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-                let tmp_2 = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
+            // Natural skies have no separate horizon band.
+            let passes = [DRAW_LAND, DRAW_LAND | DRAW_HORIZON];
+            let count = if daylight().is_some() { 1 } else { 2 };
+            for flags in &passes[..count] {
+                ffi::sky_render_cube_map(this, *flags as i32, land_texture_ref);
+                let src = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
+                let dst = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
                 ffi::anonymous_namespace_process_cube_map(
-                    tmp.create(|dst| {
+                    src.create(|dst| {
                         ffi::init_texture_ref(dst, this.add(SKY_CUBE_MAP_TEXTURE_REF));
                     }),
-                    tmp_2.create(|dst| {
-                        ffi::init_texture_ref(dst, this.add(SKY_SPEC_CUBE_MAP_TEXTURE_REF));
-                    }),
-                );
-            }
-            ffi::sky_render_cube_map(
-                this,
-                (DRAW_LAND as i32) | (DRAW_HORIZON as i32),
-                land_texture_ref,
-            );
-            {
-                let tmp_3 = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-                let tmp_4 = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-                ffi::anonymous_namespace_process_cube_map(
-                    tmp_3.create(|dst| {
-                        ffi::init_texture_ref(dst, this.add(SKY_CUBE_MAP_TEXTURE_REF));
-                    }),
-                    tmp_4.create(|dst| {
+                    dst.create(|dst| {
                         ffi::init_texture_ref(dst, this.add(SKY_SPEC_CUBE_MAP_TEXTURE_REF));
                     }),
                 );

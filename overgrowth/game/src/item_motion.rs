@@ -13,7 +13,7 @@ use crate::quaternions::lich_q_axis;
 
 pub(crate) type Matrix = [f32; 16];
 
-fn origin(m: &Matrix) -> Vec3 {
+pub(crate) fn origin(m: &Matrix) -> Vec3 {
     Vec3(m[12], m[13], m[14])
 }
 

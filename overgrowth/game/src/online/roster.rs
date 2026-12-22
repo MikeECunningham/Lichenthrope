@@ -78,7 +78,7 @@ pub(super) unsafe fn seats(session: Ptr) -> Vec<Seat> {
     ordered(rows, Seat::order)
 }
 
-pub(super) unsafe fn copy_into(output: Ptr, owner: Ptr) {
+pub(super) unsafe fn copy_into(output: Ptr, owner: Ptr, include_watchers: bool) {
     unsafe {
         view::owners::vector(output);
         if !online::online_is_active(owner) {
@@ -92,6 +92,9 @@ pub(super) unsafe fn copy_into(output: Ptr, owner: Ptr) {
         let rows = ordered(rows, |&(key, _)| key);
         player_state::reserve(output, rows.len() as u64);
         for ((_, _, id), source) in rows {
+            if !include_watchers && super::lobby::party::watching(id) {
+                continue;
+            }
             player_state::push(output, source);
             let last = view::elements::<72>(output).back();
             last.add(online::PLAYER_STATE_PLAYER_ID)

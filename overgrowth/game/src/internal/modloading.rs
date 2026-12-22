@@ -555,6 +555,43 @@ pub(crate) unsafe fn declares_map(path: &[u8]) -> bool {
     }
 }
 
+// Campaign scripts may load a standalone level from their own pack instead
+// of a campaign level id. Neither the replay path nor another pack's list
+// can vouch for that relationship. Match the first active campaign just
+// like GetCampaign and use the engine's level path resolution.
+pub(crate) fn campaign_declares_map(id: &str, map: &str) -> bool {
+    // SAFETY: Called on the engine thread with the mounted registry. All
+    // references into its manifests are consumed before returning.
+    unsafe {
+        let listed = |list| {
+            let levels = view::elements::<824>(list);
+            (0..levels.len()).any(|i| {
+                let path = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                let path = path.create(|dst| level_asset_path(dst, levels.get(i)));
+                crate::text::bytes(path).eq_ignore_ascii_case(map.as_bytes())
+            })
+        };
+        let mods = view::elements::<8>(mod_loading_get_mods(mod_loading_instance()));
+        for i in 0..mods.len() {
+            let entry = mods.get(i).cast::<Ptr>().read();
+            if !mod_instance_is_active(entry) {
+                continue;
+            }
+            let campaigns = view::elements::<1168>(entry.add(MOD_INSTANCE_CAMPAIGNS));
+            for n in 0..campaigns.len() {
+                let campaign = campaigns.get(n);
+                if std::ffi::CStr::from_ptr(campaign.add(CAMPAIGN_ID).cast()).to_bytes()
+                    == id.as_bytes()
+                {
+                    return listed(campaign.add(CAMPAIGN_LEVELS))
+                        || listed(entry.add(MOD_INSTANCE_LEVELS));
+                }
+            }
+        }
+        false
+    }
+}
+
 // ModInstance::ParseLevel
 pub(crate) unsafe extern "C" fn mod_instance_parse_level(
     this: Ptr,

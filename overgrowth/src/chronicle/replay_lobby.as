@@ -8,11 +8,28 @@ bool ViewingLobby() { return !single_player && LichLink("replay_mode","") == "1"
 
 void FilmOpen() {
     if(!LobbyEditing()) return;
+    // A pending match countdown cannot travel into the viewing room.
+    if(lobby_party["mine"].asBool()) LobbyPartyAction("ready",0,0);
+    @selected_launcher = null;
     LichLink("role","ordinary");
     LichFilmCount(true);
     LichLink("replay_mode","on");
     film_active = true;
     LobbyRoot(card_mode);
+}
+
+void QueueLastFilm() {
+    FilmOpen();
+    string index = LichLink("replay_recent_index",last_match["map"].asString());
+    if(index == "") {
+        FilmClose();
+        LobbyOpen(lp_last_match);
+        notice = "The recording is no longer available.";
+        return;
+    }
+    LichLink("replay_select",index);
+    lobby_focus_card = card_start;
+    focus_lobby_form = true;
 }
 
 void FilmClose() {

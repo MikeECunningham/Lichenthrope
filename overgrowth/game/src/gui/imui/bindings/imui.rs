@@ -59,7 +59,6 @@ unsafe extern "C" {
 }
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::assign as asset_ref_assign;
-pub(super) use crate::asset::assetref::valid as asset_ref_valid;
 pub(super) use crate::asset::assetref::get as asset_ref_get;
 pub(super) use crate::asset::assetmanager::sync::texture_asset::with_options as asset_manager_load_sync;
 pub(super) use crate::view::iter::init as init_normal_iterator;

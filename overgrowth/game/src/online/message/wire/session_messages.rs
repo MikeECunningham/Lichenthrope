@@ -203,7 +203,7 @@ struct Scaling {
     base: f32,
     regions: i32,
     ranks: u8,
-    drills: u8,
+    drills: u16,
 }
 impl Default for Scaling {
     fn default() -> Self {
@@ -459,7 +459,7 @@ pub(in crate::online::message) unsafe fn full_campaign_scale(
     regions: i32,
     base: f32,
     ranks: u8,
-    drills: u8,
+    drills: u16,
 ) {
     let m = unsafe { &mut *CampaignScale::new_at(slot.cast()) };
     m.scale = Scaling {

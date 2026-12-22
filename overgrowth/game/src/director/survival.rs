@@ -76,6 +76,7 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
                 kind: kind as i32,
                 item,
                 upgrades: 0,
+                drills: 0,
                 squad: -1,
             };
             stock.push(Offer {
@@ -102,7 +103,8 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
                     seen[idx] = plan;
                     stock.push(Offer {
                         raider: Raider {
-                            upgrades: plan,
+                            upgrades: plan as i32,
+                            drills: i32::from(super::drills(plan)),
                             ..raider
                         },
                         price: price + cost(plan) as usize,
@@ -256,7 +258,7 @@ mod tests {
             wave: 1,
             members: 1,
             credits: 0,
-            options: 127,
+            options: 4095,
             total: 0,
         }
     }
@@ -268,6 +270,7 @@ mod tests {
                 kind: 1,
                 item: -1,
                 upgrades: 0,
+                drills: 0,
                 squad: -1,
             }]
         );
@@ -299,7 +302,7 @@ mod tests {
                 let mut points = lich_wave_budget(battery, wave, members, 0);
                 for (i, actor) in r.iter().enumerate() {
                     points -= SPECIES[actor.kind as usize] as i32
-                        + cost(actor.upgrades)
+                        + cost(crate::director::from_words(actor.upgrades, actor.drills))
                         + lich_crowding(i as i32, members, battery);
                     if actor.squad >= 0 && actor.squad != i as i32 {
                         assert!(i > actor.squad as usize);

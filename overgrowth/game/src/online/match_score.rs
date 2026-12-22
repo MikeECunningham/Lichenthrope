@@ -7876,14 +7876,9 @@ pub(crate) unsafe extern "C" fn match_score_confirmed_defeat(mut avatar: i32) ->
     }
 }
 
-// MatchScore::CompetitiveSeatAlive
-pub(crate) unsafe extern "C" fn match_score_competitive_seat_alive(seat: i32) -> bool {
+// Borrow only the live score row, never create a seat on a revive request.
+unsafe fn life_for(seat: i32) -> Option<Ptr> {
     unsafe {
-        if ((seat < 0i32) || !(ffi::online_is_hosting(ffi::match_score_anonymous_namespace_net())))
-            || !(ffi::online_is_competitive(ffi::match_score_anonymous_namespace_net()))
-        {
-            return false;
-        }
         let entry_storage = std::pin::pin!(Storage::<8>::new(None));
         let entry = {
             let tmp = std::pin::pin!(Storage::<4>::new(None));
@@ -7904,9 +7899,58 @@ pub(crate) unsafe extern "C" fn match_score_competitive_seat_alive(seat: i32) ->
                 }),
             )
         } {
-            return false;
+            return None;
         }
         let life: Ptr = ffi::rb_tree_iterator_get_4(entry).add(PAIR_SECOND_9);
+        Some(life)
+    }
+}
+
+pub(crate) unsafe extern "C" fn revive_seat(seat: i32) -> bool {
+    unsafe {
+        if seat < 0
+            || !ffi::online_is_hosting(ffi::match_score_anonymous_namespace_net())
+            || !match_score_competitive_round_live()
+        {
+            return false;
+        }
+        let Some(life) = life_for(seat) else {
+            return false;
+        };
+        if !*life.add(LIFE_DOWN).cast::<bool>()
+            || *life.add(LIFE_HELD).cast::<bool>()
+            || *life.add(LIFE_AWAITING_PLACEMENT).cast::<bool>()
+        {
+            return false;
+        }
+        let budget = match_score_anonymous_namespace_lives();
+        if budget > 0 {
+            let mut key = seat as u32;
+            let deaths = ffi::map_at_8(
+                ffi::global_state().add(STATE_ROUND_DEATHS),
+                (&raw mut key).cast(),
+            );
+            if *deaths.cast::<i32>() >= budget {
+                return false;
+            }
+        }
+        // Only shorten the delay. Respect team changes, conversions and normal deployment.
+        *life.add(LIFE_SPAWN_AT).cast::<f32>() = 0.;
+        true
+    }
+}
+
+// MatchScore::CompetitiveSeatAlive
+pub(crate) unsafe extern "C" fn match_score_competitive_seat_alive(seat: i32) -> bool {
+    unsafe {
+        if ((seat < 0i32) || !(ffi::online_is_hosting(ffi::match_score_anonymous_namespace_net())))
+            || !(ffi::online_is_competitive(ffi::match_score_anonymous_namespace_net()))
+        {
+            return false;
+        }
+        let Some(life) = life_for(seat) else {
+            return false;
+        };
         if ((*life.add(LIFE_DOWN).cast::<bool>() || *life.add(LIFE_HELD).cast::<bool>())
             || *life.add(LIFE_AWAITING_PLACEMENT).cast::<bool>())
             || (ffi::set_count(
@@ -11225,6 +11269,11 @@ pub(crate) unsafe extern "C" fn match_score_update_round(graph: Ptr, now: f32) {
                 }
             }
             ffi::match_score_anonymous_namespace_end_objectives(graph, roster);
+            let net = ffi::match_score_anonymous_namespace_net();
+            if super::lobby::party::next_round(net) {
+                ffi::drop_vector_2(roster);
+                ffi::online_get_player_states(roster, net);
+            }
             {
                 let place = ffi::global_state().add(STATE_ROUND);
                 *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);

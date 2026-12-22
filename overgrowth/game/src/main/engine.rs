@@ -7066,21 +7066,19 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                         *dst.add(24).cast::<Ptr>() = (&raw mut graphics).cast::<u8>();
                     };
                 });
-                let curr_time: f32 = crate::internal::timer::GAME.time.get()
-                    + (crate::internal::timer::GAME.error.get() / 120.0f32);
-                if *graphics
+                let dt = render::display_delta();
+                let motion_blur = graphics
                     .add(GRAPHICS_CONFIG)
                     .add(GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT)
                     .cast::<f32>()
-                    > 0.01_f32
-                {
+                    .read();
+                if motion_blur > 0.01 && dt > 0.0001 && dt <= 0.125 {
                     let _p2914 = crate::graphics::frame_timers::gpu_zone(c"Motion blur");
                     {
                         let temp_2_storage = std::pin::pin!(Storage::<64>::new(None));
                         let temp_2 = temp_2_storage.create(|dst| {
                             ffi::camera_get_view_matrix(dst, camera);
                         });
-                        let dt = curr_time - PREV_VIEW_TIME.get();
                         let matrix = temp_2.cast::<[f32; 16]>();
                         let history = ffi::active_cameras_get()
                             .add(CAMERA_PREV_VIEW_MAT)
@@ -7148,23 +7146,7 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                                 })),
                             );
                         }
-                        if curr_time != PREV_VIEW_TIME.get() {
-                            {
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    c"time_offset",
-                                    curr_time - PREV_VIEW_TIME.get(),
-                                );
-                            }
-                        } else {
-                            {
-                                ffi::shaders_set_uniform_float(
-                                    shaders,
-                                    c"time_offset",
-                                    crate::internal::timer::GAME.timestep.get(),
-                                );
-                            }
-                        }
+                        ffi::shaders_set_uniform_float(shaders, c"time_offset", dt);
                         ffi::textures_bind_texture(textures, final_texture);
                         ffi::textures_bind_texture_2(
                             textures,
@@ -7431,13 +7413,6 @@ pub(crate) unsafe extern "C" fn apply_post_effects(
                                 (graphics.add(GRAPHICS_RENDER_DIMS).wrapping_add(4))
                                     .cast::<i32>()
                                     .read_unaligned(),
-                            );
-                        }
-                        {
-                            ffi::shaders_set_uniform_float(
-                                shaders,
-                                c"time_offset",
-                                curr_time - PREV_VIEW_TIME.get(),
                             );
                         }
                         {
@@ -8765,26 +8740,7 @@ pub(crate) unsafe extern "C" fn engine_draw_load_screen(this: Ptr, _loading_in_p
     unsafe {
         let graphics: Ptr = ffi::graphics_instance();
         let textures: Ptr = ffi::textures_instance();
-        ffi::graphics_set_viewport(
-            graphics,
-            0i32,
-            0i32,
-            *graphics.add(GRAPHICS_WINDOW_DIMS).cast::<i32>(),
-            *graphics
-                .add(GRAPHICS_WINDOW_DIMS)
-                .wrapping_add(4)
-                .cast::<i32>(),
-        );
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            ffi::graphics_set_clear_color(
-                graphics,
-                tmp.create(|dst| {
-                    (view::Components::<4>::splat(0.0f32)).store(dst);
-                }),
-            );
-        }
-        ffi::graphics_clear(graphics, true);
+        crate::graphics::graphics::begin_window_frame(graphics);
         let base_color_storage = std::pin::pin!(Storage::<12>::new(None));
         let base_color = {
             base_color_storage.create(|dst| {
@@ -14281,6 +14237,9 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                     ffi::online_instance(),
                     *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
                 );
+                // A new map can start right next to the previous view.
+                crate::graphics::temporal::temporal_reset();
+                PREV_VIEW_TIME.set(crate::internal::timer::GAME.render_time());
                 *this.add(ENGINE_LEVEL_LOADED).cast::<bool>() = true;
                 ffi::session_saves_scene_loaded();
                 if {

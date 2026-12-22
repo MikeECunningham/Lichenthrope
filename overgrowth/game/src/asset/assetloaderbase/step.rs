@@ -102,8 +102,12 @@ unsafe extern "C" fn load(dst: *mut Loader, step: i32) -> i32 {
             (kind.report)(asset);
         } else {
             // A callback may reuse its buffer for the next message.
-            text::assign_c((&raw mut (*dst).error).cast(), (kind.error)(asset));
-            text::assign_c((&raw mut (*dst).detail).cast(), (kind.detail)(asset));
+            let reason = |p: Ptr| if p.is_null() { c_text(c"") } else { p };
+            text::assign_c((&raw mut (*dst).error).cast(), reason((kind.error)(asset)));
+            text::assign_c(
+                (&raw mut (*dst).detail).cast(),
+                reason((kind.detail)(asset)),
+            );
         }
         result
     }
