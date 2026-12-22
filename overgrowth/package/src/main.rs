@@ -29,6 +29,7 @@ const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [option
   --source DIR          Overdone checkout or exported content root
   --target-dir DIR      Cargo build tree for the movable client
   --windows             Build a Windows x64 MinGW package, including from Linux
+  --windows-client EXE  Stage an existing relocatable Windows x64 client
   -j, --jobs N          Rust compilation jobs
   --nrd                 Include an installed local NRD SDK runtime and license
   --shader-runtime DIR  Include local glslang libraries and copyright
@@ -38,6 +39,7 @@ const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [option
 
 struct Options {
     windows: bool,
+    windows_client: Option<PathBuf>,
     output: PathBuf,
     source: PathBuf,
     target: PathBuf,
@@ -55,6 +57,7 @@ impl Options {
         let mut source = source_paths::overrides(project);
         let mut target = None;
         let mut windows = cfg!(windows);
+        let mut windows_client = None;
         let mut jobs = std::thread::available_parallelism()
             .map_or(2, usize::from)
             .min(6);
@@ -78,6 +81,10 @@ impl Options {
                 Some("--source") => source = next()?.into(),
                 Some("--target-dir") => target = Some(PathBuf::from(next()?)),
                 Some("--windows") => windows = true,
+                Some("--windows-client") => {
+                    windows = true;
+                    windows_client = Some(PathBuf::from(next()?).canonicalize()?);
+                }
                 Some("-j" | "--jobs") => {
                     jobs = next()?
                         .to_string_lossy()
@@ -97,6 +104,11 @@ impl Options {
                 _ if output.is_none() => output = Some(PathBuf::from(option)),
                 _ => return Err(HELP.into()),
             }
+        }
+        if windows_client.is_some() && (sources || languages || target.is_some()) {
+            return Err(
+                "Use --windows-client without --sources, --languages or --target-dir".into(),
+            );
         }
         if languages
             && (sources
@@ -135,6 +147,7 @@ impl Options {
             std::path::absolute(output.unwrap_or_else(|| project.join("target/Lichenthrope")))?;
         Ok(Self {
             windows,
+            windows_client,
             output,
             source,
             target: std::path::absolute(target)?,
@@ -179,6 +192,11 @@ fn overrides() -> Result<Vec<&'static Path>> {
     }
     for required in [
         "Data/Scripts/multiplayer_lobby.as",
+        "Data/Scripts/lobby_party.as",
+        "Data/Scripts/lobby_recap.as",
+        "Data/Scripts/lobby_watch.as",
+        "Data/Scripts/main_menu_profiles.as",
+        "Data/Scripts/settings_page.as",
         "Data/Scripts/modmenu/main.as",
         "Data/Scripts/modmenu/sources.as",
     ] {
@@ -254,6 +272,10 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         return source::languages(project, &opt.source);
     }
     let paths = overrides()?;
+    if let Some(path) = &opt.windows_client {
+        require_win64(path)?;
+        require_package_build(path)?;
+    }
     if let Some(path) = &opt.verifier {
         require_package_build(path)?;
     }
@@ -320,7 +342,7 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         return Ok(());
     }
     let mut build_dir = opt.target.clone();
-    if !opt.sources {
+    if !opt.sources && opt.windows_client.is_none() {
         let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let mut build = Command::new(cargo);
         build
@@ -376,7 +398,8 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         } else {
             let name = if opt.windows { WINDOWS_CLIENT } else { CLIENT };
             let client = out.join(name);
-            copy(&build_dir.join("release").join(name), &client)?;
+            let built = build_dir.join("release").join(name);
+            copy(opt.windows_client.as_deref().unwrap_or(&built), &client)?;
             require_package_build(&client)?;
             if opt.windows {
                 require_win64(&client)?;
@@ -521,6 +544,42 @@ mod tests {
             ));
         }
     }
+    #[test]
+    fn reviewed_list_covers_scripts_in_the_reference_checkout() {
+        let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let source = source_paths::overrides(project);
+        // A detached source export only contains the reviewed files.
+        if !source.join(".git").exists() {
+            return;
+        }
+        let tracked = Command::new("git")
+            .current_dir(&source)
+            .args([
+                "ls-files",
+                "-z",
+                "--",
+                "Data/Scripts/*.as",
+                "Data/Mods/*.as",
+            ])
+            .output()
+            .unwrap();
+        assert!(tracked.status.success());
+        let list = overrides().unwrap();
+        for script in std::str::from_utf8(&tracked.stdout)
+            .unwrap()
+            .split_terminator('\0')
+        {
+            assert!(
+                list.contains(&Path::new(script)),
+                "Review and add {script} to overrides.txt"
+            );
+        }
+    }
+
     #[test]
     fn refuses_links_and_parent_traversals() {
         let root = env::temp_dir().join(format!("lt-package-test-{}", std::process::id()));

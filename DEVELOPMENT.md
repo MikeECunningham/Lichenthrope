@@ -105,6 +105,8 @@ bash ../Overdone/Tools/package/windows_runtime.sh /tmp/overdone-x64-runtime
 cargo run --locked -p lichenthrope-stage -- --windows --shader-runtime /tmp/overdone-x64-runtime target/Lichenthrope-Windows
 ~~~
 
+To package a native Windows build, compile it with `LICH_RELOCATABLE=1` and replace `--windows` with `--windows-client path/to/lichenthrope-client.exe`. The packager checks the target architecture and release marker before staging the executable with the same scripts and notices.
+
 Launch `target/Lichenthrope/lichenthrope-client` or run Cargo in the exported workspace. See the [play guide](overgrowth/PLAY.md). Add `--nrd` to the binary export to include a configured NRD runtime and its license. Use `--help` for optional shader runtime packaging.
 
 Both exports use an explicit list of runtime overrides. Steam assets, personal map builds, navigation caches, user profiles and separately installed AI mods stay on your machine. The scaling adapters can use compatible local mods. Editor saves may contain complete maps, so review their contents and rights before sharing.

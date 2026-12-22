@@ -386,13 +386,17 @@ Data/Scripts/levelinfo.as
 Data/Scripts/levelscripts/therium_level.as
 Data/Scripts/lobby_cards.as
 Data/Scripts/lobby_difficulty.as
+Data/Scripts/lobby_party.as
 Data/Scripts/lobby_player_sight.as
 Data/Scripts/lobby_profiles.as
 Data/Scripts/lobby_pvp_ai.as
+Data/Scripts/lobby_recap.as
 Data/Scripts/lobby_rules.as
 Data/Scripts/lobby_scaling_controls.as
+Data/Scripts/lobby_watch.as
 Data/Scripts/local_player_menu.as
 Data/Scripts/lugaruchallengelevel.as
+Data/Scripts/main_menu_profiles.as
 Data/Scripts/main_menu_settings.as
 Data/Scripts/mainmenu.as
 Data/Scripts/mainmenu_micah_new.as
@@ -441,6 +445,7 @@ Data/Scripts/serializer.as
 Data/Scripts/session_load_menu.as
 Data/Scripts/session_save_cards.as
 Data/Scripts/settings.as
+Data/Scripts/settings_page.as
 Data/Scripts/situationawareness.as
 Data/Scripts/spectator.as
 Data/Scripts/standard_campaign_menu.as
