@@ -115,7 +115,7 @@ The new branch keeps its own progress.
 
 When watching alone, pause and step to the moment you want to change. Choose **Take over** or press **T** or **View** to start a new branch. **Load game → Replays** also lets you take over from the end of a recording or host an eligible saved party.
 
-Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.7 uses timeline revision 44. Recordings and saves that require a different timeline revision need their original build.
+Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.8 uses timeline revision 44. Recordings and saves that require a different timeline revision need their original build.
 
 If Command Link reports a mismatch, the two simulations have diverged. Recording stops at the last confirmed history. Check the game version, mod versions and data on both machines before starting another game.
 

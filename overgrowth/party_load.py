@@ -85,7 +85,9 @@ def exercise(ctx, port, voting=None, changed=False):
         for game in players:
             lobby(game)
         assert not _view(host)["ready"]
-        assert "Ready up" in _probe(host, "notice")
+        # Lobby state can arrive before the first frame of its header.
+        host.bridge.wait(lambda: "Ready up" in _probe(host, "notice"),
+                         15, what="explain the new party vote")
         vote(players)
     # Wait for actual state, since a same-map load can briefly report the
     # previous session as loaded until the old scene has been torn down.
