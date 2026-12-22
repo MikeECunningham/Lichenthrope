@@ -83,6 +83,23 @@ fn submerged_time_is_part_of_a_checkpoint() {
     assert_eq!(t.record().verify(false).unwrap(), hash)
 }
 #[test]
+fn check_bundled_session_versions_when_overdone_is_available() {
+    // This check needs no Steam install or campaign assets. Keep it in the
+    // normal suite so a change to a shipped mod cannot go unnoticed.
+    let root = Path::new("../overgrowth-online/Data/Mods");
+    if !root.is_dir() {
+        return;
+    }
+    for name in ["progression", "scaling", "survival", "deathmatch", "ctf"] {
+        let path = root.join(format!("og-online-{name}/mod.xml"));
+        let mut pack = manifest::inspect(&path).unwrap();
+        assert_eq!(pack.adapter(), Some(name), "{}", path.display());
+        pack.network += 1;
+        assert_eq!(pack.adapter(), None, "unrecognized schema for {name}");
+    }
+}
+
+#[test]
 #[ignore = "requires the sibling Overdone package set"]
 fn overdone_session_packages_are_versioned_and_bound() {
     let dir = Path::new("../overgrowth-online/Data/Mods");
@@ -131,7 +148,7 @@ fn xml_tuning_changes_prices_and_growth_without_a_runtime_dependency() {
     fs::write(
         &file,
         r#"<Mod><Id>og-online-progression</Id>
-        <Session feature="progression" network_version="25" save_version="11">
+        <Session feature="progression" network_version="26" save_version="11">
          <Rule key="stat_base" value="70"/>
          <Rule key="weapon_dagger" value="180"/>
          <Rule key="restore_per_round" value="7.5"/>
@@ -149,7 +166,7 @@ fn xml_tuning_changes_prices_and_growth_without_a_runtime_dependency() {
     fs::write(
         &file,
         r#"<Mod><Id>og-online-scaling</Id>
-        <Session feature="scaling" network_version="5" save_version="1">
+        <Session feature="scaling" network_version="6" save_version="1">
           <Rule key="completion_gain" value="0.13"/>
         </Session></Mod>"#,
     )
@@ -161,7 +178,7 @@ fn xml_tuning_changes_prices_and_growth_without_a_runtime_dependency() {
     fs::write(
         &file,
         r#"<Mod><Id>og-online-progression</Id>
-        <Session feature="progression" network_version="25" save_version="11">
+        <Session feature="progression" network_version="26" save_version="11">
           <Rule key="restore_base" value="0"/>
         </Session></Mod>"#,
     )
