@@ -23,6 +23,8 @@
 //
 //-----------------------------------------------------------------------------
 
+use crate::objects::object::OBJECT_ONLINE_TRANSFORM_DIRTY;
+
 #[rustfmt::skip]
 #[path = "bindings/online.rs"]
 mod ffi;
@@ -552,7 +554,6 @@ const TRACK_SAMPLE_RENDER_SRC_MS: usize = 8;
 const TRACK_SAMPLE_POSITION: usize = 16;
 const TRACK_SAMPLE_BONES: usize = 28;
 const PAIR_FIRST_21: usize = 0;
-const OBJECT_ONLINE_TRANSFORM_DIRTY: usize = 132;
 const MAT4_ENTRIES: usize = 0;
 const PAIR_SECOND_30: usize = 8;
 const ITEM_STREAM_STATE_TRANSFORM: usize = 0;
@@ -3853,7 +3854,9 @@ pub(crate) unsafe extern "C" fn online_generate_env_object_sync_packages(
                     let it: Ptr = view::cursor(begin1);
                     {
                         let eo: Ptr = *it.cast::<Ptr>();
-                        ffi::online_send_to_2(this, conn, eo);
+                        if !crate::objects::envobject::at_generated_pose(eo) {
+                            ffi::online_send_to_2(this, conn, eo);
+                        }
                     }
                 }
                 view::advance_cursor(begin1, 8);

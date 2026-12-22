@@ -171,6 +171,26 @@ const OBJECT_FILE_WIND_MAP: usize = 216;
 const ENV_OBJECT_BASE_COLOR_TINT: usize = 1176;
 const OBJECT_FILE_COLOR_TINT: usize = 748;
 const ENV_OBJECT_WINDING_FLIP: usize = 1077;
+// Keep this flag beside winding_flip, before the aligned attachment pointer.
+// EnvObject::setup zeroes this range, including objects created mid-match.
+const AT_GENERATED_POSE: usize = ENV_OBJECT_WINDING_FLIP + 1;
+const _: () = assert!(AT_GENERATED_POSE < ENV_OBJECT_ATTACHED);
+
+/// Called only on a live EnvObject just placed by the generated level loader.
+/// The new pose also exists on every peer, so it needs no initial update.
+pub(crate) unsafe fn share_generated_pose(this: Ptr) {
+    unsafe {
+        this.add(super::object::OBJECT_ONLINE_TRANSFORM_DIRTY)
+            .write(0);
+        this.add(AT_GENERATED_POSE).write(1);
+    }
+}
+
+/// The scene must still own this EnvObject while seeding a late join.
+pub(crate) unsafe fn at_generated_pose(this: Ptr) -> bool {
+    unsafe { this.add(AT_GENERATED_POSE).read() != 0 }
+}
+
 const OBJECT_FILE_LABEL: usize = 280;
 const ENV_OBJECT_COLOR_TINT_COMPONENT: usize = 1144;
 const COLOR_TINT_COMPONENT_TINT: usize = 12;
@@ -2718,6 +2738,7 @@ pub(crate) unsafe extern "C" fn env_object_line_check(
 // EnvObject::Moved
 pub(crate) unsafe extern "C" fn env_object_moved(this: Ptr, type_value: u32) {
     unsafe {
+        this.add(AT_GENERATED_POSE).write(0);
         ffi::object_moved(this, type_value);
         if ((type_value as i32) & (K_SCALE as i32)) != 0i32 {
             ffi::env_object_update_detail_scale(this);

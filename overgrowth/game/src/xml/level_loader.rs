@@ -1398,6 +1398,7 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
         }
         {
             let _p449 = crate::graphics::frame_timers::zone(c"Adding objects");
+            let generated = crate::main::scenegraph::generated_scenery(s);
             let k_buf_size: i32 = 256i32;
             let buf_storage = std::pin::pin!(Storage::<256>::new(None));
             let buf = buf_storage.zeroed();
@@ -1477,6 +1478,10 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
                                     .bytes(b"\x22 for level load")
                                     .newline();
                                 }
+                            } else if generated
+                                && crate::dispatch::object::get_type(obj) == ENV_OBJECT
+                            {
+                                crate::objects::envobject::share_generated_pose(obj);
                             }
                             if ffi::engine_requested_interrupt_loading(ffi::engine_instance()) {
                                 return false;
