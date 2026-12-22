@@ -5271,7 +5271,9 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_byte_code(this: Ptr, mut func: 
                             bc = bc.wrapping_offset((1i32 as isize) * 4);
                             // Read the argument
                             let mut qw: u64 = self::as_c_reader_read_encoded_u_int64(this);
-                            *bc.cast::<u64>() = qw;
+                            // Bytecode is packed in 32-bit words. QWORDs and native
+                            // pointers can start on either word of an aligned pair.
+                            bc.cast::<u64>().write_unaligned(qw);
                             bc = bc.wrapping_offset((2i32 as isize) * 4);
                         }
                     }
@@ -5281,7 +5283,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_byte_code(this: Ptr, mut func: 
                             bc = bc.wrapping_offset((1i32 as isize) * 4);
                             // Read the first argument
                             let mut qw_2: u64 = self::as_c_reader_read_encoded_u_int64(this);
-                            *bc.cast::<u64>() = qw_2;
+                            bc.cast::<u64>().write_unaligned(qw_2);
                             bc = bc.wrapping_offset((2i32 as isize) * 4);
                             // Read the second argument
                             let mut dw_2: u32 = self::as_c_reader_read_encoded_u_int(this);
@@ -5304,7 +5306,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_byte_code(this: Ptr, mut func: 
                             bc = bc.wrapping_offset((1i32 as isize) * 4);
                             // Read the argument
                             let mut qw_3: u64 = self::as_c_reader_read_encoded_u_int64(this);
-                            *bc.cast::<u64>() = qw_3;
+                            bc.cast::<u64>().write_unaligned(qw_3);
                             bc = bc.wrapping_offset((2i32 as isize) * 4);
                         }
                     }
@@ -5730,9 +5732,10 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                         // Translate the index to the true object type
                         let mut ot: Ptr =
                             array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
-                        *ot.cast::<Ptr>() = super::as_typeinfo::cast_to_object_type(
-                            self::as_c_reader_find_type(this, (*ot.cast::<u64>() as i32)),
-                        );
+                        let idx = ot.cast::<u64>().read_unaligned() as i32;
+                        let ty = self::as_c_reader_find_type(this, idx);
+                        ot.cast::<Ptr>()
+                            .write_unaligned(super::as_typeinfo::cast_to_object_type(ty));
                     } else {
                         if ((c_2 == (AS_BC_TYPEID as i32)) || (c_2 == (AS_BC_CAST as i32))) {
                             // Translate the index to the type id
@@ -5904,12 +5907,11 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                                                         bc,
                                                         n.wrapping_add(1i32 as u32) as isize,
                                                     );
-                                                    *fid_2.cast::<u64>() =
-                                                        (self::as_c_reader_find_function(
-                                                            this,
-                                                            (*fid_2.cast::<u64>() as i32),
-                                                        )
-                                                            as u64);
+                                                    let idx =
+                                                        fid_2.cast::<u64>().read_unaligned() as i32;
+                                                    fid_2.cast::<Ptr>().write_unaligned(
+                                                        self::as_c_reader_find_function(this, idx),
+                                                    );
                                                 } else {
                                                     if (c_2 == (AS_BC_ALLOC as i32)) {
                                                         // Translate the index to the true object type
@@ -5917,13 +5919,15 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                                                             bc,
                                                             n.wrapping_add(1i32 as u32) as isize,
                                                         );
-                                                        *arg.cast::<Ptr>() =
+                                                        let idx = arg.cast::<u64>().read_unaligned()
+                                                            as i32;
+                                                        let ty =
+                                                            self::as_c_reader_find_type(this, idx);
+                                                        arg.cast::<Ptr>().write_unaligned(
                                                             super::as_typeinfo::cast_to_object_type(
-                                                                self::as_c_reader_find_type(
-                                                                    this,
-                                                                    (*arg.cast::<u64>() as i32),
-                                                                ),
-                                                            );
+                                                                ty,
+                                                            ),
+                                                        );
                                                         // The constructor function id must be translated, unless it is zero
                                                         let mut fid_3: Ptr = array_element::<4>(
                                                             bc,
@@ -6026,42 +6030,34 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                                                                             )
                                                                                 as isize,
                                                                         );
-                                                                    if ((*index.cast::<u64>()
-                                                                        & (1i32 as u64))
-                                                                        != 0u64)
+                                                                    let encoded = index
+                                                                        .cast::<u64>()
+                                                                        .read_unaligned()
+                                                                        as u32;
+                                                                    let table = if encoded & 1 != 0
                                                                     {
-                                                                        if ((*index.cast::<u64>() as u32).wrapping_shr(1i32 as u32)
-                                                                            < array::get_length(this.add(AS_C_READER_USED_GLOBAL_PROPERTIES)))
-                                                                        {
-                                                                            *index.cast::<Ptr>() = *(array::Array::<Ptr>::at(
-                                                                                this.add(AS_C_READER_USED_GLOBAL_PROPERTIES),
-                                                                                (*index.cast::<u64>() as u32).wrapping_shr(1i32 as u32),
-                                                                            ))
-                                                                            .cast::<Ptr>();
-                                                                        } else {
-                                                                            self::as_c_reader_error(
-                                                                                this,
-                                                                                c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
-                                                                            );
-                                                                            return;
-                                                                        }
+                                                                        this.add(AS_C_READER_USED_GLOBAL_PROPERTIES)
                                                                     } else {
-                                                                        if ((*index.cast::<u64>() as u32).wrapping_shr(1i32 as u32)
-                                                                            < array::get_length(this.add(AS_C_READER_USED_STRING_CONSTANTS)))
-                                                                        {
-                                                                            *index.cast::<Ptr>() = *(array::Array::<Ptr>::at(
-                                                                                this.add(AS_C_READER_USED_STRING_CONSTANTS),
-                                                                                (*index.cast::<u64>() as u32).wrapping_shr(1i32 as u32),
-                                                                            ))
-                                                                            .cast::<Ptr>();
-                                                                        } else {
-                                                                            self::as_c_reader_error(
-                                                                                this,
-                                                                                c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
-                                                                            );
-                                                                            return;
-                                                                        }
+                                                                        this.add(AS_C_READER_USED_STRING_CONSTANTS)
+                                                                    };
+                                                                    let entry = encoded >> 1;
+                                                                    if entry
+                                                                        >= array::get_length(table)
+                                                                    {
+                                                                        self::as_c_reader_error(
+                                                                            this,
+                                                                            c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
+                                                                        );
+                                                                        return;
                                                                     }
+                                                                    let resolved =
+                                                                        *array::Array::<Ptr>::at(
+                                                                            table, entry,
+                                                                        )
+                                                                        .cast::<Ptr>();
+                                                                    index
+                                                                        .cast::<Ptr>()
+                                                                        .write_unaligned(resolved);
                                                                 } else {
                                                                     if (((((((((c_2
                                                                         == (AS_BC_JMP
@@ -6181,9 +6177,14 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                                                                             {
                                                                                 // Translate the index to the true object type
                                                                                 let mut pot: Ptr = array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
-                                                                                *pot.cast::<Ptr>() =
-                                                                                    super::as_typeinfo::cast_to_object_type(self::as_c_reader_find_type(this, (*pot.cast::<u64>() as i32)));
-                                                                                let mut ot_4: Ptr = *pot.cast::<Ptr>();
+                                                                                let idx = pot
+                                                                                    .cast::<u64>()
+                                                                                    .read_unaligned(
+                                                                                    )
+                                                                                    as i32;
+                                                                                let ty = self::as_c_reader_find_type(this, idx);
+                                                                                let ot_4 = super::as_typeinfo::cast_to_object_type(ty);
+                                                                                pot.cast::<Ptr>().write_unaligned(ot_4);
                                                                                 if (!ot_4.is_null()
                                                                                     && ((*ot_4.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() & AS_OBJ_LIST_PATTERN) != 0u32))
                                                                                 {
@@ -10472,9 +10473,9 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
             );
             if (c == AS_BC_ALLOC) {
                 // Translate the object type
-                let mut ot: Ptr = *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<Ptr>();
-                *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() =
-                    (self::as_c_writer_find_type_info_idx(this, ot) as u64);
+                let ot = tmp_bc.add(4).cast::<Ptr>().read_unaligned();
+                let idx = self::as_c_writer_find_type_info_idx(this, ot);
+                tmp_bc.add(4).cast::<u64>().write_unaligned(idx as u64);
                 // Translate the constructor func id, unless it is 0
                 if (*(array_element::<4>(tmp_bc, 1i32.wrapping_add(2i32) as isize)).cast::<i32>()
                     != 0i32)
@@ -10495,16 +10496,13 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
             } else {
                 if (((c == AS_BC_REFCPY) || (c == AS_BC_REF_CPY_V)) || (c == AS_BC_OBJTYPE)) {
                     // Translate object type pointers into indices
-                    *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() =
-                        (self::as_c_writer_find_type_info_idx(
-                            this,
-                            *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<Ptr>(),
-                        ) as u64);
+                    let ot = tmp_bc.add(4).cast::<Ptr>().read_unaligned();
+                    let idx = self::as_c_writer_find_type_info_idx(this, ot);
+                    tmp_bc.add(4).cast::<u64>().write_unaligned(idx as u64);
                 } else {
                     if (c == AS_BC_JIT_ENTRY) {
                         // We don't store the JIT argument
-                        *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() =
-                            (0i32 as u64);
+                        tmp_bc.add(4).cast::<u64>().write_unaligned(0);
                     } else {
                         if ((c == AS_BC_TYPEID) || (c == AS_BC_CAST)) {
                             // Translate type ids into indices
@@ -10627,17 +10625,17 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
                                             } else {
                                                 if (c == AS_BC_FUNC_PTR) {
                                                     // Translate the function pointer
-                                                    *(tmp_bc
-                                                        .wrapping_offset((1i32 as isize) * 4))
-                                                    .cast::<u64>() =
-                                                        (self::as_c_writer_find_function_index(
-                                                            this,
-                                                            *(tmp_bc.wrapping_offset(
-                                                                (1i32 as isize) * 4,
-                                                            ))
-                                                            .cast::<Ptr>(),
-                                                        )
-                                                            as u64);
+                                                    let f = tmp_bc
+                                                        .add(4)
+                                                        .cast::<Ptr>()
+                                                        .read_unaligned();
+                                                    let idx = self::as_c_writer_find_function_index(
+                                                        this, f,
+                                                    );
+                                                    tmp_bc
+                                                        .add(4)
+                                                        .cast::<u64>()
+                                                        .write_unaligned(idx as u64);
                                                 } else {
                                                     if (c == AS_BC_CALLBND) {
                                                         // Translate the function id
@@ -10684,35 +10682,25 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
                                                             || (c == AS_BC_SET_G4))
                                                         {
                                                             // Check if the address is a global property or a string constant
-                                                            let mut ptr_2: Ptr = *(tmp_bc
-                                                                .wrapping_offset(
-                                                                    (1i32 as isize) * 4,
-                                                                ))
-                                                            .cast::<Ptr>();
-                                                            if (super::map::Map::<Ptr,Ptr>::find(
+                                                            let mut ptr = tmp_bc
+                                                                .add(4)
+                                                                .cast::<Ptr>()
+                                                                .read_unaligned();
+                                                            let is_property = super::map::Map::<Ptr, Ptr>::find(
                                                                 (*this.add(AS_C_WRITER_ENGINE).cast::<Ptr>()).add(AS_C_SCRIPT_ENGINE_VAR_ADDRESS_MAP),
                                                                 null_mut::<u8>(),
-                                                                (&raw mut ptr_2).cast::<u8>(),
-                                                            )) {
-                                                                // Translate global variable pointers into indices
-                                                                // Flag the first bit to signal global property
-                                                                *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() = (((self::as_c_writer_find_global_prop_ptr_index(
-                                                                    this,
-                                                                    *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<Ptr>(),
-                                                                ))
-                                                                .wrapping_shl(1i32 as u32))
-                                                                .wrapping_add(1i32)
-                                                                    as u64);
+                                                                (&raw mut ptr).cast::<u8>(),
+                                                            );
+                                                            // A set low bit identifies a global property, a clear bit a string.
+                                                            let idx = if is_property {
+                                                                self::as_c_writer_find_global_prop_ptr_index(this, ptr).wrapping_shl(1) | 1
                                                             } else {
-                                                                // Translate string constants into indices
-                                                                // Leave the first bit clear to signal string constant
-                                                                *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() = ((self::as_c_writer_find_string_constant_index(
-                                                                    this,
-                                                                    *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<Ptr>(),
-                                                                ))
-                                                                .wrapping_shl(1i32 as u32)
-                                                                    as u64);
-                                                            }
+                                                                self::as_c_writer_find_string_constant_index(this, ptr).wrapping_shl(1)
+                                                            };
+                                                            tmp_bc
+                                                                .add(4)
+                                                                .cast::<u64>()
+                                                                .write_unaligned(idx as u64);
                                                         } else {
                                                             if (((((((((c == AS_BC_JMP)
                                                                 || (c == AS_BC_JZ))
@@ -10808,9 +10796,17 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
                                                                     } else {
                                                                         if (c == AS_BC_FREE) {
                                                                             // Translate object type pointers into indices
-                                                                            let mut ot_4: Ptr = *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<Ptr>();
-                                                                            *(tmp_bc.wrapping_offset((1i32 as isize) * 4)).cast::<u64>() =
-                                                                                (self::as_c_writer_find_type_info_idx(this, ot_4) as u64);
+                                                                            let ot_4 = tmp_bc
+                                                                                .add(4)
+                                                                                .cast::<Ptr>()
+                                                                                .read_unaligned();
+                                                                            let idx = self::as_c_writer_find_type_info_idx(this, ot_4);
+                                                                            tmp_bc
+                                                                                .add(4)
+                                                                                .cast::<u64>()
+                                                                                .write_unaligned(
+                                                                                    idx as u64,
+                                                                                );
                                                                             // Pop and destroy the list adjuster helper that was created with asBC_AllocMem
                                                                             if (!ot_4.is_null()
                                                                                 && ((*ot_4.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() & AS_OBJ_LIST_PATTERN) != 0u32))
@@ -11126,7 +11122,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
                                 (1i32 as u32),
                             );
                             // Write the argument
-                            let mut qw: u64 = *tmp_bc.wrapping_add(4).cast::<u64>();
+                            let mut qw: u64 = tmp_bc.add(4).cast::<u64>().read_unaligned();
                             self::as_c_writer_write_encoded_int64(this, (qw as i64));
                         }
                     }
@@ -11140,7 +11136,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
                                 (1i32 as u32),
                             );
                             // Write the argument
-                            let mut qw_2: u64 = *tmp_bc.wrapping_add(4).cast::<u64>();
+                            let mut qw_2: u64 = tmp_bc.add(4).cast::<u64>().read_unaligned();
                             self::as_c_writer_write_encoded_int64(this, (qw_2 as i64));
                             // Write the second argument
                             let mut dw_2: i32 = (*tmp_bc.wrapping_add(12).cast::<u32>() as i32);
@@ -11163,7 +11159,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
                                 *(tmp_bc.wrapping_offset((1i32 as isize) * 2)).cast::<i16>();
                             self::as_c_writer_write_encoded_int64(this, (w_6 as i64));
                             // Write the argument
-                            let mut qw_3: u64 = *tmp_bc.wrapping_add(4).cast::<u64>();
+                            let mut qw_3: u64 = tmp_bc.add(4).cast::<u64>().read_unaligned();
                             self::as_c_writer_write_encoded_int64(this, (qw_3 as i64));
                         }
                     }

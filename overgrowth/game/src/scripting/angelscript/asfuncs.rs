@@ -15742,37 +15742,18 @@ pub(crate) unsafe extern "C" fn json_value_u_int_constructor(memory: Ptr, value:
     }
 }
 
-// JSONValueInt64Constructor
+// Script references can point into a stack of 32-bit AngelScript words.
+// Read both halves of a 64-bit argument without requiring native alignment.
 pub(crate) unsafe extern "C" fn json_value_int64_constructor(memory: Ptr, value: Ptr) {
-    unsafe {
-        {
-            let placement = memory;
-            ffi::init_value_5(placement, *value.cast::<i64>());
-            placement
-        };
-    }
+    unsafe { ffi::init_value_5(memory, value.cast::<i64>().read_unaligned()) }
 }
 
-// JSONValueUInt64Constructor
 pub(crate) unsafe extern "C" fn json_value_u_int64_constructor(memory: Ptr, value: Ptr) {
-    unsafe {
-        {
-            let placement = memory;
-            ffi::init_value_6(placement, *value.cast::<u64>());
-            placement
-        };
-    }
+    unsafe { ffi::init_value_6(memory, value.cast::<u64>().read_unaligned()) }
 }
 
-// JSONValueDoubleConstructor
 pub(crate) unsafe extern "C" fn json_value_double_constructor(memory: Ptr, value: Ptr) {
-    unsafe {
-        {
-            let placement = memory;
-            ffi::init_value_7(placement, *value.cast::<f64>());
-            placement
-        };
-    }
+    unsafe { ffi::init_value_7(memory, value.cast::<f64>().read_unaligned()) }
 }
 
 // JSONValueStringConstructor

@@ -56,6 +56,13 @@ namespace Rule {
     }
 }
 int apply() {
+    // QWORD immediates, a global reference, a heap allocation and a
+    // handle can all land on odd DWORD boundaries in the bytecode.
+    uint64 tag = 0x0123456789ABCDEF;
+    double scale = 0.125;
+    Rule::Counter@ check = Rule::Counter(packet.id);
+    if ((tag >> 32) != 0x01234567 || int(scale * check.count * 8.0) != packet.id)
+        return -1;
     Rule::Counter total(packet.first);
     // Access different fields between pairs of composite instructions.
     total.advance(packet.extra);
