@@ -220,6 +220,7 @@ unsafe fn difficulty(output: Ptr, cfg: Ptr, ledge: bool, floor: bool) -> Ptr {
             level: number(b"game_difficulty"),
             time_scale: number(b"global_time_scale_mult"),
             tutorials: !floor && flag(b"tutorials"),
+            insane: flag(b"insane_ai"),
             ledge: !floor && ledge && flag(b"auto_ledge_grab"),
         };
         output_text(output, d.label(ledge, floor).as_bytes())

@@ -19,7 +19,7 @@ record!(Encounter(168,8) {
     ENCOUNTER_REINFORCEMENTS_DEFERRED => Flag, ENCOUNTER_REINFORCEMENTS_RECHECK => Flag,
 });
 record!(Plan(8,4) { PLAN_ARMOR_REGIONS => Word, PLAN_WEAPON => Word });
-record!(AppliedScale(24,4) { APPLIED_SCALE_FACTORS => Words<5>, APPLIED_SCALE_THROW_RANKS => Byte });
+record!(AppliedScale(24,4) { APPLIED_SCALE_FACTORS => Words<5>, APPLIED_SCALE_THROW_RANKS => Byte, APPLIED_SCALE_DRILLS => Byte });
 record!(Equipment(96,8) {
     EQUIPMENT_PLAN => Plan, EQUIPMENT_SEED => Word, EQUIPMENT_INTENSITY => Wide,
     EQUIPMENT_ARMOR => List<Word>, EQUIPMENT_WEAPONS => List<Word>,

@@ -20,7 +20,6 @@ const CAMPAIGN_MATCH_SETTINGS: [&std::ffi::CStr; 11] = [
     c"oo_arena_random",
 ];
 
-
 const MIGRATION_MATCH_SETTINGS: [&std::ffi::CStr; 13] = [
     c"oo_arena_bots",
     c"oo_arena_random",
@@ -36,7 +35,6 @@ const MIGRATION_MATCH_SETTINGS: [&std::ffi::CStr; 13] = [
     c"campaign_weapon_scaling",
     c"armor_localized",
 ];
-
 
 thread_local! {
     // Identity only. The lobby resets both markers when releasing a scene.
@@ -258,7 +256,7 @@ const K_IN_GAME: u32 = 0u32;
 const HOST: u8 = 1u8;
 const LOBBY: i32 = 0i32;
 const MODE: i32 = 1i32;
-const EXPERT: i32 = 4i32;
+const INSANE: i32 = 5;
 const PV_P: i32 = 3i32;
 const PV_P_WEAPONS: u32 = 3u32;
 const NETWORK: i32 = 0i32;
@@ -887,12 +885,17 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_normalize_campaign_match_set
                 {
                     ffi::basic_string_assign_2(normalized, value);
                 } else {
-                    if ffi::std_equal(key_value, c_text(c"game_difficulty"))
+                    let scale = crate::insane::ceiling(crate::text::bytes(key_value));
+                    if scale.is_some()
+                        || ffi::std_equal(key_value, c_text(c"game_difficulty"))
                         || ffi::std_equal(key_value, c_text(c"global_time_scale_mult"))
                     {
                         let difficulty = ffi::std_equal(key_value, c_text(c"game_difficulty"));
-                        let Some(number) = lobby_number(crate::text::bytes(value), difficulty)
-                        else {
+                        let raw = crate::text::bytes(value);
+                        let Some(number) = (match scale {
+                            Some(cap) => lobby_range(raw, 0.0..=cap),
+                            None => lobby_number(raw, difficulty),
+                        }) else {
                             return false;
                         };
                         {
@@ -946,7 +949,10 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_apply_campaign_match_snapsho
         }
         let mut changed: bool = false;
         {
-            for key in CAMPAIGN_MATCH_SETTINGS {
+            for key in CAMPAIGN_MATCH_SETTINGS
+                .into_iter()
+                .chain(crate::insane::keys())
+            {
                 {
                     let key_value = c_text(key);
                     {
@@ -3758,7 +3764,7 @@ pub(crate) unsafe extern "C" fn online_set_lobby_bot_difficulty(
                     .add(LOBBY_SLOT_IS_BOT)
                     .cast::<bool>()))
                 || (choice < LOBBY))
-                || (choice > EXPERT)
+                || (choice > INSANE)
         } {
             return false;
         }
@@ -3954,6 +3960,16 @@ pub(crate) unsafe extern "C" fn online_lobby_bot_uses_pv_p(this: Ptr, id: u32) -
 
 // Online::LobbyBotBaseDifficulty
 pub(crate) unsafe extern "C" fn online_lobby_bot_base_difficulty(this: Ptr, id: u32) -> f32 {
+    unsafe { bot_settings(this, id).0 }
+}
+
+pub(crate) unsafe fn bot_starting_rank(this: Ptr, id: u32) -> i32 {
+    unsafe { bot_settings(this, id).1 }
+}
+
+// Numeric difficulty remains in [0,1]. A separate rank lets a Mode bot
+// pick the mode's authored setting even if the lobby uses Insane.
+unsafe fn bot_settings(this: Ptr, id: u32) -> (f32, i32) {
     unsafe {
         let slot_2: Ptr = ffi::online_get_lobby_slot(this, id);
         let choice: i32 = if !slot_2.is_null() {
@@ -3997,13 +4013,20 @@ pub(crate) unsafe extern "C" fn online_lobby_bot_base_difficulty(this: Ptr, id: 
                 }
             }
         }
+        let level = ffi::anonymous_namespace_lich_lobby_difficulty(
+            choice,
+            mode_default,
+            crate::internal::config::lookup::float("game_difficulty"),
+        );
+        let inherits = choice == LOBBY || (choice == MODE && mode_default.is_null());
+        let rank = if choice == INSANE
+            || (inherits && crate::internal::config::lookup::boolean("insane_ai"))
         {
-            ffi::anonymous_namespace_lich_lobby_difficulty(
-                choice,
-                mode_default,
-                crate::internal::config::lookup::float("game_difficulty"),
-            )
-        }
+            3
+        } else {
+            (level.clamp(0.0, 1.0) * 2.) as i32
+        };
+        (level, rank)
     }
 }
 
@@ -4593,7 +4616,10 @@ pub(crate) unsafe extern "C" fn online_lobby_payload(output: Ptr, this: Ptr) -> 
             );
         }
         {
-            for key in CAMPAIGN_MATCH_SETTINGS {
+            for key in CAMPAIGN_MATCH_SETTINGS
+                .into_iter()
+                .chain(crate::insane::keys())
+            {
                 {
                     let key_value = c_text(key);
                     {
@@ -5216,7 +5242,10 @@ pub(crate) unsafe extern "C" fn online_export_lobby_for_migration(output: Ptr, t
             );
         }
         {
-            for key in MIGRATION_MATCH_SETTINGS {
+            for key in MIGRATION_MATCH_SETTINGS
+                .into_iter()
+                .chain(crate::insane::keys())
+            {
                 {
                     let key_value = c_text(key);
                     {
@@ -5801,7 +5830,10 @@ pub(crate) unsafe extern "C" fn online_restore_lobby_for_migration(
         let settings: Ptr = ffi::value_at_2(message, c_text(c"match_settings"));
         if ffi::value_is_object(settings) {
             {
-                for key in MIGRATION_MATCH_SETTINGS {
+                for key in MIGRATION_MATCH_SETTINGS
+                    .into_iter()
+                    .chain(crate::insane::keys())
+                {
                     {
                         let key_value = c_text(key);
                         {
@@ -9767,7 +9799,10 @@ pub(crate) unsafe extern "C" fn pv_p_rules_capture_match_options(output: Ptr) ->
             ffi::init_value_8(dst, OBJECT_VALUE);
         });
         {
-            for key in CAMPAIGN_MATCH_SETTINGS {
+            for key in CAMPAIGN_MATCH_SETTINGS
+                .into_iter()
+                .chain(crate::insane::keys())
+            {
                 {
                     let key_value = c_text(key);
                     {
@@ -9891,7 +9926,10 @@ pub(crate) unsafe extern "C" fn online_save_game_rules(output: Ptr, this: Ptr) -
             );
         }
         {
-            for key in MIGRATION_MATCH_SETTINGS {
+            for key in MIGRATION_MATCH_SETTINGS
+                .into_iter()
+                .chain(crate::insane::keys())
+            {
                 {
                     let key_value = c_text(key);
                     {
@@ -10204,7 +10242,10 @@ pub(crate) unsafe extern "C" fn online_restore_game_rules(this: Ptr, rules: Ptr)
             }
         }
         {
-            for key in MIGRATION_MATCH_SETTINGS {
+            for key in MIGRATION_MATCH_SETTINGS
+                .into_iter()
+                .chain(crate::insane::keys())
+            {
                 {
                     let key_value = c_text(key);
                     {
@@ -13606,11 +13647,13 @@ pub(crate) unsafe fn api_peer(online: Ptr, mut peer: u8) -> i32 {
 // Parse the entire wire value in the classic locale, including leading
 // and trailing whitespace. A prefix, infinity or NaN cannot change settings.
 fn lobby_number(raw: &[u8], difficulty: bool) -> Option<f32> {
+    lobby_range(raw, if difficulty { 0.0..=1.0 } else { 0.1..=2.0 })
+}
+fn lobby_range(raw: &[u8], range: std::ops::RangeInclusive<f32>) -> Option<f32> {
     let text = std::str::from_utf8(raw)
         .ok()?
         .trim_matches(|c: char| matches!(c, ' ' | '\t'..='\r'));
     let value = text.parse::<f32>().ok()?;
-    let range = if difficulty { 0.0..=1.0 } else { 0.1..=2.0 };
     range.contains(&value).then_some(value)
 }
 

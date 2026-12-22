@@ -178,18 +178,22 @@ impl Codec {
             .update(body);
         h.finalize()
     }
-    pub fn send_setup(&mut self, out: &mut impl Write, options: &[u8; 52]) -> io::Result<()> {
+    pub fn send_setup<const N: usize>(
+        &mut self,
+        out: &mut impl Write,
+        options: &[u8; N],
+    ) -> io::Result<()> {
         self.scratch.clear();
         self.scratch.extend_from_slice(options);
         let tag = self.tag(&self.scratch);
         out.write_all(options)?;
         out.write_all(tag.as_bytes())?;
         self.index += 1;
-        self.uploaded(84);
+        self.uploaded(N + 32);
         Ok(())
     }
-    pub fn receive_setup(&mut self, input: &mut impl Read) -> io::Result<[u8; 52]> {
-        let mut bytes = [0; 52];
+    pub fn receive_setup<const N: usize>(&mut self, input: &mut impl Read) -> io::Result<[u8; N]> {
+        let mut bytes = [0; N];
         let mut tag = [0; 32];
         input.read_exact(&mut bytes)?;
         input.read_exact(&mut tag)?;
@@ -199,7 +203,7 @@ impl Codec {
             return Err(bad("invalid session fingerprint"));
         }
         self.index += 1;
-        self.downloaded(84);
+        self.downloaded(N + 32);
         Ok(bytes)
     }
     // Negotiate a bounded, authenticated lobby manifest before any command
@@ -217,7 +221,7 @@ impl Codec {
         Ok(())
     }
     pub fn receive_invite(&mut self, input: &mut impl Read) -> io::Result<Vec<u8>> {
-        let header = self.receive_setup(input)?;
+        let header = self.receive_setup::<52>(input)?;
         let size = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         if !(1..=MAX_INVITE).contains(&size) || header[36..].iter().any(|&byte| byte != 0) {
             return Err(bad("invalid match description size"));

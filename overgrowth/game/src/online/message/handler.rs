@@ -423,7 +423,7 @@ pub(super) fn joiners_receive_the_latest_state_for_each_character() {
     };
     let scale = |actor| unsafe {
         store.create(PacketKind::CampaignScale as u16, |ptr| {
-            full_campaign_scale(ptr, actor, 1.0, 1.0, 1.0, 1.0, 0, 1.0, 0)
+            full_campaign_scale(ptr, actor, 1.0, 1.0, 1.0, 1.0, 0, 1.0, 0, 0)
         })
     };
     let (a, b, c, d) = (avatar(7), scale(7), avatar(9), scale(9));

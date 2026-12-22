@@ -119,7 +119,7 @@ pub(super) fn bot_style(bot: bool, slot: i32, global: i32, mode_pvp: bool) -> i3
 }
 pub(super) fn difficulty(choice: i32, mode: Option<&f64>, global: f32) -> f32 {
     match choice {
-        2..=4 => 0.5 * (choice - 2) as f32,
+        2..=5 => (0.5 * (choice - 2) as f32).min(1.),
         1 => mode.map_or(global, |v| {
             if v.is_nan() {
                 0.0
@@ -366,6 +366,7 @@ mod tests {
         assert_eq!(bot_style(true, 2, 3, true), 0);
         assert_eq!(difficulty(1, Some(&-0.4), 0.5), 0.);
         assert_eq!(difficulty(4, None, 0.5), 1.);
+        assert_eq!(difficulty(5, None, 0.), 1.);
         let players = [seat(10, 2, 0), seat(11, 2, 1), seat(12, 3, 1)];
         let (mut other, mut old) = (INVALID, 0);
         assert_eq!(

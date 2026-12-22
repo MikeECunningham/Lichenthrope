@@ -123,7 +123,6 @@ pub(super) use crate::online::lobby::online_is_lobby_leader as online_is_lobby_l
 pub(super) use crate::online::friendly_progression::friendly_progression_can_set_handicap as friendly_progression_can_set_handicap;
 pub(super) use crate::online::online::online_is_client as online_is_client;
 pub(super) use crate::game::characterscript::character_script_getter_get_tag as character_script_getter_get_tag;
-pub(super) use crate::online::lobby::online_lobby_bot_base_difficulty as online_lobby_bot_base_difficulty;
 pub(super) use crate::online::friendly_progression::friendly_progression_reset_attempt as friendly_progression_reset_attempt;
 pub(super) use crate::online::local_profiles::local_profiles_award as local_profiles_award;
 pub(super) use crate::online::friendly_progression::friendly_progression_shop_open as friendly_progression_shop_open;

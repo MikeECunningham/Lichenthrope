@@ -66,6 +66,7 @@ pub mod combat;
 pub mod contacts;
 mod diagnostics;
 pub mod director;
+pub mod insane;
 pub use director::survival::CHECKS as SURVIVAL_CHECKS;
 mod dispatch;
 pub mod economy;

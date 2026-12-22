@@ -15,7 +15,9 @@ use std::{
     sync::atomic::{AtomicU8, Ordering},
 };
 
-const FLAGS: [&str; 11] = [
+use lichenthrope_game::insane;
+
+const FLAGS: [&str; 12] = [
     "tutorials",
     "armor_localized",
     "player_invincible",
@@ -27,6 +29,7 @@ const FLAGS: [&str; 11] = [
     "campaign_weapon_scaling",
     "oo_arena_random",
     "auto_camera",
+    "insane_ai",
 ];
 // The original bit distinguishes legacy from localized armor. Weighted
 // protection is a third choice. Use a spare bit in the existing rules
@@ -35,7 +38,8 @@ const LOCALIZED: u32 = 1 << 1;
 const WEIGHTED: u32 = 1 << FLAGS.len();
 // All file-backed timelines bind both the gameplay catalog and the
 // map-specific terrain, collision and navigation inputs.
-const RULE_VERSION: u32 = 3;
+const RULE_VERSION: u32 = 4;
+const OFFER_SIZE: usize = 32 + 4 * (6 + insane::SCALES.len());
 const GROUPS: [&str; 9] = [
     "Scripts",
     "Attacks",
@@ -56,6 +60,10 @@ pub(super) struct Rules {
     speed: u32,
     flags: u32,
     ai_rate: u32,
+    // One host-owned set per recording or match. Never re-read a viewer's
+    // AI preferences during a replay, seek or simulation takeover.
+    tactics: u32,
+    tuning: [u32; 5],
     // One bit per negotiated seat. An offline game may have any
     // number of local devices, all following the same original setting.
     ledges: u32,
@@ -67,6 +75,9 @@ impl Rules {
             || self.flags >= WEIGHTED * 2
             || self.flags & (LOCALIZED | WEIGHTED) == WEIGHTED
             || self.ai_rate > 16
+            || self.tuning.iter().zip(insane::SCALES).any(|(&bits, key)| {
+                !(0.0..=insane::ceiling(key.to_bytes()).unwrap()).contains(&f32::from_bits(bits))
+            })
         {
             return Err("Invalid simulation rules".into());
         }
@@ -92,6 +103,13 @@ impl Rules {
             speed: get("global_time_scale_mult").max(0.1).to_bits(),
             flags,
             ai_rate: get("campaign_ai_scaling_rate") as u32,
+            tactics: insane::FLAGS
+                .iter()
+                .enumerate()
+                .fold(0, |mask, (bit, key)| {
+                    mask | (u32::from(get(key.to_str().unwrap()) != 0.) << bit)
+                }),
+            tuning: insane::SCALES.map(|key| get(key.to_str().unwrap()).to_bits()),
             ledges: if get("auto_ledge_grab") != 0. {
                 SOLO
             } else {
@@ -116,6 +134,20 @@ impl Rules {
             } else {
                 values.push_str(&format!("{}: {}\n", name, (self.flags >> bit) & 1 == 1));
             }
+        }
+        for (bit, key) in insane::FLAGS.iter().enumerate() {
+            values.push_str(&format!(
+                "{}: {}\n",
+                key.to_str().unwrap(),
+                self.tactics & (1 << bit) != 0
+            ));
+        }
+        for (key, bits) in insane::SCALES.into_iter().zip(self.tuning) {
+            values.push_str(&format!(
+                "{}: {}\n",
+                key.to_str().unwrap(),
+                f32::from_bits(bits)
+            ));
         }
         CString::new(values).unwrap()
     }
@@ -265,28 +297,33 @@ impl Environment {
     pub(super) fn project_seats(&mut self, base: u32) {
         self.rules.ledges >>= base;
     }
-    pub fn offer(&self) -> [u8; 52] {
-        let mut buf = [0; 52];
+    pub fn offer(&self) -> [u8; OFFER_SIZE] {
+        let mut buf = [0; OFFER_SIZE];
         let hash = blake3::hash(
             &rmp_serde::to_vec(&(self.revision, &self.mods, self.level, self.content))
                 .expect("simulation descriptor"),
         );
         buf[..32].copy_from_slice(hash.as_bytes());
         let rules = &self.rules;
-        for (chunk, value) in buf[32..].as_chunks_mut::<4>().0.iter_mut().zip([
-            rules.difficulty,
-            rules.speed,
-            rules.flags,
-            rules.ai_rate,
-            rules.ledges,
-        ]) {
+        for (chunk, value) in buf[32..].as_chunks_mut::<4>().0.iter_mut().zip(
+            [
+                rules.difficulty,
+                rules.speed,
+                rules.flags,
+                rules.ai_rate,
+                rules.ledges,
+                rules.tactics,
+            ]
+            .into_iter()
+            .chain(rules.tuning),
+        ) {
             *chunk = value.to_le_bytes()
         }
         buf
     }
     pub fn accept(
         &mut self,
-        data: &[u8; 52],
+        data: &[u8; OFFER_SIZE],
         host: bool,
         local: u32,
         remote: u32,
@@ -295,7 +332,7 @@ impl Environment {
         self.rules.combine(offer, host, local, remote);
         Ok(())
     }
-    pub fn adopt(&mut self, data: &[u8; 52], base: u32, count: u32) -> Result<(), String> {
+    pub fn adopt(&mut self, data: &[u8; OFFER_SIZE], base: u32, count: u32) -> Result<(), String> {
         let offer = self.decode(data)?;
         let mask = (1_u32 << count) - 1;
         if (offer.ledges >> base) & mask != self.rules.ledges & mask {
@@ -304,11 +341,19 @@ impl Environment {
         self.rules = offer;
         Ok(())
     }
-    fn decode(&self, data: &[u8; 52]) -> Result<Rules, String> {
+    fn decode(&self, data: &[u8; OFFER_SIZE]) -> Result<Rules, String> {
         if data[..32] != self.offer()[..32] {
             return Err("Command peers have different levels, mods or gameplay data".into());
         }
-        let [difficulty, speed, flags, ai_rate, ledges] = std::array::from_fn(|i| {
+        let [
+            difficulty,
+            speed,
+            flags,
+            ai_rate,
+            ledges,
+            tactics,
+            tuning @ ..,
+        ]: [u32; (OFFER_SIZE - 32) / 4] = std::array::from_fn(|i| {
             u32::from_le_bytes(data[32 + i * 4..36 + i * 4].try_into().unwrap())
         });
         let offer = Rules {
@@ -317,6 +362,8 @@ impl Environment {
             flags,
             ai_rate,
             ledges,
+            tactics,
+            tuning,
         };
         offer.validate()?;
         Ok(offer)
@@ -645,6 +692,8 @@ pub(super) mod tests {
                 speed: 1f32.to_bits(),
                 flags: 3,
                 ai_rate: 2,
+                tactics: u32::MAX,
+                tuning: [1f32.to_bits(); 5],
                 ledges: 0,
             },
             revision: RULE_VERSION,
@@ -696,6 +745,28 @@ pub(super) mod tests {
         assert!(sample().compare(&changed).is_err());
     }
     #[test]
+    fn insane_controls_belong_to_the_recorded_rules() {
+        let mut host = sample();
+        let bit = FLAGS.iter().position(|&name| name == "insane_ai").unwrap();
+        host.rules.flags |= 1 << bit;
+        host.rules.tuning[2] = 1.75f32.to_bits();
+        host.rules.tactics &= !(1 << 31);
+        host.rules.validate().unwrap();
+        let text = host.rules.overlay().into_string().unwrap();
+        assert!(text.contains("insane_ai: true\n"));
+        assert!(text.contains("aio_air_combat: 1.75\n"));
+        assert!(text.contains("aio_morale: true\n"));
+        assert!(text.contains("aio_ally_cries: false\n"));
+        let mut peer = sample();
+        peer.accept(&host.offer(), false, 1, 1).unwrap();
+        assert_eq!(peer.rules, host.rules);
+        for value in [1.01, -0.1, f32::INFINITY, f32::NAN] {
+            host.rules.tuning[0] = value.to_bits();
+            assert!(host.rules.validate().is_err());
+        }
+    }
+
+    #[test]
     fn weighted_armor_survives_a_host_offer_and_replay_overlay() {
         let mut host = sample();
         host.rules.flags |= LOCALIZED | WEIGHTED;
@@ -729,7 +800,7 @@ pub(super) mod tests {
     #[test]
     fn cannot_start_with_another_level_or_inject_unsupported_rules() {
         let base = sample();
-        for i in [0, 32, 36, 40, 44] {
+        for i in [0, 32, 36, 40, 44, 56, 60, 64, 68, 72] {
             let mut a = base.clone();
             let mut bytes = base.offer();
             bytes[i..i + 4].fill(255);

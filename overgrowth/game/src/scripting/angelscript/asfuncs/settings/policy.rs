@@ -16,7 +16,8 @@ pub(crate) fn scaling_setting(key: &[u8]) -> bool {
     )
 }
 pub(crate) fn match_setting(key: &[u8]) -> bool {
-    scaling_setting(key)
+    crate::insane::contains(key)
+        || scaling_setting(key)
         || matches!(
             key,
             b"armor_localized"
@@ -28,7 +29,8 @@ pub(crate) fn match_setting(key: &[u8]) -> bool {
         )
 }
 pub(in crate::scripting::angelscript::asfuncs) fn shared(key: &[u8]) -> bool {
-    key.starts_with(b"rt_")
+    crate::insane::contains(key)
+        || key.starts_with(b"rt_")
         || scaling_setting(key)
         || matches!(
             key,
@@ -85,6 +87,9 @@ pub(in crate::scripting::angelscript::asfuncs) fn shared(key: &[u8]) -> bool {
         )
 }
 fn graphics_reload(key: &[u8]) -> bool {
+    if crate::insane::contains(key) {
+        return false;
+    }
     const RUNTIME_PREFIXES: &[&[u8]] = &[
         b"gamepad",
         b"key[",

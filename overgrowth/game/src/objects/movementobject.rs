@@ -4920,6 +4920,8 @@ pub(crate) unsafe extern "C" fn movement_object_reset(this: Ptr) {
         // Lobby membership and the assigned human are match metadata too. A retry
         // must not give a quiet companion an autonomous brain tick before the
         // native escort assignment refreshes. Combat memory resets normally.
+        let bot_rank = crate::insane::read(this, b"aio_bot_rank");
+        let drills = crate::insane::read(this, b"aio_drills");
         let bot_difficulty: f32 = {
             let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -5004,6 +5006,8 @@ pub(crate) unsafe extern "C" fn movement_object_reset(this: Ptr) {
         }
         *this.add(MOVEMENT_OBJECT_NO_GRAB).cast::<i32>() = 0i32;
         ffi::as_context_reset_globals(ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)));
+        if let Some(rank) = bot_rank { crate::insane::install(this, b"aio_bot_rank", rank); }
+        if let Some(value) = drills { crate::insane::install(this, b"aio_drills", value); }
         if bot_difficulty >= 0.0f32 {
             {
                 let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -20005,9 +20009,19 @@ pub(crate) unsafe extern "C" fn movement_object_change_control_script(this: Ptr,
                     script_path,
                 );
                 if !(ffi::unique_ptr_get_2(this.add(MOVEMENT_OBJECT_AS_CONTEXT))).is_null() {
-                    ffi::as_context_save_global_vars(ffi::unique_ptr_get(
-                        this.add(MOVEMENT_OBJECT_AS_CONTEXT),
-                    ));
+                    // Optional teardown for handles private to the outgoing controller.
+                    let context = ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT));
+                    let before_swap = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                    crate::scripting::angelscript::ascontext::as_context_call_script_function_2(
+                        context,
+                        before_swap.create(|dst| {
+                            ffi::init_basic_string(dst, c_text(c"void BeforeScriptSwap()"));
+                        }),
+                        NULL,
+                        NULL,
+                        false,
+                    );
+                    ffi::as_context_save_global_vars(context);
                     ffi::as_context_load_script(
                         ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
                         found_path,

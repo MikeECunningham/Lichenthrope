@@ -740,7 +740,6 @@ pub(super) use crate::internal::printing::format_s as format_string_2;
 pub(super) use crate::internal::printing::format_ss as format_string_3;
 pub(super) use crate::internal::printing::fatal_is as fatal_error;
 pub(super) use crate::internal::printing::fatal_i as fatal_error_2;
-pub(super) use crate::view::borrow::first as initializer_list_begin;
 pub(super) const initializer_list_end: unsafe extern "C" fn(crate::Ptr) -> crate::Ptr = crate::view::borrow::list_end::<8>;
 pub(super) use crate::view::borrow::second as reference_counter_get_const;
 pub(super) use crate::view::fields::online_coop_cutscene as online_coop_cutscene;

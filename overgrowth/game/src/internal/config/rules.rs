@@ -153,8 +153,9 @@ pub(crate) struct Difficulty {
     pub time_scale: f32,
     pub tutorials: bool,
     pub ledge: bool,
+    pub insane: bool,
 }
-const DIFFICULTY: [(&str, Difficulty); 3] = [
+const DIFFICULTY: [(&str, Difficulty); 4] = [
     (
         "Casual",
         Difficulty {
@@ -162,6 +163,7 @@ const DIFFICULTY: [(&str, Difficulty); 3] = [
             time_scale: 0.8,
             tutorials: true,
             ledge: false,
+            insane: false,
         },
     ),
     (
@@ -171,6 +173,7 @@ const DIFFICULTY: [(&str, Difficulty); 3] = [
             time_scale: 1.,
             tutorials: true,
             ledge: false,
+            insane: false,
         },
     ),
     (
@@ -180,6 +183,17 @@ const DIFFICULTY: [(&str, Difficulty); 3] = [
             time_scale: 1.,
             tutorials: false,
             ledge: false,
+            insane: false,
+        },
+    ),
+    (
+        "Insane",
+        Difficulty {
+            level: 1.,
+            time_scale: 1.,
+            tutorials: false,
+            ledge: false,
+            insane: true,
         },
     ),
 ];
@@ -188,6 +202,7 @@ impl Difficulty {
         self.level == expected.level
             && self.time_scale == expected.time_scale
             && self.tutorials == expected.tutorials
+            && self.insane == expected.insane
             && (!ledge || self.ledge == expected.ledge)
     }
     pub(crate) fn label(self, ledge: bool, floor: bool) -> &'static str {
@@ -195,7 +210,10 @@ impl Difficulty {
         for (name, preset) in DIFFICULTY {
             if floor {
                 // Campaign progress rounds down on *both* axes.
-                if self.level >= preset.level && self.time_scale >= preset.time_scale {
+                if self.level >= preset.level
+                    && self.time_scale >= preset.time_scale
+                    && (!preset.insane || self.insane)
+                {
                     result = name
                 } else {
                     break;
@@ -222,6 +240,7 @@ pub(crate) fn assign(name: &[u8], ledge: bool, mut set: impl FnMut(&str, &str)) 
         return;
     };
     set("game_difficulty", &d.level.to_string());
+    set("insane_ai", if d.insane { "1" } else { "0" });
     set("global_time_scale_mult", &d.time_scale.to_string());
     set("tutorials", if d.tutorials { "1" } else { "0" });
     if ledge {
@@ -389,6 +408,7 @@ mod tests {
             time_scale: 0.9,
             tutorials: false,
             ledge: false,
+            insane: false,
         };
         assert_eq!(d.label(false, true), "Casual");
         d.time_scale = 1.;

@@ -1,6 +1,6 @@
 //! Host-side party sampling and deterministic enemy plans. Port of
 //! Online/{campaign_difficulty,campaign_equipment,difficulty_director}.
-//! Save files store the seven ranks as nibbles. The weapon enum has a gap.
+//! Save files store seven rank nibbles followed by three one-off tactical drills.
 //! SPDX-License-Identifier: Apache-2.0
 
 #![cfg_attr(not(lich_reference), forbid(unsafe_code))]
@@ -374,17 +374,34 @@ const POWER: i32 = 1;
 const TRAINING: i32 = 2;
 const PROTECTION: i32 = 3;
 const ARMAMENT: i32 = 4;
-pub(crate) const LIMITS: [i32; 7] = [12, 8, 6, 9, 3, 6, 6];
+const JUDGMENT: i32 = 7;
+const PRESSURE: i32 = 8;
+const INTERCEPTION: i32 = 9;
+pub(crate) const LIMITS: [i32; 10] = [12, 8, 6, 9, 3, 6, 6, 1, 1, 1];
+// Bits 0..27 are the original seven rank nibbles. The next three bits
+// identify one-off tactical drills and the sign bit remains clear.
+fn shift(option: i32) -> i32 {
+    if option < JUDGMENT {
+        option * 4
+    } else {
+        28 + option - JUDGMENT
+    }
+}
+pub(crate) fn drills(plan: i32) -> i32 {
+    (plan >> 28) & 7
+}
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Rank"))]
 pub(crate) extern "C" fn rank(plan: i32, option: i32) -> i32 {
-    if !(0..7).contains(&option) {
+    if !(0..LIMITS.len() as i32).contains(&option) {
         return 0;
     }
-    (plan >> (4 * option)) & 15
+    (plan >> shift(option)) & if option < JUDGMENT { 15 } else { 1 }
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_RankPrice"))]
 pub(crate) extern "C" fn price(option: i32, level: i32) -> i32 {
     match option {
+        JUDGMENT => 4,
+        PRESSURE | INTERCEPTION => 3,
         ARMAMENT if level != 1 => 4,
         TRAINING | PROTECTION => 2,
         _ => 1,
@@ -392,7 +409,7 @@ pub(crate) extern "C" fn price(option: i32, level: i32) -> i32 {
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Cost"))]
 pub extern "C" fn cost(plan: i32) -> i32 {
-    (0..7)
+    (0..LIMITS.len() as i32)
         .map(|i| (1..=rank(plan, i)).map(|n| price(i, n)).sum::<i32>())
         .sum()
 }
@@ -405,6 +422,9 @@ pub(crate) extern "C" fn options(s: &Sample) -> i32 {
     };
     for (on, index) in [
         (s.ai, TRAINING),
+        (s.ai, JUDGMENT),
+        (s.ai, PRESSURE),
+        (s.ai, INTERCEPTION),
         (s.armor, PROTECTION),
         (s.weapons, ARMAMENT),
     ] {
@@ -430,7 +450,7 @@ pub(crate) extern "C" fn credits(s: &Sample) -> i32 {
 pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32) -> i32 {
     let mut plan = 0;
     while budget > 0 {
-        let mut choices = [0; 7];
+        let mut choices = [0; LIMITS.len()];
         let mut n = 0;
         for (index, &limit) in LIMITS.iter().enumerate() {
             let i = index as i32;
@@ -445,7 +465,7 @@ pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32) -> i32 {
         }
         seed = mix(seed.wrapping_add(1));
         let chosen = choices[seed as usize % n];
-        plan += 1 << (4 * chosen);
+        plan += 1 << shift(chosen);
         budget -= price(chosen, rank(plan, chosen));
     }
     plan
@@ -526,5 +546,36 @@ pub(crate) extern "C" fn lich_encounter_share(b: &Budget, slot: i32) -> i32 {
         b.remaining / n + i32::from(slot < b.remaining % n)
     } else {
         0
+    }
+}
+
+#[test]
+fn strategic_drills_share_the_budget_and_preserve_existing_ranks() {
+    let mut sample = Sample {
+        stats: true,
+        weapons: true,
+        armor: true,
+        ..Sample::default()
+    };
+    let classic = options(&sample);
+    sample.ai = true;
+    let all = options(&sample);
+    let training = all & !classic;
+    assert_eq!(
+        training,
+        (1 << TRAINING) | (1 << JUDGMENT) | (1 << PRESSURE) | (1 << INTERCEPTION)
+    );
+    assert_eq!(buy(10, training & !(1 << TRAINING), 5), 0x70000000);
+    assert_eq!(cost(0x70000000), 10);
+    let legacy = 0x06339628;
+    assert_eq!(cost(legacy | 0x70000000), cost(legacy) + 10);
+    for seed in 0..512 {
+        let budget = seed as i32 % 61;
+        let plan = buy(budget, all, seed);
+        assert!(plan >= 0 && cost(plan) <= budget);
+        assert_eq!(drills(buy(budget, classic, seed)), 0);
+        for (index, cap) in LIMITS.iter().enumerate() {
+            assert!(rank(plan, index as i32) <= *cap);
+        }
     }
 }

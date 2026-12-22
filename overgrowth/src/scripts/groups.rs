@@ -134,8 +134,8 @@
 "####.as_bytes(),r####"            known_chars[already_known].last_known_position = char.position;
             known_chars[already_known].last_known_velocity = char.velocity; LichObservedMotion(char,known_chars[already_known].last_known_position,known_chars[already_known].last_known_velocity);
 "####.as_bytes()),
-        (r####"                vec3 char_pos = ReadCharacterID(known_chars[i].id).position;
-"####.as_bytes(),r####"                vec3 char_pos = ReadCharacterID(known_chars[i].id).position; { vec3 lich_vel; LichObservedMotion(ReadCharacterID(known_chars[i].id),char_pos,lich_vel); }
+        (r####"            vec3 char_pos = ReadCharacterID(known_chars[i].id).position;
+"####.as_bytes(),r####"            vec3 char_pos = ReadCharacterID(known_chars[i].id).position; { vec3 lich_vel; LichObservedMotion(ReadCharacterID(known_chars[i].id),char_pos,lich_vel); }
 "####.as_bytes()),
     ]},
     Group { name: b"enemycontrol.as", label: "simultaneous gear claims", rules: &[
@@ -179,9 +179,11 @@
 "####.as_bytes(),r####"        if(id == chase_target_id) {
             { vec3 lich_pos = char.position, lich_vel = char.velocity; LichObservedMotion(char,lich_pos,lich_vel); target_history.Update(lich_pos,lich_vel,time); }
 "####.as_bytes()),
-        (r####"        if((omniscient && !lobby_pvp_ai) || (chase_target.visible && VisibilityCheck(head_pos, chase_target))) {
+        (r####"        if((omniscient && !lobby_pvp_ai) || SurvivalSight(chase_target) ||
+           (chase_target.visible && VisibilityCheck(head_pos, chase_target))) {
             target_history.Update(chase_target.position, chase_target.velocity, time);
-"####.as_bytes(),r####"        if((omniscient && !lobby_pvp_ai) || (chase_target.visible && VisibilityCheck(head_pos, chase_target))) {
+"####.as_bytes(),r####"        if((omniscient && !lobby_pvp_ai) || SurvivalSight(chase_target) ||
+           (chase_target.visible && VisibilityCheck(head_pos, chase_target))) {
             { vec3 lich_pos = chase_target.position, lich_vel = chase_target.velocity; LichObservedMotion(chase_target,lich_pos,lich_vel); target_history.Update(lich_pos,lich_vel,time); }
 "####.as_bytes()),
     ]},
@@ -1309,7 +1311,7 @@
         }
     }
 
-    if(force_dodging && RangedRandomFloat(0.0f, 1.0f) <= game_difficulty) {
+    if(force_dodging && RangedRandomFloat(0.0f, 1.0f) <= AIODifficulty()) {
         dodging = true;
     } else {
         dodging = active_dodge_time > time - 0.2f;
@@ -1405,11 +1407,14 @@
         (r####"    AISubGoal target_goal = _defend;
     bool is_currently_agressive = false;
 
-    if(game_difficulty < 0.25 || species == _wolf) {
+    if(aio_judge_exchange && on_ground && chase_target_id != -1 && MovementObjectExists(chase_target_id) &&
+            AIOJudgingGround(ReadCharacterID(chase_target_id))) {
+        target_goal = AIOHasExchange() && aio_exchange.hold ? _defend : _rush_and_attack;
+    } else if(AIODifficulty() < 0.25 || species == _wolf) {
         target_goal = _rush_and_attack;
     } else {
         bool is_group_leader = group_leader == -1 && followers.size() > 0;
-        is_currently_agressive = RangedRandomFloat(0.0f, 1.0f) < (p_aggression + (is_group_leader ? 0.125 : 0.0));
+        is_currently_agressive = RangedRandomFloat(0.0f, 1.0f) < (p_aggression + (is_group_leader ? 0.125 : 0.0) + AIOAggressionBonus());
     }
 
     if(is_currently_agressive) {
@@ -1429,7 +1434,7 @@
                 MovementObject @char = ReadCharacterID(chase_target_id);
 
                 // Don't defend if target is currently attacking someone else
-                if(char.GetIntVar("state") != _attack_state || char.GetIntVar("target_id") == this_mo.GetID()) {
+                if(LichObservedState(char,char.GetIntVar("state")) != _attack_state || LichObservedTarget(char,char.GetIntVar("target_id")) == this_mo.GetID()) {
                     bool enemy_using_knife = false;
                     int enemy_primary_weapon_id = GetCharPrimaryWeapon(char);
 
@@ -1468,7 +1473,7 @@
             target_on_ground_time = the_time;
 
             if(ground_punish_decision == -1) {
-                if((RangedRandomFloat(0.0f, 1.0f) < mix(0.0, p_ground_aggression, game_difficulty))) {
+                if((RangedRandomFloat(0.0f, 1.0f) < AIOGroundPunishChance())) {
                     ground_punish_decision = 1;
                 } else {
                     ground_punish_decision = 0;
@@ -1497,7 +1502,8 @@
     }
 
     // If following a group leader, and already rushing in, don't attack
-    if(group_leader != -1 && (target_goal == _rush_and_attack || target_goal == _wait_and_attack)) {
+    // (Overhaul group tactics share attack turns instead, see AIOAdjustAttackSubGoal)
+    if(!(aio_on && aio_group) && group_leader != -1 && (target_goal == _rush_and_attack || target_goal == _wait_and_attack)) {
         target_goal = _provoke_attack;
     }
 
@@ -1506,7 +1512,7 @@
         target_goal = _provoke_attack;
     }
 
-    return target_goal;
+    return AIOAdjustAttackSubGoal(target_goal);
 "####.as_bytes(), r####"    bool has_target = chase_target_id != -1 && ObjectExists(chase_target_id);
     bool down=false, distracted=false, threat=false, push=false, knife=false, reach=false;
     int primary = weapon_slots[primary_weapon_slot];
@@ -1531,6 +1537,10 @@
         target_on_ground_time,ground_punish_decision,species==_wolf,group_leader==-1 && followers.size()>0,
         group_leader!=-1,dont_attack_before>time,state==_ragdoll_state || state==_hit_reaction_state,
         has_target,down,reach,distracted,threat,push,knife));
+
+
+
+
 
 
 
@@ -1659,7 +1669,9 @@
             ai_attacking = true;
             break;
         case _defend:
-            if(CheckRangeChange(ts)) {
+            if(AIOHasExchange() && aio_exchange.hold) {
+                target_attack_range = aio_exchange.tip;
+            } else if(CheckRangeChange(ts)) {
                 if(!combat_allowed) {
                     target_attack_range = RangedRandomFloat(3.0f, 5.0f);
                 } else {
@@ -1678,10 +1690,11 @@
             break;
         case _avoid_jump_kick:
             if(might_avoid_jump_kick) {
-                float cureved_game_difficulty = mix(0.1, 1.0, 1.0f - (game_difficulty - 1.0f) * (game_difficulty - 1.0f));
+                float cureved_game_difficulty = mix(0.1, 1.0, 1.0f - (AIODifficulty() - 1.0f) * (AIODifficulty() - 1.0f));
 
                 float temp_block_skill = p_block_skill * cureved_game_difficulty;
-                will_avoid_jump_kick = RangedRandomFloat(0.0f, 1.0f) < (temp_block_skill + got_hit_by_leg_cannon_count * 0.25);
+                float jump_kicks_seen = got_hit_by_leg_cannon_count + (aio_on ? aio_jk_lessons * 0.5f : 0.0f);
+                will_avoid_jump_kick = RangedRandomFloat(0.0f, 1.0f) < (temp_block_skill + jump_kicks_seen * 0.25);
 
                 float temp_aggression = p_aggression * cureved_game_difficulty;
                 will_counter_jump_kick = !will_avoid_jump_kick && RangedRandomFloat(0.0f, 1.0f) < temp_aggression;
@@ -1717,6 +1730,10 @@
 
             ai_attacking = true;
 
+            break;
+        case _surround_target:  // Overhaul: circling to a flank, see AIOSurroundMovement
+        case _escape_surround:  // Overhaul: stepping out of a surround, see AIOEscapeMovement
+            ai_attacking = false;
             break;
         }
 
@@ -1814,16 +1831,23 @@
 
 
 
+
+
+
+
+
+
+
 "####.as_bytes()),
         (r####"    if(species == _cat && chase_target_id != -1 &&
             (secondary_weapon_id != -1 || (primary_weapon_id != -1 && ReadItemID(primary_weapon_id).GetLabel() == "knife"))) {
-        if(RangedRandomFloat(0.0f, 1.0f) > p_aggression * game_difficulty * 0.04) {
+        if(RangedRandomFloat(0.0f, 1.0f) > p_aggression * AIODifficulty() * 0.04) {
             return false;
         }
 
-        MovementObject@ target_char = ReadCharacterID(chase_target_id);
-        bool target_in_air = !target_char.GetBoolVar("on_ground") && target_char.GetIntVar("state") != _ragdoll_state;
-        float distance_sq_to_target = distance_squared(this_mo.position, target_char.position);
+        MovementObject@ target_char = ReadCharacterID(chase_target_id); vec3 seen_pos = target_char.position, seen_vel = target_char.velocity, seen_look = target_char.GetFacing(); LichObservedPose(target_char, seen_pos, seen_vel, seen_look);
+        bool target_in_air = !LichObservedGrounded(target_char,target_char.GetBoolVar("on_ground")) && LichObservedState(target_char,target_char.GetIntVar("state")) != _ragdoll_state;
+        float distance_sq_to_target = distance_squared(this_mo.position, seen_pos);
 
         if(target_in_air && distance_sq_to_target > 2.5 * 2.5) {
             return true;
@@ -1834,9 +1858,9 @@
         }
 
         if(distance_sq_to_target > 5.5 * 5.5) {
-            return dot(target_char.GetFacing(), this_mo.GetFacing()) >= 0.0 &&
-                dot(target_char.position - this_mo.position, target_char.velocity) >= 0.0 &&
-                dot(target_char.velocity, target_char.velocity) >= 30.0;
+            return dot(seen_look, this_mo.GetFacing()) >= 0.0 &&
+                dot(seen_pos - this_mo.position, seen_vel) >= 0.0 &&
+                dot(seen_vel, seen_vel) >= 30.0;
         }
 
         return false;
@@ -1888,6 +1912,14 @@
         return false;
     }
 
+    if(AIOWantsAirAttack()) {
+        return true;
+    }
+
+    if(AIOTakeoffPending() || (aio_on && aio_air_judge && !on_ground)) {
+        return false;  // (in the air: only the flying kicks above)
+    }
+
     if(ai_attacking && !startled && combat_allowed) {
         return true;
     } else {
@@ -1906,9 +1938,21 @@
 
 
 
+
+
+
+
+
+
+
+
 "####.as_bytes()),
         (r####"    if(!CanRoll()) {
         roll_after_ragdoll_delay = max(ragdoll_time + 1.0, roll_after_ragdoll_delay);
+    }
+
+    if(AIOWantsRollUp()) {
+        return true;
     }
 
     if(ragdoll_time > roll_after_ragdoll_delay && combat_allowed && !startled && goal == _attack) {
@@ -1917,6 +1961,10 @@
         return false;
     }
 "####.as_bytes(), r####"    return LichGroundRoll(roll_after_ragdoll_delay,ragdoll_time,CanRoll(),combat_allowed,startled,goal==_attack);
+
+
+
+
 
 
 
@@ -1969,7 +2017,7 @@
             knife_catch_probability *= 0.4;
         }
 
-        knife_catch_probability *= g_weapon_catch_skill * mix(0.5, 1.0, game_difficulty);
+        knife_catch_probability *= g_weapon_catch_skill * mix(0.5, 1.0, AIODifficulty());
 
         if(RangedRandomFloat(0.0f, 1.0f) > knife_catch_probability) {
             return false;
@@ -2009,7 +2057,7 @@
         (r####"    bool should_block = ShouldDefend(BLOCK);
 
     if(should_block && !going_to_block) {
-        MovementObject @char = ReadCharacterID(chase_target_id);
+        MovementObject @char = ReadCharacterID(aio_defend_id);
         block_delay = char.rigged_object().anim_client().GetTimeUntilEvent("blockprepare");
 
         if(block_delay != -1.0f) {
@@ -2031,7 +2079,7 @@
         }
 
         // DebugText("temp_block_skill", "temp_block_skill: " + temp_block_skill, 2.0f);
-        temp_block_skill *= mix(0.1, 1.0, game_difficulty * game_difficulty);
+        temp_block_skill *= mix(0.1, 1.0, AIODifficulty() * AIODifficulty());
 
         if(RangedRandomFloat(0.0f, 1.0f) > temp_block_skill) {
             block_delay += 0.4f;
@@ -2096,7 +2144,7 @@
         (r####"    bool should_block = ShouldDefend(DODGE);
 
     if(should_block && !going_to_dodge) {
-        MovementObject @char = ReadCharacterID(chase_target_id);
+        MovementObject @char = ReadCharacterID(aio_defend_id);
         dodge_delay = char.rigged_object().anim_client().GetTimeUntilEvent("blockprepare");
 
         if(dodge_delay != -1.0f) {
@@ -2111,6 +2159,8 @@
         }
 
         temp_block_skill = 1.0 - pow((1.0 - temp_block_skill), temp_block_skill_power);
+
+        if(aio_on) temp_block_skill *= aio_skill_scale;  // (its own skill: ai/skill.as)
 
         if(RangedRandomFloat(0.0f, 1.0f) > temp_block_skill) {
             dodge_delay += 0.4f;
@@ -2137,6 +2187,8 @@
     }
     return LichDefense(dodge_delay,ts.step(),event_time,p_block_skill,predictability,game_difficulty,
                        false,going_to_dodge,prepare,sub_goal == _provoke_attack,group_leader != -1);
+
+
 
 
 
@@ -3466,12 +3518,15 @@
         can_dodge = false;
     }
 
-    if(WantsToDodge(ts) && can_dodge && active_dodge_recharge_time <= time - 0.2f) {
+    bool wants_dodge = WantsToDodge(ts);
+
+    if(wants_dodge && can_dodge && active_dodge_recharge_time <= time - 0.2f) {
         active_dodge_time = time;
         dodge_dir = GetDodgeDirection();
     }
 
-    if(WantsToDodge(ts)) {
+    // (asked twice, an enemy's delay to the dodge ran out twice as fast: once for the Insane AI)
+    if(aio_bind_active ? wants_dodge : WantsToDodge(ts)) {
         active_dodge_recharge_time = time;
     }
 "####.as_bytes(), r####"    bool moving=state==_movement_state;
@@ -3481,7 +3536,10 @@
         active_dodge_time=time;
         dodge_dir=GetDodgeDirection();
     }
-    if(WantsToDodge(ts)) active_dodge_recharge_time=time;
+    if(aio_bind_active ? wants : WantsToDodge(ts)) active_dodge_recharge_time=time;
+
+
+
 
 
 
@@ -3506,9 +3564,9 @@
 "####.as_bytes()),
     ] },
     Group { name: b"situationawareness.as", label: "awareness", rules: &[
-        (r####"                known_chars[i].interest = 1.0f / max(0.01f, distance(this_mo.position, char_pos));  // (two characters on one spot)
-                known_chars[i].interest = max(0.0f,min(1.0f,known_chars[i].interest));
-"####.as_bytes(), r####"                known_chars[i].interest = LichInterest(this_mo.position,char_pos);
+        (r####"            known_chars[i].interest = 1.0f / max(0.01f, distance(this_mo.position, char_pos));  // (two characters on one spot)
+            known_chars[i].interest = max(0.0f,min(1.0f,known_chars[i].interest));
+"####.as_bytes(), r####"            known_chars[i].interest = LichInterest(this_mo.position,char_pos);
 
 "####.as_bytes()),
         (r####"        float pick_val = RangedRandomFloat(0.0f,1.0f);

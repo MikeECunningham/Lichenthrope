@@ -205,6 +205,18 @@ Data/Scripts/CREDIT TO ELEGARO.txt
 Data/Scripts/CREDIT TO HALZOID.txt
 Data/Scripts/CREDIT TO THOMASON.txt
 Data/Scripts/actor_checks.as
+Data/Scripts/ai/actor.as
+Data/Scripts/ai/blades.as
+Data/Scripts/ai/brain.as
+Data/Scripts/ai/combat.as
+Data/Scripts/ai/condition.as
+Data/Scripts/ai/exchange.as
+Data/Scripts/ai/exits.as
+Data/Scripts/ai/habits.as
+Data/Scripts/ai/mind.as
+Data/Scripts/ai/options.as
+Data/Scripts/ai/roles.as
+Data/Scripts/ai/skill.as
 Data/Scripts/aircontrols.as
 Data/Scripts/aircontrols_params.as
 Data/Scripts/arena_campaign_menu.as

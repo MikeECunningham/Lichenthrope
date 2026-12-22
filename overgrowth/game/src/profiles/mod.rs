@@ -85,6 +85,11 @@ fn migrate(data: &mut J) -> Option<bool> {
         if id.is_empty() || !ids.insert(id.to_owned()) {
             return None;
         }
+        let owned = &read(profile, UPGRADES)["owned"];
+        if owned["ai:4"] == true && owned["ai:insane"] != true {
+            field(profile, UPGRADES)["owned"]["ai:insane"] = J::Bool(true);
+            changed = true;
+        }
         let keys = ["health", "bone_damage", "flesh_damage"];
         let owned = &read(profile, UPGRADES)["owned"];
         if !keys.iter().any(|k| owned.get(*k).is_some()) {

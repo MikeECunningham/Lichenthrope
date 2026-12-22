@@ -96,6 +96,7 @@ const PAIR_SECOND_5: usize = 8;
 const CAMPAIGN_DIFFICULTY_STATE_APPLIED: usize = 56;
 const PAIR_SECOND_6: usize = 4;
 const APPLIED_SCALE_THROW_RANKS: usize = 20;
+const APPLIED_SCALE_DRILLS: usize = 21;
 const RIGGED_OBJECT_DISPLAY_BONE_TRANSFORMS: usize = 2472;
 const SKELETON_FILE_DATA_SIMPLE_IK_BONES: usize = 216;
 const ATTACHED_ENV_OBJECT_LEGACY_OBJ_ID: usize = 16;
@@ -3697,18 +3698,12 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_armor_slot_suppressed(object
             ffi::script_params_has_param(
                 params,
                 tmp.create(|dst| {
-                    ffi::init_basic_string(
-                        dst,
-                        crate::c_text(ARMOR_SLOT_SUPPRESSED),
-                    );
+                    ffi::init_basic_string(dst, crate::c_text(ARMOR_SLOT_SUPPRESSED));
                 }),
             ) && (ffi::script_params_as_get_int(
                 ffi::object_get_script_params(object),
                 tmp_2.create(|dst| {
-                    ffi::init_basic_string(
-                        dst,
-                        crate::c_text(ARMOR_SLOT_SUPPRESSED),
-                    );
+                    ffi::init_basic_string(dst, crate::c_text(ARMOR_SLOT_SUPPRESSED));
                 }),
             ) > 0i32)
         }
@@ -3840,21 +3835,22 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_publish_armor(
                 ffi::map_find_3(dst, scales, tmp_7.put(ffi::object_get_id(actor)));
             })
         };
-        let throws: u8 = {
-            let tmp_8 = std::pin::pin!(Storage::<8>::new(None));
-            (if ffi::std_equal_2(
+        let (throws, drills) = {
+            let end = std::pin::pin!(Storage::<8>::new(None));
+            if ffi::std_equal_2(
                 it,
-                tmp_8.create(|dst| {
+                end.create(|dst| {
                     ffi::map_end_3(dst, scales);
                 }),
             ) {
-                0i32
+                (0, 0)
             } else {
-                *ffi::rb_tree_const_iterator_get_3(it)
-                    .add(PAIR_SECOND_6)
-                    .add(APPLIED_SCALE_THROW_RANKS)
-                    .cast::<u8>() as i32
-            }) as u8
+                let applied = ffi::rb_tree_const_iterator_get_3(it).add(PAIR_SECOND_6);
+                (
+                    *applied.add(APPLIED_SCALE_THROW_RANKS),
+                    *applied.add(APPLIED_SCALE_DRILLS),
+                )
+            }
         };
         ffi::online_receive_campaign_scale(
             online,
@@ -3866,6 +3862,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_publish_armor(
             mask,
             base,
             throws,
+            drills,
         );
         ffi::online_send_4(
             online,
@@ -3877,6 +3874,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_publish_armor(
             mask,
             base,
             throws,
+            drills,
         );
     }
 }
@@ -8684,6 +8682,7 @@ pub(crate) unsafe extern "C" fn online_receive_campaign_scale(
     armor_regions: i32,
     base: f32,
     throw_ranks: u8,
+    drills: u8,
 ) {
     unsafe {
         if ((((((((((((((((!ffi::std_isfinite(vitality)
@@ -8728,16 +8727,22 @@ pub(crate) unsafe extern "C" fn online_receive_campaign_scale(
         } {
             return;
         }
-        if (ffi::online_is_player_character(this, ffi::object_get_id(actor))
-            && !(ffi::anonymous_namespace_lobby_bot(this, ffi::object_get_id(actor))))
-            && (((((((vitality != 1_f32) || (damage != 1_f32)) || (armor != 1_f32))
-                || (ai != (0i32 as f32)))
-                || (armor_regions > 0i32))
-                || (base >= (0i32 as f32)))
-                || (throw_ranks != 0u8))
+        let human = ffi::online_is_player_character(this, ffi::object_get_id(actor))
+            && !ffi::anonymous_namespace_lobby_bot(this, ffi::object_get_id(actor));
+        if drills > 7
+            || (human
+                && (vitality != 1.
+                    || damage != 1.
+                    || armor != 1.
+                    || ai != 0.
+                    || armor_regions > 0
+                    || base >= 0.
+                    || throw_ranks != 0
+                    || drills != 0))
         {
             return;
         }
+        crate::insane::install(actor, b"aio_drills", i32::from(drills));
         let args_storage = std::pin::pin!(Storage::<144>::new(Some(ffi::drop_as_arglist)));
         let args = args_storage.create(|dst| {
             ffi::init_as_arglist(dst);
@@ -10019,6 +10024,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty(this: Ptr, mut
                                     0,
                                     -1.,
                                     0,
+                                    0,
                                 );
                                 ffi::online_send_8(
                                     this,
@@ -11242,6 +11248,11 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
             } else {
                 0i32
             };
+            let drills = if *unit.add(SAMPLE_AI).cast::<bool>() {
+                crate::director::drills(plan) as u8
+            } else {
+                0
+            };
             let throws: u8 = (ffi::difficulty_director_rank(plan, THROW_DISTANCE)
                 | ffi::difficulty_director_rank(plan, THROW_SPEED).wrapping_shl(4i32 as u32))
                 as u8;
@@ -11402,25 +11413,24 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
             }
             // Character ResetGlobals can run after the level's reset message. A
             // cached send does not prove the host's new script has installed it.
-            if {
-                let tmp_11 = std::pin::pin!(Storage::<8>::new(None));
-                ((ffi::std_different_10(
+            installed &= crate::insane::read(actor, b"aio_drills")
+                .is_none_or(|actual| actual == i32::from(drills));
+            if installed && {
+                let end = std::pin::pin!(Storage::<8>::new(None));
+                if ffi::std_different_10(
                     old,
-                    tmp_11.create(|dst| {
+                    end.create(|dst| {
                         ffi::map_end_8(dst, state.add(CAMPAIGN_DIFFICULTY_STATE_APPLIED));
                     }),
-                ) && ffi::rb_tree_iterator_get_5(old)
-                    .add(PAIR_SECOND_6)
-                    .add(APPLIED_SCALE_FACTORS)
-                    .cast::<[f32; 5]>()
-                    .read()
-                    == values.cast::<[f32; 5]>().read())
-                    && ((*ffi::rb_tree_iterator_get_5(old)
-                        .add(PAIR_SECOND_6)
-                        .add(APPLIED_SCALE_THROW_RANKS)
-                        .cast::<u8>() as i32)
-                        == (throws as i32)))
-                    && installed
+                ) {
+                    let prior = ffi::rb_tree_iterator_get_5(old).add(PAIR_SECOND_6);
+                    prior.add(APPLIED_SCALE_FACTORS).cast::<[f32; 5]>().read()
+                        == values.cast::<[f32; 5]>().read()
+                        && *prior.add(APPLIED_SCALE_THROW_RANKS) == throws
+                        && *prior.add(APPLIED_SCALE_DRILLS) == drills
+                } else {
+                    false
+                }
             } {
                 return;
             }
@@ -11446,6 +11456,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
                 1i32.wrapping_neg(),
                 base,
                 throws,
+                drills,
             );
             // Persistent scale messages coalesce by actor. Keep the current mask
             // with newer stats so a late join never loses its armor protection.
@@ -11478,6 +11489,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
                 armor_regions,
                 base,
                 throws,
+                drills,
             );
             {
                 let tmp_15 = std::pin::pin!(Storage::<4>::new(None));
@@ -11492,6 +11504,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
                             zero_bytes(dst, 24);
                             copy_bytes(values, dst.add(APPLIED_SCALE_FACTORS), 20);
                             *dst.add(APPLIED_SCALE_THROW_RANKS).cast::<u8>() = throws;
+                            *dst.add(APPLIED_SCALE_DRILLS) = drills;
                         };
                     }),
                 );
@@ -16724,6 +16737,13 @@ pub(crate) unsafe extern "C" fn online_apply_progression_equipment(this: Ptr, gr
                         } else {
                             1i32.wrapping_neg()
                         };
+                        let rank = if *member.add(PLAYER_STATE_IS_BOT).cast::<bool>() {
+                            let id = *member.add(PLAYER_STATE_PLAYER_ID).cast::<u32>();
+                            crate::online::lobby::bot_starting_rank(this, id).max(ai)
+                        } else {
+                            -1
+                        };
+                        crate::insane::install(actor, b"aio_bot_rank", rank);
                         if {
                             let tmp_3 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));

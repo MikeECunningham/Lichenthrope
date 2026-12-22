@@ -16564,63 +16564,27 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_as_get_settings_revision() -
         let current = current_storage.create(|dst| {
             ffi::init_basic_string_3(dst);
         });
-        {
-            let tmp = std::pin::pin!(Storage::<96>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
-            let range1: Ptr = tmp_2.create(|dst| {
-                {
-                    let items = tmp.create(|dst| {
-                        {
-                            zero_bytes(dst, 96);
-                            *dst.add(0).cast::<Ptr>() = c_text(c"game_difficulty");
-                            *dst.add(8).cast::<Ptr>() = c_text(c"global_time_scale_mult");
-                            *dst.add(16).cast::<Ptr>() = c_text(c"tutorials");
-                            *dst.add(24).cast::<Ptr>() = c_text(c"auto_ledge_grab");
-                            *dst.add(32).cast::<Ptr>() = c_text(c"campaign_mp_scaling");
-                            *dst.add(40).cast::<Ptr>() = c_text(c"campaign_mp_nightmare");
-                            *dst.add(48).cast::<Ptr>() = c_text(c"difficulty_scaling");
-                            *dst.add(56).cast::<Ptr>() = c_text(c"campaign_ai_scaling");
-                            *dst.add(64).cast::<Ptr>() = c_text(c"campaign_ai_scaling_rate");
-                            *dst.add(72).cast::<Ptr>() = c_text(c"campaign_armor_scaling");
-                            *dst.add(80).cast::<Ptr>() = c_text(c"campaign_weapon_scaling");
-                            *dst.add(88).cast::<Ptr>() = c_text(c"armor_localized");
-                        };
-                    });
-                    *dst.cast::<Ptr>() = items;
-                    *dst.add(8).cast::<usize>() = 12;
-                };
-            });
-            let mut begin1: Ptr = ffi::initializer_list_begin(range1);
-            let end1: Ptr = ffi::initializer_list_end(range1);
-            while begin1 != end1 {
-                {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
-                    {
-                        {
-                            let tmp_3 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_4 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::basic_string_add_assign(
-                                current,
-                                tmp_4.create(|dst| {
-                                    ffi::string_variant_str(
-                                        dst,
-                                        ffi::config_at(
-                                            ffi::global_config(),
-                                            tmp_3.create(|dst| {
-                                                ffi::init_basic_string_2(dst, key_value);
-                                            }),
-                                        ),
-                                    );
-                                }),
-                            );
-                        }
-                        ffi::basic_string_add_assign_2(current, 10i8);
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
-            }
+        for key in [
+            c"game_difficulty",
+            c"global_time_scale_mult",
+            c"tutorials",
+            c"auto_ledge_grab",
+            c"campaign_mp_scaling",
+            c"campaign_mp_nightmare",
+            c"difficulty_scaling",
+            c"campaign_ai_scaling",
+            c"campaign_ai_scaling_rate",
+            c"campaign_armor_scaling",
+            c"campaign_weapon_scaling",
+            c"armor_localized",
+        ].into_iter().chain(crate::insane::keys()) {
+            let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let value = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let field = name.create(|dst| { ffi::init_basic_string_2(dst, c_text(key)); });
+            ffi::basic_string_add_assign(current, value.create(|dst| {
+                ffi::string_variant_str(dst, ffi::config_at(ffi::global_config(), field));
+            }));
+            ffi::basic_string_add_assign_2(current, 10i8);
         }
         if ffi::std_different_6(current, previous_match_settings) {
             ffi::basic_string_assign(previous_match_settings, current);

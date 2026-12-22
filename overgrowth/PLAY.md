@@ -43,6 +43,12 @@ On Linux, use the same option with the path to your Steam library.
 - For a fixed roster with prediction and rollback, enable **Command Link** in Hosting options, then choose **Invite players**. Guests use **Join → Command Link**. Agree on the number of seats and use matching game builds, data and gameplay mods.
 - Turn on **Settings → Game → Performance HUD** for FPS, TPS, frame time and average network traffic. **TPS** counts simulation steps per real second. **Net avg** shows total traffic on this computer with incoming and outgoing rates in kbit/s.
 
+### Insane AI
+
+Select **Insane** in the lobby to put Overhaul tactics on top of Expert rules. Tune skill variation, aerial combat, jump kicks, weapon throws and feints under **Insane AI**. A bot can inherit the room difficulty or have its own. Its last two training upgrades are **Insane** for tactics and **Scaling** for automatic stat training.
+
+With AI scaling enabled, the director can also spend points on better judgment, pressure or interception for individual enemies. The command host supplies the AI settings. Recordings retain those choices and the seed used for fighter styles.
+
 ## Mods
 
 **Mods** groups your local mods, installed Steam Workshop items and any extra folders. Subscribe through Overgrowth's Workshop in Steam. Once Steam finishes downloading, choose **Mods → Sources → Rescan** and enable the mods you want.

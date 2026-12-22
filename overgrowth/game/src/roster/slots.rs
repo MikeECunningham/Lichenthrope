@@ -143,7 +143,7 @@ impl Saved {
                 name: name.into(),
                 next_team: bounded(row, "next_team", 1, 4096, 0)?,
                 style: bounded(row, "bot_ai", 0, 3, 0)?,
-                difficulty: bounded(row, "bot_difficulty", 0, 4, 0)?,
+                difficulty: bounded(row, "bot_difficulty", 0, 5, 0)?,
                 reserved: row.get("team_reserved").map_or(Some(false), J::as_bool)?,
             };
             if slots.insert(id, slot).is_some() {
@@ -487,7 +487,7 @@ mod tests {
             ("next_team", json!(0)),
             ("uid", json!("host")),
             ("bot_ai", json!(4)),
-            ("bot_difficulty", json!(5)),
+            ("bot_difficulty", json!(6)),
         ] {
             let mut data = fixture();
             data["slots"][1][key] = value;

@@ -18,16 +18,11 @@ thread_local! {
     static NEXT_ACTION: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-
 const SHOP_TIMERS: [i32; 6] = [0, 10, 15, 30, 60, 120];
 
-
-const TRAINING_NAMES: [&std::ffi::CStr; 3] = [
-    c"Hardcore AI",
-    c"Expert AI",
-    c"Nightmare AI",
-];
-
+const SCALING_RANK: i32 = 4;
+const TRAINING_NAMES: [&std::ffi::CStr; SCALING_RANK as usize] =
+    [c"Hardcore AI", c"Expert AI", c"Insane AI", c"Scaling AI"];
 
 const REGIONS: [&std::ffi::CStr; 9] = [
     c"Chest",
@@ -2302,7 +2297,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_persona
             .add(ACCOUNT_BUILD))
             .add(BUILD_AI))
             .cast::<i32>()
-                != 3i32
+                != SCALING_RANK
         } else {
             ffi::friendly_progression_anonymous_namespace_shared()
         } {
@@ -2623,6 +2618,15 @@ unsafe fn friendly_progression_anonymous_namespace_tier_key(
     tier: i32,
 ) -> Ptr {
     unsafe {
+        // Keep the top tier's public ai:4 key from pre-Insane profiles.
+        if ffi::std_equal(id, c_text(c"ai")) && tier >= 4 {
+            ffi::init_basic_string(
+                output,
+                c_text(if tier == 4 { c"ai:insane" } else { c"ai:4" }),
+            );
+            return output;
+        }
+
         {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -4572,7 +4576,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                         ffi::team_tier_add(
                             bots,
                             id_6,
-                            if rank_2 < 3i32 {
+                            if rank_2 < SCALING_RANK {
                                 rank_2.wrapping_add(1i32)
                             } else {
                                 0i32
@@ -4585,15 +4589,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
         }
         if *bots.add(TEAM_TIER_NEXT).cast::<i32>() != 0i32 {
             let training: i32 = (*bots.add(TEAM_TIER_NEXT).cast::<i32>()).wrapping_sub(1i32);
-            static ONCE_PRICES: OnceValue<24> = OnceValue::new(None);
-            let prices = ONCE_PRICES.get(|dst| {
-                {
-                    zero_bytes(dst, 24);
-                    *dst.add(0).cast::<Ptr>() = c_text(c"ai_hardcore");
-                    *dst.add(8).cast::<Ptr>() = c_text(c"ai_expert");
-                    *dst.add(16).cast::<Ptr>() = c_text(c"ai_nightmare");
-                };
-            });
+            let prices = [c"ai_hardcore", c"ai_expert", c"ai_insane", c"ai_nightmare"];
             {
                 let tmp_42 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 let tmp_43 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -4606,10 +4602,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                         ffi::init_basic_string(dst, c_text(c"ai"));
                     }),
                     tmp_43.create(|dst| {
-                        ffi::init_basic_string(
-                            dst,
-                            c_text(TRAINING_NAMES[training as usize]),
-                        );
+                        ffi::init_basic_string(dst, c_text(TRAINING_NAMES[training as usize]));
                     }),
                     tmp_45.create(|dst| {
                         ffi::std_add_5(
@@ -4624,7 +4617,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                                     .add(PLAYER_STATE_PLAYERNAME),
                                 );
                             }),
-                            if training == 2i32 {
+                            if training == 2 {
+                                c_text(c" in Overhaul combat tactics.")
+                            } else if training == 3 {
                                 c_text(c" to earn XP and train its own stats.")
                             } else {
                                 c_text(c".")
@@ -4632,10 +4627,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                         );
                     }),
                     ffi::friendly_progression_anonymous_namespace_rule(tmp_46.create(|dst| {
-                        ffi::init_basic_string(
-                            dst,
-                            *(array_element::<8>(prices, training as isize)).cast::<Ptr>(),
-                        );
+                        ffi::init_basic_string(dst, c_text(prices[training as usize]));
                     })),
                     training.wrapping_add(2i32),
                     *bots.add(TEAM_TIER_RECIPIENT).cast::<u32>(),
@@ -5501,7 +5493,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
                                 }))
                                 .add(BUILD_AI))
                                 .cast::<i32>()
-                                    >= 3i32)
+                                    >= SCALING_RANK)
                         } {
                             break 'body_1;
                         }
@@ -6157,7 +6149,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_train_b
                             *entry.add(PAIR_FIRST_3).cast::<u32>(),
                         );
                         if (seat.is_null() || !(*seat.add(PLAYER_STATE_IS_BOT).cast::<bool>()))
-                            || (*build.add(BUILD_AI).cast::<i32>() != 3i32)
+                            || (*build.add(BUILD_AI).cast::<i32>() != SCALING_RANK)
                         {
                             break 'body_1;
                         }
@@ -6558,7 +6550,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_upgrade_catalog(output: Ptr
         }
         {
             let mut tier_3: i32 = 2i32;
-            while tier_3 <= 4i32 {
+            while tier_3 <= SCALING_RANK + 1 {
                 {
                     {
                         let tmp_21 =
@@ -6602,7 +6594,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_upgrade_catalog(output: Ptr
                                             tier_3.wrapping_sub(1i32),
                                         );
                                     }
-                                    *dst.add(UPGRADE_DEFINITION_RARITY).cast::<i32>() = tier_3;
+                                    *dst.add(UPGRADE_DEFINITION_RARITY).cast::<i32>() =
+                                        tier_3.min(4);
                                 };
                             }),
                         );
@@ -7158,20 +7151,12 @@ pub(crate) unsafe extern "C" fn friendly_progression_get_build(output: Ptr, mut 
         };
         let player: Ptr = ffi::friendly_progression_anonymous_namespace_seat(id);
         if !player.is_null() && *player.add(PLAYER_STATE_IS_BOT).cast::<bool>() {
-            let starting_rank: i32 = (2_f32
-                * ffi::online_lobby_bot_base_difficulty(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                    id,
-                )) as i32;
-            {
-                *b.add(BUILD_AI).cast::<i32>() = crate::math::scalar::maximum::<i32>(
-                    (b.add(BUILD_AI)).cast::<i32>().read(),
-                    crate::math::scalar::maximum::<i32>(
-                        0i32,
-                        crate::math::scalar::minimum::<i32>(2i32, starting_rank),
-                    ),
-                );
-            }
+            let base = crate::online::lobby::bot_starting_rank(
+                ffi::friendly_progression_anonymous_namespace_net(),
+                id,
+            );
+            let rank = b.add(BUILD_AI).cast::<i32>();
+            rank.write(rank.read().max(base));
         } else {
             if !player.is_null() {
                 let team_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -10819,7 +10804,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_view_card_view(
                 ffi::value_assign(
                     ffi::value_at_2(card, c_text(c"rarity")),
                     tmp_5.create(|dst| {
-                        ffi::init_value_7(dst, *offer.add(OFFER_RARITY).cast::<i32>());
+                        ffi::init_value_7(dst, (*offer.add(OFFER_RARITY).cast::<i32>()).min(4));
                     }),
                 );
             }
@@ -12047,7 +12032,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_snapshot(
             ffi::value_assign(
                 ffi::value_at_2(j, c_text(c"v")),
                 tmp_6.create(|dst| {
-                    ffi::init_value_7(dst, 4i32);
+                    ffi::init_value_7(dst, 5i32);
                 }),
             );
         }
@@ -13206,7 +13191,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
         if ((((((((((((((!ffi::value_is_object(j)
             || !(ffi::value_is_int(ffi::value_at(j, c_text(c"v")))))
             || (ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) < 1i32))
-            || (ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) > 4i32))
+            || (ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) > 5i32))
             || !(ffi::value_is_array(ffi::value_at(j, c_text(c"players")))))
             || (ffi::value_size(ffi::value_at(j, c_text(c"players"))) > (8192i32 as u32)))
             || !(ffi::value_is_array(ffi::value_at(j, c_text(c"teams")))))
@@ -13296,6 +13281,15 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
                 }
             }
             *next.add(RUN_RESTRICT_UPGRADES).cast::<bool>() = true;
+            let owned = next.add(RUN_MAP_UPGRADES);
+            if crate::calls::with_text(b"ai:4", |key| ffi::set_count_2(owned, key)) != 0 {
+                crate::calls::with_text(b"ai:insane", |key| {
+                    let result = std::pin::pin!(Storage::<16>::new(None));
+                    result.create(|dst| {
+                        ffi::set_insert_7(dst, owned, key);
+                    });
+                });
+            }
             if {
                 let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::set_erase_2(
@@ -13576,6 +13570,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
                     );
                 }));
         }
+        let legacy_training = ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) < 5;
         let legacy_rewards: bool = ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) < 3i32;
         if legacy_rewards {
             *next.add(RUN_REWARD_GENERATION).cast::<u32>() =
@@ -14165,11 +14160,14 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
                                 || !(ffi::friendly_progression_anonymous_namespace_read_int(
                                     ffi::value_at(r, c_text(c"ai")),
                                     0i32,
-                                    3i32,
+                                    if legacy_training { 3 } else { SCALING_RANK },
                                     b.add(BUILD_AI),
                                 ))
                         } {
                             return false;
+                        }
+                        if legacy_training && *b.add(BUILD_AI).cast::<i32>() == 3 {
+                            *b.add(BUILD_AI).cast::<i32>() = SCALING_RANK;
                         }
                         {
                             let mut i: u32 = 0i32 as u32;

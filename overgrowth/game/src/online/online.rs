@@ -2312,6 +2312,8 @@ pub(crate) unsafe extern "C" fn online_create_lobby_bot(this: Ptr, mut id: u32) 
                                 );
                             }
                         }
+                        let rank = crate::online::lobby::bot_starting_rank(this, id);
+                        crate::insane::install(bot, b"aio_bot_rank", rank);
                         if {
                             let tmp_15 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -12236,8 +12238,7 @@ pub(crate) unsafe extern "C" fn online_remove_old_chat_messages_callback(
     unsafe {
         let threshold = environment.add(0);
         {
-            (crate::internal::timer::GAME.time.get()
-                - *i.add(CHAT_MESSAGE_TIME).cast::<f32>())
+            (crate::internal::timer::GAME.time.get() - *i.add(CHAT_MESSAGE_TIME).cast::<f32>())
                 > *threshold.cast::<f32>()
         }
     }
@@ -13822,12 +13823,8 @@ pub(crate) unsafe extern "C" fn spawn_footing(world: Ptr, floor: Ptr, competitiv
                 tmp_2.create(|dst| {
                     view::Components::<3>::load(floor)
                         .add(view::Components::<3>::load(tmp.create(|dst| {
-                            (view::Components::<3>([
-                                (0i32 as f32),
-                                STAND_HEIGHT,
-                                (0i32 as f32),
-                            ]))
-                            .store(dst);
+                            (view::Components::<3>([(0i32 as f32), STAND_HEIGHT, (0i32 as f32)]))
+                                .store(dst);
                         })))
                         .store(dst);
                 }),

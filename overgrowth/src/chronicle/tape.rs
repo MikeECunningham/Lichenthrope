@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 // One simulation contract for recording, rewind, takeover and live
 // lockstep. Revisions are identities, never runtime feature masks.
-pub(super) const WITNESS: u8 = 42;
+pub(super) const WITNESS: u8 = 43;
 const MAGIC: &[u8; 8] = b"LICH\0\x01\r\n";
 const MAX_PACKET: usize = 1 << 20;
 const FOOTER: u64 = 40;

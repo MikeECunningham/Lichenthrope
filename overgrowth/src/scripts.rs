@@ -15,6 +15,7 @@ struct Group {
 
 const GROUPS: &[Group] = include!("scripts/groups.rs");
 const SURVIVAL: Group = include!("scripts/survival.rs");
+const SURVIVAL_DIGEST: &str = "994367db4a8980f1949a05c4f57d6c5fffc82a4f4597276ae8c8b1870f4a7eb8";
 
 // Compare the source *before* applying any edits. Custom versions and
 // differently formatted overrides must retain their original behavior.
@@ -53,7 +54,30 @@ impl Group {
             return false;
         }
         for (start, end, bytes) in edits.into_iter().rev() {
-            text.splice(start..end, bytes.iter().copied());
+            if self.label == "tactics" {
+                // Mixed parties switch controllers at runtime. Keep the exact
+                // script decisions for Overhaul fighters alongside the native
+                // classic implementation. Inline the compact native calls on the
+                // first line so all script diagnostics retain their line numbers.
+                let original = &text[start..end];
+                let mut branch = b"if(!aio_on) { ".to_vec();
+                for line in bytes.split(|&b| b == b'\n') {
+                    let line = line.trim_ascii();
+                    if !line.is_empty() {
+                        branch.extend_from_slice(line);
+                        branch.push(b' ');
+                    }
+                }
+                branch.extend_from_slice(b"} else { ");
+                branch.extend_from_slice(original.strip_suffix(b"\n").unwrap_or(original));
+                branch.extend_from_slice(b" }");
+                if original.ends_with(b"\n") {
+                    branch.push(b'\n');
+                }
+                text.splice(start..end, branch);
+            } else {
+                text.splice(start..end, bytes.iter().copied());
+            }
         }
         true
     }
@@ -108,10 +132,7 @@ pub fn adapt(path: &Path, core: bool, mut text: Vec<u8>, log: &mut dyn FnMut(&[u
     // implementation even though its path is correctly marked as mod data.
     // Match the full path suffix and source, so custom versions remain intact.
     if path.ends_with("og-online-survival/Data/Scripts/survival.as")
-        && stock(
-            &text,
-            "d0f3552868ef59fcacc640591938dfb4368db332dee59d89659eebf1e301c2ba",
-        )
+        && stock(&text, SURVIVAL_DIGEST)
         && SURVIVAL.bind(&mut text)
     {
         log(b"Rust Survival wave planner bound");
@@ -157,6 +178,39 @@ mod tests {
     fn lines(s: &[u8]) -> u32 {
         1 + s.iter().filter(|&&b| b == b'\n').count() as u32
     }
+    #[test]
+    fn stock_combat_hooks_still_bind() {
+        let root = Path::new(env!("OVERDONE_ROOT"));
+        if root.as_os_str().is_empty() || !root.join("Data/Scripts/aschar.as").is_file() {
+            // A source-only Rust checkout has no matching script distribution.
+            return;
+        }
+        for name in ["aschar.as", "situationawareness.as", "enemycontrol.as"] {
+            let path = root.join("Data/Scripts").join(name);
+            let mut text = std::fs::read_to_string(path)
+                .unwrap()
+                .replace("\r\n", "\n")
+                .into_bytes();
+            let count = lines(&text);
+            for group in GROUPS.iter().filter(|g| g.name == name.as_bytes()) {
+                assert!(group.bind(&mut text), "{name}: {}", group.label);
+            }
+            assert_eq!(count, lines(&text));
+            if name == "enemycontrol.as" {
+                assert!(find(&text, b"LichChoose").is_some());
+                assert!(find(&text, b"AIOAdjustAttackSubGoal").is_some());
+                assert!(find(&text, b"AIOWantsAirAttack()").is_some());
+            }
+        }
+        let bytes = std::fs::read_to_string(
+            root.join("Data/Mods/og-online-survival/Data/Scripts/survival.as"),
+        )
+        .unwrap();
+        let mut text = bytes.replace("\r\n", "\n").into_bytes();
+        assert!(stock(&text, SURVIVAL_DIGEST));
+        assert!(SURVIVAL.bind(&mut text));
+    }
+
     #[test]
     fn exact_groups_are_transactional_and_preserve_lines() {
         for group in GROUPS.iter().chain([&SURVIVAL]) {
