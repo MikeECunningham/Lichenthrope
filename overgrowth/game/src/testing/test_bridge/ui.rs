@@ -32,7 +32,7 @@ pub(super) fn snapshot(out: &mut Value) {
         *out.member(b"hovered_id") = number(s.hovered_id);
         *out.member(b"nav_id") = number(s.nav_id);
         *out.member(b"nav_window") = Value::string(nav.map_or(b"", |(_, name)| name));
-        *out.member(b"windowing_target") = Value::string(b"");
+        *out.member(b"windowing_target") = Value::string(ui.windowing_target().unwrap_or_default());
         *out.member(b"want_text_input") = Value::boolean(s.io.want_text_input);
         if let Some((w, _)) = nav {
             let [x, y, r, b] = w.nav_rect_rel;

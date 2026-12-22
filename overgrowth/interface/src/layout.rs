@@ -257,6 +257,9 @@ impl Interface {
     fn focus_target(&mut self, t: Target) {
         if self.focus_window != t.window {
             self.focus(t.window);
+            if self.focus_window != t.window {
+                return;
+            }
         }
         self.state.nav_id = t.id;
         if let Some(w) = self.windows.get_mut(&t.window) {
@@ -273,10 +276,84 @@ impl Interface {
             }
         }
     }
+    /// Current preview while the controller's menu-window button is held.
+    pub fn windowing_target(&self) -> Option<&[u8]> {
+        self.switching_to
+            .map(|id| self.windows[&id].name.as_bytes())
+    }
+
+    fn visible_target(&self, item: Target) -> bool {
+        item.rect
+            .intersect(self.windows[&item.window].inner)
+            .is_positive()
+    }
+
+    // Cycle in UI submission order. Using window z order here would change
+    // the next destination every time focus moves. Skip labels, empty panels
+    // and controls outside their scrolling child.
+    fn switch_pane(&mut self) -> bool {
+        let held = self.input.nav[3];
+        if !held.down && self.switching_to.is_none() {
+            return false;
+        }
+        let Some(from) = self.windows.get(&self.focus_window).map(|w| w.root) else {
+            self.switching_to = None;
+            return false;
+        };
+        if !self.popups.is_empty()
+            || self.input.cancel
+            || self.windows[&from].info.flags & LINK == 0
+        {
+            self.switching_to = None;
+            return false;
+        }
+        if held.pressed {
+            self.switching_to = Some(from);
+        }
+        let Some(id) = self.switching_to else {
+            return false;
+        };
+        let step = i32::from(self.input.nav[13].pressed) - i32::from(self.input.nav[12].pressed);
+        if step != 0 {
+            let mut panes = Vec::new();
+            for &item in &self.widgets {
+                let root = self.windows[&item.window].root;
+                if self.windows[&root].info.flags & LINK != 0
+                    && !panes.contains(&root)
+                    && self.visible_target(item)
+                {
+                    panes.push(root);
+                }
+            }
+            if let Some(at) = panes.iter().position(|&pane| pane == id) {
+                let next = (at as i32 + step).rem_euclid(panes.len() as i32) as usize;
+                self.switching_to = Some(panes[next]);
+            }
+        }
+        self.state.nav_input_source = 3;
+        self.state.nav_disable_highlight = false;
+        self.state.nav_disable_mouse_hover = true;
+        if !held.down
+            && let Some(destination) = self.switching_to.take()
+            && destination != from
+            && let Some(item) =
+                self.widgets.iter().copied().find(|&t| {
+                    self.windows[&t.window].root == destination && self.visible_target(t)
+                })
+        {
+            self.focus_target(item);
+        }
+        true
+    }
+
     pub(super) fn navigate(&mut self) {
         let motion = self.input.movement;
         let tab = self.input.tab;
         if self.state.input_text_state != 0 || self.widgets.is_empty() {
+            self.switching_to = None;
+            return;
+        }
+        if self.switch_pane() {
             return;
         }
         if motion == Vec2::ZERO && tab == 0 && !self.input.activate {
@@ -300,10 +377,11 @@ impl Interface {
             let Some(from) = self.windows.get(&self.focus_window) else {
                 return true;
             };
+            let to = self.windows[&t.window].root;
             self.focus_window == 0
-                || self.focus_window == t.window
-                || from.root() == self.windows[&t.window].root()
-                || (from.info.flags & LINK != 0 && self.windows[&t.window].info.flags & LINK != 0)
+                || from.root == to
+                || (self.windows[&from.root].info.flags & self.windows[&to].info.flags & LINK != 0
+                    && self.visible_target(*t))
         };
         let target = if let Some(n) = selected {
             let current = self.widgets[n];
@@ -320,16 +398,32 @@ impl Interface {
                     .map(|i| self.widgets[i])
                     .find(choose)
             } else if motion != Vec2::ZERO {
+                let origin = self.windows[&current.window].root;
                 self.widgets
                     .iter()
                     .copied()
                     .filter(choose)
-                    .filter(|c| c.id != current.id)
+                    .filter(|c| c.id != current.id || c.window != current.window)
                     .filter_map(|c| {
-                        navigation_cost(current.rect, c.rect, motion).map(|cost| (cost, c))
+                        let panel = self.windows[&c.window].root;
+                        if origin == panel {
+                            // Keep scrolling within the current pane until its edge.
+                            return navigation_cost(current.rect, c.rect, motion)
+                                .map(|cost| (false, cost, c));
+                        }
+                        let from = self.windows[&origin].bounds();
+                        let to = self.windows[&panel].bounds();
+                        let axis = usize::from(motion.y.abs() > motion.x.abs());
+                        if (motion[axis] > 0. && to.min[axis] < from.max[axis])
+                            || (motion[axis] < 0. && to.max[axis] > from.min[axis])
+                        {
+                            return None;
+                        }
+                        let clipped = c.rect.intersect(self.windows[&c.window].inner);
+                        navigation_cost(current.rect, clipped, motion).map(|cost| (true, cost, c))
                     })
-                    .min_by(|a, b| a.0.total_cmp(&b.0))
-                    .map(|(_, c)| c)
+                    .min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)))
+                    .map(|(_, _, c)| c)
             } else {
                 Some(current)
             }

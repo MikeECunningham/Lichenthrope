@@ -107,6 +107,7 @@ pub struct Interface {
     disabled: Vec<bool>,
     item_flags: Vec<i32>,
     focus_window: Layer,
+    switching_to: Option<Layer>,
     hover_window: Layer,
     focus_in: Option<i32>,
     gesture: Option<Gesture>,
@@ -180,6 +181,7 @@ impl Interface {
         self.canvas.ctx.memory_mut(|m| m.stop_text_input());
     }
     pub fn cancel_navigation(&mut self) {
+        self.switching_to = None;
         self.input.movement = Vec2::ZERO;
         self.input.tab = 0;
     }
@@ -210,6 +212,7 @@ impl Interface {
             self.state.nav_disable_highlight = true;
         }
         if clicked {
+            self.switching_to = None;
             let top = self.hover_window;
             self.focus(top);
             if self.state.input_text_state != 0 {
@@ -325,6 +328,19 @@ impl Interface {
             w.info.was_active = w.updated == self.frame;
             if w.info.was_active {
                 layer_ids.push(id);
+            }
+        }
+        if let Some(id) = self.switching_to {
+            let window = &self.windows[&id];
+            if window.info.was_active {
+                self.canvas.painter(FRONT).rect_stroke(
+                    window.bounds(),
+                    2.,
+                    Stroke::new(3., self.style.paint(49)),
+                    StrokeKind::Inside,
+                );
+            } else {
+                self.switching_to = None;
             }
         }
         self.canvas.finish(&layer_ids);

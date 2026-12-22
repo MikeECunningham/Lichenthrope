@@ -59,6 +59,8 @@ pub(super) struct Window {
     pub collapsed: bool,
     pub scale: f32,
     pub parent: Layer,
+    // Child panels share the navigation group and stacking of their root.
+    pub root: Layer,
     pub depth: usize,
     pub id_depth: usize,
     pub pos: Pos2,
@@ -109,6 +111,7 @@ impl Window {
             collapsed: false,
             scale: 1.,
             parent: 0,
+            root: id,
             depth: 0,
             id_depth: 0,
             pos: pos2(60., 60.),
@@ -153,13 +156,6 @@ impl Window {
     pub fn scroll_to(&mut self, axis: usize, x: f32) {
         if axis < 2 {
             self.scroll_request[axis] = Some(x.max(0.));
-        }
-    }
-    pub fn root(&self) -> Layer {
-        if self.parent == 0 {
-            self.info.id
-        } else {
-            self.parent
         }
     }
     fn sync(&mut self) {
@@ -326,15 +322,25 @@ impl Interface {
             .unwrap_or(0)
     }
     pub fn focus(&mut self, id: u32) {
+        // A background panel may rebuild or ask for default focus while
+        // the player is still steering an open modal or one of its menus.
+        if id != 0
+            && self
+                .popups
+                .last()
+                .is_some_and(|p| !self.is_family(p.id, id))
+        {
+            return;
+        }
         if self.focus_window != id {
             self.state.nav_id = 0;
             self.focus_window = id;
         }
         if id != 0 && self.windows.contains_key(&id) {
-            let root = self.windows[&id].root();
+            let root = self.windows[&id].root;
             let mut front = vec![];
             self.windows_order.retain(|&i| {
-                if self.windows[&i].root() == root {
+                if self.windows[&i].root == root {
                     front.push(i);
                     false
                 } else {
@@ -427,6 +433,7 @@ impl Interface {
         } else {
             0
         };
+        let root = if parent == 0 { id } else { self.w().root };
         let parent_clip = if parent == 0 { screen } else { self.w().inner };
         let parent_scale = if parent == 0 { 1. } else { self.w().scale };
         let font = self.font();
@@ -457,6 +464,7 @@ impl Interface {
         w.info.flags = flags;
         w.kind = kind;
         w.parent = parent;
+        w.root = root;
         w.border = border;
         w.depth = self.stack.len();
         w.id_depth = self.ids.len();

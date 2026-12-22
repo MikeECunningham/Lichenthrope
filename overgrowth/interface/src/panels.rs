@@ -20,15 +20,16 @@ impl Interface {
         });
     }
     pub fn popup_open(&self, id: u32, flags: i32) -> bool {
+        // AnyPopupId ignores the name. AnyPopupLevel searches the whole
+        // stack. Inside a modal, the next level represents its child menu.
+        let any_id = flags & (1 << 7) != 0;
         if flags & (1 << 8) != 0 {
-            return !self.popups.is_empty();
+            self.popups.iter().any(|p| any_id || p.id == id)
+        } else {
+            self.popups
+                .get(self.current_popup)
+                .is_some_and(|p| any_id || p.id == id)
         }
-        if flags & (1 << 7) != 0 {
-            return self.popups.iter().any(|p| p.id == id);
-        }
-        self.popups
-            .get(self.current_popup)
-            .is_some_and(|p| p.id == id)
     }
     pub fn close_popup(&mut self) {
         let n = self.current_popup.saturating_sub(1);

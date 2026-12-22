@@ -278,3 +278,115 @@ fn delayed_popup_gets_its_first_frame_and_then_releases_capture() {
     assert!(!ui.state.io.want_capture_keyboard);
     assert!(!ui.state.io.want_capture_mouse);
 }
+
+#[test]
+fn directional_input_reaches_visible_rows_of_linked_children() {
+    let mut ui = Interface::default();
+    let draw = |ui: &mut Interface| {
+        ui.new_frame(String::new);
+        let mut items = Vec::new();
+        // A wide list next to a button. Its second row aligns with the
+        // button, but has been clipped out and must not steal focus.
+        let flags = 1 | 2 | 4 | 4096 | window::LINK;
+        ui.next.position = Some((pos2(5., 44.), 1, Vec2::ZERO));
+        ui.next.size = Some((vec2(158., 50.), 1));
+        ui.begin("Cards", None, flags);
+        ui.button("Mode", vec2(115., 30.), false, false, 0);
+        items.push(ui.last);
+        if ui.frame == 1 {
+            ui.focus_here(-1);
+        }
+        ui.end();
+        ui.next.position = Some((pos2(200., 10.), 1, Vec2::ZERO));
+        ui.next.size = Some((vec2(215., 125.), 1));
+        ui.begin("Players", None, flags);
+        ui.begin_named_child("list", vec2(185., 91.), false, 0);
+        ui.begin_named_child("inner", vec2(175., 31.), false, 0);
+        for name in ["One", "Two"] {
+            ui.button(name, vec2(114., 30.), false, false, 0);
+            items.push(ui.last);
+        }
+        ui.end();
+        ui.end();
+        ui.end();
+        ui.end_frame();
+        items
+    };
+    let items = draw(&mut ui);
+    assert!(!items[2].visible);
+    for (button, index) in [(5, 1), (7, 2), (4, 0)] {
+        ui.state.io.nav_inputs[button] = 1.;
+        draw(&mut ui);
+        assert_eq!(ui.state.nav_id, items[index].id);
+        draw(&mut ui);
+    }
+}
+
+#[test]
+fn controller_window_switch_previews_then_focuses_without_activating() {
+    let mut ui = Interface::default();
+    let buttons = linked(&mut ui);
+    ui.state.io.nav_inputs[3] = 1.;
+    linked(&mut ui);
+    assert_eq!(ui.windowing_target(), Some(b"##panel0".as_slice()));
+    ui.state.io.nav_inputs[3] = 1.;
+    ui.state.io.nav_inputs[13] = 1.;
+    linked(&mut ui);
+    assert_eq!(ui.windowing_target(), Some(b"##panel1".as_slice()));
+    assert_eq!(ui.state.nav_id, buttons[0].id);
+    assert!(!linked(&mut ui).iter().any(|button| button.clicked));
+    assert_eq!(ui.state.nav_id, buttons[2].id);
+    assert!(ui.windowing_target().is_none());
+    ui.state.io.nav_inputs[3] = 1.;
+    ui.state.io.nav_inputs[12] = 1.;
+    linked(&mut ui);
+    assert_eq!(ui.windowing_target(), Some(b"##panel0".as_slice()));
+    ui.cancel_navigation();
+    linked(&mut ui);
+    assert_eq!(ui.state.nav_id, buttons[2].id);
+}
+
+#[test]
+fn a_modal_keeps_focus_through_a_roster_rebuild_and_child_menu() {
+    let mut ui = Interface::default();
+    let any_id = 1 << 7;
+    let any_level = 1 << 8;
+    for frame in 0..2 {
+        ui.new_frame(String::new);
+        ui.begin("Roster", None, 1);
+        let parent = ui.current();
+        ui.button("Player", vec2(120., 32.), false, false, 0);
+        ui.focus(parent);
+        ui.focus_here(-1);
+        let panel = ui.id("Options");
+        if frame == 0 {
+            ui.open_popup(panel, pos2(40., 80.));
+        } else {
+            assert_eq!(ui.focus_window, panel);
+            assert_ne!(ui.state.nav_id, ui.last.id);
+        }
+        assert!(ui.popup_open(0, any_id));
+        assert!(ui.begin_popup_id(panel, "Options", 0, None, true));
+        assert!(!ui.popup_open(0, any_id));
+        assert!(ui.popup_open(panel, any_level));
+        assert!(!ui.popup_open(parent, any_level));
+        ui.button("Screen", vec2(120., 32.), false, false, 0);
+        ui.focus_here(-1);
+        let screens = ui.id("Screens");
+        ui.open_popup(screens, pos2(70., 110.));
+        assert!(ui.popup_open(0, any_id));
+        assert!(ui.begin_popup_id(screens, "Screens", 0, None, false));
+        assert!(ui.popup_open(0, any_id | any_level));
+        assert!(!ui.popup_open(0, any_id));
+        ui.close_popup();
+        ui.end_popup();
+        assert_eq!(ui.focus_window, panel);
+        if frame == 1 {
+            ui.close_popup();
+            assert_eq!(ui.focus_window, parent);
+        }
+        ui.end_popup();
+        ui.end();
+        ui.end_frame();
+    }
+}
