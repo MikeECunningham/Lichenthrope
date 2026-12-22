@@ -268,6 +268,8 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         regular(&opt.source, p)?;
     }
     regular(&opt.source, Path::new("LICENSE"))?;
+    regular(&opt.source, Path::new("Source/MapGen/generator/mod.rs"))?;
+    let map_notice = regular(&opt.source, Path::new("Source/MapGen/NOTICE.txt"))?;
     if opt.windows || opt.sources {
         regular(
             &opt.source,
@@ -392,6 +394,7 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
             copy(&game.join("PLAY.md"), &out.join("PLAY.md"))?;
             copy(&opt.source.join("LICENSE"), &notices.join("Overdone.txt"))?;
             copy(&project.join("LICENSE"), &notices.join("Lichenthrope.txt"))?;
+            copy(&map_notice, &notices.join("GeneratedMaps.txt"))?;
             copy(
                 &game.join("language/LICENSE"),
                 &notices.join("AngelScript.txt"),
