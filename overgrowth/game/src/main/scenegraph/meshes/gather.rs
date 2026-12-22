@@ -64,8 +64,8 @@ unsafe fn collect(scene: Ptr, dst: &mut Vec<Instance>) {
     unsafe {
         let objects =
             view::elements::<8>(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES)).read_slice::<Ptr>();
-        let order = view::elements::<2>(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES))
-            .write_slice::<u16>();
+        let order = view::elements::<4>(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES))
+            .write_slice::<u32>();
         let dirty = scene
             .add(SCENE_GRAPH_VISIBLE_OBJECTS_NEED_SORT)
             .cast::<bool>();
@@ -112,6 +112,7 @@ unsafe fn collect(scene: Ptr, dst: &mut Vec<Instance>) {
                 radius: obj.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>().read(),
                 slot: u32::from(slot),
                 batch: group,
+                distance_squared: crate::asset::asset::objectfile::draw_range(file).map(|d| d * d),
             });
         }
     }
@@ -119,11 +120,13 @@ unsafe fn collect(scene: Ptr, dst: &mut Vec<Instance>) {
 
 // Previews during loading and callbacks that move geometry after extraction
 // cannot consume the current viewport's pages. Re-read their current scene.
-pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]]) -> DrawList {
+pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]], eye: [f32; 3]) -> DrawList {
     let mut list = POOL.take();
     unsafe {
         let slots =
             view::elements::<8>(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES)).read_slice::<Ptr>();
+        let blend = crate::main::scenegraph::generated_scenery(scene)
+            && crate::internal::config::lookup::boolean("custom_level_shaders");
         let prepared = ACTIVE.with_borrow(|prepared| {
             if prepared.scene != scene
                 || prepared.count != slots.len()
@@ -140,6 +143,9 @@ pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]]) -> DrawList {
             };
             let mut masks = std::mem::take(&mut list.masks);
             super::visibility::cull(pages, &mut masks, planes, |item| {
+                if !item.in_range(eye, blend) {
+                    return;
+                }
                 if let Some(&obj) = slots.get(item.slot as usize) {
                     list.add(item.batch, obj);
                 }
@@ -152,9 +158,10 @@ pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]]) -> DrawList {
             collect(scene, &mut current);
             for item in &current {
                 let [x, y, z] = item.center;
-                if !planes
-                    .iter()
-                    .any(|[a, b, c, d]| a * x + b * y + c * z + d <= -item.radius)
+                if item.in_range(eye, blend)
+                    && !planes
+                        .iter()
+                        .any(|[a, b, c, d]| a * x + b * y + c * z + d <= -item.radius)
                 {
                     list.add(item.batch, slots[item.slot as usize]);
                 }

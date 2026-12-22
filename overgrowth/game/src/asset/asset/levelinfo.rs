@@ -69,7 +69,8 @@ pub(crate) unsafe extern "C" fn level_info_asset_load(
             };
             let level_info_cache_path_storage = std::pin::pin!(Storage::<4108>::new(None));
             let level_info_cache_path = level_info_cache_path_storage.create(|dst| {
-                ffi::find_file_path(dst, level_info_cache_path_string);
+                // A missing cache is expected on every new generated map.
+                crate::calls::optional_asset(dst, level_info_cache_path_string);
             });
             if ffi::path_is_valid(level_info_cache_path) {
                 let level_hash_storage =

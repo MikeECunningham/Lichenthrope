@@ -58,7 +58,7 @@ const MODEL_MAX_COORDS: usize = 380;
 const MODEL_CENTER_COORDS: usize = 392;
 const MODEL_OLD_CENTER: usize = 624;
 const MODEL_BOUNDING_SPHERE_ORIGIN: usize = 636;
-const MODEL_BOUNDING_SPHERE_RADIUS: usize = 648;
+pub(crate) const MODEL_BOUNDING_SPHERE_RADIUS: usize = 648;
 const MODEL_PRECOLLAPSE_VERT_REORDER: usize = 592;
 const MODEL_OPTIMIZE_VERT_REORDER: usize = 568;
 const MODEL_PATH: usize = 664;
@@ -590,6 +590,21 @@ pub(crate) unsafe extern "C" fn model_calc_bounding_sphere(this: Ptr) {
 }
 
 // Model::calcFaceNormals
+pub(super) unsafe fn set_ground(model: Ptr, vertices: Vec<f32>, faces: Vec<u32>) {
+    // The same plain vectors used by model loading. The caller has exclusive
+    // access during terrain construction. Both slices were validated together.
+    unsafe {
+        model_dispose(model);
+        view::vector::assign_copy::<4, _>(model.add(MODEL_VERTICES), &vertices);
+        view::vector::assign_copy::<4, _>(model.add(MODEL_FACES), &faces);
+        model
+            .add(MODEL_PRECOLLAPSE_NUM_VERTICES)
+            .cast::<i32>()
+            .write((vertices.len() / 3) as i32);
+        model_calc_face_normals(model);
+    }
+}
+
 pub(crate) unsafe extern "C" fn model_calc_face_normals(this: Ptr) {
     unsafe {
         ffi::vector_resize_3(

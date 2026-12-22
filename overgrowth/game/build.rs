@@ -34,18 +34,31 @@ fn main() {
     )
     .expect("write OpenGL bindings");
     println!("cargo:rustc-check-cfg=cfg(lich_nrd)");
+    println!("cargo:rerun-if-env-changed=OVERDONE_SOURCE");
+    println!("cargo:rerun-if-changed=../source_paths.rs");
+    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let mapgen = source_paths::overrides(&project).join("Source/MapGen/generator");
+    let module = mapgen.join("mod.rs").canonicalize().unwrap_or_else(|_| {
+        panic!(
+            "Missing map generator at {}. Set OVERDONE_SOURCE to an up-to-date Overdone checkout.",
+            mapgen.display()
+        )
+    });
+    println!("cargo:rerun-if-changed={}", mapgen.display());
+    std::fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("generator.rs"),
+        format!("#[path = {module:?}] mod generator;"),
+    )
+    .unwrap();
     dlss::configure();
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         // NRD uses a Linux shared object.
         return;
     }
-    println!("cargo:rerun-if-changed=../source_paths.rs");
-    for key in [
-        "LICH_RELOCATABLE",
-        "OVERDONE_SOURCE",
-        "OVERDONE_BUILD",
-        "NRD_SDK",
-    ] {
+    for key in ["LICH_RELOCATABLE", "OVERDONE_BUILD", "NRD_SDK"] {
         println!("cargo:rerun-if-env-changed={key}");
     }
     let dir = match env::var_os("NRD_SDK") {

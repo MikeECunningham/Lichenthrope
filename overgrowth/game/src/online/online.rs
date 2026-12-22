@@ -8311,7 +8311,10 @@ pub(crate) unsafe extern "C" fn online_maybe_rebuild_nav_mesh(this: Ptr, sg: Ptr
 // Online::SendLevelFile
 pub(crate) unsafe extern "C" fn online_send_level_file(this: Ptr, mut conn: u8, level: Ptr) {
     unsafe {
-        if !ffi::online_is_hosting(this) || view::characters(level).is_empty() {
+        if !ffi::online_is_hosting(this)
+            || view::characters(level).is_empty()
+            || crate::generated::level(crate::text::bytes(level))
+        {
             return;
         }
         if (((conn as i32) != 0i32)
@@ -8483,6 +8486,9 @@ pub(crate) unsafe extern "C" fn online_receive_level_chunk(
     bytes: Ptr,
 ) {
     unsafe {
+        if crate::generated::level(crate::text::bytes(name)) {
+            return;
+        }
         if ((((parts <= 0i32) || (parts > (67108864u64.wrapping_div(262144u64) as i32)))
             || (part < 0i32))
             || (part >= parts))
@@ -8745,6 +8751,7 @@ pub(crate) unsafe extern "C" fn online_saved_levels(output: Ptr) -> Ptr {
                                 8i32 as u64,
                                 c_text(c"_online/"),
                             ) != 0i32)
+                            && !crate::text::bytes(f).starts_with(b"_gen/")
                         {
                             {
                                 let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(

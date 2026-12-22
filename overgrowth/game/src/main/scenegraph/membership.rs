@@ -38,14 +38,14 @@ impl<T: Copy> Rows<T> {
 
 /// Remove all references to one row and adjust the *values* of the others.
 /// A partially built draw list may not contain every mesh yet.
-unsafe fn reindex(order: &mut Rows<u16>, removed: usize) {
+unsafe fn reindex(order: &mut Rows<u32>, removed: usize) {
     let mut count = 0;
     for row in 0..order.len() {
         unsafe {
             let old = order.start.add(row).read() as usize;
             if old != removed {
                 let new = old - usize::from(old > removed);
-                order.start.add(count).write(new as u16);
+                order.start.add(count).write(new as u32);
                 count += 1;
             }
         }

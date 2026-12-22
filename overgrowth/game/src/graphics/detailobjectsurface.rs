@@ -720,6 +720,24 @@ pub(crate) unsafe extern "C" fn detail_object_surface_draw(
             );
             ffi::std_swap(shader_str, shader_str.wrapping_add(8));
         }
+        let object = ffi::asset_ref_get(this.add(DETAIL_OBJECT_SURFACE_OFR));
+        let name = crate::text::bytes(object.add(16)); // AssetInfo path
+        if name.starts_with(b"Data/Objects/_gen/wood/flower_") {
+            let tag = if name.ends_with(b"_yellow.xml") {
+                c"%s #FLOWER_YELLOW"
+            } else if name.ends_with(b"_white.xml") {
+                c"%s #FLOWER_WHITE"
+            } else {
+                c"%s #FLOWER_PINK"
+            };
+            ffi::format_string_2(
+                *shader_str.wrapping_add(8).cast::<Ptr>(),
+                k_shader_str_size,
+                c_text(tag),
+                *shader_str.cast::<Ptr>(),
+            );
+            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
+        }
         if !(ffi::graphics_config_detail_object_decals(
             ffi::graphics_instance().add(GRAPHICS_CONFIG),
         )) {

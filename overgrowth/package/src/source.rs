@@ -63,7 +63,10 @@ fn visit(
     Ok(())
 }
 
-const DIRECT3D: &str = "Source/Graphics/Direct3D/src/driver";
+const SHARED: [&str; 2] = [
+    "Source/Graphics/Direct3D/src/driver",
+    "Source/MapGen/generator",
+];
 
 fn language(path: &Path) -> Option<&'static str> {
     Some(
@@ -104,9 +107,11 @@ pub(super) fn languages(project: &Path, source: &Path) -> Result<()> {
         Path::new(""),
         &mut |path, _| add(path, true),
     )?;
-    visit(&source.join(DIRECT3D), Path::new(""), &mut |path, _| {
-        add(path, false)
-    })?;
+    for module in SHARED {
+        visit(&source.join(module), Path::new(""), &mut |path, _| {
+            add(path, false)
+        })?;
+    }
     for path in overrides()? {
         add(&regular(source, path)?, false)?;
     }
@@ -162,9 +167,11 @@ pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
         Path::new(""),
         &mut |source, rel| copy(source, &out.join("overgrowth").join(rel)),
     )?;
-    visit(&source.join(DIRECT3D), Path::new(""), &mut |file, rel| {
-        copy(file, &out.join("sdk/overdone").join(DIRECT3D).join(rel))
-    })?;
+    for module in SHARED {
+        visit(&source.join(module), Path::new(""), &mut |file, rel| {
+            copy(file, &out.join("sdk/overdone").join(module).join(rel))
+        })?;
+    }
     for p in overrides()?.into_iter().chain([
         Path::new("LICENSE"),
         Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt"),

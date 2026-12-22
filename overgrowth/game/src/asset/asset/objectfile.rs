@@ -29,6 +29,11 @@ mod ffi;
 use crate::{NULL, Ptr, Storage, array_element, c_text, view};
 
 const OBJECT_FILE_SUB_ERROR: usize = 816;
+const DRAW_RANGE: usize = 820;
+
+pub(crate) unsafe fn draw_range(file: Ptr) -> [f32; 2] {
+    unsafe { file.add(DRAW_RANGE).cast::<[f32; 2]>().read() }
+}
 const OBJECT_FILE_MODSOURCE: usize = 760;
 const OBJECT_FILE_MODEL_NAME: usize = 56;
 const OBJECT_FILE_COLOR_MAP: usize = 88;
@@ -84,6 +89,7 @@ pub(crate) unsafe extern "C" fn initialize_object_file_object_file(
 ) {
     unsafe {
         *this.add(OBJECT_FILE_SUB_ERROR).cast::<i32>() = 0i32;
+        this.add(DRAW_RANGE).cast::<[f32; 2]>().write([0.; 2]);
     }
 }
 
@@ -464,6 +470,32 @@ pub(crate) unsafe extern "C" fn object_file_load(
             }))
             .store(this.add(OBJECT_FILE_COLOR_TINT));
         }
+        let limits: Ptr = {
+            let tmp_22 = std::pin::pin!(Storage::<8>::new(None));
+            let tmp_23 = std::pin::pin!(Storage::<8>::new(None));
+            ffi::ti_xml_handle_element(tmp_23.create(|dst| {
+                ffi::ti_xml_handle_first_child_element(
+                    dst,
+                    tmp_22.create(|dst| {
+                        ffi::ti_xml_handle_first_child_element(dst, h_doc, c_text(c"Object"));
+                    }),
+                    c_text(c"DrawRange"),
+                );
+            }))
+        };
+        let mut bounds = [0f32; 2];
+        if !limits.is_null() {
+            for (dst, key) in bounds.iter_mut().zip([c"near", c"far"]) {
+                ffi::ti_xml_element_query_float_attribute(
+                    limits,
+                    c_text(key),
+                    std::ptr::from_mut(dst).cast(),
+                );
+            }
+        }
+        this.add(DRAW_RANGE)
+            .cast::<[f32; 2]>()
+            .write(bounds.map(|v| v.max(0.)));
         let ct: Ptr = {
             let tmp_22 = std::pin::pin!(Storage::<8>::new(None));
             let tmp_23 = std::pin::pin!(Storage::<8>::new(None));
@@ -1033,7 +1065,7 @@ pub(crate) unsafe extern "C" fn object_file_new_loader(_this: Ptr) -> Ptr {
 crate::view::nodes::record!(DetailStorage,112,{path:crate::view::nodes::Text,weight:crate::view::nodes::Text,options:crate::view::nodes::Plain<[u32;11]>});
 
 crate::asset::lifetime::asset!(
-    "10ObjectFile", "9AssetInfo", 824;
+    "10ObjectFile", "9AssetInfo", 832;
     super::object_file_report_load, super::object_file_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::object_file_return_paths;
     members {
         56 => crate::view::nodes::Text,

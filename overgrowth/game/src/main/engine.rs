@@ -13706,6 +13706,7 @@ unsafe fn clear_for_transition(this: Ptr, advance: bool) {
 
 // Engine::LoadLevel
 pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: crate::AssetPath) {
+    let generated = crate::generated::level(queued_level.requested());
     let queued_level = (&raw mut queued_level).cast::<u8>();
     unsafe {
         let _level_stream = crate::random::loading(0);
@@ -14119,7 +14120,9 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                         while view::cursor(begin3) != view::cursor(end3) {
                             {
                                 let obj: Ptr = *view::cursor(begin3).cast::<Ptr>();
-                                {
+                                // Do not broadcast a script event for each rock and plant
+                                // on a generated level. All gameplay objects still notify.
+                                if !generated || ffi::object_get_type(obj) as u32 != ENV_OBJECT {
                                     let k_buf_size: i32 = 256i32;
                                     let msg_storage = std::pin::pin!(Storage::<256>::new(None));
                                     let msg = msg_storage.zeroed();
@@ -15273,8 +15276,8 @@ pub(crate) unsafe extern "C" fn engine_initialize(this: Ptr) {
                         }),
                     );
                 }
-                if crate::timeline::launch(None) {
-                    // A campaign transition was queued in place of the direct level.
+                if crate::timeline::rejected() || crate::timeline::launch(None) {
+                    // A failed preflight or campaign transition supersedes the direct level.
                 } else if {
                     let tmp_68 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::file_exists(

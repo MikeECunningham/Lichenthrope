@@ -33,7 +33,7 @@ const FORK: &CStr = c"0.42.0-alpha.18";
 const REVISION: &CStr = c"b7892bb1e8f80bb3c68bdc14752b28a91e036412";
 const ASSETS: &CStr = c"0.41.36";
 // The existing Overdone wire protocol is independent of Command Link.
-const PROTOCOL: i32 = 19;
+const PROTOCOL: i32 = 20;
 
 fn with_metadata(metadata: &str) -> String {
     let fork = FORK.to_str().unwrap();

@@ -8,14 +8,12 @@ pub(super) use crate::graphics::model::model_assign as model_assign;
 pub(super) use crate::graphics::models::models_get_model_data as models_get_model_data;
 pub(super) use crate::graphics::model::model_load_obj_morph as model_load_obj_morph;
 pub(super) use crate::graphics::model::model_copy_vert_collapse as model_copy_vert_collapse;
-pub(super) use crate::graphics::models::models_load_model as models_load_model;
 
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::text::assign as basic_string_assign;
 pub(super) use crate::text::copy as init_basic_string_2;
 pub(super) use crate::text::replace as basic_string_assign_2;
-pub(super) use crate::sdk::std_add_v3 as std_add;
 pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
 pub(super) use crate::globals::global_core_game_mod_id;
 pub(super) use crate::view::tree::end as map_end;

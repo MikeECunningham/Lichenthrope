@@ -126,6 +126,18 @@ pub fn take_entry() -> Result<Option<Entry>, String> {
     ENTRY.take().unwrap_or(Ok(None))
 }
 
+/// Called by a command host after all controllers have seats. Only the
+/// resulting immutable level path is sent to the other computers.
+pub fn generate_map(card: &str, players: usize, teams: usize) -> Result<String, String> {
+    crate::generated::roll(card, players, teams)
+}
+
+/// Bind a generated terrain, including the actual collision triangles,
+/// without making unrelated levels in the profile part of the rules digest.
+pub fn generated_input(name: &str) -> std::io::Result<std::path::PathBuf> {
+    crate::generated::terrain_asset(name).map_err(std::io::Error::other)
+}
+
 unsafe fn save_file() -> Ptr {
     unsafe { ffi::engine_instance().add(crate::main::engine::ENGINE_SAVE_FILE) }
 }
@@ -515,6 +527,17 @@ pub fn seek_complete() {
     crate::spectator::seek();
     REFRESH_SURVIVAL_HUD.set(true);
     cut_camera();
+}
+
+/// A failed rules or content check must not fall through to the engine's
+/// direct level loader. The frame driver reports the reason after startup.
+pub fn reject_start(error: String) {
+    QUEUED.set(None);
+    FAILURE.set(Some(error));
+}
+
+pub(crate) fn rejected() -> bool {
+    FAILURE.with_borrow(Option::is_some)
 }
 
 pub fn take_error() -> Option<String> {

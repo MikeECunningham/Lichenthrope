@@ -676,7 +676,7 @@ extern "C" fn lich_rules_ready() {
         super::with(|s| {
             if let Err(e) = s.mounted(true) {
                 eprintln!("{e}");
-                s.error = Some(e)
+                lichenthrope_game::timeline::reject_start(e)
             }
         })
     }

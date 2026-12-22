@@ -25,7 +25,7 @@ int main() {
         for (int trial = 0; trial < 2048; ++trial) {
             SceneGraph::object_list list;
             std::vector<Row> bounds;
-            std::vector<uint16_t> order;
+            std::vector<uint32_t> order;
             int n = rng() % objects.size();
             for (int i = 0; i < n; ++i) {
                 list.push_back(&objects[rng() % objects.size()]);
@@ -55,8 +55,28 @@ int main() {
     // separately rather than invoking vector::erase(end()) on it.
     SceneGraph::object_list list{&objects[0], &objects[1], &objects[2]};
     std::vector<Row> bounds(3);
-    std::vector<uint16_t> order{2, 0};
+    std::vector<uint32_t> order{2, 0};
     bool removed = detach(list[1], &list, &bounds, &order);
-    assert(removed && list[1] == &objects[2] && order == std::vector<uint16_t>({1, 0}));
-    std::puts("131072 stable scene removals and partial draw order passed");
+    assert(removed && list[1] == &objects[2] && order == std::vector<uint32_t>({1, 0}));
+    // Draw indices on opposite sides of the old 16-bit boundary must
+    // stay distinct after culling, sorting and removing neighbouring rows.
+    std::vector<Object> landscape(80000);
+    SceneGraph::object_list wide;
+    std::vector<Row> shadow(landscape.size());
+    std::vector<uint32_t> indices(landscape.size());
+    for (auto &o : landscape) wide.push_back(&o);
+    std::iota(indices.begin(), indices.end(), 0u);
+    std::shuffle(indices.begin(), indices.end(), rng);
+    auto reference = wide;
+    auto reference_shadow = shadow;
+    auto expected = indices;
+    for (uint32_t i : {65536u, 1u, 70017u, 65535u}) {
+        auto obj = &landscape[i];
+        assert(RemoveDerivedObjFromListAndIndex(obj->type, obj, &reference, &reference_shadow, &expected));
+        assert(detach(obj, &wide, &shadow, &indices));
+        assert(expected == indices && wide == reference && shadow == reference_shadow);
+    }
+    std::sort(indices.begin(), indices.end());
+    for (size_t i = 0; i < wide.size(); ++i) assert(indices.at(i) == i);
+    std::puts("Stable removal, incomplete draw order and 80000-row landscape passed");
 }

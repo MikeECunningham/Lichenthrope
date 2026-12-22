@@ -120,10 +120,10 @@ def host_action(host, join, action):
     print("Host",action,"completed",flush=True)
 
 
-def play(out, host, join, mode, index, drop, controls, reroll):
+def play(out, host, join, mode, index, drop, controls, reroll, level):
     _code(join, 'LinkOpen(false,"");')
     wait(join, "link_panel", "true")
-    assert state(host, f'LobbySetSelection("{mode}","","{LEVEL}",false)') == "true"
+    assert state(host, f'LobbySetSelection("{mode}","","{level}",false)') == "true"
     assert state(host, "LobbyPlayers().length()") == "3"
     _code(host, "LobbySetAllowAllPause(true);")
     wait(host, "LobbyGetAllowAllPause()", "true")
@@ -149,17 +149,25 @@ def play(out, host, join, mode, index, drop, controls, reroll):
         assert "0 / 1" in state(host, 'LichLink("notice","")')
     seats = 2 if index == 0 else 1
     _code(join, f'link_address="localhost:{port}";link_key="{TEST_CODE}";link_seats={seats};LinkConnect();')
+    resolved = None
     for client in (join, host):
         b = client.bridge
         # A cold level load can outlast the bridge's 30-second default.
         # Poll a single snapshot within the existing level startup budget.
-        deadline = time.monotonic() + 110
+        budget = 300 if level.startswith("@generate:") else 110
+        deadline = time.monotonic() + budget
 
         def started():
             row = b.call("status", timeout=max(.1, deadline - time.monotonic()))
             return row if row["level_loaded"] and row["game_time"] > .7 else None
 
-        status = b.wait(started, 110, what="starting the invited game")
+        status = b.wait(started, budget, what="starting the invited game")
+        if level.startswith("@generate:"):
+            path = status["level"]
+            assert path.startswith("Data/Levels/_gen/v1_"), path
+            assert resolved is None or path == resolved, (path, resolved)
+            assert (Path(client.writedir) / path).is_file(), path
+            resolved = path
         assert status["render_views"] == (seats if client is join else 1)
         assert len(status["online"]["players"]) == 3 + seats
         assert not scenarios.script_errors(client)
@@ -173,7 +181,7 @@ def play(out, host, join, mode, index, drop, controls, reroll):
     host.bridge.call("key", key="A", down=False)
     # The host also waits for the split-screen guest rendering two views.
     # Let software rendering use the same budget as the cold level load.
-    host.bridge.wait(lambda: host.bridge.status()["game_time"] > 4, 110, what="running a linked game")
+    host.bridge.wait(lambda: host.bridge.status()["game_time"] > 4, budget, what="running a linked game")
     if not index:
         # Exercise the actual lobby rule, guest key capture, pause and
         # resumption without returning to the lobby between commands.
@@ -299,7 +307,7 @@ def play(out, host, join, mode, index, drop, controls, reroll):
     return films
 
 
-def exercise(out, modes, disconnect, controls, reroll):
+def exercise(out, modes, disconnect, controls, reroll, level=LEVEL):
     clients = [
         instance.Instance(role, index=75+i, width=1104, height=660,
                           keys={"jobs": str(1+2*i), "game_difficulty": "0.4" if i else "0.7",
@@ -317,7 +325,7 @@ def exercise(out, modes, disconnect, controls, reroll):
         wait(host, "LinkHosting()", "true")
         _code(host, "LobbyAddBot(); LobbyAddBot();")
         for i, mode in enumerate(modes):
-            tapes.extend(play(out, host, join, mode, i, disconnect and i == len(modes)-1, controls, reroll))
+            tapes.extend(play(out, host, join, mode, i, disconnect and i == len(modes)-1, controls, reroll, level))
     finally:
         with ThreadPoolExecutor(2) as pool:
             list(pool.map(lambda client: client.stop(), clients))
@@ -335,6 +343,7 @@ if __name__ == "__main__":
     parser.add_argument("--disconnect", action="store_true", help="Drop the last game's host")
     parser.add_argument("--controls", action="store_true", help="Retry and clear bots in both games")
     parser.add_argument("--reroll", action="store_true", help="Randomize the wave seed on Survival retry")
+    parser.add_argument("--generated", choices=("field", "land"), help="Rebuild the host's map on the guest and in a cold replay")
     args = parser.parse_args()
     if args.reroll:
         args.controls = True
@@ -342,4 +351,5 @@ if __name__ == "__main__":
     print("Testing Command Link menus in", output, flush=True)
     pin_client(output)
     instance.RUN_DIR = str(output)
-    exercise(output, args.modes, args.disconnect, args.controls, args.reroll)
+    level = "@generate:" + args.generated if args.generated else LEVEL
+    exercise(output, args.modes, args.disconnect, args.controls, args.reroll, level)

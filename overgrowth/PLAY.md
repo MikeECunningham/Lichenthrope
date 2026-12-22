@@ -43,6 +43,12 @@ On Linux, use the same option with the path to your Steam library.
 - For a fixed roster with prediction and rollback, enable **Command Link** in Hosting options, then choose **Invite players**. Guests use **Join → Command Link**. Agree on the number of seats and use matching game builds, data and gameplay mods.
 - Turn on **Settings → Game → Performance HUD** for FPS, TPS, frame time and average network traffic. **TPS** counts simulation steps per real second. **Net avg** shows total traffic on this computer with incoming and outgoing rates in kbit/s.
 
+### Generated maps
+
+Under **Map**, choose **Generated arena** for a new field between matches. Rounds within a match keep the same field. In Survival, PvP and Freeplay, choose **Abandoned field** for a compact fight or **Generated landscape** for a larger map. The lower row lets you choose one of nine landforms or shuffle them with **Any landscape**.
+
+The host selects a seed when the match starts. Each computer uses its own Overgrowth installation to build the same map. The level name in a save or replay identifies that exact layout. You can clear the generated cache between sessions without losing the map.
+
 ### Insane AI
 
 Select **Insane** in the lobby to put Overhaul tactics on top of Expert rules. Tune skill variation, aerial combat, jump kicks, weapon throws and feints under **Insane AI**. A bot can inherit the room difficulty or have its own. Its last two training upgrades are **Insane** for tactics and **Scaling** for automatic stat training.

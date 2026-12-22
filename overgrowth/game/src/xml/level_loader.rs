@@ -1528,7 +1528,9 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
                 .cast::<bool>()
                 && !crate::internal::config::lookup::boolean("no_auto_nav_mesh")
                 && !(terrain && ffi::online_lobby_build(session));
-            let authored = !terrain && load_navigation(s, Store::Authored);
+            let authored = !terrain
+                && !crate::main::scenegraph::generated_scenery(s)
+                && load_navigation(s, Store::Authored);
             let cache = (!authored && generate)
                 .then(|| crate::main::scenegraph::navigation::cache(s, terrain));
             if authored || cache.is_some_and(|store| load_navigation(s, store)) {

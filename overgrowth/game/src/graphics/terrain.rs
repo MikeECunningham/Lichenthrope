@@ -403,8 +403,13 @@ pub(crate) unsafe extern "C" fn terrain_gl_init(this: Ptr, sky: Ptr) {
                         (view::Components::<3>::splat(0.0)).store(dst);
                     });
                     {
+                        let generated = crate::text::bytes(ffi::heightmap_image_path(
+                            this.add(TERRAIN_HEIGHTMAP),
+                        ))
+                        .starts_with(b"Data/Textures/Terrain/_gen/");
                         let mut j: i32 = 0i32;
                         while j < size {
+                            let row = if generated { size - 1 - j } else { j };
                             {
                                 {
                                     let mut i: i32 = 0i32;
@@ -615,7 +620,7 @@ pub(crate) unsafe extern "C" fn terrain_gl_init(this: Ptr, sky: Ptr) {
                                                 ).store(normal);
                                             }
                                             *(view::elements::<1>(color).get(
-                                                (j.wrapping_mul(size)
+                                                (row.wrapping_mul(size)
                                                     .wrapping_mul(4i32)
                                                     .wrapping_add(i.wrapping_mul(4i32)))
                                                 .wrapping_add(0i32)
@@ -630,7 +635,7 @@ pub(crate) unsafe extern "C" fn terrain_gl_init(this: Ptr, sky: Ptr) {
                                                 * 255.0f32)
                                                 as u8;
                                             *(view::elements::<1>(color).get(
-                                                (j.wrapping_mul(size)
+                                                (row.wrapping_mul(size)
                                                     .wrapping_mul(4i32)
                                                     .wrapping_add(i.wrapping_mul(4i32)))
                                                 .wrapping_add(1i32)
@@ -645,7 +650,7 @@ pub(crate) unsafe extern "C" fn terrain_gl_init(this: Ptr, sky: Ptr) {
                                                 * 255.0f32)
                                                 as u8;
                                             *(view::elements::<1>(color).get(
-                                                (j.wrapping_mul(size)
+                                                (row.wrapping_mul(size)
                                                     .wrapping_mul(4i32)
                                                     .wrapping_add(i.wrapping_mul(4i32)))
                                                 .wrapping_add(2i32)
@@ -660,7 +665,7 @@ pub(crate) unsafe extern "C" fn terrain_gl_init(this: Ptr, sky: Ptr) {
                                                 * 255.0f32)
                                                 as u8;
                                             *(view::elements::<1>(color).get(
-                                                (j.wrapping_mul(size)
+                                                (row.wrapping_mul(size)
                                                     .wrapping_mul(4i32)
                                                     .wrapping_add(i.wrapping_mul(4i32)))
                                                 .wrapping_add(3i32)
@@ -1002,6 +1007,11 @@ pub(crate) unsafe extern "C" fn remove_doubled_triangles(m: Ptr) {
 // Terrain::LoadCachedSimplifiedTerrain
 pub(crate) unsafe extern "C" fn terrain_load_cached_simplified_terrain(this: Ptr) -> bool {
     unsafe {
+        if crate::text::bytes(ffi::heightmap_image_path(this.add(TERRAIN_HEIGHTMAP)))
+            .starts_with(b"Data/Textures/Terrain/_gen/")
+        {
+            return false;
+        }
         let mut success: bool = false;
         let _rewrite_cache: bool = false;
         let cache_rel_path_storage = std::pin::pin!(Storage::<2048>::new(None));
@@ -1162,88 +1172,82 @@ pub(crate) unsafe extern "C" fn terrain_calculate_simplified_terrain(this: Ptr) 
             ffi::models_instance(),
             *this.add(TERRAIN_MODEL_ID).cast::<i32>(),
         );
-        ffi::terrain_calculate_high_res_vertices(this, terrain_simplified_model);
-        ffi::terrain_calculate_high_res_faces(this, terrain_simplified_model);
-        {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::add_loading_text(
-                tmp.create(|dst|{
-                    ffi::init_basic_string_2(
-                        dst,
-                         c_text(
-                            c"Simplifying terrain. If it gets stuck, start without debugger (ctrl-F5 in MSVC)."
-                        )
-                    );
-                })
-            );
-        }
-        {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::simplify_model(
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"Data/Temp/terrain"));
-                }),
-                terrain_simplified_model,
-                70000i32,
-            );
-        }
-        let abs_path_storage = std::pin::pin!(Storage::<2048>::new(None));
-        let abs_path = abs_path_storage.zeroed();
-        if ffi::find_file_path_3(
-            c_text(c"Data/Temp/terrainlow.obj"),
-            abs_path,
-            2048i32,
-            K_WRITE_DIR as i32,
-        ) == 1i32.wrapping_neg()
-        {
-            ffi::fatal_error(
-                c_text(c"Error"),
-                c_text(c"Could not find: Data/Temp/terrainlow.obj"),
-            );
-        }
-        {
-            crate::logging::Line::new(INFO, b"__", b"terrain.cpp", 389)
-                .bytes(b"Loading terrain hard coded model: ")
-                .c_string(abs_path)
-                .newline();
-        }
-        {
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::model_load_obj(
-                terrain_simplified_model,
-                tmp_4.create(|dst| {
-                    ffi::init_basic_string_2(dst, abs_path);
-                }),
-                0i32 as i8,
-                tmp_5.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c""));
-                }),
-                K_ABS_PATH,
-            );
-        }
-        ffi::remove_doubled_triangles(terrain_simplified_model);
+        let map = crate::text::bytes(ffi::heightmap_image_path(this.add(TERRAIN_HEIGHTMAP)));
+        let generated = if let Some(ground) = crate::generated::ground(map) {
+            super::model::set_ground(terrain_simplified_model, ground.vertices, ground.faces);
+            true
+        } else {
+            ffi::terrain_calculate_high_res_vertices(this, terrain_simplified_model);
+            ffi::terrain_calculate_high_res_faces(this, terrain_simplified_model);
+            {
+                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                ffi::add_loading_text(
+                    tmp.create(|dst|{
+                        ffi::init_basic_string_2(
+                            dst,
+                             c_text(
+                                c"Simplifying terrain. If it gets stuck, start without debugger (ctrl-F5 in MSVC)."
+                            )
+                        );
+                    })
+                );
+            }
+            {
+                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                ffi::simplify_model(
+                    tmp_2.create(|dst| {
+                        ffi::init_basic_string_2(dst, c_text(c"Data/Temp/terrain"));
+                    }),
+                    terrain_simplified_model,
+                    70000i32,
+                );
+            }
+            let abs_path_storage = std::pin::pin!(Storage::<2048>::new(None));
+            let abs_path = abs_path_storage.zeroed();
+            if ffi::find_file_path_3(
+                c_text(c"Data/Temp/terrainlow.obj"),
+                abs_path,
+                2048i32,
+                K_WRITE_DIR as i32,
+            ) == 1i32.wrapping_neg()
+            {
+                ffi::fatal_error(
+                    c_text(c"Error"),
+                    c_text(c"Could not find: Data/Temp/terrainlow.obj"),
+                );
+            }
+            {
+                crate::logging::Line::new(INFO, b"__", b"terrain.cpp", 389)
+                    .bytes(b"Loading terrain hard coded model: ")
+                    .c_string(abs_path)
+                    .newline();
+            }
+            {
+                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                ffi::model_load_obj(
+                    terrain_simplified_model,
+                    tmp_4.create(|dst| {
+                        ffi::init_basic_string_2(dst, abs_path);
+                    }),
+                    0i32 as i8,
+                    tmp_5.create(|dst| {
+                        ffi::init_basic_string_2(dst, c_text(c""));
+                    }),
+                    K_ABS_PATH,
+                );
+            }
+            ffi::remove_doubled_triangles(terrain_simplified_model);
+            false
+        };
         ffi::texture_terrain_model(
             terrain_simplified_model,
             ffi::heightmap_image_width(this.add(TERRAIN_HEIGHTMAP)) as f32,
         );
-        let mut index: i32 = 1i32;
-        {
-            let mut i: i32 = 0i32;
-            let len: i32 = (view::elements::<4>(terrain_simplified_model.add(MODEL_VERTICES)).len())
-                .wrapping_div(3i32 as u64) as i32;
-            while i < len {
-                {
-                    {
-                        let place =
-                            view::elements::<4>(terrain_simplified_model.add(MODEL_VERTICES))
-                                .get(index as u64);
-                        *place.cast::<f32>() =
-                            *place.cast::<f32>() - HEIGHT_MAP_HEIGHT;
-                    };
-                    index = index.wrapping_add(3i32);
-                }
-                i = i.wrapping_add(1i32);
+        if !generated {
+            let vertices = view::elements::<4>(terrain_simplified_model.add(MODEL_VERTICES));
+            for index in (1..vertices.len()).step_by(3) {
+                *vertices.get(index).cast::<f32>() -= HEIGHT_MAP_HEIGHT;
             }
         }
         {
@@ -1264,6 +1268,12 @@ pub(crate) unsafe extern "C" fn terrain_calculate_simplified_terrain(this: Ptr) 
         ffi::model_calc_bounding_sphere(terrain_simplified_model);
         ffi::model_calc_texel_density(terrain_simplified_model);
         ffi::model_calc_average_triangle_edge(terrain_simplified_model);
+        if generated {
+            *terrain_simplified_model
+                .add(MODEL_VBO_ENABLED)
+                .cast::<bool>() = true;
+            return;
+        }
         let uv2_rel_path_storage = std::pin::pin!(Storage::<2048>::new(None));
         let uv2_rel_path = uv2_rel_path_storage.zeroed();
         ffi::format_string(

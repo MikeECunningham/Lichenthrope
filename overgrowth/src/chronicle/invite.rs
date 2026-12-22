@@ -49,6 +49,17 @@ impl Invite {
                 "survival" | "sandbox" | "freeplay" | "arena" | "local"
             );
         self.slots = crate::lobby::command_slots(&self.slots, total, teams)?;
+        if self.level.starts_with("@generate:") {
+            let seats = self.slots["slots"]
+                .as_array()
+                .ok_or("Missing party slots")?;
+            let sides = seats
+                .iter()
+                .filter_map(|r| r["team"].as_u64())
+                .collect::<std::collections::BTreeSet<_>>();
+            self.level =
+                lichenthrope_game::timeline::generate_map(&self.level, seats.len(), sides.len())?;
+        }
         Ok(self)
     }
 

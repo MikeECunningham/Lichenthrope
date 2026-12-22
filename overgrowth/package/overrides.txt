@@ -77,6 +77,10 @@ Data/GLSL/object_shared.glsl
 Data/GLSL/object_shared150.glsl
 Data/GLSL/object_vert.glsl
 Data/GLSL/object_vert150.glsl
+Data/GLSL/natural_sky.frag
+Data/GLSL/natural_sky.glsl
+Data/GLSL/natural_sky.vert
+Data/GLSL/pbr.glsl
 Data/GLSL/post.frag
 Data/GLSL/post.vert
 Data/GLSL/post_basic.frag

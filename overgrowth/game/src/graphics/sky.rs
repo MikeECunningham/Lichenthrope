@@ -469,6 +469,59 @@ pub(crate) unsafe extern "C" fn cube_face_transform(output: Ptr, i: i32) -> Ptr 
     }
 }
 
+// The same level switch controls the sky bake and the custom materials.
+// Only the renderer thread calls this while the scene graph is mounted.
+unsafe fn daylight() -> Option<Ptr> {
+    unsafe {
+        let graph = crate::main::engine::engine_get_scene_graph(ffi::engine_instance());
+        crate::main::scenegraph::with_level_shader(graph, |code| {
+            code.split(u8::is_ascii_whitespace)
+                .any(|s| s == b"#NATURAL")
+                .then_some(graph)
+        })
+    }
+}
+
+// The stock skybox mesh is loaded in LoadResources. Draw the six views
+// once per lighting bake. Terrain, water and reflections share this result.
+unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr) {
+    unsafe {
+        let model = sky.add(SKY_SKY_BOX_MODEL);
+        let vertices = model.add(MODEL_VBO_VERTICES);
+        if !ffi::vbo_container_valid(vertices) {
+            ffi::model_create_vbo(model);
+        }
+        let shaders = ffi::shaders_instance();
+        let graphics = ffi::graphics_instance();
+        let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        let name = name.create(|dst| ffi::init_basic_string(dst, c_text(c"natural_sky")));
+        let program = ffi::shaders_return_program(shaders, name);
+        ffi::shaders_set_program(shaders, program);
+        let mvp = std::pin::pin!(Storage::<64>::new(None));
+        let mvp = mvp.create(|out| ffi::glm_detail_star(out, projection, view));
+        ffi::shaders_set_uniform_mat4(shaders, c"mvp_mat", mvp);
+        let light = graph.add(SCENE_GRAPH_PRIMARY_LIGHT);
+        ffi::shaders_set_uniform_vec3(shaders, c"sun_dir", light.add(SCENE_LIGHT_POS));
+        let hash = crate::text::bytes(sky.add(SKY_LEVEL_NAME)).iter().fold(0u32, |sum, &c| {
+            sum.wrapping_mul(31).wrapping_add(u32::from(c))
+        });
+        ffi::shaders_set_uniform_float(shaders, c"sky_seed", (hash % 997) as f32 * 0.1);
+        let layout = vertex_layout::cached!(layout, {
+            layout.float(c"vert_coord", 0, 3);
+        });
+        vertex_layout::begin(
+            graphics,
+            layout,
+            program,
+            &[VertexSource::model(vertices)],
+            ffi::vbo_container_id(model.add(MODEL_VBO_FACES)),
+        );
+        let indices = view::elements::<4>(model.add(MODEL_FACES));
+        ffi::graphics_draw_elements(graphics, 4, indices.len() as u32, 5125, NULL);
+        ffi::graphics_end_vertex_layout(graphics);
+    }
+}
+
 // Sky::RenderCubeMap
 pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_texture_ref: Ptr) {
     unsafe {
@@ -512,6 +565,7 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
             })
         };
         ffi::graphics_push_render_target(graphics);
+        let natural = daylight();
         // Overgrowth Online (GL 4.6 stage 2.4): the sky models' layout (dome, land,
         // horizon: position 3, tex coord 2, each in its own buffer)
         let layout = crate::graphics::vertex_layout::cached!(layout, {
@@ -577,7 +631,14 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                     *temp_gl_state.add(GL_STATE_DEPTH_WRITE).cast::<bool>() = false;
                     ffi::graphics_set_gl_state(graphics, temp_gl_state);
                     // Clear framebuffer and draw skydome (if valid texture)
-                    if ffi::asset_ref_valid(this.add(SKY_SKY_TEXTURE_REF)) {
+                    if let Some(graph) = natural {
+                        let _zone = crate::graphics::frame_timers::gpu_zone(c"Draw natural sky");
+                        natural_face(this, graph, proj_mat, view_mat);
+                        ffi::shaders_set_program(shaders, shader_id);
+                        let white = std::pin::pin!(Storage::<16>::new(None));
+                        let white = white.create(|dst| view::Components::<4>::splat(1.0).store(dst));
+                        ffi::shaders_set_uniform_vec4(shaders, c"color", white);
+                    } else if ffi::asset_ref_valid(this.add(SKY_SKY_TEXTURE_REF)) {
                         let _p252 = crate::graphics::frame_timers::gpu_zone(c"Draw skydome");
                         {
                             let tmp_10 = std::pin::pin!(Storage::<16>::new(None));
@@ -795,7 +856,7 @@ pub(crate) unsafe extern "C" fn sky_render_cube_map(this: Ptr, flags: i32, land_
                             );
                             ffi::graphics_end_vertex_layout(graphics);
                         }
-                        if (flags & (DRAW_HORIZON as i32)) != 0i32 {
+                        if (flags & DRAW_HORIZON as i32) != 0 && natural.is_none() {
                             let _p301 = crate::graphics::frame_timers::gpu_zone(c"Draw horizon");
                             // Draw fog band
                             let model_mat_3_storage = std::pin::pin!(Storage::<64>::new(None));
@@ -1261,19 +1322,11 @@ pub(crate) unsafe extern "C" fn sky_load_resources(this: Ptr) {
         ffi::sky_dispose(this);
         let _p451 = crate::graphics::frame_timers::gpu_zone(c"Sky::LoadResources");
         // Scale down skybox if using low-res textures
-        let mut sky_box_res: i32 =
-            512i32.wrapping_div(ffi::graphics_config_texture_reduction_factor(
-                ffi::graphics_instance().add(GRAPHICS_CONFIG),
-            ));
-        sky_box_res = crate::math::scalar::maximum::<i32>(
-            ({
-                static CONSTANT: i32 = 128i32;
-                (&raw const CONSTANT).cast_mut().cast::<u8>()
-            })
-            .cast::<i32>()
-            .read(),
-            sky_box_res,
+        let reduction = ffi::graphics_config_texture_reduction_factor(
+            ffi::graphics_instance().add(GRAPHICS_CONFIG),
         );
+        let base = (512 / reduction.max(1)).max(128);
+        let sky_box_res = if daylight().is_some() { 4 * base } else { base };
         let abs_path_storage = std::pin::pin!(Storage::<2048>::new(None));
         let abs_path = abs_path_storage.zeroed();
         ffi::find_image_path(
@@ -1545,6 +1598,12 @@ pub(crate) unsafe extern "C" fn sky_bake_first_pass(this: Ptr) {
         if *this.add(SKY_LOAD_RESOURCES_QUEUED).cast::<bool>() {
             ffi::sky_load_resources(this);
             *this.add(SKY_LOAD_RESOURCES_QUEUED).cast::<bool>() = false;
+        }
+        if let Some(graph) = daylight() {
+            let light = graph.add(SCENE_GRAPH_PRIMARY_LIGHT);
+            // Intensity also dims the sky. Match the exposure in natural_sky.glsl.
+            view::Components::<3>([2.3, 0.93 * 2.3, 0.80 * 2.3]).store(light.add(SCENE_LIGHT_COLOR));
+            *light.add(SCENE_LIGHT_INTENSITY).cast::<f32>() = 1.0;
         }
         if !(*this.add(SKY_CACHED).cast::<bool>()) {
             *this.add(SKY_DISPLAYING_YCOCG_SKY).cast::<bool>() = false;

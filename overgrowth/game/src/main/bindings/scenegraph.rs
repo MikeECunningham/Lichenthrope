@@ -148,7 +148,6 @@ pub(super) use crate::text::empty as init_basic_string;
 pub(super) use crate::runtime::fill as memset;
 pub(super) use crate::sdk::pointer_std_endl as pointer_std_endl;
 pub(super) use crate::text::destroy as drop_basic_string;
-pub(super) use crate::sdk::vector_push_back_v13 as vector_push_back_4;
 pub(super) use crate::text::different as std_different;
 pub(super) use crate::sdk::std_swap as std_swap;
 pub(super) use crate::text::from_c as init_basic_string_2;
@@ -238,7 +237,6 @@ pub(super) use crate::asset::assetref::get as asset_ref_get;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::get as asset_ref_get_2;
 pub(super) use crate::asset::assetref::get as asset_ref_get_3;
-pub(super) use crate::view::iter::different as std_different_2;
 pub(super) use crate::view::iter::different as std_different_3;
 pub(super) use crate::view::iter::init as init_normal_iterator_2;
 pub(super) use crate::view::iter::assign as normal_iterator_assign;
@@ -274,8 +272,6 @@ crate::view::vector::bind!(crate::view::records::WIDE, vector_push_back_6, push_
 crate::view::vector::bind!(crate::view::records::WIDE, vector_push_back_7, push_move(object: Ptr, a0: Ptr));
 crate::view::vector::bind!(crate::view::records::geometry::COLLISIONS, vector_push_back_8, push(object: Ptr, a0: Ptr));
 crate::view::vector::bind!(crate::view::records::MATRIX, vector_resize_4, resize(object: Ptr, a0: u64));
-pub(crate) use crate::view::vector::rbegin as vector_rbegin;
-pub(crate) use crate::view::vector::rend as vector_rend;
 crate::view::vector::bind!(crate::view::records::WIDE, vector_push_back_12, push(object: Ptr, a0: Ptr));
 crate::view::vector::bind!(crate::view::records::WIDE, vector_assign, assign(object: Ptr, a0: Ptr) -> Ptr);
 crate::view::vector::bind!(crate::view::records::MATRIX, drop_vector_3, free(object: Ptr));
@@ -356,9 +352,7 @@ pub(super) use crate::view::delete::particle_system as delete_particle_system;
 pub(super) use crate::view::delete::level as delete_level;
 pub(super) use crate::view::delete::map_editor as delete_map_editor;
 
-pub(super) const reverse_iterator_next: unsafe fn(Ptr)->Ptr = crate::view::iter::back::<2>;
 
-pub(super) const reverse_iterator_star: unsafe fn(Ptr)->Ptr = crate::view::iter::behind::<2>;
 pub(super) use crate::ai::navmesh::delete_nav_mesh as delete_nav_mesh;
 pub(super) use crate::ai::navmesh::new_nav_mesh as new_nav_mesh;
 pub(super) use crate::graphics::sky::delete_sky as delete_sky;

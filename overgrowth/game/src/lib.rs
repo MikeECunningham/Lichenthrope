@@ -130,6 +130,7 @@ pub use asset::kinds as asset_kinds;
 pub(crate) mod compat;
 pub(crate) mod editors;
 pub(crate) mod game;
+mod generated;
 pub(crate) mod graphics;
 pub(crate) mod gui;
 pub(crate) mod images;

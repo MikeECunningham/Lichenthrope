@@ -1483,6 +1483,19 @@ pub(crate) unsafe fn env_object_draw_instances(
         if !(*model.add(MODEL_VBO_LOADED).cast::<bool>()) {
             ffi::model_create_vbo(model);
         }
+        let scene = this.add(OBJECT_SCENEGRAPH).cast::<Ptr>().read();
+        if crate::main::scenegraph::generated_scenery(scene) {
+            use crate::generated::{HIDE_SMALL, LOD_BAND};
+            use crate::graphics::model::MODEL_BOUNDING_SPHERE_RADIUS;
+            let [near, far] = crate::asset::asset::objectfile::draw_range(ofr);
+            let small = if near == 0. && far == 0. {
+                model.add(MODEL_BOUNDING_SPHERE_RADIUS).cast::<f32>().read() * HIDE_SMALL
+            } else {
+                0.
+            };
+            let mut range = [near, far, LOD_BAND, small];
+            ffi::shaders_set_uniform_vec4(shaders, c"lod_range", range.as_mut_ptr().cast());
+        }
         let modern = ffi::shaders_use_large_batches(shaders, the_shader);
         let limit = if !modern {
             100
@@ -3608,45 +3621,19 @@ pub(crate) unsafe extern "C" fn env_object_load_model(this: Ptr) {
         let mut physics_recalc: bool = false;
         if !(*this.add(ENV_OBJECT_CSG_MODIFIED).cast::<bool>()) {
             let old_model_id: i32 = *this.add(ENV_OBJECT_MODEL_ID).cast::<i32>();
-            if ffi::needs_winding_flip(ffi::object_get_scale(this)) {
-                {
-                    let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    *this.add(ENV_OBJECT_MODEL_ID).cast::<i32>() = ffi::models_load_flipped_model(
-                        ffi::models_instance(),
-                        tmp.create(|dst| {
-                            ffi::init_basic_string(
-                                dst,
-                                view::characters(
-                                    (ffi::asset_ref_get(this.add(ENV_OBJECT_OFR)))
-                                        .add(OBJECT_FILE_MODEL_NAME),
-                                )
-                                .first,
-                            );
-                        }),
-                        flags,
-                    );
-                }
-                *this.add(ENV_OBJECT_WINDING_FLIP).cast::<bool>() = true;
-            } else {
-                {
-                    let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    *this.add(ENV_OBJECT_MODEL_ID).cast::<i32>() = ffi::models_load_model_2(
-                        ffi::models_instance(),
-                        tmp_2.create(|dst| {
-                            ffi::init_basic_string(
-                                dst,
-                                view::characters(
-                                    (ffi::asset_ref_get(this.add(ENV_OBJECT_OFR)))
-                                        .add(OBJECT_FILE_MODEL_NAME),
-                                )
-                                .first,
-                            );
-                        }),
-                        flags,
-                    );
-                }
-                *this.add(ENV_OBJECT_WINDING_FLIP).cast::<bool>() = false;
+            let flipped = ffi::needs_winding_flip(ffi::object_get_scale(this));
+            let name = ffi::asset_ref_get(this.add(ENV_OBJECT_OFR)).add(OBJECT_FILE_MODEL_NAME);
+            // The initial load happens before LinkObject attaches the new prop.
+            let mut scene = this.add(OBJECT_SCENEGRAPH).cast::<Ptr>().read();
+            if scene.is_null() {
+                scene = crate::main::engine::engine_get_scene_graph(ffi::engine_instance());
             }
+            let generated = crate::main::scenegraph::generated_scenery(scene);
+            let id = crate::graphics::models::load_scenery(name, flags, flipped, generated);
+            this.add(ENV_OBJECT_MODEL_ID).cast::<i32>().write(id);
+            this.add(ENV_OBJECT_WINDING_FLIP)
+                .cast::<bool>()
+                .write(flipped);
             if (old_model_id != 1i32.wrapping_neg())
                 && (old_model_id != *this.add(ENV_OBJECT_MODEL_ID).cast::<i32>())
             {

@@ -92,6 +92,9 @@ fn terrain(level: &[u8], names: &mut BTreeSet<PathBuf>) -> io::Result<()> {
                         "Terrain references a path outside mounted data",
                     ));
                 }
+                if path.starts_with("Data/Textures/Terrain/_gen") && text.ends_with("_hm.png") {
+                    names.insert(PathBuf::from(format!("{text}.ground")));
+                }
                 names.insert(path);
             }
             Event::Eof => break,
@@ -126,6 +129,14 @@ pub(super) fn level(roots: &[PathBuf], name: &str, xml: &[u8]) -> io::Result<[u8
     let mut hash = blake3::Hasher::new_derive_key("Lichenthrope map data revision 2");
     entry(&mut hash, map, blake3::hash(xml).as_bytes());
     for key in names {
+        if key.starts_with("Data/Textures/Terrain/_gen") {
+            let name = key
+                .to_str()
+                .ok_or_else(|| io::Error::other("Invalid terrain path"))?;
+            let path = lichenthrope_game::timeline::generated_input(name)?;
+            entry(&mut hash, &key, &digest(&path)?);
+            continue;
+        }
         for root in roots {
             let path = root.join(&key);
             if path.try_exists()? {

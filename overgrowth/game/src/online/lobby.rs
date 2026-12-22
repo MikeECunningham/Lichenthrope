@@ -10421,6 +10421,9 @@ pub(crate) unsafe extern "C" fn online_start_single_player(this: Ptr, level: Ptr
                 },
             );
         });
+        if !crate::generated::launch(&mut *selected.cast(), 1, 1) {
+            return false;
+        }
         if ((view::characters(selected).is_empty()
             || ((*(view::characters(selected).first).cast::<i8>() as i32) == (64i8 as i32)))
             || (ffi::basic_string_find(selected, c_text(c"..")) != 18446744073709551615u64))
@@ -10536,6 +10539,25 @@ unsafe fn launch(
                 },
             );
         });
+        if crate::text::bytes(selected).starts_with(b"@generate:") {
+            // Only a new host selection can draw a seed. Recorded sessions
+            // always carry the complete path fixed by the original owner.
+            if source == Launch::RecordedRoom {
+                return false;
+            }
+            let seats = super::roster::seats(this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>().read());
+            let teams = seats
+                .iter()
+                .map(|seat| seat.team)
+                .collect::<std::collections::BTreeSet<_>>();
+            if !crate::generated::launch(&mut *selected.cast(), seats.len(), teams.len()) {
+                return false;
+            }
+        } else if crate::generated::level(crate::text::bytes(selected))
+            && !crate::generated::launch(&mut *selected.cast(), 0, 0)
+        {
+            return false;
+        }
         if (view::characters(selected).is_empty()
             || ((*(view::characters(selected).first).cast::<i8>() as i32) == (64i8 as i32)))
             || (ffi::basic_string_find(selected, c_text(c"..")) != 18446744073709551615u64)

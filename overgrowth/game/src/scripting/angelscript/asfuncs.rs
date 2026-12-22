@@ -13309,6 +13309,25 @@ pub(crate) unsafe extern "C" fn as_get_curr_level_rel_path(output: Ptr) -> Ptr {
     }
 }
 
+unsafe extern "C" fn advance_generated_arena() -> bool {
+    // SAFETY: the current-level accessor initializes one pinned engine
+    // string. The callback takes a copy before the temporary is destroyed.
+    unsafe {
+        if ffi::online_is_client(ffi::online_instance()) {
+            return false;
+        }
+        let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        let name = tmp.create(|dst| {
+            as_get_curr_level_rel_path(dst);
+        });
+        if !crate::generated::advance(&mut *name.cast()) {
+            return false;
+        }
+        ffi::engine_scriptable_ui_callback(ffi::engine_instance(), name);
+        true
+    }
+}
+
 // ASGetLevelName
 unsafe fn as_get_level_name(output: Ptr, path: Ptr) -> Ptr {
     unsafe {
@@ -13716,6 +13735,11 @@ pub(crate) unsafe extern "C" fn attach_engine(context: Ptr) {
         HostCall::Cdecl(self::as_get_curr_level_rel_path as *const ()).function(
             context,
             c"string GetCurrLevelRelPath()",
+            None,
+        );
+        HostCall::Cdecl(self::advance_generated_arena as *const ()).function(
+            context,
+            c"bool AdvanceGeneratedArena()",
             None,
         );
         HostCall::Cdecl(self::as_get_level_name as *const ()).function(

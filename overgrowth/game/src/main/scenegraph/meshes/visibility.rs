@@ -12,6 +12,27 @@ pub(super) struct Instance {
     pub(super) radius: f32,
     pub(super) slot: u32,
     pub(super) batch: u32,
+    pub(super) distance_squared: [f32; 2],
+}
+
+impl Instance {
+    pub(super) fn in_range(&self, eye: [f32; 3], blend: bool) -> bool {
+        use crate::generated::{HIDE_SMALL, LOD_BAND};
+        let [mut start, mut end] = self.distance_squared;
+        if start == 0. && end == 0. {
+            if !blend {
+                return true;
+            }
+            end = (self.radius * HIDE_SMALL).powi(2);
+        }
+        if blend {
+            start *= (1. - LOD_BAND).powi(2);
+            end *= (1. + LOD_BAND).powi(2);
+        }
+        let [x, y, z] = std::array::from_fn(|i| self.center[i] - eye[i]);
+        let d = x * x + y * y + z * z;
+        d >= start && (end == 0. || d < end)
+    }
 }
 
 /// Copyable data, consumed by the render sub-app after script pre-draw.
@@ -198,6 +219,55 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn natural_views_crossfade_crowns_and_skip_distant_pebbles() {
+        let near = Instance {
+            distance_squared: [0., 3600.],
+            ..Instance::default()
+        };
+        let far = Instance {
+            distance_squared: [3600., 0.],
+            ..Instance::default()
+        };
+        let rock = Instance {
+            radius: 0.2,
+            ..Instance::default()
+        };
+        for x in [49., 60., 72.] {
+            assert!(near.in_range([x, 0., 0.], true));
+            assert!(far.in_range([x, 0., 0.], true));
+        }
+        assert!(!near.in_range([75., 0., 0.], true));
+        assert!(!far.in_range([45., 0., 0.], true));
+        assert!(rock.in_range([30., 0., 0.], true));
+        assert!(!rock.in_range([60., 0., 0.], true));
+        assert!(rock.in_range([60., 0., 0.], false));
+    }
+
+    #[test]
+    fn a_distance_boundary_selects_exactly_one_crown_per_camera() {
+        let crowns =
+            [[0., 3600.], [3600., 32400.], [32400., 0.]].map(|distance_squared| Instance {
+                distance_squared,
+                ..Instance::default()
+            });
+        for (x, index) in [
+            (0., 0),
+            (59.99, 0),
+            (60., 1),
+            (179.99, 1),
+            (180., 2),
+            (500., 2),
+        ] {
+            let visible: Vec<_> = crowns
+                .iter()
+                .enumerate()
+                .filter_map(|(i, c)| c.in_range([x, 0., 0.], false).then_some(i))
+                .collect();
+            assert_eq!(visible, [index]);
+        }
+    }
+
+    #[test]
     fn shared_camera_masks_preserve_order_for_partial_and_hidden_pages() {
         assert_eq!(size_of::<Spheres>(), 64);
         let mut input = MeshInput::default();
@@ -206,6 +276,7 @@ mod tests {
                 center: [(slot % 19) as f32, (slot % 7) as f32, (slot % 43) as f32],
                 radius: (slot % 3) as f32,
                 slot,
+                distance_squared: [0.; 2],
                 batch: slot / 11,
             });
         }
@@ -259,6 +330,7 @@ mod tests {
                 ],
                 radius: (slot % 5) as f32 * 0.5,
                 slot,
+                distance_squared: [0.; 2],
                 batch: slot / 8,
             });
         }

@@ -122,6 +122,18 @@ fn search(
     scratch: &mut [u8],
     mut hit: impl FnMut(Origin, &[u8]) -> bool,
 ) -> i32 {
+    let flags = if flags as u32 & (K_DATA_PATHS | K_WRITE_DIR) != 0 {
+        match crate::generated::local(name.to_bytes()) {
+            Ok(true) => K_WRITE_DIR as i32,
+            Ok(false) => flags,
+            Err(error) => {
+                eprintln!("Cannot resolve generated level: {error}");
+                return 0;
+            }
+        }
+    } else {
+        flags
+    };
     let mut found = 0;
     let mut probe = |origin: Origin, root: &[u8]| {
         let Some(candidate) = join(scratch, root, name.to_bytes()) else {

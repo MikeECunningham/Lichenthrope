@@ -139,7 +139,7 @@ pub(in crate::main::scenegraph) unsafe fn color(
         ) {
             DrawList::default()
         } else {
-            gather::visible(scene, &planes)
+            gather::visible(scene, &planes, position.cast::<[f32; 3]>().read())
         };
         pass.issue(&list, true, true);
         if crate::globals::DRAW_COLLISION.get() {
@@ -170,7 +170,7 @@ pub(in crate::main::scenegraph) unsafe fn depth(
         } else {
             &[]
         };
-        let list = gather::visible(scene, planes);
+        let list = gather::visible(scene, planes, center);
         pass.issue(
             &list,
             kind != K_DRAW_DEPTH_ONLY || ffi::raytrace_grass_in_prepass(),

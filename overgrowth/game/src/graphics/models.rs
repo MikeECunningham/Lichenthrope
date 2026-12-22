@@ -454,26 +454,29 @@ pub(crate) unsafe extern "C" fn models_get_model_data(this: Ptr, mut id: i32) ->
     }
 }
 
-// Models::loadFlippedModel
-pub(crate) unsafe extern "C" fn models_load_flipped_model(
-    this: Ptr,
-    name: Ptr,
-    mut flags: i8,
-) -> i32 {
+/// A prop and a detail layer can use the same file with different origins.
+/// Keep the generated layout independent of which model was cached first.
+/// The baked trees and water already have private names.
+pub(crate) unsafe fn load_scenery(name: Ptr, mut flags: i8, flipped: bool, generated: bool) -> i32 {
     unsafe {
-        flags = ((flags as i32) | (MDL_FLIP_FACES as i32)) as i8;
-        let id: i32 = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::models_load_model(
-                this,
-                name,
-                flags,
-                tmp.create(|dst| {
-                    ffi::std_add(dst, name, c_text(c"_flipped"));
-                }),
-            )
-        };
-        id
+        let path = crate::text::bytes(name);
+        let separate = generated && !path.starts_with(b"Data/Models/_gen/");
+        if flipped {
+            flags |= MDL_FLIP_FACES as i8;
+        }
+        if !separate && !flipped {
+            return models_load_model(instance(), name, flags, name);
+        }
+        let mut key = path.to_vec();
+        if separate {
+            key.extend_from_slice(b"_centred");
+        }
+        if flipped {
+            key.extend_from_slice(b"_flipped");
+        }
+        crate::calls::with_text(&key, |cache| {
+            models_load_model(instance(), name, flags, cache)
+        })
     }
 }
 

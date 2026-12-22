@@ -48,7 +48,7 @@ cd Lichenthrope
 cargo run --release --locked
 ```
 
-The client uses Overdone’s scripts and mods alongside your installed game data.
+The client uses Overdone’s scripts, mods, Windows renderer and Rust map generator alongside your installed game data.
 If you already have the matching Overdone checkout, place it beside Lichenthrope
 under `Overdone`, `overdone` or `overgrowth-online`, or set `OVERDONE_SOURCE`
 to its full path. The **-source.tar.gz** release asset includes the required

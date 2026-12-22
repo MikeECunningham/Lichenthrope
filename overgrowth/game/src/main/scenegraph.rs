@@ -1023,13 +1023,15 @@ pub(crate) unsafe extern "C" fn scene_graph_link_object(this: Ptr, mut new_objec
                     env_object_light_bounds,
                 );
                 {
-                    let tmp = std::pin::pin!(Storage::<2>::new(None));
-                    ffi::vector_push_back_4(
+                    // A large forest can contain more than 65,536 props.
+                    let mut index = (view::elements::<8>(
+                        this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES),
+                    )
+                    .len()
+                        - 1) as u32;
+                    view::records::WORD.push(
                         this.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES),
-                        tmp.put(
-                            view::elements::<2>(this.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES))
-                                .len() as u16,
-                        ),
+                        (&raw mut index).cast(),
                     );
                 }
                 *this
@@ -1368,22 +1370,49 @@ pub(crate) unsafe fn update_shader_suffix(scenegraph: Ptr, object_draw_type: u32
         );
         let blur = *config.add(GRAPHICS_CONFIG_MOTION_BLUR_AMOUNT).cast::<f32>();
         key.flag(!(blur > 0.01) && !reconstruction, b"#NO_VELOCITY_BUF");
-        let level = *scenegraph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>();
-        if !level.is_null() && lookup::boolean("custom_level_shaders") {
-            let params = ffi::level_script_params(level);
-            let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let name = name.create(|dst| ffi::init_basic_string_2(dst, c_text(c"Custom Shader")));
-            if ffi::script_params_has_param(params, name) {
-                let custom = ffi::script_params_get_string_val(params, name);
-                let bytes = crate::text::bytes(custom);
-                if !bytes.is_empty() {
-                    key.add(bytes);
-                }
+        with_level_shader(scenegraph, |bytes| {
+            if !bytes.is_empty() {
+                key.add(bytes);
             }
-        }
+        });
         key.flag(ffi::graphics_config_simple_fog(config), b"#SIMPLE_FOG");
     }
     key.publish();
+}
+
+/// Works during object construction, before level scripts are active.
+/// The scene must be null or live on the scene owner thread.
+pub(crate) unsafe fn generated_scenery(scene: Ptr) -> bool {
+    if scene.is_null() {
+        return false;
+    }
+    let level = unsafe {
+        &*scene
+            .add(SCENE_GRAPH_LEVEL_PATH)
+            .cast::<crate::internal::path::AssetPath>()
+    };
+    crate::generated::level(level.requested())
+}
+
+/// Read the current level's shader flags without letting a reference to
+/// the script property escape. The scene, if present, must be live.
+pub(crate) unsafe fn with_level_shader<T>(scene: Ptr, read: impl FnOnce(&[u8]) -> T) -> T {
+    unsafe {
+        if !scene.is_null() && crate::internal::config::lookup::boolean("custom_level_shaders") {
+            let level = *scene.add(SCENE_GRAPH_LEVEL).cast::<Ptr>();
+            if !level.is_null() {
+                let params = ffi::level_script_params(level);
+                let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                let name =
+                    name.create(|dst| ffi::init_basic_string_2(dst, c_text(c"Custom Shader")));
+                if ffi::script_params_has_param(params, name) {
+                    let custom = ffi::script_params_get_string_val(params, name);
+                    return read(crate::text::bytes(custom));
+                }
+            }
+        }
+        read(&[])
+    }
 }
 
 // SceneGraph::Draw
@@ -1527,34 +1556,11 @@ pub(crate) unsafe extern "C" fn scene_graph_draw(this: Ptr, scene_draw_type: u32
             shadow_matrix,
             cam_pos,
         );
-        {
-            // Update whether character decals should be enabled/disabled
-            let mut character_decals_enabled: bool = false;
-            if {
-                let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                crate::internal::config::lookup::boolean("custom_level_shaders")
-                    && ffi::script_params_has_param(
-                        ffi::level_script_params(*this.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()),
-                        tmp_15.create(|dst| {
-                            ffi::init_basic_string_2(dst, c_text(c"Custom Shader"));
-                        }),
-                    )
-            } {
-                let tmp_16 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let custom_shader: Ptr = ffi::script_params_get_string_val(
-                    ffi::level_script_params(*this.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()),
-                    tmp_16.create(|dst| {
-                        ffi::init_basic_string_2(dst, c_text(c"Custom Shader"));
-                    }),
-                );
-                if !view::characters(custom_shader).is_empty() {
-                    character_decals_enabled =
-                        ffi::basic_string_find(custom_shader, c_text(c"#CHARACTER_DECALS"))
-                            != u64::MAX;
-                }
-            }
-            crate::globals::CHARACTER_DECALS_ENABLED.set(character_decals_enabled);
-        }
+        let decals = with_level_shader(this, |code| {
+            code.split(u8::is_ascii_whitespace)
+                .any(|s| s == b"#CHARACTER_DECALS")
+        });
+        crate::globals::CHARACTER_DECALS_ENABLED.set(decals);
         {
             let _p777 = crate::graphics::frame_timers::zone(c"Draw objects");
             {
@@ -1654,38 +1660,18 @@ pub(crate) unsafe extern "C" fn scene_graph_draw(this: Ptr, scene_draw_type: u32
             if !(ffi::nav_mesh_renderer_is_collision_mesh_visible(
                 this.add(SCENE_GRAPH_NAV_MESH_RENDERER),
             )) {
-                // Iterating backwards because transparent objects are last in the list
+                // The opaque pass keeps the transparent objects sorted last.
+                let order = view::elements::<4>(this.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES))
+                    .read_slice::<u32>();
+                let objects = view::elements::<8>(this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES))
+                    .read_slice::<Ptr>();
+                if let Some(&last) = order
+                    .iter()
+                    .rev()
+                    .filter_map(|&index| objects.get(index as usize))
+                    .find(|obj| *obj.add(OBJECT_ENABLED).cast::<bool>())
                 {
-                    let it_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let it = it_storage.create(|dst| {
-                        ffi::vector_rbegin(dst, this.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES));
-                    });
-                    'cycle_11: while {
-                        let tmp_20 = std::pin::pin!(Storage::<8>::new(None));
-                        ffi::std_different_2(
-                            it,
-                            tmp_20.create(|dst| {
-                                ffi::vector_rend(
-                                    dst,
-                                    this.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES),
-                                );
-                            }),
-                        )
-                    } {
-                        {
-                            let index_2: u16 = *ffi::reverse_iterator_star(it).cast::<u16>();
-                            let eo_3: Ptr =
-                                *(view::elements::<8>(this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES))
-                                    .get(index_2 as u64))
-                                .cast::<Ptr>();
-                            if *eo_3.add(OBJECT_ENABLED).cast::<bool>() {
-                                // Whatever the last enabled object in the list is will determine if there are any transparent objects
-                                draw_transparent = *eo_3.add(OBJECT_TRANSPARENT).cast::<bool>();
-                                break 'cycle_11;
-                            }
-                        }
-                        ffi::reverse_iterator_next(it);
-                    }
+                    draw_transparent = *last.add(OBJECT_TRANSPARENT).cast::<bool>();
                 }
             }
             if draw_transparent {

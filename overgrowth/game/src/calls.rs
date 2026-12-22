@@ -85,6 +85,12 @@ pub(crate) unsafe extern "C" fn asset(out: Ptr, path: Ptr) {
     }
 }
 
+pub(crate) unsafe fn optional_asset(out: Ptr, path: Ptr) {
+    unsafe {
+        crate::internal::filesystem::find_file_path(out, path, ANY_PATH as i32, false);
+    }
+}
+
 pub(crate) unsafe extern "C" fn asset_in(out: Ptr, path: Ptr, flags: i32) {
     unsafe {
         crate::internal::filesystem::find_file_path(out, path, flags, true);

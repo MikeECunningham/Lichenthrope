@@ -473,7 +473,7 @@ factory!(material, "8Material", 232, 5, c"MATERIAL_ASSET", true);
 factory!(
     object_file,
     "10ObjectFile",
-    824,
+    832,
     4,
     c"OBJECT_FILE_ASSET",
     true

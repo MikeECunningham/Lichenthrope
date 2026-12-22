@@ -7,7 +7,7 @@ use crate::{
     graphics::{dynamiclightcollection, flares, lightprobecollection, navmeshrenderer},
     view::{
         nodes::{Array, Entries, Field, Int, Ordered, Text},
-        records::{SHORT, WIDE, WORD, assets::Reference},
+        records::{WIDE, WORD, assets::Reference},
     },
 };
 
@@ -37,7 +37,7 @@ pub(super) unsafe fn release(p: Ptr) {
         WIDE.free(p.add(SCENE_GRAPH_DECAL_OBJECTS));
         Array::<20>::release(p.add(SCENE_GRAPH_TERRAIN_OBJECTS_SHADOW_CACHE_BOUNDS));
         WIDE.free(p.add(SCENE_GRAPH_TERRAIN_OBJECTS));
-        SHORT.free(p.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES));
+        WORD.free(p.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES));
         Array::<20>::release(p.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES_SHADOW_CACHE_BOUNDS));
         for at in [
             SCENE_GRAPH_VISIBLE_STATIC_MESHES,
