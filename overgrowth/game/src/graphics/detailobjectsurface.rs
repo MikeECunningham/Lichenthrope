@@ -534,6 +534,20 @@ pub(crate) unsafe extern "C" fn detail_object_surface_pre_draw_camera(this: Ptr,
     }
 }
 
+// Used both for loading this terrain's shader set and for the draw call.
+pub(crate) fn flower_tag(path: &[u8]) -> Option<&'static std::ffi::CStr> {
+    if !path.starts_with(b"Data/Objects/_gen/wood/flower_") {
+        return None;
+    }
+    Some(if path.ends_with(b"_yellow.xml") {
+        c"#FLOWER_YELLOW"
+    } else if path.ends_with(b"_white.xml") {
+        c"#FLOWER_WHITE"
+    } else {
+        c"#FLOWER_PINK"
+    })
+}
+
 // DetailObjectSurface::Draw
 pub(crate) unsafe extern "C" fn detail_object_surface_draw(
     this: Ptr,
@@ -722,19 +736,13 @@ pub(crate) unsafe extern "C" fn detail_object_surface_draw(
         }
         let object = ffi::asset_ref_get(this.add(DETAIL_OBJECT_SURFACE_OFR));
         let name = crate::text::bytes(object.add(16)); // AssetInfo path
-        if name.starts_with(b"Data/Objects/_gen/wood/flower_") {
-            let tag = if name.ends_with(b"_yellow.xml") {
-                c"%s #FLOWER_YELLOW"
-            } else if name.ends_with(b"_white.xml") {
-                c"%s #FLOWER_WHITE"
-            } else {
-                c"%s #FLOWER_PINK"
-            };
-            ffi::format_string_2(
+        if let Some(tag) = flower_tag(name) {
+            ffi::format_string_3(
                 *shader_str.wrapping_add(8).cast::<Ptr>(),
                 k_shader_str_size,
-                c_text(tag),
+                c_text(c"%s %s"),
                 *shader_str.cast::<Ptr>(),
+                c_text(tag),
             );
             ffi::std_swap(shader_str, shader_str.wrapping_add(8));
         }

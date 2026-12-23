@@ -192,7 +192,7 @@ const ENGINE_PAUSED: usize = 47;
 const MOVEMENT_OBJECT_CONTROLLER_ID: usize = 1208;
 const PLAYER_INPUT_ENABLED: usize = 0;
 const SAMPLE_PRESSURE: usize = 8;
-const SAMPLE_AI_RATE: usize = 20;
+const SAMPLE_RATES: usize = 20;
 const SAMPLE_HUMANS: usize = 0;
 const SAMPLE_AI: usize = 17;
 const OBJECT_OBJ_FILE: usize = 144;
@@ -14293,7 +14293,7 @@ pub(crate) unsafe extern "C" fn as_online_get_enemy_difficulty_sample(
             });
         });
         *pressure.cast::<f32>() = *sample.add(SAMPLE_PRESSURE).cast::<f32>();
-        *ai_rate.cast::<i32>() = *sample.add(SAMPLE_AI_RATE).cast::<i32>();
+        *ai_rate.cast::<i32>() = crate::director::rates::get(*sample.add(SAMPLE_RATES).cast::<i32>(), crate::director::rates::AI);
         *humans.cast::<i32>() = *sample.add(SAMPLE_HUMANS).cast::<i32>();
         (ffi::online_is_hosting(online) && *sample.add(SAMPLE_AI).cast::<bool>())
             && (*sample.add(SAMPLE_HUMANS).cast::<i32>() > 0i32)
@@ -15093,12 +15093,12 @@ pub(crate) unsafe extern "C" fn attach_online(context: Ptr) {
         );
         HostCall::Cdecl(crate::director::buy as *const ()).function(
             context,
-            c"int64 Online_BuyEnemyUpgrades(int credits, int options, uint seed)",
+            c"int64 Online_BuyEnemyUpgrades(int credits, int options, uint seed, int prices = -1)",
             None,
         );
         HostCall::Cdecl(crate::director::cost as *const ()).function(
             context,
-            c"int Online_EnemyUpgradeCost(int64 plan)",
+            c"int Online_EnemyUpgradeCost(int64 plan, int prices = -1)",
             None,
         );
         HostCall::Cdecl(self::as_enemy_tactics_boost as *const ()).function(

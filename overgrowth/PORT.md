@@ -284,7 +284,11 @@ The [ruleset catalog](game/src/online/lobby_variants.rs) retains built-in and cu
 
 [The encounter director](game/src/director.rs) computes encounter budgets and equipment plans. [The economy](game/src/economy.rs) handles wallet transactions, gain curves, reward sampling and partial team healing. [Shop decisions](src/shop.rs) cover tier rotation, armor ratings, item assignment and floor-sale shares. The original menus render the offers. The host checks each requested transaction against its roster.
 
-[Survival](game/src/director/survival.rs) plans a formation by maximizing the reachable spend under the crowding surcharge, then drawing among tied compositions in the original enumeration order. It calls the same upgrade planner as the campaign. Equal-sized teams with the same wave seed get equivalent draws. The budget pays for the next fighter, its loadout, the surcharge for its position and any escort assignment. The planner stops when the cheapest remaining combination is unaffordable. The binding sizes its result from the actual formation. It returns species, weapon, upgrades and squad for each fighter. The script binding requires the exact bundled script and keeps its line numbers intact. An edited Survival mod continues to run its own implementation. The script owns team timers, staging, spawns, score publication and scene transitions.
+The [formation shop](game/src/director/survival.rs) finds the largest reachable spend and draws among tied compositions in stock order. The budget covers each fighter, equipment, upgrades, the crowding surcharge and escort assignments. Survival supplies the battery, wave and seed. Only the Scaling hook opts into party size and adaptive upgrades. Survival handles timers, staging, deployment, score publication and scene transitions.
+
+Every level can use the shop through `encounter_director.as`. A mod can [adjust a budget, replace a proposal or refit existing enemies](../DEVELOPMENT.md#director-hooks-wallets-and-stats). The host processes [level hooks](game/src/game/level/director.rs) in script path order. Survival stores each deployed order in the wave record. The HUD refresh and simultaneous final-clear patches still require the exact stock Survival script.
+
+Progression uses the [engine wallet](game/src/economy/wallet.rs) and owns the XP award and loss rules. Other mods can use [named currencies](game/src/online/session_mods/registry/wallets.rs) and [per-slot stat modifiers](game/src/online/session_mods/registry/modifiers.rs). The engine records them alongside the mod's script data and derives effective ranks again after a rollback.
 
 ## Movement and script compatibility
 
@@ -354,7 +358,8 @@ The [build and run instructions](../DEVELOPMENT.md) use the same Overdone checko
 | Rendering decisions | `python3 -B overgrowth/tests/temporal_check.py` | Captured temporal resolve requests and history |
 | Lobby launch | `--suite lobby-transport` and `--suite survival-lobby` | Local and advertised starts, remote guests and restoration of Survival slots |
 | Lobby transfer | `--suite bot-migration` and `--suite lobby-rollback` | Transfer with bots and recovery after a failed handoff |
-| Director | `python3 -B overgrowth/director_check.py` | 32,768 original campaign and Survival plans compared byte for byte |
+| Director | `python3 -B overgrowth/director_check.py` | Compare 32,768 enemy plans and 4,096 Survival formations against Overdone |
+| Mod replay | `python3 -B overgrowth/match_replay.py director` | Seek and roll back across an enemy refit, a wallet transaction and a stat change |
 | Controlled impact | `python3 -B overgrowth/tests/solver_check.py` | Full body traces for a recorded fall using the Rust solver and an isolated build with the original Bullet solver |
 | Impact | `python3 -B overgrowth/impact.py` | Red Hills character drop, animated-to-physical handoff and center-of-mass trace against two control runs |
 | Traversal | `python3 -B overgrowth/airborne.py` | Red Hills running jumps, takeoff timing, five 96-tick flight traces and landing |
@@ -380,6 +385,7 @@ The [build and run instructions](../DEVELOPMENT.md) use the same Overdone checko
 | Combat | `--duel` | Attacks by each peer, health observed before regeneration, answers, health agreement and knockout state |
 | Checkpoints | `--suite campaign` | Seven cases covering scripted and hazard checkpoints, bots, split screen, remote retry and solo play |
 | Survival | `--suite survival` | Two teams, overlapping waves, director pricing, save restoration, breaks and game over |
+| Mod-controlled encounters | `--suite director`, `--suite director-authored`, `--suite director-network` | Replace plans, refit the authored wolf on Ice Cliff in solo play and check orders on both peers after a reload |
 | Large Survival waves | `--suite survival-formation` | Full director purchase, deployment and save restoration on both peers |
 | Survival AI | `--suite survival-orders` and `--suite survival-locator` | Squad deployment, search, replacement leadership, wolf shields and the last defender finding a distant raider |
 | Survival shop | `--suite survival-shop` and `--suite survival-rewards` | Independent race purchases, weapon attacks after a rig swap, healing, Luck and victory saves |

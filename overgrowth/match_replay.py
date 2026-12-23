@@ -6,16 +6,52 @@ tick zero does not count as restoring a checkpoint. Run under unshare -Urn.
 import argparse
 import json
 import os
+import shutil
 from unittest.mock import patch
 import socket
 import tempfile
 from pathlib import Path
 
-from replay import PROJECT, drive, instance, motion_commands, pin_client
+from replay import FORK, PROJECT, drive, instance, motion_commands, pin_client
 
 LEVEL = "Data/Levels/Project60/4_red_hills.xml"
 MODES = ("deathmatch", "ctf", "blade", "hill", "vip", "territories",
-         "infection", "assault", "juggernaut", "survival", "arena", "script-graph", "team-switch", "squad", "focus", "escorts")
+         "infection", "assault", "juggernaut", "survival", "arena", "script-graph", "team-switch", "squad", "focus", "escorts", "director")
+
+
+def director(out):
+    """Read a mod's pending and committed balances on opposite sides of a refit."""
+    bundle = out / "session-rules"
+    shutil.copytree(FORK / "test/mods/session-rules", bundle)
+    scripts = bundle / "Data/Scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).parent / "tests/director_hook.as", scripts / "director_hook.as")
+    xml = bundle / "mod.xml"
+    hook = "<LevelHookFile>Data/Scripts/director_hook.as</LevelHookFile>"
+    xml.write_text(xml.read_text().replace("</Mod>", hook + "</Mod>"))
+    tape = out / "director.lct"
+    cache = ["--checkpoint-cache", out / "director-points", "--checkpoint-every", 200]
+    mods = [str(bundle)]
+    log = drive("director-record", cache + [
+        "--match", "survival", "--players", 1, "--bots", 0, "--seed", 157,
+        "--record", tape, "--ticks", 1400, "--step-batch", 6], 2, LEVEL, mods)
+    for marker in ("Recorded 1400 ticks", "Director test deposited", "Director test purchased",
+                   "Director test settled"):
+        assert marker in log, (marker, log[-1000:])
+    for anchor, workers in ((0, 0), (400, 4), (800, 1)):
+        args = ["--verify", tape, "--step-batch", 17]
+        if anchor:
+            args += cache + ["--seek", anchor + 12]
+        else:
+            args += ["--rollback-check", "597:12:163"]
+        result = drive(f"director-verify-{workers}", args, workers, mods=mods)
+        assert "Replayed 1400 ticks with matching observations" in result, result[-1300:]
+        if anchor:
+            assert f"Restored tick {anchor}." in result, result[-1300:]
+        else:
+            assert "Verified rollback restored 597 after 12 speculative ticks" in result
+        assert "Director test settled" in result, result[-1300:]
+        print(f"  director verified from tick {anchor} with {workers} workers")
 
 
 def spectator_samples(trace):
@@ -273,4 +309,7 @@ if __name__ == "__main__":
     (output / "commands.json").write_text(json.dumps(motion_commands()))
     for key in args.modes or MODES:
         with patch.dict(os.environ, {"LICH_TRACE_ACTOR": "1"} if key == "team-switch" else {}):
-            exercise(output, key)
+            if key == "director":
+                director(output)
+            else:
+                exercise(output, key)

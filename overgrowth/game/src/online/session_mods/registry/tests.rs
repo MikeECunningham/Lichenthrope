@@ -44,7 +44,23 @@ impl Engine for Host {
     }
     fn send(&mut self, bytes: &[u8]) {
         // Nested access must not deadlock in a publication callback.
-        assert!(scripts().0.contains_key("a"));
+        {
+            let state = scripts();
+            let delta = parse(bytes).unwrap();
+            let (name, section) = delta.field(b"session_mods").entries().next().unwrap();
+            let id = std::str::from_utf8(name).unwrap();
+            assert_eq!(state.get(id), writer::encode(section.field(b"data"), false));
+            for (field, key) in [
+                (b"modifiers".as_slice(), modifiers::key(id)),
+                (b"wallets", wallets::key(id)),
+            ] {
+                if let Some(row) = section.lookup(field) {
+                    assert_eq!(state.get(&key), writer::encode(row, false));
+                } else {
+                    assert_eq!(state.get(&key), EMPTY);
+                }
+            }
+        }
         self.events.push(String::from_utf8(bytes.into()).unwrap());
     }
 }
@@ -269,4 +285,177 @@ fn publication_reentrancy_and_checkpoint_failure_are_atomic() {
     })
     .unwrap();
     assert_eq!(mods.get(b"a"), br#"{"x":3}"#);
+}
+
+#[test]
+fn modifiers_sum_before_clamping_and_rebuild_after_rewind() {
+    let _session = fresh();
+    let mods = Registry(vec![
+        provider("a", "", "1", "1"),
+        provider("b", "", "1", "1"),
+        provider("private", "", "", "1"),
+    ]);
+    let mut h = Host::default();
+    let host = (true, false);
+    let key = b"speed";
+    let rank = |slot| {
+        let mut base = [0; 10];
+        base[3] = 3;
+        let modified = modifiers::apply(slot, &mut base);
+        (modified, base[3])
+    };
+    for (slot, name, n) in [
+        (4, b"unknown".as_slice(), 1),
+        (u32::MAX, key, 3),
+        (4, key, -51),
+    ] {
+        assert!(!mods.set_modifier(b"a", slot, name, n, host, &mut h));
+    }
+    assert!(!mods.set_modifier(b"private", 4, key, 1, host, &mut h));
+    assert!(!mods.set_modifier(b"a", 4, key, 1, (false, false), &mut h));
+    assert!(mods.set_modifier(b"a", 4, key, -15, host, &mut h));
+    assert_eq!(rank(4), (true, 0));
+    assert!(mods.set_modifier(b"b", 4, key, 16, host, &mut h));
+    assert!(mods.set_modifier(b"b", 4, key, 16, host, &mut h));
+    assert_eq!(h.events.len(), 2);
+    assert_eq!(rank(4), (true, 4));
+    assert_eq!(rank(5), (false, 3));
+    let mut point = BTreeMap::new();
+    checkpoint(false, |rows| {
+        point = rows.clone();
+        Ok(())
+    })
+    .unwrap();
+    assert!(mods.set_modifier(b"a", 4, key, 50, host, &mut h));
+    assert_eq!(rank(4), (true, 50));
+    assert!(mods.set_modifier(b"a", 4, key, 0, host, &mut h));
+    assert_eq!(rank(4), (true, 19));
+    assert!(mods.set_modifier(b"b", 4, key, 0, host, &mut h));
+    assert_eq!(rank(4), (false, 3));
+    checkpoint(true, |rows| {
+        *rows = point;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(rank(4), (true, 4));
+    assert_eq!(modifiers::adjustment(b"a", 4, key), -15);
+    assert!(
+        checkpoint(true, |rows| {
+            rows.insert(modifiers::key("a"), b"{\"03\":{\"speed\":3}}\n".to_vec());
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(rank(4), (true, 4));
+    clear();
+    assert_eq!(rank(4), (false, 3));
+}
+
+#[test]
+fn a_wallet_alone_is_a_publication_and_old_deltas_clear_it() {
+    let _session = fresh();
+    let mods = Registry(vec![provider("a", "", "1", "1")]);
+    let mut h = Host::default();
+    let account = [b"a".as_slice(), b"coins", b"team:2"];
+    let empty = mods.snapshot(NETWORK, true, false, &mut h);
+    assert!(mods.transact(account, Action::Credit(7., false), true, false, &mut h));
+    assert!(mods.transact(account, Action::Commit, true, false, &mut h));
+    assert_eq!(h.events.len(), 1);
+    let delta = parse(h.events[0].as_bytes()).unwrap();
+    assert_eq!(mods.get(b"a"), b"{}");
+    assert!(mods.update(&empty, &mut h));
+    assert_eq!(mods.balance(account, false), 0.);
+    assert!(mods.update(delta.field(b"session_mods"), &mut h));
+    assert_eq!(mods.balance(account, false), 7.);
+}
+#[test]
+fn currencies_follow_their_mod_through_replication_save_and_rewind() {
+    let _session = fresh();
+    let mods = Registry(vec![
+        provider("a", "", "1", "1"),
+        provider("b", "", "", "2"),
+    ]);
+    let mut h = Host::default();
+    let gold = [b"a".as_slice(), b"gold", b"player:1"];
+    let other = [b"b".as_slice(), b"gold", b"player:1"];
+    let team = [b"a".as_slice(), b"gold", b"team:1"];
+    let silver = [b"a".as_slice(), b"silver", b"player:1"];
+    assert!(mods.set(b"a", br#"{"wave":3}"#, true, false, &mut h));
+    assert_eq!(mods.balance(gold, false), 0.);
+    assert!(!mods.transact(gold, Action::Credit(6., false), false, false, &mut h));
+    assert!(!mods.transact(gold, Action::Credit(-1., true), true, false, &mut h));
+    assert!(!mods.transact(gold, Action::Credit(f64::NAN, true), true, false, &mut h));
+    assert!(mods.transact(gold, Action::Credit(6., true), true, false, &mut h));
+    assert!(!mods.transact(gold, Action::Spend(1.), true, false, &mut h));
+    assert_eq!(h.events.len(), 2);
+    assert_eq!(mods.balance(gold, true), 6.);
+    assert_eq!(mods.balance(gold, false), 0.);
+    for acct in [team, silver, other] {
+        assert_eq!(mods.balance(acct, true), 0.);
+    }
+    let delta = parse(h.events[1].as_bytes()).unwrap();
+    assert!(mods.transact(gold, Action::Commit, true, false, &mut h));
+    assert!(mods.transact(gold, Action::Spend(2.5), true, false, &mut h));
+    assert!(!mods.transact(gold, Action::Spend(4.), true, false, &mut h));
+    assert!(mods.transact(other, Action::Credit(9., false), false, true, &mut h));
+    assert!(mods.set(b"a", br#"{"wave":4}"#, true, false, &mut h));
+    assert_eq!(mods.get(b"a"), br#"{"wave":4}"#);
+    let saved = mods.snapshot(SAVE, true, false, &mut h);
+    let handoff = mods.snapshot(HANDOFF, true, false, &mut h);
+    let mut checkpoint_data = BTreeMap::new();
+    checkpoint(false, |rows| {
+        checkpoint_data = rows.clone();
+        Ok(())
+    })
+    .unwrap();
+    let mut values = Vec::new();
+    visit_publications(|v| values.push(v.to_vec()));
+    assert!(
+        values
+            .iter()
+            .any(|v| v.starts_with(wallets::PREFIX.as_bytes()))
+    );
+    clear();
+    assert!(mods.update(delta.field(b"session_mods"), &mut h));
+    assert_eq!(mods.balance(gold, true), 6.);
+    assert_eq!(mods.balance(other, false), 0.);
+    mods.restore(&handoff, HANDOFF, &mut h);
+    assert_eq!(mods.balance(other, false), 9.);
+    mods.validate(&saved, SAVE, false, &mut h).unwrap();
+    mods.restore(&saved, SAVE, &mut h);
+    assert_eq!(mods.balance(gold, false), 3.5);
+    assert!(mods.transact(gold, Action::Credit(2., true), true, false, &mut h));
+    assert!(mods.transact(gold, Action::Lose(3., true), true, false, &mut h));
+    assert_eq!(mods.balance(gold, false), 2.5);
+    checkpoint(true, |rows| {
+        *rows = checkpoint_data;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(mods.balance(gold, false), 3.5);
+    assert_eq!(mods.balance(other, false), 9.);
+    assert!(
+        checkpoint(true, |rows| {
+            rows.insert(wallets::key("a"), b"{\"currency\":false}\n".to_vec());
+            Ok(())
+        })
+        .is_err()
+    );
+    assert_eq!(mods.balance(gold, false), 3.5);
+    let mut malformed = mods.snapshot(NETWORK, true, false, &mut h);
+    *malformed
+        .member(b"a")
+        .member(b"wallets")
+        .member(b"gold")
+        .member(b"player:1")
+        .member(b"held") = Value::integer(-1);
+    assert!(!mods.update(&malformed, &mut h));
+    assert_eq!(mods.balance(gold, false), 3.5);
+    assert!(mods.set(b"a", br#"{"wallets":1}"#, true, false, &mut h));
+    assert_eq!(mods.balance(gold, false), 3.5);
+    let large = format!("{{\"pad\":\"{}\"}}", "x".repeat(MAX_BYTES - 20));
+    assert!(!mods.set(b"a", large.as_bytes(), true, false, &mut h));
+    assert_eq!(mods.get(b"a"), br#"{"wallets":1}"#);
+    clear();
+    assert_eq!(mods.balance(gold, false), 0.);
 }

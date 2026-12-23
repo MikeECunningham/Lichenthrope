@@ -135,10 +135,9 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_plan_survival_wave(
     seed: i32,
     battery: i32,
     wave: i32,
-    members: i32,
-    credits: i32,
+    budget: i32,
     options: i32,
-    total: i32,
+    prices: i32,
     rows: Ptr,
 ) {
     use crate::director::{WaveRequest, survival};
@@ -146,10 +145,9 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_plan_survival_wave(
         seed,
         battery,
         wave,
-        members,
-        credits,
+        budget,
         options,
-        total,
+        prices,
     });
     // Only the VM boundary knows the array layout. Copy the completed
     // roster in one pass without invoking callbacks or indexing VM slots.
@@ -164,32 +162,56 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_attach_survival(ctx: Ptr) {
             c"bool LichRefreshSurvivalHUD()",
             None,
         );
+        HostCall::Cdecl(director::scaling as *const ()).function(
+            ctx,
+            c"bool Online_DifficultyScalingEnabled()",
+            None,
+        );
         HostCall::Cdecl(crate::director::survival::lich_waves as *const ()).function(
             ctx,
-            c"int LichWaves(int)",
+            c"int DirectorWaves(int battery)",
             None,
         );
         HostCall::Cdecl(crate::director::survival::lich_wave_budget as *const ()).function(
             ctx,
-            c"int LichWaveBudget(int,int,int,int)",
+            c"int DirectorWaveBudget(int battery, int wave, int total = 0)",
             None,
         );
         HostCall::Cdecl(crate::director::survival::lich_crowding as *const ()).function(
             ctx,
-            c"int LichCrowding(int,int,int = 1)",
+            c"int DirectorCrowding(int planned, int rate = 2, int battery = 1)",
             None,
         );
         HostCall::Cdecl(crate::director::survival::lich_wave_seed as *const ()).function(
             ctx,
-            c"uint LichWaveSeed(int,int,int)",
+            c"uint DirectorWaveSeed(int seed, int battery, int wave)",
             None,
         );
-        HostCall::Cdecl(crate::game::level::anonymous_namespace_plan_survival_wave as *const ())
-            .function(
-                ctx,
-                c"void LichPlanWave(int,int,int,int,int,int,int,array<int> &out)",
-                None,
-            );
+        HostCall::Cdecl(crate::director::survival::unit_price as *const ()).function(
+            ctx,
+            c"int DirectorUnitPrice(int kind, int weapon = -1, int prices = -1)",
+            None,
+        );
+        HostCall::Cdecl(crate::director::full_rank as *const ()).function(
+            ctx,
+            c"int DirectorRank(int64 plan, int option)",
+            None,
+        );
+        HostCall::Cdecl(crate::director::with_rank as *const ()).function(
+            ctx,
+            c"int64 DirectorWithRank(int64 plan, int option, int rank)",
+            None,
+        );
+        HostCall::Cdecl(crate::director::valid as *const ()).function(
+            ctx,
+            c"bool DirectorValid(int64 plan, int options)",
+            None,
+        );
+        HostCall::Cdecl(anonymous_namespace_plan_survival_wave as *const ()).function(
+            ctx,
+            c"void DirectorShop(int seed, int battery, int wave, int budget, int options, int prices, array<int> &out rows)",
+            None,
+        );
         HostCall::Cdecl(crate::director::survival::lich_defeated_clear as *const ()).function(
             ctx,
             c"bool LichDefeatedClear(uint,uint)",
@@ -1128,6 +1150,7 @@ pub(crate) unsafe extern "C" fn level_initialize(this: Ptr, scenegraph: Ptr, gui
     }
 }
 
+mod director;
 mod events;
 mod update;
 
@@ -2017,6 +2040,12 @@ pub(crate) unsafe extern "C" fn level_define_level_type_public(as_context: Ptr) 
             c_text(c"Level"),
             c_text(c"bool showing_results"),
             LEVEL_SHOWING_RESULTS as i32,
+        );
+        HostCall::ObjectFirst(director::hooks as *const ()).method(
+            as_context,
+            c"Level",
+            c"void DirectorHooks(const JSONValue &in request, JSONValue &out replies)",
+            Some(c"Collect responses from level hooks implementing void OnDirector(const JSONValue &in, JSONValue &out)."),
         );
         HostCall::ObjectFirst(crate::game::level::anonymous_namespace_as_adapt_hook_parameter as *const ()).method(
             as_context,

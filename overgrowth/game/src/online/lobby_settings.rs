@@ -88,7 +88,41 @@ unsafe fn blocked(online: Ptr, key: &[u8]) -> bool {
     }
 }
 
-pub(super) unsafe fn get(online: Ptr, key: &[u8]) -> i32 {
+// Convert legacy global switches only when no per-mode choice was saved.
+unsafe fn initial_choice(key: &[u8], fallback: i32) -> i32 {
+    use crate::internal::config::lookup;
+    unsafe {
+        match key {
+            b"challenge_party" if !lookup::boolean("campaign_mp_scaling") => 0,
+            b"challenge_armor" if !lookup::boolean("campaign_armor_scaling") => 0,
+            b"challenge_weapons" if !lookup::boolean("campaign_weapon_scaling") => 0,
+            b"challenge_ai" => {
+                if lookup::boolean("campaign_ai_scaling") {
+                    lookup::integer("campaign_ai_scaling_rate").clamp(0, 4)
+                } else {
+                    0
+                }
+            }
+            _ => fallback,
+        }
+    }
+}
+
+pub(super) unsafe fn director_rates(online: Ptr) -> i32 {
+    use crate::director::rates;
+    let keys: [&[u8]; 7] = [
+        b"challenge_ai",
+        b"challenge_stats",
+        b"challenge_armor",
+        b"challenge_weapons",
+        b"challenge_count",
+        b"challenge_species",
+        b"challenge_party",
+    ];
+    rates::pack(keys.map(|key| unsafe { get(online, key) }))
+}
+
+pub(crate) unsafe fn get(online: Ptr, key: &[u8]) -> i32 {
     unsafe {
         if blocked(online, key) {
             return 0;
@@ -99,11 +133,11 @@ pub(super) unsafe fn get(online: Ptr, key: &[u8]) -> i32 {
         let mode = mode_key(online);
         store::read(online, mode, key)
             .filter(|&value| rule.valid(value, mode))
-            .unwrap_or_else(|| rule.fallback())
+            .unwrap_or_else(|| initial_choice(key, rule.fallback()))
     }
 }
 
-unsafe fn change(online: Ptr, key: &[u8], value: i32, actor: u32) -> bool {
+pub(crate) unsafe fn change(online: Ptr, key: &[u8], value: i32, actor: u32) -> bool {
     unsafe {
         if blocked(online, key) {
             return false;
@@ -262,7 +296,7 @@ pub(crate) unsafe extern "C" fn choice_count(this: Ptr, survival: bool) -> u64 {
         } else {
             this.add(LOBBY_SETTING_ALL_MODE_CHOICES)
                 .cast::<u64>()
-                .read()
+                .read_unaligned()
         }
     }
 }

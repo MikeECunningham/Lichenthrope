@@ -6,7 +6,7 @@ Lichenthrope is a Rust and Bevy port of [Wolfire’s Overgrowth](https://github.
 
 You'll need Overgrowth installed through Steam. Lichenthrope uses your copy for the levels, characters, animations and sounds. It carries forward Overdone’s campaigns, Arena, Survival, PvP, split-screen and multiplayer features.
 
-Windows starts with DirectX 12 and falls back to DirectX 11. Linux starts with OpenGL. To change renderers, go to **Settings → Screen → Renderer** and restart. Use Vulkan for ray tracing and upscaling.
+To change renderers, go to **Settings → Screen → Renderer** and restart. Use Vulkan for ray tracing and upscaling.
 
 ## The same fight from the same inputs
 

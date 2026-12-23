@@ -1540,7 +1540,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
         });
         let build_storage = std::pin::pin!(Storage::<256>::new(Some(ffi::drop_build)));
         let build = build_storage.create(|dst| {
-            ffi::friendly_progression_get_build(
+            effective_build(
                 dst,
                 *player.add(PLAYER_STATE_PLAYER_ID).cast::<u32>(),
             );
@@ -1699,7 +1699,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
                                             * (1.0f64
                                                 - economy::reward_chance(
                                                     *((tmp_13.create(|dst| {
-                                                        ffi::friendly_progression_get_build(
+                                                        effective_build(
                                                             dst,
                                                             *entry.add(PAIR_FIRST).cast::<u32>(),
                                                         );
@@ -4892,11 +4892,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_commit_
                 ))
                 .add(ACCOUNT_WALLET)
             };
-            ffi::wallet_earn(
-                wallet,
-                -(*restore.add(PENDING_RESTORE_COST).cast::<f64>()),
-                true,
-            );
+            let account = &mut *wallet.cast::<crate::economy::Wallet>();
+            account.spend((*restore.add(PENDING_RESTORE_COST).cast::<f64>()).min(account.held));
             if *restore.add(PENDING_RESTORE_TEAM_WALLET).cast::<i32>() != 0i32 {
                 {
                     let place = ffi::global_run().add(RUN_PURCHASE_SERIAL);
@@ -5400,6 +5397,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_buy(
                 == view::cursor(tmp_4.create(|dst| {
                     view::set_pointer(dst, view::elements::<160>(offers).last);
                 })))
+                || !crate::economy::Wallet::valid(*view::cursor(it).add(OFFER_COST).cast::<f64>())
                 || (ffi::friendly_progression_anonymous_namespace_spendable(buyer)
                     < *view::cursor(it).add(OFFER_COST).cast::<f64>())
         } {
@@ -5428,13 +5426,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_buy(
                 view::cursor(it).add(OFFER_LABEL),
             );
         }
-        {
-            let place =
-                ffi::friendly_progression_anonymous_namespace_balance(buyer).add(WALLET_HELD);
-            *place.cast::<f64>() =
-                *place.cast::<f64>() - *view::cursor(it).add(OFFER_COST).cast::<f64>();
-        };
-        true
+        let account = ffi::friendly_progression_anonymous_namespace_balance(buyer);
+        (*account.cast::<crate::economy::Wallet>()).spend(*view::cursor(it).add(OFFER_COST).cast::<f64>())
     }
 }
 pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_buy_callback(
@@ -5581,7 +5574,7 @@ unsafe fn player_luck(player: Ptr) -> i32 {
     unsafe {
         let id = *player.add(PLAYER_STATE_PLAYER_ID).cast::<u32>();
         let build = std::pin::pin!(Storage::<256>::new(Some(ffi::drop_build)));
-        let stats = build.create(|dst| ffi::friendly_progression_get_build(dst, id));
+        let stats = build.create(|dst| effective_build(dst, id));
         *stats.add(STAT_RANKS_LUCK).cast::<i32>()
     }
 }
@@ -6182,21 +6175,13 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_train_b
                                     }
                                 }
                             }
-                            if (lowest.is_null() || (*lowest.cast::<i32>() >= 50i32))
-                                || (*account.add(ACCOUNT_WALLET).add(WALLET_HELD).cast::<f64>()
-                                    < (ffi::friendly_progression_anonymous_namespace_upgrade_price(
-                                        *lowest.cast::<i32>(),
-                                    ) as f64))
-                            {
+                            if lowest.is_null() || *lowest.cast::<i32>() >= 50 {
                                 break 'cycle_2;
                             }
-                            {
-                                let place = account.add(ACCOUNT_WALLET).add(WALLET_HELD);
-                                *place.cast::<f64>() = *place.cast::<f64>()
-                                    - (ffi::friendly_progression_anonymous_namespace_upgrade_price(
-                                        *lowest.cast::<i32>(),
-                                    ) as f64);
-                            };
+                            let cost = ffi::friendly_progression_anonymous_namespace_upgrade_price(*lowest.cast::<i32>());
+                            if !(*account.add(ACCOUNT_WALLET).cast::<crate::economy::Wallet>()).spend(cost.into()) {
+                                break 'cycle_2;
+                            }
                             {
                                 let place = lowest;
                                 *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
@@ -7212,13 +7197,37 @@ pub(crate) unsafe extern "C" fn friendly_progression_get_build(output: Ptr, mut 
     }
 }
 
+// A Build starts with the ten signed ranks visited by checkpoint.rs. Only
+// adjust a temporary copy, so prices, purchases and save data retain ownership.
+use super::session_mods::registry::modifiers;
+
+unsafe fn effective_build(output: Ptr, slot: u32) {
+    unsafe {
+        ffi::friendly_progression_get_build(output, slot);
+        modifiers::apply(slot, &mut *output.cast::<modifiers::Ranks>());
+    }
+}
+
+pub(crate) unsafe fn effective_ranks(slot: u32) -> modifiers::Ranks {
+    unsafe {
+        let mut ranks = modifiers::Ranks::default();
+        if ffi::friendly_progression_enabled() {
+            let storage = std::pin::pin!(Storage::<256>::new(Some(ffi::drop_build)));
+            let build = storage.create(|dst| ffi::friendly_progression_get_build(dst, slot));
+            ranks = build.cast::<modifiers::Ranks>().read();
+        }
+        modifiers::apply(slot, &mut ranks);
+        ranks
+    }
+}
+
 // FriendlyProgression::AttackMultiplier
 pub(crate) unsafe extern "C" fn friendly_progression_attack_multiplier(
     attacker: i32,
     _flesh: bool,
 ) -> f32 {
     unsafe {
-        if (attacker < 0i32) || !ffi::friendly_progression_enabled() {
+        if attacker < 0 {
             return 1.0f32;
         }
         let seat_storage = std::pin::pin!(Storage::<72>::new(Some(ffi::drop_player_state)));
@@ -7232,14 +7241,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_attack_multiplier(
         )) {
             return 1.0f32;
         }
-        let build_storage = std::pin::pin!(Storage::<256>::new(Some(ffi::drop_build)));
-        let build = build_storage.create(|dst| {
-            ffi::friendly_progression_get_build(
-                dst,
-                *seat.add(PLAYER_STATE_PLAYER_ID).cast::<u32>(),
-            );
-        });
-        economy::damage_multiplier(*build.add(STAT_RANKS_DAMAGE).cast::<i32>())
+        let ranks = effective_ranks(*seat.add(PLAYER_STATE_PLAYER_ID).cast::<u32>());
+        economy::damage_multiplier(ranks[STAT_RANKS_DAMAGE / 4])
     }
 }
 
@@ -7494,10 +7497,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_reset_attempt() {
                     {
                         let p: Ptr = ffi::rb_tree_iterator_star_2(begin2);
                         {
-                            *p.add(PAIR_SECOND_2)
-                                .add(ACCOUNT_WALLET)
-                                .add(WALLET_POOLED)
-                                .cast::<f64>() = 0i32 as f64;
+                            (*p.add(PAIR_SECOND_2).add(ACCOUNT_WALLET)
+                                .cast::<crate::economy::Wallet>()).discard();
                         }
                     }
                     ffi::rb_tree_iterator_next_2(begin2);
@@ -7517,10 +7518,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_reset_attempt() {
                     {
                         let t: Ptr = ffi::rb_tree_iterator_star_3(begin2_2);
                         {
-                            *t.add(PAIR_SECOND_6)
-                                .add(TEAM_WALLET)
-                                .add(WALLET_POOLED)
-                                .cast::<f64>() = 0i32 as f64;
+                            (*t.add(PAIR_SECOND_6).add(TEAM_WALLET)
+                                .cast::<crate::economy::Wallet>()).discard();
                         }
                     }
                     ffi::rb_tree_iterator_next_3(begin2_2);
@@ -11645,95 +11644,23 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_write_w
     w: Ptr,
 ) -> Ptr {
     unsafe {
-        let j_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let j = j_storage.create(|dst| {
-            ffi::init_value(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(j, c_text(c"held")),
-                tmp.create(|dst| {
-                    ffi::init_value_2(dst, *w.add(WALLET_HELD).cast::<f64>());
-                }),
-            );
-        }
-        {
-            let tmp_2 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(j, c_text(c"pooled")),
-                tmp_2.create(|dst| {
-                    ffi::init_value_2(dst, *w.add(WALLET_POOLED).cast::<f64>());
-                }),
-            );
-        }
-        {
-            let tmp_3 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(j, c_text(c"serial")),
-                tmp_3.create(|dst| {
-                    ffi::init_value_6(dst, *w.add(WALLET_COMMIT_SERIAL).cast::<u32>());
-                }),
-            );
-        }
-        {
-            let tmp_4 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(j, c_text(c"amount")),
-                tmp_4.create(|dst| {
-                    ffi::init_value_2(dst, *w.add(WALLET_COMMIT_AMOUNT).cast::<f64>());
-                }),
-            );
-        }
-        ffi::init_value_5(output, j);
+        let row = (*w.cast::<crate::economy::Wallet>()).encode();
+        output.cast::<crate::json::jsoncpp::Value>().write(row);
         output
     }
 }
 
-// FriendlyProgression::(anonymous namespace)::ReadWallet
 pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_read_wallet(
     j: Ptr,
     w: Ptr,
 ) -> bool {
     unsafe {
-        if (((!ffi::value_is_object(j)
-            || !(ffi::value_is_numeric(ffi::value_at(j, c_text(c"held")))))
-            || !(ffi::value_is_numeric(ffi::value_at(j, c_text(c"pooled")))))
-            || !(ffi::value_is_numeric(ffi::value_at(j, c_text(c"amount")))))
-            || !(ffi::value_is_u_int(ffi::value_at(j, c_text(c"serial"))))
-        {
+        let Some(value) = crate::economy::Wallet::decode(&*j.cast()) else {
             return false;
-        }
-        let balance_storage = std::pin::pin!(Storage::<1>::new(None));
-        let balance = balance_storage.create(|dst| {
-            {
-                zero_bytes(dst, 1);
-            };
-        });
-        *w.add(WALLET_HELD).cast::<f64>() = ffi::value_as_double(ffi::value_at(j, c_text(c"held")));
-        *w.add(WALLET_POOLED).cast::<f64>() =
-            ffi::value_as_double(ffi::value_at(j, c_text(c"pooled")));
-        *w.add(WALLET_COMMIT_AMOUNT).cast::<f64>() =
-            ffi::value_as_double(ffi::value_at(j, c_text(c"amount")));
-        *w.add(WALLET_COMMIT_SERIAL).cast::<u32>() =
-            ffi::value_as_u_int(ffi::value_at(j, c_text(c"serial")));
-        (friendly_progression_anonymous_namespace_read_wallet_balance(
-            balance,
-            *w.add(WALLET_HELD).cast::<f64>(),
-        ) && friendly_progression_anonymous_namespace_read_wallet_balance(
-            balance,
-            *w.add(WALLET_POOLED).cast::<f64>(),
-        )) && friendly_progression_anonymous_namespace_read_wallet_balance(
-            balance,
-            *w.add(WALLET_COMMIT_AMOUNT).cast::<f64>(),
-        )
+        };
+        w.cast::<crate::economy::Wallet>().write(value);
+        true
     }
-}
-pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_read_wallet_balance(
-    _environment: Ptr,
-    v: f64,
-) -> bool {
-    v.is_finite() && (0.0..=9_007_199_254_740_991.0).contains(&v)
 }
 
 // FriendlyProgression::(anonymous namespace)::ReadInt

@@ -1,9 +1,8 @@
 """Live Ice Cliff budget test against either engine. Run via multiplayer.py.
 
-The old scaling suite picks an enemy count by searching for an ID-dependent
-trait. Shadow and particle objects have separate ID ranges in Lichenthrope,
-so that search can change the budget before the first checkpoint. Use the
-same six fixtures and explicit equipment seeds for each engine.
+Use the same six fixtures and explicit equipment seeds in both engines.
+Shadow and particle IDs can vary between renderers and must never change
+the number of enemies receiving credits at the first checkpoint.
 """
 
 from ogmp.campaign_scaling_suite import CAMPAIGN, FACTORS, LEVEL, RENDER_KEYS
@@ -113,12 +112,12 @@ def campaign_director(ctx, network=False):
     assert sample() == [BASE]*7, "mid-encounter join changed enemy stats"
     run("Online_CaptureEnemyDifficulty();")
     wait(lambda: len(reinforcements()) >= 2, "checkpoint recruits")
-    # Two of the original guards buy vitality. One buys damage. The others
-    # have no stat change, including both reinforcements.
+    # The pool pays for two reinforcements before the remaining credits
+    # reach individual actors. One guard buys vitality, one buys damage.
     health = (1.2200000286102295, 1, 1, 0)
     damage = (1, 1.024999976158142, 1, 0)
     result = sample()
-    assert result == [BASE, health, damage, BASE, health, BASE, BASE], result
+    assert result == [BASE, health, damage, BASE, BASE, BASE, BASE], result
     hires = reinforcements()
     # The authored civilian is skipped when choosing the reinforcement model here.
     source = int(network)
@@ -161,13 +160,12 @@ def campaign_director(ctx, network=False):
             'GetConfigValueFloat("game_difficulty"));'))
         return peer.bridge.call("level_messages", prefix="director_options")["messages"][-1].split(" ", 1)[1]
 
-    # The original Ice Cliff director spends discrete upgrades across the
-    # seven seeded actors and hired guards. Encode the entire reference
-    # distribution as (health purchases, damage purchases) in spawn order.
+    # Each additional human funds the same pool as the three companions.
+    # Keep reference (health, damage) ranks for every actor in spawn order.
     expected = {
-        2: ([(0, 0), (1, 1), (0, 2), (0, 0), (1, 0), (0, 1), (0, 1)], [(0, 1), (0, 0)]),
-        3: ([(1, 0), (2, 1), (0, 4), (0, 2), (2, 2), (1, 1), (0, 2)], [(0, 2), (0, 0)]),
-        4: ([(2, 0), (2, 1), (0, 4), (0, 2), (2, 2), (2, 1), (0, 2)], [(1, 2), (1, 0), (0, 3)]),
+        2: ([(0, 0), (1, 0), (0, 1), (0, 0), (0, 0), (0, 0), (0, 0)], [(0, 0)] * 3),
+        3: ([(0, 0), (1, 1), (0, 2), (0, 1), (1, 1), (1, 1), (0, 2)], [(0, 2), (0, 0), (0, 1)]),
+        4: ([(1, 0), (1, 1), (0, 2), (0, 1), (1, 1), (1, 1), (0, 2)], [(0, 2), (0, 0), (0, 1), (0, 0)]),
     }
 
     def reference(pair):
@@ -216,11 +214,11 @@ def campaign_director(ctx, network=False):
         'SetConfigValueString("difficulty_preset","Casual");SetConfigValueBool("campaign_mp_scaling",false);'))
     wait(lambda: read_settings(guest) == read_settings(host) == "Expert|true|false|1", "host authority")
 
-    # Disabling scaling can change the stats, never the fraction of damage
+    # Removing party income can change stats, never the fraction of damage
     # already sustained, or the number of knockout shields already used.
     run('ReadCharacterID(67).Execute("permanent_health=0.4f;temp_health=0.4f;blood_health=0.4f;ko_shield=1;");')
     run('SetConfigValueBool("campaign_mp_scaling",false);Online_CaptureEnemyDifficulty();')
-    wait(lambda: sample() == [BASE]*7, "host disables stat scaling")
+    wait(lambda: sample() == [BASE]*7, "party income disabled at the checkpoint")
     wait(lambda: read_settings(guest) == "Expert|false|false|1", "guest sees host selection")
     wolf = actors()[boss]
     assert wolf["permanent_health"] <= 0.4001 and wolf["combat_stats"]["ko_shield"] == 1

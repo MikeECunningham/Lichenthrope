@@ -63,12 +63,57 @@ struct Transition {
     data: Vec<u8>,
     history: Vec<u8>,
 }
+
+// A private command invitation needs a concrete map. Only the host runs
+// the mod's front end. A cancelled menu, another card or an ordinary party
+// must never inherit the result of a previous selection.
+#[derive(Default)]
+struct Launcher {
+    card: String,
+    level: String,
+    shown: bool,
+}
 thread_local! {
+    static LAUNCHER: RefCell<Launcher> = RefCell::default();
     static SETUP_SLOTS:RefCell<Option<Vec<u8>>>=const{RefCell::new(None)};
     static QUEUED: RefCell<Option<Transition>> = const { RefCell::new(None) };
     static STAGED:RefCell<Option<Stage>>=const {RefCell::new(None)};
     static FAILURE:RefCell<Option<String>>=const {RefCell::new(None)};
     static ENTRY: RefCell<Option<Result<Option<Entry>,String>>> = const { RefCell::new(None) };
+}
+
+pub fn prepare_launcher(card: &str) {
+    LAUNCHER.set(Launcher {
+        card: card.to_owned(),
+        ..Default::default()
+    });
+}
+
+pub(crate) fn defer_launcher(card: &[u8], level: &[u8]) -> bool {
+    LAUNCHER.with_borrow_mut(|pending| {
+        if !card.starts_with(b"@launcher:") || card != pending.card.as_bytes() || pending.shown {
+            return false;
+        }
+        let Ok(path) = std::str::from_utf8(level) else {
+            return false;
+        };
+        if path.is_empty() || !pending.level.is_empty() {
+            return false;
+        }
+        pending.level = path.to_owned();
+        true
+    })
+}
+
+pub fn resume_launcher(card: &str) -> String {
+    LAUNCHER.with_borrow_mut(|pending| {
+        if card != pending.card || pending.level.is_empty() || pending.shown {
+            *pending = Launcher::default();
+            return String::new();
+        }
+        pending.shown = true;
+        pending.level.clone()
+    })
 }
 
 unsafe fn text(value: Ptr) -> Result<String, String> {
@@ -158,7 +203,10 @@ pub unsafe fn invite(selected: &str) -> Result<(String, Entry, bool), String> {
             return Err("Start a new game from the private multiplayer lobby.".into());
         }
         let level = text(ffi::online_lobby_map(net))?;
-        if level != selected && !level.starts_with("@random:") {
+        let chosen = LAUNCHER.with_borrow(|pending| {
+            pending.shown && pending.card == level && pending.level == selected
+        });
+        if level != selected && !level.starts_with("@random:") && !chosen {
             return Err("The map selection changed. Choose the map again.".into());
         }
         Ok((
@@ -474,6 +522,24 @@ pub fn access() -> Access {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_command_launcher_belongs_to_one_card_and_one_invitation() {
+        let card = "@launcher:new_world.as";
+        let level = b"Data/Levels/story/intro.xml";
+        prepare_launcher(card);
+        assert!(!defer_launcher(b"@launcher:other.as", level));
+        assert!(!defer_launcher(card.as_bytes(), b""));
+        assert!(defer_launcher(card.as_bytes(), level));
+        assert!(!defer_launcher(card.as_bytes(), b"other.xml"));
+        assert_eq!(resume_launcher(card).as_bytes(), level);
+        assert_eq!(resume_launcher(card), "");
+        prepare_launcher(card);
+        assert!(defer_launcher(card.as_bytes(), level));
+        assert_eq!(resume_launcher("another mode"), "");
+        assert_eq!(resume_launcher(card), "");
+    }
+
     #[test]
     fn loader_workers_respect_playback_and_takeover() {
         // A private policy keeps unrelated concurrent save tests live.

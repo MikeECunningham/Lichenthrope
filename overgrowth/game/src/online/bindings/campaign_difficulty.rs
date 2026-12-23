@@ -39,8 +39,6 @@ pub(super) use crate::online::campaign_difficulty::anonymous_namespace_deploy_op
 pub(super) use crate::online::campaign_difficulty::anonymous_namespace_recheck_reinforcement_goals as anonymous_namespace_recheck_reinforcement_goals;
 pub(super) use crate::online::campaign_difficulty::anonymous_namespace_hud_weapon_label as anonymous_namespace_hud_weapon_label;
 pub(super) use crate::online::campaign_difficulty::campaign_difficulty_effective_party_size as campaign_difficulty_effective_party_size;
-pub(super) use crate::online::campaign_difficulty::campaign_difficulty_ai_amount as campaign_difficulty_ai_amount;
-pub(super) use crate::online::campaign_difficulty::anonymous_namespace_hud_rate as anonymous_namespace_hud_rate;
 pub(super) use crate::online::campaign_difficulty::anonymous_namespace_worn_item_regions as anonymous_namespace_worn_item_regions_2;
 pub(super) use crate::online::campaign_difficulty::anonymous_namespace_owned_weapon as anonymous_namespace_owned_weapon;
 pub(super) use crate::online::campaign_difficulty::anonymous_namespace_add_armor_piece as anonymous_namespace_add_armor_piece_2;
@@ -59,7 +57,6 @@ pub(super) use crate::director::pieces as campaign_equipment_lich_loadout_pieces
 pub(super) use crate::director::anchor as campaign_equipment_lich_loadout_retarget_anchor;
 pub(super) use crate::director::armor_tier as campaign_equipment_lich_loadout_armor_tier;
 pub(super) use crate::director::party_size as campaign_difficulty_lich_party_effective_party_size;
-pub(super) use crate::director::ai_amount as campaign_difficulty_lich_party_ai_amount;
 pub(super) use crate::online::decision_values::factors as difficulty_director_lich_director_factors;
 pub(super) use crate::online::decision_values::equipment as difficulty_director_lich_director_equipment;
 pub(super) use crate::online::decision_values::lich_encounter_budget as anonymous_namespace_lich_encounter_budget;
@@ -234,7 +231,6 @@ pub(super) use crate::sdk::std_add_v6 as std_add_3;
 pub(super) use crate::text::equal as std_equal_8;
 pub(super) use crate::text::append_c as basic_string_add_assign;
 pub(super) use crate::text::append as basic_string_add_assign_2;
-pub(super) use crate::sdk::std_add_v3 as std_add_4;
 pub(super) use crate::sdk::fast_writer_write as fast_writer_write;
 pub(super) use crate::online::online::online_get_player_states as online_get_player_states;
 pub(super) use crate::ai::navmesh::nav_mesh_get_nav_point as nav_mesh_get_nav_point;
@@ -460,7 +456,6 @@ pub(super) use crate::online::message::outgoing::send_attach_to_message_5 as onl
 pub(super) use crate::online::message::outgoing::send_campaign_scale_2 as online_send_8;
 pub(super) use crate::online::message::outgoing::send_campaign_scale_3 as online_send_9;
 pub(super) use crate::internal::config::variant::integer as string_variant_to_number;
-pub(super) use crate::internal::config::variant::boolean as string_variant_to_bool;
 pub(super) use crate::graphics::camera::active::current_id as active_cameras_get_id;
 pub(super) use crate::view::tree::lookup::find_signed as map_find_2;
 pub(super) use crate::view::tree::lookup::count_signed as set_count;

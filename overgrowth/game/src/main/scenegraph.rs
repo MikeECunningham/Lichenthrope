@@ -3415,6 +3415,9 @@ pub(crate) unsafe extern "C" fn scene_graph_unlink_update_object(this: Ptr, obj:
 
 // SceneGraph::Dispose
 pub(crate) unsafe extern "C" fn scene_graph_dispose(this: Ptr) {
+    // Level scripts can access their actors during dispose_level. Close
+    // the level before both the roster and the actors' own scripts go away.
+    unsafe { ffi::level_dispose(*this.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()) };
     lighting::clear();
     roster::clear(this);
     unsafe {
@@ -3487,7 +3490,6 @@ pub(crate) unsafe extern "C" fn scene_graph_dispose(this: Ptr) {
         *this.add(SCENE_GRAPH_PARTICLE_SYSTEM).cast::<Ptr>() = NULL;
         ffi::light_probe_collection_dispose(this.add(SCENE_GRAPH_LIGHT_PROBE_COLLECTION));
         ffi::dynamic_light_collection_dispose(this.add(SCENE_GRAPH_DYNAMIC_LIGHT_COLLECTION));
-        ffi::level_dispose(*this.add(SCENE_GRAPH_LEVEL).cast::<Ptr>());
         ffi::delete_level(*this.add(SCENE_GRAPH_LEVEL).cast::<Ptr>());
         *this.add(SCENE_GRAPH_LEVEL).cast::<Ptr>() = NULL;
         ffi::delete_map_editor(*this.add(SCENE_GRAPH_MAP_EDITOR).cast::<Ptr>());
@@ -4673,6 +4675,33 @@ pub(crate) unsafe extern "C" fn scene_graph_preload_for_draw_type(
     }
 }
 
+// Add the same settings suffixes for stock and level-specific detail shaders.
+pub(crate) unsafe fn preload_detail_shader(
+    shaders: Ptr,
+    variant: &str,
+    extra: Option<&std::ffi::CStr>,
+) {
+    unsafe {
+        let config = ffi::graphics_instance().add(GRAPHICS_CONFIG);
+        let mut name = variant.as_bytes().to_vec();
+        if let Some(extra) = extra {
+            name.push(b' ');
+            name.extend_from_slice(extra.to_bytes());
+        }
+        if !ffi::graphics_config_detail_object_decals(config) {
+            name.extend_from_slice(b" #NO_DECALS");
+        }
+        if !ffi::graphics_config_detail_object_shadows(config) {
+            name.extend_from_slice(b" #NO_DETAIL_OBJECT_SHADOWS");
+        }
+        let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        let key = tmp.create(|dst| {
+            crate::EngineText::create(dst.cast(), &name);
+        });
+        *ffi::map_at(shaders, key).cast::<i32>() = (K_FULL_DRAW_2 | K_DRAW_DEPTH_ONLY_2) as i32;
+    }
+}
+
 // SceneGraph::PreloadShaders
 pub(crate) unsafe extern "C" fn scene_graph_preload_shaders(this: Ptr) {
     unsafe {
@@ -4682,85 +4711,15 @@ pub(crate) unsafe extern "C" fn scene_graph_preload_shaders(this: Ptr) {
                 .newline();
         }
         let _p3019 = crate::graphics::frame_timers::zone(c"Preload shaders");
-        // There is no easy way to call DetailObjectSurface::GetShaderNames, so do it here for now
-        let detail_object_names_storage = std::pin::pin!(Storage::<48>::new(None));
-        let detail_object_names = detail_object_names_storage.create(|dst| {
-            {
-                zero_bytes(dst, 48);
-                *dst.add(0).cast::<Ptr>() = c_text(c"envobject #DETAIL_OBJECT");
-                *dst.add(8).cast::<Ptr>() = c_text(c"envobject #DETAIL_OBJECT #PLANT");
-                *dst.add(16).cast::<Ptr>() =
-                    c_text(c"envobject #DETAIL_OBJECT #PLANT #LESS_PLANT_MOVEMENT");
-                *dst.add(24).cast::<Ptr>() = c_text(c"envobject #DETAIL_OBJECT #TERRAIN");
-                *dst.add(32).cast::<Ptr>() = c_text(c"envobject #DETAIL_OBJECT #TERRAIN #PLANT");
-                *dst.add(40).cast::<Ptr>() =
-                    c_text(c"envobject #DETAIL_OBJECT #TERRAIN #PLANT #LESS_PLANT_MOVEMENT");
-            };
-        });
-        {
-            let range1: Ptr = detail_object_names;
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((6i64 as isize) * 8);
-            while begin1 != end1 {
-                {
-                    let detail_object_name: Ptr = begin1;
-                    {
-                        let k_shader_str_size: i32 = 1024i32;
-                        let buf_storage = std::pin::pin!(Storage::<2048>::new(None));
-                        let buf = buf_storage.zeroed();
-                        let shader_str_storage = std::pin::pin!(Storage::<16>::new(None));
-                        let shader_str = shader_str_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 16);
-                                *dst.add(0).cast::<Ptr>() = buf;
-                                *dst.add(8).cast::<Ptr>() = buf.wrapping_add(1024);
-                            };
-                        });
-                        ffi::format_string_9(
-                            *shader_str.cast::<Ptr>(),
-                            k_shader_str_size,
-                            c_text(c"%s"),
-                            *detail_object_name.cast::<Ptr>(),
-                        );
-                        if !(ffi::graphics_config_detail_object_decals(
-                            ffi::graphics_instance().add(GRAPHICS_CONFIG),
-                        )) {
-                            ffi::format_string_3(
-                                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                                k_shader_str_size,
-                                c_text(c"%s %s"),
-                                *shader_str.cast::<Ptr>(),
-                                c_text(c"#NO_DECALS"),
-                            );
-                            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-                        }
-                        if !(ffi::graphics_config_detail_object_shadows(
-                            ffi::graphics_instance().add(GRAPHICS_CONFIG),
-                        )) {
-                            ffi::format_string_3(
-                                *shader_str.wrapping_add(8).cast::<Ptr>(),
-                                k_shader_str_size,
-                                c_text(c"%s %s"),
-                                *shader_str.cast::<Ptr>(),
-                                c_text(c"#NO_DETAIL_OBJECT_SHADOWS"),
-                            );
-                            ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-                        }
-                        {
-                            let tmp_2 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            *(ffi::map_at(
-                                this.add(SCENE_GRAPH_PRELOAD_SHADERS),
-                                tmp_2.create(|dst| {
-                                    ffi::init_basic_string_2(dst, *shader_str.cast::<Ptr>());
-                                }),
-                            ))
-                            .cast::<i32>() = (K_FULL_DRAW_2 as i32) | (K_DRAW_DEPTH_ONLY_2 as i32);
-                        }
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
-            }
+        for variant in [
+            "envobject #DETAIL_OBJECT",
+            "envobject #DETAIL_OBJECT #PLANT",
+            "envobject #DETAIL_OBJECT #PLANT #LESS_PLANT_MOVEMENT",
+            "envobject #DETAIL_OBJECT #TERRAIN",
+            "envobject #DETAIL_OBJECT #TERRAIN #PLANT",
+            "envobject #DETAIL_OBJECT #TERRAIN #PLANT #LESS_PLANT_MOVEMENT",
+        ] {
+            preload_detail_shader(this.add(SCENE_GRAPH_PRELOAD_SHADERS), variant, None);
         }
         ffi::scene_graph_get_particle_shader_names(this, this.add(SCENE_GRAPH_PRELOAD_SHADERS));
         ffi::engine_get_shader_names(

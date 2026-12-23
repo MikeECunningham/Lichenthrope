@@ -8,7 +8,10 @@
 use crate::{NULL, Ptr};
 use lichenthrope_storage::release as sized_delete;
 
-#[repr(C)]
+// Like ScriptText, this three-word header can be embedded in a value on
+// AngelScript's 32-bit stack. The allocation it points to is still aligned
+// for its elements. Only the header needs to work at a four-byte offset.
+#[repr(C, packed(4))]
 pub(super) struct Vector {
     pub(super) begin: Ptr,
     pub(super) end: Ptr,
@@ -36,6 +39,7 @@ pub(super) struct Hash {
 
 const _: () = {
     assert!(std::mem::size_of::<Vector>() == 24);
+    assert!(std::mem::align_of::<Vector>() == 4);
     assert!(std::mem::size_of::<List>() == 24);
     assert!(std::mem::size_of::<Hash>() == 56);
     assert!(std::mem::offset_of!(Hash, bucket) == 48);
@@ -138,11 +142,11 @@ mod tests {
             take(target.as_mut_ptr().cast(), (&raw mut source).cast());
             assert!(source.begin.is_null() && source.end.is_null() && source.limit.is_null());
             let mut target = target.assume_init();
-            assert_eq!(target.end, base.add(8));
+            assert_eq!({ target.end }, base.add(8));
             clear((&raw mut target).cast());
-            assert_eq!(target.begin, base);
-            assert_eq!(target.end, base);
-            assert_eq!(target.limit, base.add(12));
+            assert_eq!({ target.begin }, base);
+            assert_eq!({ target.end }, base);
+            assert_eq!({ target.limit }, base.add(12));
         }
     }
 

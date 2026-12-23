@@ -1714,6 +1714,18 @@ pub(crate) unsafe extern "C" fn terrain_load_minimal(this: Ptr, name: Ptr, _mode
 // Terrain::GetShaderNames
 pub(crate) unsafe extern "C" fn terrain_get_shader_names(this: Ptr, preload_shaders: Ptr) {
     unsafe {
+        // Compile the actual generated plant variants before the first
+        // playable frame. Stock maps need no extra shader permutations.
+        for layer in view::elements::<112>(this.add(TERRAIN_DETAIL_OBJECT_LAYERS)).iter() {
+            let path = crate::text::bytes(layer.add(DETAIL_OBJECT_LAYER_OBJ_PATH));
+            if let Some(tag) = super::detailobjectsurface::flower_tag(path) {
+                crate::main::scenegraph::preload_detail_shader(
+                    preload_shaders,
+                    "envobject #DETAIL_OBJECT #TERRAIN #PLANT",
+                    Some(tag),
+                );
+            }
+        }
         {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             *(ffi::map_at(

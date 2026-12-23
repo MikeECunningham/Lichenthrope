@@ -106,12 +106,20 @@ unsafe fn installed() -> Vec<Entry> {
             if id == "com-wolfire-machine-translations" {
                 continue;
             }
+            // When there is no network schema or adapter, use the mod's
+            // release to match guests trying an unadvertised game mode.
+            let supported = ffi::mod_instance_supports_online(item);
+            let schema = string(ffi::mod_instance_session_version(item, true));
             entries.push(Entry {
                 id,
                 name: fixed(MOD_INSTANCE_NAME),
-                version: string(ffi::mod_instance_session_version(item, true)).to_owned(),
+                version: if !supported && schema.is_empty() {
+                    fixed(crate::internal::modloading::MOD_INSTANCE_VERSION)
+                } else {
+                    schema.to_owned()
+                },
                 active: ffi::mod_instance_is_active(item),
-                supported: ffi::mod_instance_supports_online(item),
+                supported,
             });
         }
         entries

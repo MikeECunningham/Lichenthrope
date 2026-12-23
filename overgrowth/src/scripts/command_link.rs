@@ -58,13 +58,17 @@ const SETUP:Group=Group{
 }"#),
         (b"int save_slot = LobbyGetSaveSlot();", br#"int save_slot = LobbyGetSaveSlot();
     if(save_slot >= 0 && notice == "" && LobbyIsHost()) notice = SessionSaveStatus();"#),
-        (b"&& selected_launcher is null;", b"&& selected_launcher is null && !ViewingLobby() && !LinkHosting();"),
+        (br#"lobby_voting = lobby_party["voting"].asBool();"#, br#"lobby_voting = lobby_party["voting"].asBool() && !ViewingLobby() && !LinkHosting();"#),
         (b"LobbyCaption(single_player ? subtitle :", br#"LobbyCaption(ViewingLobby() ? "Replay   /   " + LichLink("replay_title","") : single_player ? subtitle :"#),
         (b"if(lobby_page == lp_games || (selected < 0 && lobby_page == lp_root))",
          br#"if(ViewingLobby() && (lobby_page == lp_root || lobby_page == lp_options)) FilmBrowser(scale);
         else if(lobby_page == lp_games || (selected < 0 && lobby_page == lp_root))"#),
         (b"focus_lobby_form = true;\n}",br#"focus_lobby_form = true;
-    if(LinkHosting()) notice = LichLink("result","");
+    if(LinkHosting()) {
+        notice = LichLink("result","");
+        string chosen = LichLink("chosen_map",LobbyGetMap());
+        if(chosen != "") LinkOpen(true,chosen);
+    }
 }"#),
         (b"if(LobbyIsLocalOnly()) {",br#"if(LobbyIsLocalOnly() && !single_player && !ViewingLobby()) {
             bool linked = LinkHosting();
@@ -98,7 +102,7 @@ const CARDS: Group = Group {
          b"!ViewingLobby() && int(i) == selected,can_edit,lobby_focus_choices) && LobbyChooseMode(i)) { FilmClose(); LobbyRoot(0); }"),
         (
             br#"continuing ? "Continue Game" : "Start Game""#,
-            br#"LinkHosting() ? "Invite players" : continuing ? "Continue Game" : "Start Game""#,
+            br#"LinkHosting() && !launcher ? "Invite players" : continuing ? "Continue Game" : "Start Game""#,
         ),
         (
             b"if(!StartSelectedLobbyMap()) notice",

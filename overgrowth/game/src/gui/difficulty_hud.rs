@@ -422,31 +422,28 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
             )
         };
         let margin: f32 = (if compact { 4.0f32 } else { 16.0f32 }) * scale;
-        let padding: f32 = (if compact { 5.0f32 } else { 14.0f32 }) * scale;
-        let gap: f32 = (if compact { 2.0f32 } else { 6.0f32 }) * scale;
-        let font_size: f32 = (if compact { 17.0f32 } else { 22.0f32 }) * scale;
-        let title_size: f32 = (if compact { 19.0f32 } else { 30.0f32 }) * scale;
+        let mut padding: f32 = (if compact { 5.0f32 } else { 14.0f32 }) * scale;
+        let mut gap: f32 = (if compact { 2.0f32 } else { 6.0f32 }) * scale;
+        let mut font_size: f32 = (if compact { 17.0f32 } else { 22.0f32 }) * scale;
+        let mut title_size: f32 = (if compact { 19.0f32 } else { 30.0f32 }) * scale;
         let mut panel_width: f32 = {
             crate::math::scalar::minimum::<f32>(540.0f32 * scale, view_width - (2.0f32 * margin))
         };
         if compact {
             // Leave the equipment lists and controller actions room in small or split viewports.
-            let next_storage = std::pin::pin!(Storage::<96>::new(None));
-            let next = next_storage.zeroed();
-            ffi::snprintf(
-                next,
-                96u64,
-                c_text(c"Next wave ~%.1fx  |  Pressure %+.1f%%"),
-                ffi::value_as_double(ffi::value_at(
-                    ffi::value_at(ffi::global_cached_snapshot(), c_text(c"rating")),
-                    c_text(c"next"),
-                )),
-                100.0f64
-                    * ffi::value_as_double(ffi::value_at(
-                        ffi::value_at(ffi::global_cached_snapshot(), c_text(c"progression")),
-                        c_text(c"pressure"),
-                    )),
-            );
+            let snapshot = ffi::global_cached_snapshot();
+            let threat = ffi::value_as_double(ffi::value_at(
+                ffi::value_at(snapshot, c_text(c"rating")),
+                c_text(c"next"),
+            ));
+            let credits = 10.0
+                * ffi::value_as_double(ffi::value_at(
+                    ffi::value_at(snapshot, c_text(c"progression")),
+                    c_text(c"pressure"),
+                ));
+            let mut forecast =
+                format!("Next wave ~{threat:.1}x  |  Growth {credits:+.2} credits\0");
+            let next = forecast.as_mut_ptr();
             let title_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let title = title_storage.create(|dst| {
                 ffi::init_basic_string_2(dst, view::elements::<32>(rows).first);
@@ -544,53 +541,46 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                 }
             }
         }
-        let text_width: f32 = panel_width - (2.0f32 * padding);
-        let row_heights_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
-        let row_heights = row_heights_storage.create(|dst| {
-            ffi::init_vector_2(dst);
-        });
-        let mut panel_height: f32 = 2.0f32 * padding;
-        {
-            let mut i: u64 = 0i32 as u64;
-            while i < view::elements::<32>(rows).len() {
-                {
-                    let font: Ptr = if i == (0i32 as u64) { heading } else { body };
-                    let size: f32 = if i == (0i32 as u64) {
-                        title_size
-                    } else {
-                        font_size
-                    };
-                    let mut row_height: f32 = {
-                        let tmp_21 = std::pin::pin!(Storage::<8>::new(None));
-                        *((tmp_21.create(|dst| {
-                            ffi::im_font_calc_text_size_a(
-                                dst,
-                                font,
-                                size,
-                                3.402_823_5E38_f32,
-                                text_width,
-                                view::characters(view::elements::<32>(rows).get(i)).first,
-                            );
-                        }))
-                        .add(IM_VEC2_Y))
-                        .cast::<f32>()
-                    };
-                    ffi::vector_push_back_2(row_heights, (&raw mut row_height).cast::<u8>());
-                    panel_height = panel_height
-                        + (row_height
-                            + (if i.wrapping_add(1i32 as u64) < view::elements::<32>(rows).len() {
-                                gap
-                            } else {
-                                0.0f32
-                            }));
-                }
-                i = i.wrapping_add(1u64);
+        // The menu font's wrap points depend on the active font and the
+        // player's viewport. Fit all rows before positioning the overlay.
+        let room = view_height - 2.0 * margin;
+        let target = if survival_shop {
+            room
+        } else {
+            room.min((view_height * 0.72).max(240.0))
+        };
+        let lines = view::elements::<32>(rows);
+        let count = lines.len() as usize;
+        let mut row_heights = [0.0; 7];
+        let (panel_height, text_width) = loop {
+            let width = panel_width - 2.0 * padding;
+            let mut height = 2.0 * padding + gap * (count - 1) as f32;
+            for (i, row) in row_heights[..count].iter_mut().enumerate() {
+                let (font, size) = if i == 0 {
+                    (heading, title_size)
+                } else {
+                    (body, font_size)
+                };
+                let mut dimensions = [0.0_f32; 2];
+                ffi::im_font_calc_text_size_a(
+                    dimensions.as_mut_ptr().cast(),
+                    font,
+                    size,
+                    f32::MAX,
+                    width,
+                    view::characters(lines.get(i as u64)).first,
+                );
+                *row = dimensions[1];
+                height += *row;
             }
-        }
-        {
-            panel_height =
-                crate::math::scalar::minimum::<f32>(panel_height, view_height - (2.0f32 * margin));
-        }
+            if height <= target || font_size <= 11.0 {
+                break (height.min(room), width);
+            }
+            font_size *= 0.9;
+            title_size *= 0.9;
+            padding *= 0.9;
+            gap *= 0.9;
+        };
         let at_storage = std::pin::pin!(Storage::<8>::new(None));
         let at = at_storage.create(|dst| {
             ffi::init_im_vec2(
@@ -652,12 +642,10 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                         if compact {
                             *top_left.add(IM_VEC2_X).cast::<f32>()
                         } else {
-                            *bottom_right.add(IM_VEC2_X).cast::<f32>()
-                                - inset[0]
+                            *bottom_right.add(IM_VEC2_X).cast::<f32>() - inset[0]
                         },
                         if compact {
-                            *bottom_right.add(IM_VEC2_Y).cast::<f32>()
-                                - inset[1]
+                            *bottom_right.add(IM_VEC2_Y).cast::<f32>() - inset[1]
                         } else {
                             *top_left.add(IM_VEC2_Y).cast::<f32>()
                         },
@@ -686,10 +674,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                     ffi::value_append(
                         ffi::value_at(ffi::global_layout(), c_text(c"shop_inset")),
                         tmp_28.create(|dst| {
-                            ffi::init_value_2(
-                                dst,
-                                inset[0] as f64,
-                            );
+                            ffi::init_value_2(dst, inset[0] as f64);
                         }),
                     );
                 }
@@ -698,10 +683,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                     ffi::value_append(
                         ffi::value_at(ffi::global_layout(), c_text(c"shop_inset")),
                         tmp_29.create(|dst| {
-                            ffi::init_value_2(
-                                dst,
-                                inset[1] as f64,
-                            );
+                            ffi::init_value_2(dst, inset[1] as f64);
                         }),
                     );
                 }
@@ -823,9 +805,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                         ffi::init_im_vec2(
                             dst,
                             *end.add(IM_VEC2_X).cast::<f32>(),
-                            (*at.add(IM_VEC2_Y).cast::<f32>()
-                                + *(view::elements::<4>(row_heights).first).cast::<f32>())
-                                + (2_f32 * padding),
+                            (*at.add(IM_VEC2_Y).cast::<f32>() + row_heights[0]) + (2_f32 * padding),
                         );
                     }),
                     (((255i32 as u32).wrapping_shl(24i32 as u32)
@@ -839,7 +819,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                 let mut i_2: u64 = 0i32 as u64;
                 'cycle_4: while i_2 < view::elements::<32>(rows).len() {
                     {
-                        if (y + *(view::elements::<4>(row_heights).get(i_2)).cast::<f32>())
+                        if (y + row_heights[i_2 as usize])
                             > ((*end.add(IM_VEC2_Y).cast::<f32>() - padding) + 0.5f32)
                         {
                             break 'cycle_4;
@@ -889,7 +869,7 @@ pub(crate) unsafe extern "C" fn difficulty_hud_draw(engine: Ptr) {
                                 }),
                             );
                         }
-                        y = y + (*(view::elements::<4>(row_heights).get(i_2)).cast::<f32>() + gap);
+                        y += row_heights[i_2 as usize] + gap;
                     }
                     i_2 = i_2.wrapping_add(1u64);
                 }

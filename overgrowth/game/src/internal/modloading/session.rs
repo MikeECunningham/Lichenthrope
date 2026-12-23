@@ -86,13 +86,7 @@ fn owns(id: &[u8], key: &[u8]) -> bool {
         return true;
     }
     match id {
-        b"og-online-scaling" => matches!(
-            key,
-            b"challenge_time"
-                | b"challenge_round"
-                | b"challenge_performance"
-                | b"challenge_performance_rate"
-        ),
+        b"og-online-scaling" => key.starts_with(b"challenge_") && !key.contains(&b'.'),
         b"og-online-progression" => {
             key == b"progression" || (key.starts_with(b"progression_") && !key.contains(&b'.'))
         }

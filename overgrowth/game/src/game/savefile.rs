@@ -20,7 +20,7 @@ const PAIR_SECOND_3: usize = 32;
 const SAVED_LEVEL_CAMPAIGN_ID: usize = 0;
 const SAVED_LEVEL_SAVE_CATEGORY: usize = 32;
 const SAVED_LEVEL_SAVE_NAME: usize = 64;
-const SAVE_FILE_LEVELS: usize = 0;
+use crate::view::records::saved::{Records, records};
 const SAVE_FILE_FILEPATH: usize = 24;
 const SAVE_FILE_LOADED_VERSION: usize = 56;
 const SAVE_FILE_QUEUE_WRITE_IN_PLACE: usize = 58;
@@ -76,10 +76,7 @@ fn load_archive(path: &Path, mut accept: impl FnMut(&[u8]) -> bool) -> io::Resul
 }
 
 unsafe fn encode_save(this: Ptr) -> Result<Vec<u8>, codec::Error> {
-    unsafe {
-        let records = view::elements::<256>(this.add(SAVE_FILE_LEVELS));
-        encode_records((0..records.len() as usize).map(|i| records.get(i as u64)))
-    }
+    unsafe { encode_records(records(this).iter()) }
 }
 
 // Signed integers are stored in the SDK's unsigned field. Preserve the raw
@@ -158,20 +155,9 @@ fn with_text<T>(bytes: &[u8], action: impl FnOnce(Ptr) -> T) -> T {
     }
 }
 
-unsafe fn import_level(levels: Ptr, input: &Level<'_>) {
+unsafe fn import_level(levels: &mut Records, input: &Level<'_>) {
     unsafe {
-        ffi::vector_emplace_back(levels);
-        let saved = view::elements::<256>(levels).back();
-        for (offset, field) in [
-            SAVED_LEVEL_CAMPAIGN_ID,
-            SAVED_LEVEL_SAVE_CATEGORY,
-            SAVED_LEVEL_SAVE_NAME,
-        ]
-        .into_iter()
-        .zip(input.key)
-        {
-            set_text(saved.add(offset), field);
-        }
+        let saved = levels.append(input.key);
         import_values(saved, input);
     }
 }
@@ -230,7 +216,7 @@ pub(crate) unsafe extern "C" fn save_file_read_from_file(this: Ptr, path: Ptr) -
 
 // One length-checked, transactional import for disk saves and in-memory
 // story snapshots. A partial parse cannot modify the active save.
-unsafe fn parse_levels(levels: Ptr, input: &[u8]) -> Option<u16> {
+unsafe fn parse_levels(levels: &mut Records, input: &[u8]) -> Option<u16> {
     Reader(input)
         .visit(|record| {
             unsafe {
@@ -243,12 +229,11 @@ unsafe fn parse_levels(levels: Ptr, input: &[u8]) -> Option<u16> {
 
 pub(crate) unsafe fn replace_levels(this: Ptr, input: &[u8]) -> bool {
     unsafe {
-        let pending = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
-        let levels = pending.create(|p| ffi::init_vector_6(p));
-        let Some(version) = parse_levels(levels, input) else {
+        let mut parsed = Records::default();
+        let Some(version) = parse_levels(&mut parsed, input) else {
             return false;
         };
-        ffi::vector_swap(this.add(SAVE_FILE_LEVELS), levels);
+        *records(this) = parsed;
         *this.add(SAVE_FILE_LOADED_VERSION).cast::<u16>() = version;
         true
     }
@@ -283,30 +268,12 @@ pub(crate) unsafe fn restore_campaign(
         if campaign_records(file, campaign).map_err(|_| "cannot read campaign history")? == saved {
             return Ok(());
         }
-        let pending = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
-        let merged = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
-        let records = pending.create(|p| ffi::init_vector_6(p));
-        let result = merged.create(|p| ffi::init_vector_6(p));
-        parse_levels(records, saved).ok_or("cannot read checkpoint campaign history")?;
-        let desired = view::elements::<256>(records);
-        if (0..desired.len()).any(|i| !belongs_to(desired.get(i), campaign)) {
+        let mut parsed = Records::default();
+        parse_levels(&mut parsed, saved).ok_or("cannot read checkpoint campaign history")?;
+        if parsed.iter().any(|record| !belongs_to(record, campaign)) {
             return Err("different campaign in checkpoint history");
         }
-        let current = view::elements::<256>(file.add(SAVE_FILE_LEVELS));
-        let mut index = 0;
-        for i in 0..current.len() {
-            let level = current.get(i);
-            if !belongs_to(level, campaign) {
-                ffi::vector_push_back_5(result, level);
-            } else if index < desired.len() {
-                ffi::vector_push_back_5(result, desired.get(index));
-                index += 1;
-            }
-        }
-        for i in index..desired.len() {
-            ffi::vector_push_back_5(result, desired.get(i));
-        }
-        ffi::vector_swap(file.add(SAVE_FILE_LEVELS), result);
+        records(file).restore(campaign.as_bytes(), parsed);
         Ok(())
     }
 }
@@ -318,14 +285,10 @@ pub(crate) unsafe fn campaign_records(this: Ptr, id: &str) -> Result<Vec<u8>, St
         return Ok(Vec::new());
     }
     unsafe {
-        let all = view::elements::<256>(this.add(SAVE_FILE_LEVELS));
-        let mut selected = Vec::new();
-        for i in 0..all.len() {
-            let record = all.get(i);
-            if belongs_to(record, id) {
-                selected.push(record)
-            }
-        }
+        let selected: Vec<_> = records(this)
+            .iter()
+            .filter(|&r| belongs_to(r, id))
+            .collect();
         encode_records(selected.into_iter())
             .map_err(|_| "Unable to capture story progress".to_string())
     }
@@ -336,9 +299,7 @@ pub(crate) unsafe fn campaign_records(this: Ptr, id: &str) -> Result<Vec<u8>, St
 // scripts run. Keep campaign records and the global preferences category.
 pub(crate) unsafe fn clear_local_level_data(file: Ptr) {
     unsafe {
-        let records = view::elements::<256>(file.add(SAVE_FILE_LEVELS));
-        for i in 0..records.len() {
-            let record = records.get(i);
+        for record in records(file).iter() {
             if text::bytes(record.add(SAVED_LEVEL_CAMPAIGN_ID)).is_empty()
                 && text::bytes(record.add(SAVED_LEVEL_SAVE_CATEGORY)).is_empty()
             {
@@ -358,14 +319,7 @@ unsafe fn legacy_level(file: Ptr, name: &str) -> Option<Ptr> {
     if name.is_empty() {
         return None;
     }
-    unsafe {
-        let records = view::elements::<256>(file.add(SAVE_FILE_LEVELS));
-        (0..records.len()).map(|i| records.get(i)).find(|&record| {
-            text::bytes(record.add(SAVED_LEVEL_CAMPAIGN_ID)).is_empty()
-                && text::bytes(record.add(SAVED_LEVEL_SAVE_CATEGORY)).is_empty()
-                && text::bytes(record.add(SAVED_LEVEL_SAVE_NAME)) == name.as_bytes()
-        })
-    }
+    unsafe { records(file).find([b"", b"", name.as_bytes()]) }
 }
 
 // GetValue inserts a missing string into the map. An observation must have
@@ -446,7 +400,7 @@ pub(crate) unsafe fn restore_level(
                     if let Some(record) = existing {
                         import_values(record, entry);
                     } else {
-                        import_level(file.add(SAVE_FILE_LEVELS), entry);
+                        import_level(records(file), entry);
                     }
                     Ok(())
                 })
@@ -483,105 +437,31 @@ pub(crate) unsafe extern "C" fn save_file_write_to_file(this: Ptr, path: Ptr) ->
 
 // SaveFile::GetSavedLevelDeprecated
 pub(crate) unsafe extern "C" fn save_file_get_saved_level_deprecated(this: Ptr, name: Ptr) -> Ptr {
-    unsafe {
-        {
-            let range1: Ptr = this.add(SAVE_FILE_LEVELS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<256>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<256>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let level: Ptr = view::cursor(begin1);
-                    {
-                        if (ffi::std_equal(level.add(SAVED_LEVEL_CAMPAIGN_ID), c_text(c""))
-                            && ffi::std_equal(level.add(SAVED_LEVEL_SAVE_CATEGORY), c_text(c"")))
-                            && ffi::std_equal_2(level.add(SAVED_LEVEL_SAVE_NAME), name)
-                        {
-                            return level;
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 256);
-            }
-        }
-        let new_level_storage = std::pin::pin!(Storage::<256>::new(Some(ffi::drop_saved_level)));
-        let new_level = new_level_storage.create(|dst| {
-            ffi::init_saved_level(dst);
-        });
-        ffi::basic_string_assign(new_level.add(SAVED_LEVEL_SAVE_NAME), name);
-        ffi::vector_push_back_5(this.add(SAVE_FILE_LEVELS), new_level);
-        view::elements::<256>(this.add(SAVE_FILE_LEVELS)).get(
-            (view::elements::<256>(this.add(SAVE_FILE_LEVELS)).len()).wrapping_sub(1i32 as u64),
-        )
-    }
+    unsafe { records(this).get([b"", b"", text::bytes(name)]) }
 }
 
-// SaveFile::GetSave
 pub(crate) unsafe extern "C" fn save_file_get_save(
     this: Ptr,
     campaign_id: Ptr,
     save_category: Ptr,
     level_name: Ptr,
 ) -> Ptr {
+    unsafe { records(this).get([campaign_id, save_category, level_name].map(|v| text::bytes(v))) }
+}
+
+pub(crate) unsafe extern "C" fn save_file_get_save_index(this: Ptr, index: u64) -> Ptr {
     unsafe {
-        {
-            let range1: Ptr = this.add(SAVE_FILE_LEVELS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<256>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<256>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let level: Ptr = view::cursor(begin1);
-                    {
-                        if (ffi::std_equal_2(level.add(SAVED_LEVEL_CAMPAIGN_ID), campaign_id)
-                            && ffi::std_equal_2(
-                                level.add(SAVED_LEVEL_SAVE_CATEGORY),
-                                save_category,
-                            ))
-                            && ffi::std_equal_2(level.add(SAVED_LEVEL_SAVE_NAME), level_name)
-                        {
-                            return level;
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 256);
-            }
-        }
-        let new_level_storage = std::pin::pin!(Storage::<256>::new(Some(ffi::drop_saved_level)));
-        let new_level = new_level_storage.create(|dst| {
-            ffi::init_saved_level(dst);
-        });
-        ffi::basic_string_assign(new_level.add(SAVED_LEVEL_CAMPAIGN_ID), campaign_id);
-        ffi::basic_string_assign(new_level.add(SAVED_LEVEL_SAVE_CATEGORY), save_category);
-        ffi::basic_string_assign(new_level.add(SAVED_LEVEL_SAVE_NAME), level_name);
-        ffi::vector_push_back_5(this.add(SAVE_FILE_LEVELS), new_level);
-        view::elements::<256>(this.add(SAVE_FILE_LEVELS)).get(
-            (view::elements::<256>(this.add(SAVE_FILE_LEVELS)).len()).wrapping_sub(1i32 as u64),
-        )
+        records(this)
+            .iter()
+            .nth(index as usize)
+            .unwrap_or(crate::NULL)
     }
 }
 
-// SaveFile::GetSaveIndex
-pub(crate) unsafe extern "C" fn save_file_get_save_index(this: Ptr, index: u64) -> Ptr {
-    unsafe { view::elements::<256>(this.add(SAVE_FILE_LEVELS)).get(index) }
-}
-
-// SaveFile::GetSaveCount
 pub(crate) unsafe extern "C" fn save_file_get_save_count(this: Ptr) -> u64 {
-    unsafe { view::elements::<256>(this.add(SAVE_FILE_LEVELS)).len() }
+    unsafe { records(this).iter().len() as u64 }
 }
 
-// SaveFile::SaveExist
 pub(crate) unsafe extern "C" fn save_file_save_exist(
     this: Ptr,
     campaign_id: Ptr,
@@ -589,43 +469,16 @@ pub(crate) unsafe extern "C" fn save_file_save_exist(
     level_name: Ptr,
 ) -> bool {
     unsafe {
-        {
-            let range1: Ptr = this.add(SAVE_FILE_LEVELS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<256>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<256>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let level: Ptr = view::cursor(begin1);
-                    {
-                        if (ffi::std_equal_2(level.add(SAVED_LEVEL_CAMPAIGN_ID), campaign_id)
-                            && ffi::std_equal_2(
-                                level.add(SAVED_LEVEL_SAVE_CATEGORY),
-                                save_category,
-                            ))
-                            && ffi::std_equal_2(level.add(SAVED_LEVEL_SAVE_NAME), level_name)
-                        {
-                            return true;
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 256);
-            }
-        }
-        false
+        records(this)
+            .find([campaign_id, save_category, level_name].map(|v| text::bytes(v)))
+            .is_some()
     }
 }
 
-// SaveFile::Clear
 pub(crate) unsafe extern "C" fn save_file_clear(this: Ptr) {
     unsafe {
-        ffi::vector_clear(this.add(SAVE_FILE_LEVELS));
-        *this.add(SAVE_FILE_LOADED_VERSION).cast::<u16>() = 0i32 as u16;
+        *records(this) = Records::default();
+        *this.add(SAVE_FILE_LOADED_VERSION).cast::<u16>() = 0;
     }
 }
 

@@ -482,6 +482,50 @@ unsafe fn daylight() -> Option<Ptr> {
     }
 }
 
+// The loader requests the sky before shader warmup. Terrain requests it
+// again before baking its own lighting. Only the bare first pass can be
+// shared, since the second pass paints land into the same texture.
+#[derive(Clone, Copy, PartialEq)]
+struct NaturalSky {
+    owner: Ptr,
+    sun: [f32; 3],
+    seed: f32,
+}
+
+thread_local! {
+    static SKY_FOR_TERRAIN: std::cell::Cell<Option<NaturalSky>> = const { std::cell::Cell::new(None) };
+}
+
+fn sky_seed(level: &[u8]) -> f32 {
+    let hash = level.iter().fold(0u32, |sum, &c| {
+        sum.wrapping_mul(31).wrapping_add(u32::from(c))
+    });
+    (hash % 997) as f32 * 0.1
+}
+
+// Keep the projection and the shader's per-pixel seed identical across
+// submissions. The last strip can be shorter for a custom sky size.
+fn sky_strips(size: i32) -> impl Iterator<Item = (i32, i32)> {
+    let rows = (128 * 1024 / size.max(1)).max(1);
+    (0..size)
+        .step_by(rows as usize)
+        .map(move |y| (y, rows.min(size - y)))
+}
+
+#[test]
+fn sky_strips_cover_each_row_once_with_bounded_work() {
+    for size in [1, 128, 512, 1024, 1001, 2048, 4096] {
+        let mut next = 0;
+        for (y, height) in sky_strips(size) {
+            assert_eq!(y, next);
+            assert!(height > 0 && size * height <= 128 * 1024);
+            next += height;
+        }
+        assert_eq!(next, size);
+    }
+    assert_eq!(sky_strips(2048).count(), 32);
+}
+
 // The stock skybox mesh is loaded in LoadResources. Draw the six views
 // once per lighting bake. Terrain, water and reflections share this result.
 unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr, size: i32) {
@@ -502,10 +546,8 @@ unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr, size: i
         ffi::shaders_set_uniform_mat4(shaders, c"mvp_mat", mvp);
         let light = graph.add(SCENE_GRAPH_PRIMARY_LIGHT);
         ffi::shaders_set_uniform_vec3(shaders, c"sun_dir", light.add(SCENE_LIGHT_POS));
-        let hash = crate::text::bytes(sky.add(SKY_LEVEL_NAME)).iter().fold(0u32, |sum, &c| {
-            sum.wrapping_mul(31).wrapping_add(u32::from(c))
-        });
-        ffi::shaders_set_uniform_float(shaders, c"sky_seed", (hash % 997) as f32 * 0.1);
+        let seed = sky_seed(crate::text::bytes(sky.add(SKY_LEVEL_NAME)));
+        ffi::shaders_set_uniform_float(shaders, c"sky_seed", seed);
         let layout = vertex_layout::cached!(layout, {
             layout.float(c"vert_coord", 0, 3);
         });
@@ -518,18 +560,27 @@ unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr, size: i
         );
         let indices = view::elements::<4>(model.add(MODEL_FACES));
         let draw = || ffi::graphics_draw_elements(graphics, 4, indices.len() as u32, 5125, NULL);
-        if crate::globals::direct3d() {
-            // Limit each Windows submission to 128k rays. Each one can
-            // march 72 cloud steps with nested lighting samples. Clipping
-            // preserves the original sample positions and resolution.
+        let gl = !crate::globals::explicit_renderer();
+        if crate::globals::direct3d() || (cfg!(windows) && gl) {
+            // One full face runs up to 4 million cloud rays with 72 steps
+            // and nested lighting samples. Keep the Windows driver from
+            // combining all six faces into a single, uninterruptible job.
             use super::graphics::graphics_set_scissor_rect as clip;
             ffi::graphics_set_scissor_test(graphics, true);
-            let rows = (128 * 1024 / size.max(1)).max(1);
-            for y in (0..size).step_by(rows as usize) {
-                clip(graphics, 0, y, size, rows.min(size - y));
+            for (y, height) in sky_strips(size) {
+                clip(graphics, 0, y, size, height);
                 draw();
                 #[cfg(windows)]
-                super::vulkan::dx::dx_wait();
+                {
+                    if gl {
+                        // This is a loading-time bake. Wait for completion
+                        // here so the next strip starts a fresh GPU batch.
+                        super::drivers::gl(|api| api.Finish());
+                    } else {
+                        super::vulkan::dx::dx_wait();
+                    }
+                    lichenthrope_platform::window::pump_pending();
+                }
             }
             clip(graphics, 0, 0, size, size);
             ffi::graphics_set_scissor_test(graphics, false);
@@ -1279,6 +1330,7 @@ pub(crate) unsafe extern "C" fn sky_draw(this: Ptr, scenegraph: Ptr) {
 
 // Sky::Dispose
 pub(crate) unsafe extern "C" fn sky_dispose(this: Ptr) {
+    SKY_FOR_TERRAIN.set(None);
     unsafe {
         ffi::texture_ref_clear(this.add(SKY_CUBE_MAP_TEXTURE_REF));
         ffi::texture_ref_clear(this.add(SKY_SPEC_CUBE_MAP_TEXTURE_REF));
@@ -1618,15 +1670,38 @@ pub(crate) unsafe extern "C" fn sky_bake_first_pass(this: Ptr) {
             ffi::sky_load_resources(this);
             *this.add(SKY_LOAD_RESOURCES_QUEUED).cast::<bool>() = false;
         }
-        if let Some(graph) = daylight() {
+        let natural = daylight().map(|graph| {
             let light = graph.add(SCENE_GRAPH_PRIMARY_LIGHT);
             // Intensity also dims the sky. Match the exposure in natural_sky.glsl.
             view::Components::<3>([2.3, 0.93 * 2.3, 0.80 * 2.3]).store(light.add(SCENE_LIGHT_COLOR));
             *light.add(SCENE_LIGHT_INTENSITY).cast::<f32>() = 1.0;
+            NaturalSky {
+                owner: this,
+                sun: view::Components::<3>::load(light.add(SCENE_LIGHT_POS)).0,
+                seed: sky_seed(crate::text::bytes(this.add(SKY_LEVEL_NAME))),
+            }
+        });
+        if natural.is_some() && SKY_FOR_TERRAIN.get() == natural {
+            return;
         }
         if !(*this.add(SKY_CACHED).cast::<bool>()) {
             *this.add(SKY_DISPLAYING_YCOCG_SKY).cast::<bool>() = false;
+            let start = std::time::Instant::now();
             ffi::sky_render_cube_map(this, 0i32, NULL);
+            if natural.is_some() {
+                let size = ffi::textures_get_width(
+                    ffi::textures_instance(),
+                    this.add(SKY_CUBE_MAP_TEXTURE_REF),
+                );
+                crate::logging::Line::new(4, b"__", b"sky.rs", line!() as i32)
+                    .bytes(b"Natural sky baked on ")
+                    .bytes(crate::globals::renderer().name().as_bytes())
+                    .bytes(b", face size ")
+                    .number(size)
+                    .bytes(b", elapsed ms ")
+                    .number(start.elapsed().as_millis())
+                    .newline();
+            }
             {
                 let tmp = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
                 let tmp_2 = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
@@ -1639,12 +1714,14 @@ pub(crate) unsafe extern "C" fn sky_bake_first_pass(this: Ptr) {
                     }),
                 );
             }
+            SKY_FOR_TERRAIN.set(natural);
         }
     }
 }
 
 // Sky::BakeSecondPass
 pub(crate) unsafe extern "C" fn sky_bake_second_pass(this: Ptr, land_texture_ref: Ptr) {
+    SKY_FOR_TERRAIN.set(None);
     unsafe {
         if !(*this.add(SKY_CACHED).cast::<bool>()) {
             // Natural skies have no separate horizon band.
@@ -1745,6 +1822,7 @@ pub(crate) unsafe extern "C" fn sky_set_specular_cube_map_texture(
     this: Ptr,
     new_spec_cube_map_texture_ref: Ptr,
 ) {
+    SKY_FOR_TERRAIN.set(None);
     unsafe {
         ffi::texture_ref_assign(
             this.add(SKY_SPEC_CUBE_MAP_TEXTURE_REF),

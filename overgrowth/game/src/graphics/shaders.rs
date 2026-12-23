@@ -221,6 +221,11 @@ pub(crate) unsafe fn shaders_create_program(this: Ptr, which: i32) {
             interface: Default::default(),
         };
         link::build(this, &mut candidate);
+        // A cold level can need many seconds of shader compilation. Keep
+        // servicing the window even while no loading frame can be drawn.
+        // Input stays queued until the regular game loop consumes it.
+        #[cfg(windows)]
+        lichenthrope_platform::window::pump_pending();
         if let Some(target) = data::programs_mut(this).get_mut(which)
             && target.handle == UNLOADED
             && std::sync::Arc::ptr_eq(&target.name, &candidate.name)

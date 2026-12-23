@@ -26,7 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/settings_screen.rs"]
 mod ffi;
-use crate::{OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
+use crate::{OnceValue, Ptr, Storage, array_element, c_text, view, zero_bytes};
 
 const CONTEXT_LOCAL_INDEX: usize = 4;
 const ENGINE_CURRENT_ENGINE_STATE: usize = 368;
@@ -1774,153 +1774,10 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                         );
                     }
                 }
-                if {
-                    scaling_available
-                        && crate::internal::config::lookup::boolean("difficulty_scaling")
-                } {
-                    let factor_storage = std::pin::pin!(Storage::<1>::new(None));
-                    let factor = factor_storage.create(|dst| {
-                        {
-                            zero_bytes(dst, 1);
-                        };
-                    });
-                    ffi::im_gui_separator();
-                    draw_settings_im_gui_factor(
-                        factor,
-                        c_text(c"Party stats and reinforcements"),
-                        c_text(c"campaign_mp_scaling"),
-                    );
-                    draw_settings_im_gui_factor(
-                        factor,
-                        c_text(c"Physical armor"),
-                        c_text(c"campaign_armor_scaling"),
-                    );
-                    draw_settings_im_gui_factor(
-                        factor,
-                        c_text(c"Weapons for extra enemies"),
-                        c_text(c"campaign_weapon_scaling"),
-                    );
-                    let rates_storage = std::pin::pin!(Storage::<40>::new(None));
-                    let rates = rates_storage.create(|dst| {
-                        {
-                            zero_bytes(dst, 40);
-                            *dst.add(0).cast::<Ptr>() = c_text(c"Off");
-                            *dst.add(8).cast::<Ptr>() = c_text(c"Gentle");
-                            *dst.add(16).cast::<Ptr>() = c_text(c"Standard");
-                            *dst.add(24).cast::<Ptr>() = c_text(c"Brisk");
-                            *dst.add(32).cast::<Ptr>() = c_text(c"Nightmare");
-                        };
-                    });
-                    let colors_storage = std::pin::pin!(Storage::<80>::new(None));
-                    let colors = colors_storage.create(|dst| {
-                        {
-                            zero_bytes(dst, 80);
-                            ffi::init_im_vec4(dst.add(0), 0.45_f32, 0.45_f32, 0.45_f32, 1_f32);
-                            ffi::init_im_vec4(dst.add(16), 0.29_f32, 0.92_f32, 0.53_f32, 1_f32);
-                            ffi::init_im_vec4(dst.add(32), 1_f32, 0.84_f32, 0.24_f32, 1_f32);
-                            ffi::init_im_vec4(
-                                dst.add(48),
-                                0.75f32,
-                                0i32 as f32,
-                                0i32 as f32,
-                                1_f32,
-                            );
-                            ffi::init_im_vec4(dst.add(64), 0.58_f32, 0.29_f32, 0.91_f32, 1_f32);
-                        };
-                    });
-                    let rate_buttons_storage = std::pin::pin!(Storage::<16>::new(None));
-                    let rate_buttons = rate_buttons_storage.create(|dst| {
-                        {
-                            zero_bytes(dst, 16);
-                            *dst.add(0).cast::<Ptr>() = colors;
-                            *dst.add(8).cast::<Ptr>() = rates;
-                        };
-                    });
-                    draw_settings_im_gui_rate_buttons(
-                        rate_buttons,
-                        c_text(c"AI scaling"),
-                        c_text(c"campaign_ai_scaling_rate"),
-                        true,
-                    );
-                    if ffi::online_is_active(ffi::online_instance()) {
-                        let progression_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let progression = progression_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 8);
-                                *dst.add(0).cast::<Ptr>() = rate_buttons;
-                            };
-                        });
-                        ffi::im_gui_separator();
-                        draw_settings_im_gui_progression(
-                            progression,
-                            c_text(c"Active time"),
-                            c_text(c"challenge_time"),
-                        );
-                        if !(view::characters(ffi::online_lobby_campaign(ffi::online_instance()))
-                            .is_empty())
-                            && ffi::std_different_2(
-                                ffi::online_lobby_campaign(ffi::online_instance()),
-                                c_text(c"com-wolfire-sandbox-levels"),
-                            )
-                        {
-                            draw_settings_im_gui_progression(
-                                progression,
-                                c_text(c"Level / match completion"),
-                                c_text(c"challenge_round"),
-                            );
-                        }
-                        let performance_modes_storage = std::pin::pin!(Storage::<32>::new(None));
-                        let performance_modes = performance_modes_storage.create(|dst| {
-                            {
-                                zero_bytes(dst, 32);
-                                *dst.add(0).cast::<Ptr>() = c_text(c"Off");
-                                *dst.add(8).cast::<Ptr>() = c_text(c"On win");
-                                *dst.add(16).cast::<Ptr>() = c_text(c"On loss");
-                                *dst.add(24).cast::<Ptr>() = c_text(c"Forced-50");
-                            };
-                        });
-                        let mut performance: i32 = {
-                            let tmp_35 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::online_mode_setting(
-                                ffi::online_instance(),
-                                tmp_35.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"challenge_performance"));
-                                }),
-                            )
-                        };
-                        if ffi::im_gui_combo_2(
-                            c_text(c"Performance scaling"),
-                            (&raw mut performance).cast::<u8>(),
-                            performance_modes,
-                            4i32,
-                        ) {
-                            {
-                                let tmp_36 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::online_set_mode_setting(
-                                    ffi::online_instance(),
-                                    tmp_36.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"challenge_performance"),
-                                        );
-                                    }),
-                                    performance,
-                                    ffi::match_settings_actor(),
-                                );
-                            }
-                        }
-                        if performance != 0i32 {
-                            draw_settings_im_gui_progression(
-                                progression,
-                                c_text(c"Performance strength"),
-                                c_text(c"challenge_performance_rate"),
-                            );
-                        }
-                        crate::gui::dimgui::format::disabled("Loss = all human teammates down.");
-                    }
+                if scaling_available && ffi::online_is_active(session)
+                    && crate::internal::config::lookup::boolean("difficulty_scaling")
+                {
+                    director_settings(session);
                 }
                 let mut speed: f32 =
                     { crate::internal::config::lookup::float("global_time_scale_mult") };
@@ -3611,204 +3468,102 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
         }
     }
 }
-pub(crate) unsafe extern "C" fn draw_settings_im_gui_factor(
-    _environment: Ptr,
-    label: Ptr,
-    key_value: Ptr,
-) {
+
+/// Pause menu controls write the same host-owned per-mode choices as the lobby.
+unsafe fn director_settings(session: Ptr) {
+    use crate::online::lobby_settings::{change, get};
+    use std::ffi::CStr;
+    const LABELS: [&CStr; 5] = [c"Off", c"Gentle", c"Standard", c"Brisk", c"Nightmare"];
+    const COLORS: [[f32; 4]; 5] = [
+        [0.45, 0.45, 0.45, 1.],
+        [0.29, 0.92, 0.53, 1.],
+        [1., 0.84, 0.24, 1.],
+        [0.75, 0., 0., 1.],
+        [0.58, 0.29, 0.91, 1.],
+    ];
+    // The immediate-mode widgets copy colors and labels during the call.
     unsafe {
-        {
-            let mut enabled: bool = {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::string_variant_to_bool(ffi::config_at(
-                    ffi::global_config(),
-                    tmp.create(|dst| {
-                        ffi::init_basic_string(dst, key_value);
-                    }),
-                ))
-            };
-            if ffi::im_gui_checkbox(label, (&raw mut enabled).cast::<u8>()) {
-                {
-                    let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::set_match_setting(
-                        tmp_2.create(|dst| {
-                            ffi::init_basic_string(dst, key_value);
-                        }),
-                        tmp_3.create(|dst| {
-                            ffi::init_basic_string(
-                                dst,
-                                if enabled {
-                                    c_text(c"true")
-                                } else {
-                                    c_text(c"false")
-                                },
-                            );
-                        }),
+        let rate = |label: &'static CStr, key: &'static CStr| {
+            let selected = get(session, key.to_bytes());
+            ffi::im_gui_text_unformatted(c_text(label));
+            ffi::im_gui_push_id(c_text(key));
+            for (i, label) in LABELS.into_iter().enumerate() {
+                if i != 0 {
+                    ffi::im_gui_same_line();
+                }
+                let active = selected == i as i32;
+                let mut background = if active {
+                    COLORS[i]
+                } else {
+                    [0.1, 0.1, 0.1, 1.]
+                };
+                let mut text: [f32; 4] = if active && i < 3 {
+                    [0.05, 0.05, 0.05, 1.]
+                } else {
+                    [1.; 4]
+                };
+                ffi::im_gui_push_style_color(
+                    IM_GUI_COL_BUTTON as i32,
+                    background.as_mut_ptr().cast(),
+                );
+                ffi::im_gui_push_style_color(IM_GUI_COL_TEXT as i32, text.as_mut_ptr().cast());
+                if ffi::im_gui_button(c_text(label)) {
+                    change(
+                        session,
+                        key.to_bytes(),
+                        i as i32,
+                        ffi::match_settings_actor(),
                     );
                 }
-            }
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn draw_settings_im_gui_rate_buttons(
-    environment: Ptr,
-    label: Ptr,
-    key_value: Ptr,
-    ai: bool,
-) {
-    unsafe {
-        let colors = *environment.add(0).cast::<Ptr>();
-        let rates = *environment.add(8).cast::<Ptr>();
-        {
-            ffi::im_gui_text_unformatted(label);
-            let selected: i32 = {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                if ai {
-                    if crate::internal::config::lookup::boolean("campaign_ai_scaling") {
-                        ffi::string_variant_to_number(ffi::config_at(
-                            ffi::global_config(),
-                            tmp_2.create(|dst| {
-                                ffi::init_basic_string(dst, key_value);
-                            }),
-                        ))
-                    } else {
-                        0i32
-                    }
-                } else {
-                    ffi::online_mode_setting(
-                        ffi::online_instance(),
-                        tmp_3.create(|dst| {
-                            ffi::init_basic_string(dst, key_value);
-                        }),
-                    )
-                }
-            };
-            ffi::im_gui_push_id(key_value);
-            {
-                let mut i: i32 = 0i32;
-                while i < 5i32 {
-                    {
-                        if i != 0i32 {
-                            ffi::im_gui_same_line();
-                        }
-                        {
-                            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-                            let tmp_5 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::im_gui_push_style_color(
-                                IM_GUI_COL_BUTTON as i32,
-                                if i == selected {
-                                    tmp_4.create(|dst| {
-                                        copy_bytes(
-                                            array_element::<16>(colors, i as isize),
-                                            dst,
-                                            16,
-                                        );
-                                    })
-                                } else {
-                                    tmp_5.create(|dst| {
-                                        ffi::init_im_vec4(dst, 0.1_f32, 0.1_f32, 0.1_f32, 1_f32);
-                                    })
-                                },
-                            );
-                        }
-                        {
-                            let tmp_6 = std::pin::pin!(Storage::<16>::new(None));
-                            let tmp_7 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::im_gui_push_style_color(
-                                IM_GUI_COL_TEXT as i32,
-                                if (i == selected) && (i < 3i32) {
-                                    tmp_6.create(|dst| {
-                                        ffi::init_im_vec4(dst, 0.05_f32, 0.05_f32, 0.05_f32, 1_f32);
-                                    })
-                                } else {
-                                    tmp_7.create(|dst| {
-                                        ffi::init_im_vec4(dst, 1_f32, 1_f32, 1_f32, 1_f32);
-                                    })
-                                },
-                            );
-                        }
-                        if ffi::im_gui_button(
-                            *(array_element::<8>(rates, i as isize)).cast::<Ptr>(),
-                        ) {
-                            if ai {
-                                {
-                                    let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    ffi::set_match_setting(
-                                        tmp_8.create(|dst| {
-                                            ffi::init_basic_string(dst, key_value);
-                                        }),
-                                        tmp_9.create(|dst| {
-                                            ffi::std_to_string(dst, i);
-                                        }),
-                                    );
-                                }
-                                {
-                                    let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    ffi::set_match_setting(
-                                        tmp_10.create(|dst| {
-                                            ffi::init_basic_string(
-                                                dst,
-                                                c_text(c"campaign_ai_scaling"),
-                                            );
-                                        }),
-                                        tmp_11.create(|dst| {
-                                            ffi::init_basic_string(
-                                                dst,
-                                                if i != 0i32 {
-                                                    c_text(c"true")
-                                                } else {
-                                                    c_text(c"false")
-                                                },
-                                            );
-                                        }),
-                                    );
-                                }
-                            } else {
-                                {
-                                    let tmp_12 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    ffi::online_set_mode_setting(
-                                        ffi::online_instance(),
-                                        tmp_12.create(|dst| {
-                                            ffi::init_basic_string(dst, key_value);
-                                        }),
-                                        i,
-                                        ffi::match_settings_actor(),
-                                    );
-                                }
-                            }
-                        }
-                        ffi::im_gui_pop_style_color(2i32);
-                    }
-                    i = i.wrapping_add(1i32);
-                }
+                ffi::im_gui_pop_style_color(2);
             }
             ffi::im_gui_pop_id();
+        };
+        let survival = ffi::online_is_survival_mode(session);
+        let campaign = ffi::online_is_campaign_play_mode(session);
+        ffi::im_gui_separator();
+        crate::gui::dimgui::format::disabled("Budget growth - higher adds more credits");
+        rate(c"Party size", c"challenge_party");
+        rate(c"Active time", c"challenge_time");
+        rate(
+            if survival {
+                c"Batteries cleared"
+            } else if campaign {
+                c"Levels completed"
+            } else {
+                c"Matches completed"
+            },
+            c"challenge_round",
+        );
+        let mut choices = [c"Off", c"On win", c"On loss", c"Forced-50"].map(c_text);
+        let mut outcome = get(session, b"challenge_performance");
+        if ffi::im_gui_combo_2(
+            c_text(c"Performance"),
+            (&raw mut outcome).cast(),
+            choices.as_mut_ptr().cast(),
+            choices.len() as i32,
+        ) {
+            change(
+                session,
+                b"challenge_performance",
+                outcome,
+                ffi::match_settings_actor(),
+            );
         }
-    }
-}
-pub(crate) unsafe extern "C" fn draw_settings_im_gui_progression(
-    environment: Ptr,
-    label: Ptr,
-    key_value: Ptr,
-) {
-    unsafe {
-        let rate_buttons = *environment.add(0).cast::<Ptr>();
-        {
-            draw_settings_im_gui_rate_buttons(rate_buttons, label, key_value, false);
+        if outcome != 0 {
+            rate(c"Performance rate", c"challenge_performance_rate");
+        }
+        ffi::im_gui_separator();
+        crate::gui::dimgui::format::disabled("Purchase costs - higher buys more per credit");
+        rate(c"AI training", c"challenge_ai");
+        rate(c"Combat stats", c"challenge_stats");
+        rate(c"Armor", c"challenge_armor");
+        rate(c"Weapons", c"challenge_weapons");
+        if survival || campaign {
+            rate(c"Extra enemies", c"challenge_count");
+        }
+        if survival {
+            rate(c"Species", c"challenge_species");
         }
     }
 }

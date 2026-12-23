@@ -1900,6 +1900,9 @@ unsafe fn needs_local_seats(this: Ptr) -> bool {
     unsafe {
         ffi::online_is_survival_mode(this)
             || super::lobby_settings::get(this, b"progression") != 0
+            || crate::internal::modloading::needs_local_roster(crate::text::bytes(
+                this.add(ONLINE_LOBBY_MODE),
+            ))
             || ((ffi::online_is_campaign_play_mode(this)
                 || ffi::std_equal(this.add(ONLINE_LOBBY_MODE), c_text(c"com-wolfire-arena")))
                 && super::local_profiles::tracks_unlocks())
@@ -10489,6 +10492,36 @@ pub(crate) unsafe fn start_recorded_room(this: Ptr, blank: Ptr, host: u32) -> bo
 enum Launch {
     Play,
     RecordedRoom,
+    Launcher,
+}
+
+// A menu may select an entry map the lobby could not have known before
+// Start. Commit the roster only when the host has resolved that map.
+pub(crate) unsafe fn begin_launcher_level(this: Ptr, path: Ptr) -> bool {
+    unsafe {
+        if !*this.add(ONLINE_LOBBY_WAITING).cast::<bool>()
+            || !crate::text::bytes(this.add(ONLINE_LOBBY_MAP)).starts_with(b"@launcher:")
+        {
+            return true;
+        }
+        // Command Link returns to the lobby to invite peers to this map.
+        if ffi::online_is_local_only_session(this)
+            && crate::timeline::defer_launcher(
+                crate::text::bytes(this.add(ONLINE_LOBBY_MAP)),
+                crate::text::bytes(path),
+            )
+        {
+            return false;
+        }
+        launch(
+            this,
+            path,
+            this.add(ONLINE_LOBBY_CAMPAIGN),
+            false,
+            u32::MAX,
+            Launch::Launcher,
+        )
+    }
 }
 
 unsafe fn launch(
@@ -10630,6 +10663,9 @@ unsafe fn launch(
             this.add(ONLINE_LOBBY_BUILD).cast::<bool>().write(false);
             return online_start_single_player(this, selected);
         }
+        if source == Launch::Launcher {
+            ffi::basic_string_assign_2(this.add(ONLINE_LOBBY_MAP), selected);
+        }
         *this.add(ONLINE_LOBBY_WAITING).cast::<bool>() = false;
         if *this.add(ONLINE_LOBBY_HONOUR_MODE).cast::<bool>() {
             ffi::begin_honour_campaign_save(ffi::engine_instance().add(ENGINE_SAVE_FILE));
@@ -10660,7 +10696,9 @@ unsafe fn launch(
         }
         ffi::online_set_build_session(this, building);
         ffi::online_broadcast_lobby(this);
-        ffi::queue_selected_level(camp, selected);
+        if source != Launch::Launcher {
+            ffi::queue_selected_level(camp, selected);
+        }
         true
     }
 }

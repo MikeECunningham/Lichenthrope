@@ -2,6 +2,7 @@
 // Portions copyright 2022 Wolfire Games LLC and Overgrowth Online contributors.
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::director::rates as policy;
 mod armor;
 #[path = "campaign_difficulty/checkpoint.rs"]
 pub(crate) mod checkpoint;
@@ -167,7 +168,7 @@ const SAMPLE_HUMANS: usize = 0;
 const PLAYER_STATE_CONNECTED: usize = 20;
 const SAMPLE_PRESSURE: usize = 8;
 const SAMPLE_AI: usize = 17;
-const SAMPLE_AI_RATE: usize = 20;
+const SAMPLE_RATES: usize = 20;
 const SAMPLE_STATS: usize = 16;
 const SAMPLE_BASE: usize = 12;
 const MOVEMENT_OBJECT_AS_CONTEXT: usize = 1056;
@@ -199,7 +200,7 @@ const HUD_CONTEXT_BOTS: usize = 20;
 const HUD_CONTEXT_NEXT_PRESSURE: usize = 40;
 const HUD_CONTEXT_STATS: usize = 29;
 const HUD_CONTEXT_AI_ENABLED: usize = 30;
-const HUD_CONTEXT_AI_RATE: usize = 24;
+const HUD_CONTEXT_RATES: usize = 24;
 const HUD_CONTEXT_GRAPH: usize = 8;
 const ONLINE_DIFFICULTY_HUD_STATE: usize = 5944;
 const DIFFICULTY_HUD_STATE_GRAPH: usize = 0;
@@ -299,15 +300,6 @@ const SPEAR: u32 = 4u32;
 const WEAPON: u32 = 1u32;
 const K_IN_GAME: u32 = 0u32;
 
-// CampaignDifficulty::AIAmount
-pub(crate) unsafe extern "C" fn campaign_difficulty_ai_amount(
-    humans: i32,
-    pressure: f64,
-    rate: i32,
-) -> f32 {
-    ffi::campaign_difficulty_lich_party_ai_amount(humans, pressure, rate)
-}
-
 // CampaignDifficulty::EffectivePartySize
 pub(crate) unsafe extern "C" fn campaign_difficulty_effective_party_size(
     humans: i32,
@@ -382,11 +374,9 @@ pub(crate) unsafe extern "C" fn difficulty_director_credits(s: Ptr) -> i32 {
 pub(crate) unsafe extern "C" fn difficulty_director_factors(
     output: Ptr,
     plan: i32,
-    pressure: f32,
-    ai_rate: i32,
 ) -> Ptr {
     unsafe {
-        ffi::difficulty_director_lich_director_factors(output, plan, pressure, ai_rate);
+        ffi::difficulty_director_lich_director_factors(output, plan);
         output
     }
 }
@@ -1743,23 +1733,46 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_loadout_seed(online: Ptr, ac
 }
 
 // (anonymous namespace)::Loadout
+// An explicit order replaces automatic purchases only for the selected
+// enemy. Keep it on the object so an ID reused by a new actor starts clean.
+unsafe fn director_order(actor: Ptr) -> Option<i64> {
+    if actor.is_null() {
+        return None;
+    }
+    unsafe {
+        let params = ffi::object_get_script_params(actor);
+        let read = |name: &[u8]| {
+            crate::calls::with_text(name, |key| {
+                ffi::script_params_has_param(params, key)
+                    .then(|| ffi::script_params_as_get_int(params, key))
+            })
+        };
+        let plan = crate::director::from_words(
+            read(b"Director Loadout")?,
+            read(b"Director Drills").unwrap_or(0),
+        );
+        crate::director::valid(plan, -1).then_some(plan)
+    }
+}
+
+unsafe fn apply_order(actor: Ptr, sample: Ptr) -> bool {
+    unsafe {
+        let Some(plan) = director_order(actor) else {
+            return false;
+        };
+        (*sample.cast::<crate::director::Sample>()).apply_order(plan);
+        true
+    }
+}
+
 pub(crate) unsafe extern "C" fn anonymous_namespace_loadout(
     online: Ptr,
     actor: Ptr,
     unit: Ptr,
 ) -> i64 {
     unsafe {
-        if ffi::online_is_survival_mode(online) {
-            let params = ffi::object_get_script_params(actor);
-            let read = |name: &[u8]| {
-                crate::calls::with_text(name, |key| {
-                    ffi::script_params_has_param(params, key)
-                        .then(|| ffi::script_params_as_get_int(params, key))
-                })
-            };
-            if let Some(base) = read(b"Survival Loadout") {
-                return crate::director::from_words(base, read(b"Survival Drills").unwrap_or(0));
-            }
+        if let Some(order) = director_order(actor) {
+            return order;
         }
         let mut credits: i32 = ffi::difficulty_director_credits(unit);
         if ffi::shared_ptr_as_bool(online.add(ONLINE_CAMPAIGN_DIFFICULTY_STATE)) {
@@ -1795,6 +1808,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_loadout(
             credits,
             options,
             ffi::anonymous_namespace_loadout_seed(online, actor),
+            *unit.add(SAMPLE_RATES).cast::<i32>(),
         )
     }
 }
@@ -4882,6 +4896,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_update_equipment(
                                 copy_bytes(sample, dst, 24)
                             });
                         });
+                        let ordered = apply_order(actor_2, unit);
                         if {
                             let tmp_7 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -4907,7 +4922,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_update_equipment(
                                             ffi::init_basic_string(dst, c_text(c"time"));
                                         }),
                                     ) <= (0i32 as f32)))
-                                    || (!survival
+                                    || (!ordered && !survival
                                         && (ffi::anonymous_namespace_nearest_main_party(
                                             online,
                                             graph,
@@ -5047,12 +5062,6 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_update_equipment(
                             );
                             if !actor_3.is_null() {
                                 let gear_2: Ptr = entry_2.add(PAIR_SECOND_7);
-                                if !survival {
-                                    *gear_2.add(EQUIPMENT_ARMOR_ENABLED).cast::<bool>() =
-                                        *sample.add(SAMPLE_ARMOR).cast::<bool>();
-                                    *gear_2.add(EQUIPMENT_WEAPONS_ENABLED).cast::<bool>() =
-                                        *sample.add(SAMPLE_WEAPONS).cast::<bool>();
-                                }
                                 // Reconcile actual attachments before issuing anything. A script may
                                 // have equipped a guard after the plan was made, or a promoted host
                                 // may have inherited pieces without this local director's bookkeeping.
@@ -5125,6 +5134,11 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_update_equipment(
                                         copy_bytes(sample, dst, 24)
                                     });
                                 });
+                                apply_order(actor_3, unit_2);
+                                *gear_2.add(EQUIPMENT_ARMOR_ENABLED).cast::<bool>() =
+                                    *unit_2.add(SAMPLE_ARMOR).cast::<bool>();
+                                *gear_2.add(EQUIPMENT_WEAPONS_ENABLED).cast::<bool>() =
+                                    *unit_2.add(SAMPLE_WEAPONS).cast::<bool>();
                                 let purchases: i32 =
                                     ffi::anonymous_namespace_loadout(online, actor_3, unit_2)
                                         as i32;
@@ -5545,10 +5559,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_update_equipment(
                 ffi::rb_tree_iterator_next(begin1_2);
             }
         }
-        if held
-            || ((!survival && !(*sample.add(SAMPLE_ARMOR).cast::<bool>()))
-                && !(*sample.add(SAMPLE_WEAPONS).cast::<bool>()))
-        {
+        if held {
             return;
         }
         let mut budget: i32 = 2i32;
@@ -8112,6 +8123,7 @@ pub(crate) unsafe extern "C" fn online_survival_director_options(
                 ffi::node_iterator_next(begin1);
             }
         }
+        (*unit.cast::<crate::director::Sample>()).set_rates(super::lobby_settings::director_rates(this));
         *unit.add(SAMPLE_PRESSURE).cast::<f32>() = ffi::online_mode_challenge_pressure(this);
         *credits.cast::<i32>() = ffi::difficulty_director_credits(unit);
         ffi::difficulty_director_options(unit)
@@ -8130,14 +8142,14 @@ pub(crate) unsafe extern "C" fn online_enemy_tactics_boost(this: Ptr, id: i32) -
         let unit = unit_storage.create(|dst| {
             ffi::online_enemy_difficulty_for(dst, this, id);
         });
+        apply_order(actor, unit);
         let plan: i32 =
             ffi::anonymous_namespace_loadout(ffi::online_instance(), actor, unit) as i32;
         {
             if *unit.add(SAMPLE_AI).cast::<bool>() {
                 crate::math::scalar::minimum::<f32>(
                     1.0f32,
-                    (0.08_f32 * (*unit.add(SAMPLE_AI_RATE).cast::<i32>() as f32))
-                        * (ffi::difficulty_director_rank(plan, TRAINING) as f32),
+                    0.16_f32 * (ffi::difficulty_director_rank(plan, TRAINING) as f32),
                 )
             } else {
                 0.0f32
@@ -8452,13 +8464,9 @@ pub(crate) unsafe extern "C" fn online_freeze_survival_enemy(
             ffi::script_params_as_set_int(
                 params,
                 tmp_10.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"Wave Difficulty AI Rate"));
+                    ffi::init_basic_string(dst, c_text(c"Wave Difficulty Rates"));
                 }),
-                if *unit.add(SAMPLE_AI).cast::<bool>() {
-                    *unit.add(SAMPLE_AI_RATE).cast::<i32>()
-                } else {
-                    0i32
-                },
+                *unit.add(SAMPLE_RATES).cast::<i32>(),
             );
         }
         {
@@ -8614,14 +8622,14 @@ pub(crate) unsafe extern "C" fn online_enemy_difficulty_for(
         }
         {
             let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *unit_2.add(SAMPLE_AI_RATE).cast::<i32>() = ffi::script_params_as_get_int(
+            *unit_2.add(SAMPLE_RATES).cast::<i32>() = ffi::script_params_as_get_int(
                 params_2,
                 tmp_10.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"Wave Difficulty AI Rate"));
+                    ffi::init_basic_string(dst, c_text(c"Wave Difficulty Rates"));
                 }),
             );
         }
-        *unit_2.add(SAMPLE_AI).cast::<bool>() = *unit_2.add(SAMPLE_AI_RATE).cast::<i32>() != 0i32;
+        *unit_2.add(SAMPLE_AI).cast::<bool>() = (*unit_2.cast::<crate::director::Sample>()).rate(policy::AI) != 0;
         {
             let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             *unit_2.add(SAMPLE_ARMOR).cast::<bool>() = ffi::script_params_as_get_int(
@@ -8918,7 +8926,7 @@ pub(crate) unsafe extern "C" fn online_campaign_encounter_defeated(
         });
         if {
             let tmp_3 = std::pin::pin!(Storage::<12>::new(None));
-            (*sample.add(SAMPLE_STATS).cast::<bool>()
+            ((*sample.cast::<crate::director::Sample>()).rate(policy::COUNT) != 0
                 && !(*ffi::rb_tree_iterator_get_2(it)
                     .add(PAIR_SECOND_8)
                     .add(ENCOUNTER_REINFORCEMENTS_DEFERRED)
@@ -9512,7 +9520,7 @@ pub(crate) unsafe extern "C" fn online_progression_encounter_scope(
         });
         let target: i32 = {
             let tmp_13 = std::pin::pin!(Storage::<12>::new(None));
-            if *sample.add(SAMPLE_STATS).cast::<bool>()
+            if (*sample.cast::<crate::director::Sample>()).rate(policy::COUNT) != 0
                 && !(*current
                     .add(ENCOUNTER_REINFORCEMENTS_DEFERRED)
                     .cast::<bool>())
@@ -9614,15 +9622,11 @@ pub(crate) unsafe extern "C" fn online_progression_encounter_scope(
                         ),
                         options,
                         seed,
+                        *sample.add(SAMPLE_RATES).cast::<i32>(),
                     ) as i32;
                     let factors_storage = std::pin::pin!(Storage::<16>::new(None));
                     let factors = factors_storage.create(|dst| {
-                        ffi::difficulty_director_factors(
-                            dst,
-                            purchases,
-                            *sample.add(SAMPLE_PRESSURE).cast::<f32>(),
-                            *sample.add(SAMPLE_AI_RATE).cast::<i32>(),
-                        );
+                        ffi::difficulty_director_factors(dst, purchases);
                     });
                     let plan_storage = std::pin::pin!(Storage::<8>::new(None));
                     let plan = plan_storage.create(|dst| {
@@ -9745,7 +9749,11 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty(this: Ptr, mut
                 }),
             )
         };
-        if !campaign && !scaling {
+        let level = *graph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>();
+        let orders = crate::calls::with_text(b"Director Orders", |key| {
+            ffi::script_params_has_param(crate::game::level::as_get_script_params(level), key)
+        });
+        if !campaign && !scaling && !orders {
             return;
         }
         let sample_storage = std::pin::pin!(Storage::<24>::new(None));
@@ -9765,7 +9773,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty(this: Ptr, mut
             }
         }
         let ai_scaling: bool = *sample.add(SAMPLE_AI).cast::<bool>();
-        if (((((!campaign
+        if (((((!orders && !campaign
             && !(ffi::shared_ptr_as_bool(this.add(ONLINE_CAMPAIGN_DIFFICULTY_STATE))))
             && (*sample.add(SAMPLE_BASE).cast::<f32>() < (0i32 as f32)))
             && (*sample.add(SAMPLE_PRESSURE).cast::<f32>() == (0i32 as f32)))
@@ -10080,11 +10088,10 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty(this: Ptr, mut
             ffi::anonymous_namespace_stage_opponents(this, graph, state);
         }
         let humans: i32 = *sample.add(SAMPLE_HUMANS).cast::<i32>();
-        let bots: i32 = *sample.add(SAMPLE_BOTS).cast::<i32>();
-        let stats: bool = *sample.add(SAMPLE_STATS).cast::<bool>();
+        let recruits = (*sample.cast::<crate::director::Sample>()).rate(policy::COUNT) != 0;
         // Reserve a newly activated fight on the first ordinary update, even if
         // the heavier scaling/spawning pass is still on its 350ms throttle.
-        if (stats && !(*this.add(ONLINE_COOP_CUTSCENE).cast::<bool>()))
+        if (recruits && !(*this.add(ONLINE_COOP_CUTSCENE).cast::<bool>()))
             && !(ffi::level_dialogue_camera_control(*graph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()))
         {
             {
@@ -10662,7 +10669,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty(this: Ptr, mut
                         if {
                             let tmp_24 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            scaling && ffi::movement_object_has_function(
+                            (scaling || (orders && director_order(actor_6).is_some())) && ffi::movement_object_has_function(
                                 actor_6,
                                  tmp_24.create(|dst|{
                                     ffi::init_basic_string(
@@ -10679,14 +10686,14 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty(this: Ptr, mut
                 view::advance_cursor(begin1_4, 8);
             }
         }
-        if scaling {
+        if scaling || orders {
             ffi::anonymous_namespace_update_equipment(this, graph, state, sample);
         }
         if !campaign {
             return;
         }
         ffi::anonymous_namespace_deploy_opponents(this, graph, state, now);
-        if ((!stats || ((humans <= 1i32) && (bots == 0i32)))
+        if (!recruits
             || *this.add(ONLINE_COOP_CUTSCENE).cast::<bool>())
             || ffi::level_dialogue_camera_control(*graph.add(SCENE_GRAPH_LEVEL).cast::<Ptr>())
         {
@@ -11233,6 +11240,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
                     copy_bytes(sample, dst, 24)
                 });
             });
+            if hostile { apply_order(actor, unit); }
             let scale_fighter: bool = hostile
                 && (ffi::online_is_competitive(this)
                     || !(ffi::anonymous_namespace_lobby_bot(this, ffi::object_get_id(actor))));
@@ -11254,16 +11262,7 @@ pub(crate) unsafe extern "C" fn online_update_campaign_difficulty_apply(
             let factors = factors_storage.create(|dst| {
                 (if scale_fighter {
                     {
-                        ffi::difficulty_director_factors(
-                            dst,
-                            plan,
-                            if ffi::online_is_survival_mode(this) {
-                                0.0f32
-                            } else {
-                                *unit.add(SAMPLE_PRESSURE).cast::<f32>()
-                            },
-                            *unit.add(SAMPLE_AI_RATE).cast::<i32>(),
-                        );
+                        ffi::difficulty_director_factors(dst, plan);
                     }
                 } else {
                     ffi::init_factors(dst)
@@ -11597,9 +11596,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_forecast_sample(output: Ptr,
         *sample.add(SAMPLE_BOTS).cast::<i32>() = *ctx.add(HUD_CONTEXT_BOTS).cast::<i32>();
         *sample.add(SAMPLE_PRESSURE).cast::<f32>() =
             *ctx.add(HUD_CONTEXT_NEXT_PRESSURE).cast::<f64>() as f32;
-        *sample.add(SAMPLE_STATS).cast::<bool>() = *ctx.add(HUD_CONTEXT_STATS).cast::<bool>();
-        *sample.add(SAMPLE_AI).cast::<bool>() = *ctx.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>();
-        *sample.add(SAMPLE_AI_RATE).cast::<i32>() = *ctx.add(HUD_CONTEXT_AI_RATE).cast::<i32>();
+        (*sample.cast::<crate::director::Sample>()).set_rates(*ctx.add(HUD_CONTEXT_RATES).cast::<i32>());
         copy_bytes(sample, output, 24);
         output
     }
@@ -11685,7 +11682,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_hud_profile(
             if !encounter.is_null() {
                 *(ffi::std_max(
                     (&raw mut spawned).cast::<u8>(),
-                    if deferred || !(*ctx.add(HUD_CONTEXT_STATS).cast::<bool>()) {
+                    if deferred || policy::get(*ctx.add(HUD_CONTEXT_RATES).cast::<i32>(), policy::COUNT) == 0 {
                         (&raw mut spawned).cast::<u8>()
                     } else {
                         ffi::std_min_2(
@@ -12417,15 +12414,11 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_hud_profile_add(
                 },
                 options,
                 seed,
+                *sample.add(SAMPLE_RATES).cast::<i32>(),
             ) as i32;
             let predicted_storage = std::pin::pin!(Storage::<16>::new(None));
             let predicted = predicted_storage.create(|dst| {
-                ffi::difficulty_director_factors(
-                    dst,
-                    purchases,
-                    *sample.add(SAMPLE_PRESSURE).cast::<f32>(),
-                    *sample.add(SAMPLE_AI_RATE).cast::<i32>(),
-                );
+                ffi::difficulty_director_factors(dst, purchases);
             });
             let values_storage = std::pin::pin!(Storage::<16>::new(None));
             let values = values_storage.create(|dst| {
@@ -13059,27 +13052,26 @@ unsafe fn anonymous_namespace_hud_gear(output: Ptr, profile: Ptr) -> Ptr {
     }
 }
 
-// (anonymous namespace)::HUDRate
-pub(crate) unsafe extern "C" fn anonymous_namespace_hud_rate(rate: i32) -> Ptr {
-    {
-        if rate == 1i32 {
-            c_text(c"Gentle")
-        } else {
-            if rate == 2i32 {
-                c_text(c"Standard")
-            } else {
-                if rate == 3i32 {
-                    c_text(c"Brisk")
-                } else {
-                    if rate == 4i32 {
-                        c_text(c"Nightmare")
-                    } else {
-                        c_text(c"Off")
-                    }
-                }
-            }
-        }
+fn hud_rate(rate: i32) -> &'static str {
+    match rate {
+        1 => "Gentle",
+        2 => "Standard",
+        3 => "Brisk",
+        4 => "Nightmare",
+        _ => "Off",
     }
+}
+
+fn hud_extras(count: i32) -> String {
+    format!(" | +{count} {}", if count == 1 { "enemy" } else { "enemies" })
+}
+
+fn hud_credits(pressure: f64) -> String {
+    let credits = format!("{:+.3}", pressure * 10.0);
+    credits
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
 }
 
 // Online::DifficultyHUDSnapshot
@@ -13226,28 +13218,10 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
         *ctx.add(HUD_CONTEXT_CAMPAIGN).cast::<bool>() =
             ffi::online_is_active(this) && ffi::online_coop_campaign(this);
         let master: bool = ffi::online_difficulty_scaling_enabled(this);
-        {
-            *ctx.add(HUD_CONTEXT_STATS).cast::<bool>() =
-                (((*ctx.add(HUD_CONTEXT_CAMPAIGN).cast::<bool>()
-                    || ffi::online_is_survival_mode(this))
-                    || ffi::online_is_competitive(this))
-                    && master)
-                    && crate::internal::config::lookup::boolean("campaign_mp_scaling");
-        }
-        {
-            *ctx.add(HUD_CONTEXT_AI_RATE).cast::<i32>() = crate::math::scalar::maximum::<i32>(
-                0i32,
-                crate::math::scalar::minimum::<i32>(
-                    4i32,
-                    crate::internal::config::lookup::integer("campaign_ai_scaling_rate"),
-                ),
-            );
-        }
-        {
-            *ctx.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>() = (master
-                && crate::internal::config::lookup::boolean("campaign_ai_scaling"))
-                && (*ctx.add(HUD_CONTEXT_AI_RATE).cast::<i32>() != 0i32);
-        }
+        let pending_rates = if master { super::lobby_settings::director_rates(this) } else { 0 };
+        *ctx.add(HUD_CONTEXT_RATES).cast::<i32>() = pending_rates;
+        *ctx.add(HUD_CONTEXT_STATS).cast::<bool>() = policy::get(pending_rates, policy::STATS) != 0;
+        *ctx.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>() = policy::get(pending_rates, policy::AI) != 0;
         *ctx.add(HUD_CONTEXT_PRESSURE).cast::<f64>() = ffi::value_as_double(ffi::value_at(
             ffi::value_at(result_2, c_text(c"progression")),
             c_text(c"pressure"),
@@ -13417,8 +13391,8 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                 *sample.add(SAMPLE_STATS).cast::<bool>();
             *applied.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>() =
                 *sample.add(SAMPLE_AI).cast::<bool>();
-            *applied.add(HUD_CONTEXT_AI_RATE).cast::<i32>() =
-                *sample.add(SAMPLE_AI_RATE).cast::<i32>();
+            *applied.add(HUD_CONTEXT_RATES).cast::<i32>() =
+                *sample.add(SAMPLE_RATES).cast::<i32>();
             *applied.add(HUD_CONTEXT_PRESSURE).cast::<f64>() =
                 *sample.add(SAMPLE_PRESSURE).cast::<f32>() as f64;
         }
@@ -13478,7 +13452,7 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
             ffi::value_assign(
                 ffi::value_at(
                     ffi::value_at(result_2, c_text(c"party")),
-                    c_text(c"stats_weight"),
+                    c_text(c"budget_weight"),
                 ),
                 tmp_26.create(|dst| {
                     ffi::init_value_6(
@@ -13491,42 +13465,14 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                 }),
             );
         }
-        {
-            let tmp_30 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
+        let applied_rates = *applied.add(HUD_CONTEXT_RATES).cast::<i32>();
+        let party_rate = policy::get(applied_rates, policy::PARTY);
+        for (field, key) in [c"ai", c"stats", c"armor", c"weapons", c"count", c"species", c"budget_rate"].into_iter().enumerate() {
+            let section = if field == policy::PARTY { c"party" } else { c"prices" };
+            let value = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
-                ffi::value_at(
-                    ffi::value_at(result_2, c_text(c"party")),
-                    c_text(c"count_weight"),
-                ),
-                tmp_30.create(|dst| {
-                    ffi::init_value_6(
-                        dst,
-                        (crate::math::scalar::maximum::<i32>(
-                            1i32,
-                            crate::math::scalar::minimum::<i32>(
-                                64i32,
-                                (applied.add(HUD_CONTEXT_HUMANS)).cast::<i32>().read(),
-                            ),
-                        ) as f64)
-                            + (0.5f64
-                                * (crate::math::scalar::minimum::<i32>(
-                                    64i32,
-                                    (applied.add(HUD_CONTEXT_BOTS)).cast::<i32>().read(),
-                                ) as f64)),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_31 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at(
-                    ffi::value_at(result_2, c_text(c"party")),
-                    c_text(c"ai_humans"),
-                ),
-                tmp_31.create(|dst| {
-                    ffi::init_value_4(dst, *applied.add(HUD_CONTEXT_HUMANS).cast::<i32>());
-                }),
+                ffi::value_at(ffi::value_at(result_2, c_text(section)), c_text(key)),
+                value.create(|dst| { ffi::init_value_4(dst, policy::get(applied_rates, field)); }),
             );
         }
         {
@@ -13539,11 +13485,7 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                 tmp_32.create(|dst| {
                     ffi::init_value_4(
                         dst,
-                        if *applied.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>() {
-                            *applied.add(HUD_CONTEXT_AI_RATE).cast::<i32>()
-                        } else {
-                            0i32
-                        },
+                        policy::get(applied_rates, policy::AI),
                     );
                 }),
             );
@@ -13558,11 +13500,7 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                 tmp_33.create(|dst| {
                     ffi::init_value_4(
                         dst,
-                        if *ctx.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>() {
-                            *ctx.add(HUD_CONTEXT_AI_RATE).cast::<i32>()
-                        } else {
-                            0i32
-                        },
+                        policy::get(pending_rates, policy::AI),
                     );
                 }),
             );
@@ -13580,7 +13518,6 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
             );
         }
         {
-            let tmp_35 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_36 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
                 ffi::value_at(
@@ -13593,23 +13530,13 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                         if *sample.add(SAMPLE_HUMANS).cast::<i32>() != 0i32 {
                             *sample.add(SAMPLE_ARMOR).cast::<bool>()
                         } else {
-                            master
-                                && ffi::string_variant_to_bool(ffi::config_at(
-                                    ffi::global_config(),
-                                    tmp_35.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"campaign_armor_scaling"),
-                                        );
-                                    }),
-                                ))
+                            policy::get(pending_rates, policy::ARMOR) != 0
                         },
                     );
                 }),
             );
         }
         {
-            let tmp_37 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_38 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
                 ffi::value_at(
@@ -13622,16 +13549,7 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                         if *sample.add(SAMPLE_HUMANS).cast::<i32>() != 0i32 {
                             *sample.add(SAMPLE_WEAPONS).cast::<bool>()
                         } else {
-                            master
-                                && ffi::string_variant_to_bool(ffi::config_at(
-                                    ffi::global_config(),
-                                    tmp_37.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"campaign_weapon_scaling"),
-                                        );
-                                    }),
-                                ))
+                            policy::get(pending_rates, policy::WEAPONS) != 0
                         },
                     );
                 }),
@@ -14097,20 +14015,14 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
             && (((ffi::value_as_int(ffi::value_at_2(rates, c_text(c"time"))) != 0i32)
                 || ((performance_mode != 0i32) && (performance_rate != 0i32)))
                 || (completion_rate != 0i32));
-        let party_stats: bool = *applied.add(HUD_CONTEXT_STATS).cast::<bool>()
+        let party_income: bool = party_rate != 0
             && ((*applied.add(HUD_CONTEXT_HUMANS).cast::<i32>() > 1i32)
                 || (*applied.add(HUD_CONTEXT_BOTS).cast::<i32>() > 0i32));
-        let ai: bool = *applied.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>()
-            && (ffi::campaign_difficulty_ai_amount(
-                *applied.add(HUD_CONTEXT_HUMANS).cast::<i32>(),
-                *applied.add(HUD_CONTEXT_PRESSURE).cast::<f64>(),
-                *applied.add(HUD_CONTEXT_AI_RATE).cast::<i32>(),
-            ) > (0i32 as f32));
         // Both modes schedule new opponents after a gap with no living enemies.
         let schedules_enemies: bool = arena || ffi::online_is_survival_mode(this);
         let scaled: bool = (retained_factors || retained_extras)
             || ((eligible_npcs || schedules_enemies)
-                && (((party_stats || ai) || growth)
+                && (((party_income || (master && ffi::online_is_survival_mode(this))) || growth)
                     || (*applied.add(HUD_CONTEXT_PRESSURE).cast::<f64>() > 1E-5_f64)));
         {
             let tmp_52 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -14348,14 +14260,10 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                 );
             })
         };
-        ffi::basic_string_add_assign(
-            party,
-            if *applied.add(HUD_CONTEXT_STATS).cast::<bool>() {
-                c_text(c" | Party scaling on")
-            } else {
-                c_text(c" | Party scaling off")
-            },
-        );
+        ffi::basic_string_add_assign(party, c_text(c" | Party budget "));
+        crate::calls::with_text(hud_rate(party_rate).as_bytes(), |text| {
+            ffi::basic_string_add_assign_2(party, text);
+        });
         {
             let tmp_71 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_append(
@@ -14403,35 +14311,10 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
             })
         };
         if !current.is_null() {
-            {
-                let tmp_75 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_76 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_77 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::basic_string_add_assign_2(
-                    current_line,
-                    tmp_77.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_76.create(|dst| {
-                                ffi::std_add(
-                                    dst,
-                                    c_text(c" | +"),
-                                    tmp_75.create(|dst| {
-                                        ffi::std_to_string(
-                                            dst,
-                                            ffi::value_as_int(ffi::value_at_2(
-                                                live,
-                                                c_text(c"extras_spawned"),
-                                            )),
-                                        );
-                                    }),
-                                );
-                            }),
-                            c_text(c" enemies"),
-                        );
-                    }),
-                );
-            }
+            let count = ffi::value_as_int(ffi::value_at_2(live, c_text(c"extras_spawned")));
+            crate::calls::with_text(hud_extras(count).as_bytes(), |text| {
+                ffi::basic_string_add_assign_2(current_line, text);
+            });
         }
         if ffi::value_as_int(ffi::value_at_2(live, c_text(c"extras_pending"))) > 0i32 {
             {
@@ -14597,35 +14480,11 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
             );
         }
         if !next.is_null() {
-            {
-                let tmp_93 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_94 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_95 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::basic_string_add_assign_2(
-                    next_line,
-                    tmp_95.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_94.create(|dst| {
-                                ffi::std_add(
-                                    dst,
-                                    c_text(c" | +"),
-                                    tmp_93.create(|dst| {
-                                        ffi::std_to_string(
-                                            dst,
-                                            ffi::value_as_int(ffi::value_at(
-                                                ffi::value_at(result_2, c_text(c"next")),
-                                                c_text(c"extras_expected"),
-                                            )),
-                                        );
-                                    }),
-                                );
-                            }),
-                            c_text(c" enemies"),
-                        );
-                    }),
-                );
-            }
+            let preview = ffi::value_at_2(result_2, c_text(c"next"));
+            let count = ffi::value_as_int(ffi::value_at_2(preview, c_text(c"extras_expected")));
+            crate::calls::with_text(hud_extras(count).as_bytes(), |text| {
+                ffi::basic_string_add_assign_2(next_line, text);
+            });
         }
         {
             let tmp_96 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -14636,326 +14495,57 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
                 }),
             );
         }
-        let growth_line_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let growth_line = growth_line_storage.create(|dst| {
-            ffi::init_basic_string_3(dst);
-        });
-        let driver_storage = std::pin::pin!(Storage::<8>::new(None));
-        let driver = driver_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = growth_line;
-            };
-        });
+        let mut growth = Vec::with_capacity(3);
         if master {
-            {
-                let tmp_97 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                online_difficulty_hud_snapshot_driver(
-                    driver,
-                    tmp_97.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"Time"));
-                    }),
-                    ffi::value_as_int(ffi::value_at_2(rates, c_text(c"time"))),
-                );
-            }
-            {
-                let tmp_98 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                online_difficulty_hud_snapshot_driver(
-                    driver,
-                    tmp_98.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"Levels"));
-                    }),
-                    completion_rate,
-                );
-            }
-            {
-                let tmp_99 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                online_difficulty_hud_snapshot_driver(
-                    driver,
-                    tmp_99.create(|dst| {
-                        ffi::init_basic_string(
-                            dst,
-                            if performance_mode == 1i32 {
-                                c_text(c"On win")
-                            } else {
-                                if performance_mode == 2i32 {
-                                    c_text(c"On loss")
-                                } else {
-                                    c_text(c"Forced 50/50")
-                                }
-                            },
-                        );
-                    }),
-                    if performance_mode != 0i32 {
-                        performance_rate
-                    } else {
-                        0i32
-                    },
-                );
-            }
-            if *ctx.add(HUD_CONTEXT_AI_ENABLED).cast::<bool>() {
-                {
-                    let tmp_100 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    online_difficulty_hud_snapshot_driver(
-                        driver,
-                        tmp_100.create(|dst| {
-                            ffi::init_basic_string(dst, c_text(c"AI"));
-                        }),
-                        *ctx.add(HUD_CONTEXT_AI_RATE).cast::<i32>(),
-                    );
+            let milestone = if ffi::online_is_survival_mode(this) {
+                "Batteries"
+            } else if arena {
+                "Matches"
+            } else {
+                "Levels"
+            };
+            let time = ffi::value_as_int(ffi::value_at_2(rates, c_text(c"time")));
+            let outcome = match performance_mode {
+                1 => "On win",
+                2 => "On loss",
+                _ => "Forced 50/50",
+            };
+            for (label, rate) in [
+                ("Time", time),
+                (milestone, completion_rate),
+                (outcome, if performance_mode == 0 { 0 } else { performance_rate }),
+            ] {
+                if rate != 0 {
+                    growth.push(format!("{label} {}", hud_rate(rate)));
                 }
             }
         }
-        {
-            let tmp_101 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_102 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_103 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_104 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_append(
-                lines,
-                tmp_104.create(|dst| {
-                    ffi::init_value_9(
-                        dst,
-                        tmp_103.create(|dst| {
-                            ffi::std_add(
-                                dst,
-                                c_text(c"Growth: "),
-                                if view::characters(growth_line).is_empty() {
-                                    tmp_101.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"Off"));
-                                    })
-                                } else {
-                                    tmp_102.create(|dst| {
-                                        ffi::init_basic_string_2(dst, growth_line);
-                                    })
-                                },
-                            );
-                        }),
-                    );
-                }),
-            );
+        if growth.is_empty() {
+            growth.push("Off".to_owned());
         }
-        let progress_3: Ptr = ffi::value_at(result_2, c_text(c"progression"));
-        let pressure_line_storage =
-            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let pressure_line = {
-            let tmp_105 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_106 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_107 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_108 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            pressure_line_storage.create(|dst| {
-                ffi::std_add_2(
-                    dst,
-                    tmp_108.create(|dst| {
-                        ffi::std_add_3(
-                            dst,
-                            tmp_106.create(|dst| {
-                                ffi::std_add(
-                                    dst,
-                                    c_text(c"Applied "),
-                                    tmp_105.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            if *applied.add(HUD_CONTEXT_PRESSURE).cast::<f64>()
-                                                >= (0i32 as f64)
-                                            {
-                                                c_text(c"+")
-                                            } else {
-                                                c_text(c"")
-                                            },
-                                        );
-                                    }),
-                                );
-                            }),
-                            tmp_107.create(|dst| {
-                                anonymous_namespace_hud_number(
-                                    dst,
-                                    *applied.add(HUD_CONTEXT_PRESSURE).cast::<f64>() * 100_f64,
-                                    1i32,
-                                );
-                            }),
-                        );
-                    }),
-                    c_text(c"%"),
-                );
-            })
-        };
-        if f64::abs(
-            *ctx.add(HUD_CONTEXT_PRESSURE).cast::<f64>()
-                - *applied.add(HUD_CONTEXT_PRESSURE).cast::<f64>(),
-        ) >= 5E-4_f64
-        {
-            {
-                let tmp_109 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_110 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_111 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_112 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_113 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::basic_string_add_assign_2(
-                    pressure_line,
-                    tmp_113.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_112.create(|dst| {
-                                ffi::std_add_3(
-                                    dst,
-                                    tmp_110.create(|dst| {
-                                        ffi::std_add(
-                                            dst,
-                                            c_text(c" | Pending "),
-                                            tmp_109.create(|dst| {
-                                                ffi::init_basic_string(
-                                                    dst,
-                                                    if *ctx.add(HUD_CONTEXT_PRESSURE).cast::<f64>()
-                                                        >= (0i32 as f64)
-                                                    {
-                                                        c_text(c"+")
-                                                    } else {
-                                                        c_text(c"")
-                                                    },
-                                                );
-                                            }),
-                                        );
-                                    }),
-                                    tmp_111.create(|dst| {
-                                        anonymous_namespace_hud_number(
-                                            dst,
-                                            *ctx.add(HUD_CONTEXT_PRESSURE).cast::<f64>() * 100_f64,
-                                            1i32,
-                                        );
-                                    }),
-                                );
-                            }),
-                            c_text(c"%"),
-                        );
-                    }),
-                );
-            }
+        let progress = ffi::value_at(result_2, c_text(c"progression"));
+        let held = *applied.add(HUD_CONTEXT_PRESSURE).cast::<f64>();
+        let pending = *ctx.add(HUD_CONTEXT_PRESSURE).cast::<f64>();
+        let mut credits = format!("Growth credits {}", hud_credits(held));
+        if (pending - held).abs() >= 0.0005 {
+            credits.push_str(&format!(" | Pending {}", hud_credits(pending)));
         }
-        if ffi::value_as_bool(ffi::value_at_2(progress_3, c_text(c"win_pending"))) {
-            {
-                let tmp_114 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_115 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_116 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_117 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_118 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::basic_string_add_assign_2(
-                    pressure_line,
-                    tmp_118.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_117.create(|dst| {
-                                ffi::std_add_3(
-                                    dst,
-                                    tmp_115.create(|dst| {
-                                        ffi::std_add(
-                                            dst,
-                                            c_text(c" -> "),
-                                            tmp_114.create(|dst| {
-                                                ffi::init_basic_string(
-                                                    dst,
-                                                    if *ctx
-                                                        .add(HUD_CONTEXT_NEXT_PRESSURE)
-                                                        .cast::<f64>()
-                                                        >= (0i32 as f64)
-                                                    {
-                                                        c_text(c"+")
-                                                    } else {
-                                                        c_text(c"")
-                                                    },
-                                                );
-                                            }),
-                                        );
-                                    }),
-                                    tmp_116.create(|dst| {
-                                        anonymous_namespace_hud_number(
-                                            dst,
-                                            *ctx.add(HUD_CONTEXT_NEXT_PRESSURE).cast::<f64>()
-                                                * 100_f64,
-                                            1i32,
-                                        );
-                                    }),
-                                );
-                            }),
-                            c_text(c"% on win"),
-                        );
-                    }),
-                );
-            }
+        if ffi::value_as_bool(ffi::value_at_2(progress, c_text(c"win_pending"))) {
+            let next = *ctx.add(HUD_CONTEXT_NEXT_PRESSURE).cast::<f64>();
+            credits.push_str(&format!(" -> {} on win", hud_credits(next)));
         }
-        if ffi::value_as_double(ffi::value_at_2(progress_3, c_text(c"encounter_relief")))
-            > (0i32 as f64)
-        {
-            {
-                let tmp_119 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_120 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_121 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::basic_string_add_assign_2(
-                    pressure_line,
-                    tmp_121.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_120.create(|dst| {
-                                ffi::std_add(
-                                    dst,
-                                    c_text(c" | Retry relief "),
-                                    tmp_119.create(|dst| {
-                                        anonymous_namespace_hud_number(
-                                            dst,
-                                            ffi::value_as_double(ffi::value_at_2(
-                                                progress_3,
-                                                c_text(c"encounter_relief"),
-                                            )) * 100_f64,
-                                            1i32,
-                                        );
-                                    }),
-                                );
-                            }),
-                            c_text(c"%"),
-                        );
-                    }),
-                );
-            }
+        let relief = ffi::value_as_double(ffi::value_at_2(progress, c_text(c"encounter_relief")));
+        if relief > 0.0 {
+            credits.push_str(&format!(" | Retry relief {}", hud_credits(relief).trim_start_matches('+')));
         } else {
-            {
-                let tmp_122 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_123 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_124 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::basic_string_add_assign_2(
-                    pressure_line,
-                    tmp_124.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_123.create(|dst| {
-                                ffi::std_add(
-                                    dst,
-                                    c_text(c" | "),
-                                    tmp_122.create(|dst| {
-                                        ffi::std_to_string(
-                                            dst,
-                                            (ffi::value_as_double(ffi::value_at_2(
-                                                progress_3,
-                                                c_text(c"active_seconds"),
-                                            )) / 60_f64)
-                                                as i32,
-                                        );
-                                    }),
-                                );
-                            }),
-                            c_text(c"m active"),
-                        );
-                    }),
-                );
-            }
+            let seconds = ffi::value_as_double(ffi::value_at_2(progress, c_text(c"active_seconds")));
+            credits.push_str(&format!(" | {}m active", (seconds / 60.0) as i32));
         }
-        {
-            let tmp_125 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_append(
-                lines,
-                tmp_125.create(|dst| {
-                    ffi::init_value_9(dst, pressure_line);
-                }),
-            );
+        for line in [format!("Time & results   {}", growth.join(" | ")), credits] {
+            let value = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
+            crate::calls::with_text(line.as_bytes(), |text| {
+                ffi::value_append(lines, value.create(|dst| { ffi::init_value_9(dst, text); }));
+            });
         }
         ffi::value_assign(ffi::value_at(result_2, c_text(c"lines")), lines);
         {
@@ -14971,39 +14561,6 @@ pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot(output: Ptr, this
         output
     }
 }
-pub(crate) unsafe extern "C" fn online_difficulty_hud_snapshot_driver(
-    environment: Ptr,
-    label: Ptr,
-    rate: i32,
-) {
-    unsafe {
-        let growth_line = *environment.add(0).cast::<Ptr>();
-        {
-            if rate != 0i32 {
-                if !view::characters(growth_line).is_empty() {
-                    ffi::basic_string_add_assign(growth_line, c_text(c" | "));
-                }
-                {
-                    let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::basic_string_add_assign_2(
-                        growth_line,
-                        tmp_2.create(|dst| {
-                            ffi::std_add_2(
-                                dst,
-                                tmp.create(|dst| {
-                                    ffi::std_add_4(dst, label, c_text(c" "));
-                                }),
-                                ffi::anonymous_namespace_hud_rate(rate),
-                            );
-                        }),
-                    );
-                }
-            }
-        }
-    }
-}
-
 // Online::AuthoredArmorRegions
 pub(crate) unsafe extern "C" fn online_authored_armor_regions(_this: Ptr, avatar: i32) -> i32 {
     unsafe {
@@ -16646,6 +16203,71 @@ pub(crate) unsafe extern "C" fn online_refresh_progression_loadouts(this: Ptr, a
     }
 }
 
+// Apply modifiers to the temporary Build, never the saved account. Remember
+// which actors need a final refresh when the last contribution is removed.
+unsafe fn install_stats(actor: Ptr, slot: u32, build: Ptr, ai: i32, progression: bool) -> bool {
+    use super::session_mods::registry::modifiers;
+    use crate::calls::with_text;
+    const FIELDS: &[(&[u8], usize)] = &[
+        (b"progression_health", STAT_RANKS_BONE_HEALTH),
+        (b"progression_flesh_health", STAT_RANKS_FLESH_HEALTH),
+        (b"progression_damage", STAT_RANKS_DAMAGE),
+        (b"progression_speed", STAT_RANKS_SPEED),
+        (b"progression_fall_resistance", STAT_RANKS_FALL_RESISTANCE),
+        (b"progression_throw_distance", STAT_RANKS_THROW_DISTANCE),
+        (b"progression_throw_speed", STAT_RANKS_THROW_SPEED),
+        (b"progression_stealth_passive", STAT_RANKS_STEALTH_PASSIVE),
+        (b"progression_stealth_active", STAT_RANKS_STEALTH_ACTIVE),
+    ];
+    unsafe {
+        if !with_text(b"progression_ai", |key| {
+            ffi::movement_object_as_has_var(actor, key)
+        }) {
+            return false;
+        }
+        let ranks = &mut *build.cast::<modifiers::Ranks>();
+        let modified = modifiers::apply(slot, ranks);
+        let params = ffi::object_get_script_params(actor);
+        let was_modified = with_text(b"Session Stat Modifiers", |key| {
+            let prior = ffi::script_params_has_param(params, key);
+            if modified && !prior {
+                ffi::script_params_as_set_int(params, key, 1);
+            } else if !modified && prior {
+                ffi::script_params_as_remove(params, key);
+            }
+            prior
+        });
+        if !progression && !modified && !was_modified {
+            return false;
+        }
+        let set = |name: &[u8], value: i32| {
+            with_text(name, |key| {
+                if !ffi::movement_object_as_has_var(actor, key)
+                    || ffi::movement_object_as_get_int_var(actor, key) == value
+                {
+                    return false;
+                }
+                ffi::movement_object_as_set_int_var(actor, key, value);
+                true
+            })
+        };
+        let mut changed = false;
+        for &(name, offset) in FIELDS {
+            let applied = set(name, ranks[offset / 4]);
+            if !matches!(offset, STAT_RANKS_THROW_DISTANCE | STAT_RANKS_THROW_SPEED) {
+                changed |= applied;
+            }
+        }
+        changed |= set(b"progression_ai", ai);
+        if changed {
+            with_text(b"CampaignApplyAuthoredScaling();", |script| {
+                ffi::movement_object_execute(actor, script)
+            });
+        }
+        true
+    }
+}
+
 // Online::ApplyProgressionEquipment
 pub(crate) unsafe extern "C" fn online_apply_progression_equipment(this: Ptr, graph: Ptr) {
     unsafe {
@@ -16795,341 +16417,9 @@ pub(crate) unsafe extern "C" fn online_apply_progression_equipment(this: Ptr, gr
                                 }
                             }
                         }
-                        if {
-                            let tmp_9 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            !progression
-                                || !(ffi::movement_object_as_has_var(
-                                    actor,
-                                    tmp_9.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_ai"));
-                                    }),
-                                ))
-                        } {
+                        let slot = *member.add(PLAYER_STATE_PLAYER_ID).cast::<u32>();
+                        if !install_stats(actor, slot, build, ai, progression) || !progression {
                             break 'body_1;
-                        }
-                        if {
-                            let tmp_10 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::movement_object_as_has_var(
-                                actor,
-                                tmp_10.create(|dst| {
-                                    ffi::init_basic_string(
-                                        dst,
-                                        c_text(c"progression_throw_distance"),
-                                    );
-                                }),
-                            )
-                        } {
-                            {
-                                let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_set_int_var(
-                                    actor,
-                                    tmp_11.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_throw_distance"),
-                                        );
-                                    }),
-                                    *build.add(STAT_RANKS_THROW_DISTANCE).cast::<i32>(),
-                                );
-                            }
-                        }
-                        if {
-                            let tmp_12 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::movement_object_as_has_var(
-                                actor,
-                                tmp_12.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"progression_throw_speed"));
-                                }),
-                            )
-                        } {
-                            {
-                                let tmp_13 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_set_int_var(
-                                    actor,
-                                    tmp_13.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_throw_speed"),
-                                        );
-                                    }),
-                                    *build.add(STAT_RANKS_THROW_SPEED).cast::<i32>(),
-                                );
-                            }
-                        }
-                        let has_fall_rank: bool = {
-                            let tmp_14 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::movement_object_as_has_var(
-                                actor,
-                                tmp_14.create(|dst| {
-                                    ffi::init_basic_string(
-                                        dst,
-                                        c_text(c"progression_fall_resistance"),
-                                    );
-                                }),
-                            )
-                        };
-                        if {
-                            let tmp_15 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_16 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_17 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_18 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_19 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_20 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_21 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_22 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_23 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_24 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            (((((((ffi::movement_object_as_get_int_var(
-                                actor,
-                                tmp_15.create(|dst| {
-                                    ffi::init_basic_string(dst, c_text(c"progression_health"));
-                                }),
-                            ) != *build.add(STAT_RANKS_BONE_HEALTH).cast::<i32>())
-                                || (ffi::movement_object_as_has_var(
-                                    actor,
-                                    tmp_16.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_flesh_health"),
-                                        );
-                                    }),
-                                ) && (ffi::movement_object_as_get_int_var(
-                                    actor,
-                                    tmp_17.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_flesh_health"),
-                                        );
-                                    }),
-                                ) != *build
-                                    .add(STAT_RANKS_FLESH_HEALTH)
-                                    .cast::<i32>())))
-                                || (ffi::movement_object_as_has_var(
-                                    actor,
-                                    tmp_18.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_damage"));
-                                    }),
-                                ) && (ffi::movement_object_as_get_int_var(
-                                    actor,
-                                    tmp_19.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_damage"));
-                                    }),
-                                ) != *build.add(STAT_RANKS_DAMAGE).cast::<i32>())))
-                                || (has_fall_rank
-                                    && (ffi::movement_object_as_get_int_var(
-                                        actor,
-                                        tmp_20.create(|dst| {
-                                            ffi::init_basic_string(
-                                                dst,
-                                                c_text(c"progression_fall_resistance"),
-                                            );
-                                        }),
-                                    ) != *build
-                                        .add(STAT_RANKS_FALL_RESISTANCE)
-                                        .cast::<i32>())))
-                                || (ffi::movement_object_as_get_int_var(
-                                    actor,
-                                    tmp_21.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_speed"));
-                                    }),
-                                ) != *build.add(STAT_RANKS_SPEED).cast::<i32>()))
-                                || (ffi::movement_object_as_get_int_var(
-                                    actor,
-                                    tmp_22.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_ai"));
-                                    }),
-                                ) != ai))
-                                || (ffi::movement_object_as_get_int_var(
-                                    actor,
-                                    tmp_23.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_stealth_passive"),
-                                        );
-                                    }),
-                                ) != *build.add(STAT_RANKS_STEALTH_PASSIVE).cast::<i32>()))
-                                || (ffi::movement_object_as_get_int_var(
-                                    actor,
-                                    tmp_24.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_stealth_active"),
-                                        );
-                                    }),
-                                ) != *build.add(STAT_RANKS_STEALTH_ACTIVE).cast::<i32>())
-                        } {
-                            {
-                                let tmp_25 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_set_int_var(
-                                    actor,
-                                    tmp_25.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_health"));
-                                    }),
-                                    *build.add(STAT_RANKS_BONE_HEALTH).cast::<i32>(),
-                                );
-                            }
-                            if {
-                                let tmp_26 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_has_var(
-                                    actor,
-                                    tmp_26.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_flesh_health"),
-                                        );
-                                    }),
-                                )
-                            } {
-                                {
-                                    let tmp_27 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    ffi::movement_object_as_set_int_var(
-                                        actor,
-                                        tmp_27.create(|dst| {
-                                            ffi::init_basic_string(
-                                                dst,
-                                                c_text(c"progression_flesh_health"),
-                                            );
-                                        }),
-                                        *build.add(STAT_RANKS_FLESH_HEALTH).cast::<i32>(),
-                                    );
-                                }
-                            }
-                            if {
-                                let tmp_28 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_has_var(
-                                    actor,
-                                    tmp_28.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_damage"));
-                                    }),
-                                )
-                            } {
-                                {
-                                    let tmp_29 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    ffi::movement_object_as_set_int_var(
-                                        actor,
-                                        tmp_29.create(|dst| {
-                                            ffi::init_basic_string(
-                                                dst,
-                                                c_text(c"progression_damage"),
-                                            );
-                                        }),
-                                        *build.add(STAT_RANKS_DAMAGE).cast::<i32>(),
-                                    );
-                                }
-                            }
-                            if has_fall_rank {
-                                {
-                                    let tmp_30 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    ffi::movement_object_as_set_int_var(
-                                        actor,
-                                        tmp_30.create(|dst| {
-                                            ffi::init_basic_string(
-                                                dst,
-                                                c_text(c"progression_fall_resistance"),
-                                            );
-                                        }),
-                                        *build.add(STAT_RANKS_FALL_RESISTANCE).cast::<i32>(),
-                                    );
-                                }
-                            }
-                            {
-                                let tmp_31 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_set_int_var(
-                                    actor,
-                                    tmp_31.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_speed"));
-                                    }),
-                                    *build.add(STAT_RANKS_SPEED).cast::<i32>(),
-                                );
-                            }
-                            {
-                                let tmp_32 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_set_int_var(
-                                    actor,
-                                    tmp_32.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_stealth_passive"),
-                                        );
-                                    }),
-                                    *build.add(STAT_RANKS_STEALTH_PASSIVE).cast::<i32>(),
-                                );
-                            }
-                            {
-                                let tmp_33 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_set_int_var(
-                                    actor,
-                                    tmp_33.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"progression_stealth_active"),
-                                        );
-                                    }),
-                                    *build.add(STAT_RANKS_STEALTH_ACTIVE).cast::<i32>(),
-                                );
-                            }
-                            {
-                                let tmp_34 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_as_set_int_var(
-                                    actor,
-                                    tmp_34.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"progression_ai"));
-                                    }),
-                                    ai,
-                                );
-                            }
-                            {
-                                let tmp_35 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::movement_object_execute(
-                                    actor,
-                                    tmp_35.create(|dst| {
-                                        ffi::init_basic_string(
-                                            dst,
-                                            c_text(c"CampaignApplyAuthoredScaling();"),
-                                        );
-                                    }),
-                                );
-                            }
                         }
                         let mut mask: i32 = 0i32;
                         let replace_storage =

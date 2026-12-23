@@ -95,10 +95,10 @@ cargo run --locked -p lichenthrope-stage -- --sources target/Lichenthrope-source
 
 For a standalone Windows package, build the shared shader runtime on a Linux
 build host and pass it to the staging tool. This uses the same reviewed game
-files as the Linux package. New Windows profiles start on DirectX 12. If
-startup fails, the client tries DirectX 11 and keeps the DirectX 12 log
-in `Data\Direct3D\startup-dx12.txt`. OpenGL remains available if neither
-DirectX version starts.
+files as the Linux package. If the client falls back from DirectX 12 to
+DirectX 11, it keeps the first attempt's log in
+`Data\Direct3D\startup-dx12.txt`. If OpenGL context creation fails, the
+Windows client can try DirectX before any game resources are allocated.
 
 ~~~sh
 bash ../Overdone/Tools/package/windows_runtime.sh /tmp/overdone-x64-runtime
@@ -117,6 +117,13 @@ Both exports use an explicit list of runtime overrides. Steam assets, personal m
 
 - **Open to online players** in **Options → Hosting options** opens the QUIC lobby over UDP. All participants need matching Lichenthrope builds. Older GameNetworkingSockets clients cannot join. Use it for late joins, shared editing or watching a replay together. Starting a match with only local players and bots closes the listener. To invite someone during play, choose **Pause → Open to online players**.
 - **Command Link** in the same settings opens a private, deterministic session. Choose **Invite players** when the roster is ready. Guests use **Join → Command Link** and specify how many local players to bring. Each computer simulates the same match, including bots. The roster is fixed during play.
+
+You can try a campaign or custom Play menu with a party even when the
+mod has no multiplayer declaration. Selecting a launcher queues it for
+**Start Game**. Only the host runs its setup menu. Command Link waits for
+that menu to select a level before creating an invitation. Use matching
+mods on each computer. A single-player mod may still assume there is one
+actor or use local data that other players do not have.
 
 Set `OVERGROWTH_DATA` or pass `--game-data` if Steam is outside the usual location. Lichenthrope keeps its own settings, caches, saves and recordings in `$XDG_DATA_HOME/Lichenthrope`, normally `~/.local/share/Lichenthrope`. Pass `--write-dir` to keep another profile separate.
 
@@ -254,6 +261,40 @@ Command Link sends authenticated input changes over TCP. The host chooses the pl
 The game uses hardware single and double precision for script arithmetic with explicit conversions, a controlled floating-point environment and pinned simulation math. The renderer and mixer can use native math independently. Determinism is tested on Linux x86-64. Treat a new platform, gameplay mod or engine revision as a new compatibility target.
 
 See [engine and game code](overgrowth/PORT.md), [physics coverage](overgrowth/BULLET-STATUS.md) and [the optional arithmetic verifier](overgrowth/verification/README.md) for details. The separate native comparison tools still require the reference source and toolchain.
+
+### Director hooks, wallets and stats
+
+Lichenthrope uses the same AngelScript interface as Overdone. See
+[Director and session economy](https://github.com/MikeECunningham/Overdone/blob/main/Docs/Markdown/Director%20and%20session%20economy.md)
+in the matching Overdone checkout. The Rust shop is available to every
+level. A level hook can edit a budget or replace a complete formation, and
+a host script can call `DirectorRefit` to change a group of living enemies.
+Traditional Survival uses the battery, wave and seed. With Scaling,
+**Budget growth** controls income. **Purchase costs** independently
+sets how fast prices rise for AI, stats, armor, weapons, extra fighters and
+species. Call `DirectorWaveQuote` to inspect a plan's budget and price
+settings, then `DirectorPlanWave` to spend that quote.
+
+Use session wallets for pending and spendable balances. Stat modifiers
+belong to lobby slots and can be removed independently of purchases.
+Wallets and modifiers participate in the session snapshot, rollback and
+gameplay checksum. Keep the same mod code mounted for playback. Use the
+request seed and stable shared IDs to make decisions. A speculative tick
+can be rolled back and simulated again, so avoid external side effects.
+
+In a development checkout with isolated loopback networking, run
+`python3 overgrowth/match_replay.py director` to record a third-party
+hook, roll back across a purchase and seek to both sides of it. The
+[fixture](overgrowth/tests/director_hook.as) uses the same API as a mod.
+`python3 overgrowth/multiplayer.py --suite director-authored` tests a
+standalone level hook against the wolf on Ice Cliff. Its
+`local_roster.com-wolfire-overgrowth-campaign` session rule keeps a local
+slot in solo Play with no network worker.
+`python3 overgrowth/multiplayer.py --suite director-network` checks
+host authority and restores enemy orders on two peers.
+The `director-rates` suite checks that changing income leaves prices intact
+and changing prices leaves income intact. The `party-launcher` suite starts
+a custom campaign with local players, a bot and a remote guest.
 
 ## Verification
 

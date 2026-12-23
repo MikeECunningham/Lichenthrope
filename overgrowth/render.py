@@ -1,4 +1,4 @@
-"""Exercise the Vulkan renderer with the Overdone GPU validation scenes.
+"""Exercise the renderer with the Overdone GPU validation scenes.
 
 Use a private network namespace and the matching local Steam data. Each case
 has its own temporary write directory. No reference assets are overwritten.
@@ -322,6 +322,85 @@ def light_probes(ctx):
             "dimensions": list(map(int, grid.groups()[:3])), "validation_problems": 0}
 
 
+def generated_field(ctx):
+    """Confirm both gameplay and the Escape menu replace the loading image."""
+    from PIL import Image, ImageChops, ImageStat
+    from ogmp.party_suite import _code, _main_play, _ready
+
+    level = "Data/Levels/_gen/v1_f200_d171dc2139beaebf_b27175ad44c41a25.xml"
+    game = ctx.instance("field", width=960, height=540, keys={
+        "renderer": "opengl", "player_invincible": "true", "gl_debug": "true",
+    })
+    bridge = game.bridge
+
+    def center(name):
+        path = Path(ctx.out_dir) / (name + ".png")
+        assert game.capture(str(path)), path
+        with Image.open(path) as image:
+            # Exclude corner timers, loading tips and performance counters.
+            w, h = image.size
+            return image.convert("RGB").crop((w // 4, h // 4, w * 3 // 4, h * 3 // 4))
+
+    def in_lobby():
+        status = bridge.status()
+        return status["online"]["lobby_waiting"] and not status["level_loaded"]
+
+    def menu_contrast(image):
+        # Black buttons cover the middle of the field. Compare with both sides
+        # so a black frame can't pass, regardless of the font or cursor position.
+        gray = image.convert("L")
+        width, height = gray.size
+        middle = gray.crop((width // 4, 0, 3 * width // 4, height))
+        buttons = sum(middle.histogram()[:24])
+        sides = sum(gray.histogram()[:24]) - buttons
+        return (buttons - sides) / (middle.width * height)
+
+    changes = []
+    menu_changes = []
+    try:
+        _main_play(game)
+        for attempt in ("cold", "reload"):
+            start = len(game.log())
+            _code(game, f'LobbySetSelection("survival","","{level}",false);StartSelectedLobbyMap();')
+            _ready(game, level)
+            bridge.wait(lambda: "accepted first frame after loading overlay" in game.log()[start:],
+                        90, what="first unobscured frame")
+            before = center(attempt + "-spawn")
+            at = bridge.status()["game_time"]
+            bridge.hold(steps=220, up=1.0)
+            bridge.wait(lambda: bridge.status()["game_time"] >= at + 1.3, 90, what="walk forward")
+            bridge.release_all()
+            walking = center(attempt + "-walk")
+            change = ImageStat.Stat(ImageChops.difference(before, walking)).mean
+            changes.append(round(sum(change) / 3, 2))
+            assert changes[-1] > 5, f"stale gameplay image on {attempt}: {changes}"
+
+            bridge.call("key", key="Escape")
+            bridge.wait(lambda: 0 in bridge.status()["open_menu_players"], 20, what="pause menu")
+            background = menu_contrast(walking)
+
+            def menu_visible():
+                delta = menu_contrast(center(attempt + "-pause")) - background
+                return delta if delta > 0.3 else None
+
+            visible = bridge.wait(menu_visible, 15, step=0.2, what="pause buttons visible over the field")
+            menu_changes.append(round(visible, 3))
+            bridge.call("key", key="Escape")
+            bridge.wait(lambda: not bridge.status()["open_menu_players"], 20, what="resume")
+            bridge.wait(lambda: menu_contrast(center(attempt + "-resume")) < background + 0.15,
+                        15, step=0.2, what="field visible after resume")
+            log = game.log()[start:]
+            assert log.count("Natural sky baked on ") == 1, "expected one sky bake per load"
+            assert not re.search(r"should be preloaded.*#FLOWER_", log), "late terrain shader"
+            assert "presentation failed" not in log and "OpenGL Error:" not in log
+            if attempt == "cold":
+                _code(game, "LobbyEndGame();", "level")
+                bridge.wait(in_lobby, 60, what="return to lobby")
+    finally:
+        game.stop()
+    return {"passed": True, "image_differences": changes, "pause_contrast": menu_changes}
+
+
 def exercise(out, cases):
     instance.RUN_DIR = str(out)
     validations(Path(os.environ.get("OVERDONE_BUILD", FORK / "Build")).resolve())
@@ -334,6 +413,8 @@ def exercise(out, cases):
                 result = temporal_images(context, name)
             elif name == "probes":
                 result = light_probes(context)
+            elif name == "field":
+                result = generated_field(context)
             elif name == "resize":
                 result = resize(context)
             elif name == "timers":
@@ -351,11 +432,11 @@ def exercise(out, cases):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("cases", choices=("nrd", "builtin", "validation", "timers", "fsr", "dlss", "rr", "resize", "probes"), nargs="+")
+    parser.add_argument("cases", choices=("nrd", "builtin", "validation", "timers", "fsr", "dlss", "rr", "resize", "probes", "field"), nargs="+")
     args = parser.parse_args()
     if {name for _, name in socket.if_nameindex()} != {"lo"}:
         parser.error("Start in an isolated network namespace with loopback up")
     out = Path(tempfile.mkdtemp(dir=PROJECT / "target", prefix="render-"))
-    print("Testing Vulkan in", out, flush=True)
+    print("Testing rendering in", out, flush=True)
     pin_client(out)
     exercise(out, args.cases)

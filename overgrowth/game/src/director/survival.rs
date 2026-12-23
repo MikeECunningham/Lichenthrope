@@ -1,22 +1,39 @@
-//! Seeded Survival formations, ported from og-online-survival's survival.as.
+//! Deterministic encounter shop shared by level scripts, including Survival.
 //! Each team runs the same optimizer against its own roster and wave index.
 //! Only the script layer creates actors, changes tags or awards progression.
 #![cfg_attr(not(lich_reference), forbid(unsafe_code))]
-use super::{WaveRaider as Raider, WaveRequest as Request, buy, cost, mix};
+use super::{WaveRaider as Raider, WaveRequest as Request, buy, cost, mix, rates};
 const ESCORT_COST: usize = 2;
 const SPECIES: [usize; 6] = [2, 1, 2, 5, 11, 22];
 const ITEMS: [usize; 4] = [1, 3, 5, 9];
+pub(crate) extern "C" fn unit_price(kind: i32, item: i32, prices: i32) -> i32 {
+    let Some(&base) = SPECIES.get(kind as usize) else {
+        return -1;
+    };
+    let unit = if kind == 1 {
+        1
+    } else {
+        rates::tier(base as i32, rates::get(prices, rates::SPECIES))
+    };
+    if item == -1 || unit < 0 {
+        return unit;
+    }
+    let Some(&base) = ITEMS.get(item as usize) else {
+        return -1;
+    };
+    let weapon = rates::tier(base as i32, rates::get(prices, rates::WEAPONS));
+    if kind == 5 || weapon < 0 {
+        -1
+    } else {
+        unit + weapon
+    }
+}
 #[cfg_attr(lich_reference, unsafe(no_mangle))]
 pub(crate) extern "C" fn lich_waves(battery: i32) -> i32 {
     battery.max(1).ilog2().min(6) as i32 + 1
 }
 #[cfg_attr(lich_reference, unsafe(no_mangle))]
-pub(crate) extern "C" fn lich_wave_budget(
-    battery: i32,
-    wave: i32,
-    members: i32,
-    total: i32,
-) -> i32 {
+pub(crate) extern "C" fn lich_wave_budget(battery: i32, wave: i32, total: i32) -> i32 {
     let base = battery.max(1) as i64;
     let step = 1 + ((base - 1) / 10).min(3);
     let extra = if total > 0 {
@@ -26,22 +43,11 @@ pub(crate) extern "C" fn lich_wave_budget(
     } as i64
         - 1;
     let growth = 4 * (base - 11).max(0);
-    (base + growth - extra + (wave as i64 - 1) * step + (members as i64 - 1).max(0) * base.min(4))
-        .clamp(1, i32::MAX as i64) as i32
+    (base + growth - extra + (wave as i64 - 1) * step).clamp(1, i32::MAX as i64) as i32
 }
 #[cfg_attr(lich_reference, unsafe(no_mangle))]
-pub(crate) extern "C" fn lich_crowding(planned: i32, members: i32, battery: i32) -> i32 {
-    // Interpolate between powers of two with one rounding at the end.
-    let width = 23 + 3 * (battery.clamp(11, 34) - 11) as u128;
-    let exponent = planned.max(0) as u128 * 23;
-    if exponent / width >= 62 {
-        return i32::MAX;
-    }
-    let power = 1u128 << (exponent / width);
-    let price = (power - 1) * width + power * (exponent % width);
-    price
-        .div_ceil(width * members.max(1) as u128)
-        .min(i32::MAX as u128) as i32
+pub(crate) extern "C" fn lich_crowding(planned: i32, rate: i32, battery: i32) -> i32 {
+    rates::crowding(planned, rate, battery)
 }
 #[cfg_attr(lich_reference, unsafe(no_mangle))]
 pub(crate) extern "C" fn lich_wave_seed(seed: i32, battery: i32, wave: i32) -> u32 {
@@ -56,7 +62,12 @@ struct Offer {
 fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
     let mut stock = Vec::new();
     let armed = r.battery >= 4;
-    for (kind, base) in SPECIES.into_iter().enumerate() {
+    let maximum = if rates::get(r.prices, rates::COUNT) == 0 {
+        budget
+    } else {
+        12
+    };
+    for kind in 0..SPECIES.len() {
         if kind == 2
             || (kind == 3 && !armed)
             || (kind == 4 && r.battery < 8)
@@ -68,7 +79,7 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
             if item >= 0 && (!armed || kind == 5) {
                 break;
             }
-            let price = base + if item < 0 { 0 } else { ITEMS[item as usize] };
+            let price = unit_price(kind as i32, item, r.prices) as usize;
             if price > budget {
                 continue;
             }
@@ -93,12 +104,12 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
                 continue;
             }
             let mut seen = [0; 5];
-            for (idx, points) in [1, 2, 4, 7, 12].into_iter().enumerate() {
+            for (idx, points) in [1, 2, 4, 7, maximum].into_iter().enumerate() {
                 let allowance = remaining.min(points);
                 let seed = mix(state
                     .wrapping_add((kind as i32 * 31 + item + 1) as u32)
                     .wrapping_add(idx as u32));
-                let plan = buy(allowance as i32, mask, seed);
+                let plan = buy(allowance as i32, mask, seed, r.prices);
                 if !seen.contains(&plan) {
                     seen[idx] = plan;
                     stock.push(Offer {
@@ -107,7 +118,7 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
                             drills: i32::from(super::drills(plan)),
                             ..raider
                         },
-                        price: price + cost(plan) as usize,
+                        price: price + cost(plan, r.prices) as usize,
                         weight: if item < 0 { 3 } else { 1 },
                     });
                 }
@@ -119,12 +130,13 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
     }
     stock
 }
-pub(crate) fn plan(mut r: Request) -> Vec<Raider> {
-    r.members = r.members.max(1);
-    let mut budget = lich_wave_budget(r.battery, r.wave, r.members, r.total)
-        .saturating_add(r.credits)
-        .max(1) as usize;
-    let mut state = lich_wave_seed(r.seed, r.battery, r.wave).wrapping_add(r.members as u32);
+pub(crate) fn plan(r: Request) -> Vec<Raider> {
+    if r.budget < 1 || (r.prices != -1 && !rates::valid(r.prices)) {
+        return Vec::new();
+    }
+    let mut budget = r.budget as usize;
+    let count = rates::get(r.prices, rates::COUNT);
+    let mut state = lich_wave_seed(r.seed, r.battery, r.wave).wrapping_add(1);
     let stock = offers(r, state, budget);
     let mut prices: Vec<_> = stock.iter().map(|o| o.price).collect();
     prices.sort_unstable();
@@ -139,7 +151,7 @@ pub(crate) fn plan(mut r: Request) -> Vec<Raider> {
     let mut surcharge = Vec::new();
     let mut left = budget;
     while left > 0 {
-        let extra = lich_crowding(surcharge.len() as i32, r.members, r.battery) as usize;
+        let extra = lich_crowding(surcharge.len() as i32, count, r.battery) as usize;
         if extra >= left {
             break;
         }
@@ -251,15 +263,54 @@ mod tests {
         no_phantom_clears_from_despawning_or_an_empty_team,
     );
     use super::*;
+    /// The Overdone CampaignDifficulty test uses the same quote and row order.
+    #[cfg(test)]
+    #[test]
+    fn native_shop_parity() {
+        let mut digest = 0_u64;
+        let mut word = |v: i32| {
+            digest = digest.wrapping_mul(1_000_003).wrapping_add(v as u32 as u64);
+        };
+        for battery in [1, 2, 3, 4, 6, 11, 15, 16, 34, 64, 90] {
+            for wave in 1..=lich_waves(battery) {
+                for rate in 0..=4 {
+                    let prices = rates::pack([rate, rate, rate, rate, rate, rate, 0]);
+                    for options in [0, 31, 3968, 4095] {
+                        for credits in [-4, 0, 7] {
+                            let seed = -257 * wave + battery * rate + credits;
+                            let total = lich_waves(battery) + i32::from(credits > 0);
+                            let budget = (lich_wave_budget(battery, wave, total) + credits).max(1);
+                            let units = plan(Request {
+                                seed,
+                                battery,
+                                wave,
+                                budget,
+                                options,
+                                prices,
+                            });
+                            word(budget);
+                            word(units.len() as i32);
+                            for u in units {
+                                for field in [u.kind, u.item, u.upgrades, u.squad, u.drills] {
+                                    word(field);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(digest, 14_609_690_834_043_637_064);
+    }
+
     fn request(battery: i32) -> Request {
         Request {
             seed: -231,
             battery,
             wave: 1,
-            members: 1,
-            credits: 0,
+            budget: lich_wave_budget(battery, 1, 0),
             options: 4095,
-            total: 0,
+            prices: -1,
         }
     }
     #[cfg_attr(test, test)]
@@ -278,8 +329,7 @@ mod tests {
             for n in 1..=3 {
                 for r in plan(Request {
                     seed,
-                    members: 5,
-                    credits: 20,
+                    budget: 50,
                     ..request(n)
                 }) {
                     assert!(r.kind <= 2 && r.item < 0 && (r.upgrades & (15 << 16)) == 0);
@@ -290,38 +340,40 @@ mod tests {
     #[cfg_attr(test, test)]
     fn layouts_fill_the_budget_and_are_reproducible() {
         for battery in [1, 2, 3, 4, 8, 11, 16, 31, 64, 80] {
-            for members in [1, 2, 4, 9, 12] {
+            for rate in 0..=4 {
                 let wave = lich_waves(battery);
                 let request = Request {
                     wave,
-                    members,
+                    budget: lich_wave_budget(battery, wave, 0),
+                    prices: rates::pack([rate, rate, rate, rate, rate, rate, 0]),
                     ..request(battery)
                 };
                 let r = plan(request);
                 assert_eq!(r, plan(request));
-                let mut points = lich_wave_budget(battery, wave, members, 0);
+                let mut points = request.budget;
                 for (i, actor) in r.iter().enumerate() {
-                    points -= SPECIES[actor.kind as usize] as i32
-                        + cost(crate::director::from_words(actor.upgrades, actor.drills))
-                        + lich_crowding(i as i32, members, battery);
+                    let unit = unit_price(actor.kind, actor.item, request.prices);
+                    let upgrades = cost(
+                        crate::director::from_words(actor.upgrades, actor.drills),
+                        request.prices,
+                    );
+                    assert!(unit >= 1 && upgrades >= 0);
+                    points -= unit + upgrades + lich_crowding(i as i32, rate, battery);
                     if actor.squad >= 0 && actor.squad != i as i32 {
                         assert!(i > actor.squad as usize);
                         assert_eq!(r[i - 1].squad, actor.squad);
                         points -= ESCORT_COST as i32;
                     }
-                    if actor.item >= 0 {
-                        points -= ITEMS[actor.item as usize] as i32
-                    }
                 }
-                assert!(points >= 0 && points <= lich_crowding(r.len() as i32, members, battery));
+                assert!(points >= 0 && points <= lich_crowding(r.len() as i32, rate, battery));
             }
         }
     }
     #[cfg_attr(test, test)]
     fn midgame_fields_a_full_formation_and_spends_on_coordination() {
-        assert_eq!(lich_crowding(4, 1, 11), 15);
-        assert_eq!(lich_crowding(4, 9, 11), 2);
-        assert_eq!(lich_crowding(12, 1, 34), 7);
+        assert_eq!(lich_crowding(4, 2, 11), 15);
+        assert_eq!(lich_crowding(4, 4, 11), 3);
+        assert_eq!(lich_crowding(12, 2, 34), 7);
         let mut largest = 0;
         let mut squads = 0;
         let mut smallest = usize::MAX;
@@ -329,6 +381,7 @@ mod tests {
         for seed in 0..128 {
             let plan = plan(Request {
                 wave: 1 + seed % 6,
+                budget: lich_wave_budget(34, 1 + seed % 6, 0),
                 seed,
                 options: if seed % 3 == 0 { 0 } else { 127 },
                 ..request(34)
@@ -348,13 +401,14 @@ mod tests {
         // Later waves can pass both previous limits. Availability is
         // determined by what the budget can actually pay.
         let late = plan(Request {
-            members: 12,
+            budget: lich_wave_budget(120, 7, 0),
+            prices: rates::pack([2, 2, 2, 2, 4, 2, 0]),
             wave: 7,
             ..request(120)
         });
         assert!(late.len() > 20);
         assert_eq!(lich_crowding(i32::MAX, 1, 1), i32::MAX);
-        assert_eq!(lich_wave_budget(i32::MAX, 1, 1, 0), i32::MAX);
+        assert_eq!(lich_wave_budget(i32::MAX, 1, 0), i32::MAX);
         println!("battery 34, 128 waves: {smallest}..{largest}, total {total}, grouped {squads}");
     }
 

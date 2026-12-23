@@ -46,7 +46,7 @@ unsafe extern "C" fn destroy_plant(_value: Ptr) {}
 pub(crate) unsafe extern "C" fn destroy_save(value: Ptr) {
     unsafe {
         text::destroy(value.add(24));
-        super::records::saved::LEVELS.free(value);
+        super::records::saved::release_records(value);
     }
 }
 

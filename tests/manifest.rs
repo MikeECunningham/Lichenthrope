@@ -166,7 +166,7 @@ fn xml_tuning_changes_prices_and_growth_without_a_runtime_dependency() {
     fs::write(
         &file,
         r#"<Mod><Id>og-online-scaling</Id>
-        <Session feature="scaling" network_version="6" save_version="1">
+        <Session feature="scaling" network_version="8" save_version="1">
           <Rule key="completion_gain" value="0.13"/>
         </Session></Mod>"#,
     )

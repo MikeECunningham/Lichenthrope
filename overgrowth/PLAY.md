@@ -7,15 +7,13 @@ Install Overgrowth through Steam and extract the complete archive into its own f
 | Windows 10 or 11 x64 | **lichenthrope-client.exe** | %LOCALAPPDATA%\Lichenthrope |
 | Linux x86-64 | ./lichenthrope-client | $XDG_DATA_HOME/Lichenthrope, usually ~/.local/share/Lichenthrope |
 
-New Windows installations try **DirectX 12** first, then **DirectX 11**
-if startup fails. If you get a blank window, close it and launch again.
-Linux starts with **OpenGL**. The game remembers your last renderer.
-To change it, choose **Settings → Screen → Renderer** and restart.
+To change renderers, go to **Settings → Screen → Renderer** and restart.
 Choose **Vulkan** for ray tracing and upscaling.
 
-If you can't reach the menu on Windows, open
-`%LOCALAPPDATA%\Lichenthrope\Data\config.txt` and set `renderer: d3d11`
-or `renderer: gl`. The Direct3D folder beside that file contains
+If you can't reach the menu on Windows, try a different renderer in
+`%LOCALAPPDATA%\Lichenthrope\Data\config.txt`. For example, change
+`renderer: gl` to `renderer: d3d12` or `renderer: d3d11` if the driver
+rejects OpenGL 4.6. The Direct3D folder beside that file contains
 `startup.txt` and, after a fallback, `startup-dx12.txt`. Include both
 if you report a launch problem.
 
@@ -115,7 +113,7 @@ The new branch keeps its own progress.
 
 When watching alone, pause and step to the moment you want to change. Choose **Take over** or press **T** or **View** to start a new branch. **Load game → Replays** also lets you take over from the end of a recording or host an eligible saved party.
 
-Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.8 uses timeline revision 44. Recordings and saves that require a different timeline revision need their original build.
+Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.9 uses timeline revision 45. Recordings and saves that require a different timeline revision need their original build.
 
 If Command Link reports a mismatch, the two simulations have diverged. Recording stops at the last confirmed history. Check the game version, mod versions and data on both machines before starting another game.
 

@@ -22,7 +22,7 @@ record!(Enemy(24, 4) {
     SAMPLE_HUMANS => Word, SAMPLE_BOTS => Word,
     SAMPLE_PRESSURE => Word, SAMPLE_BASE => Word,
     SAMPLE_STATS => Flag, SAMPLE_AI => Flag, SAMPLE_ARMOR => Flag, SAMPLE_WEAPONS => Flag,
-    SAMPLE_AI_RATE => Word,
+    SAMPLE_RATES => Word,
 });
 record!(WipeTracker(16, 8) {
     WIPE_TRACKER_LATCHED => Flag,

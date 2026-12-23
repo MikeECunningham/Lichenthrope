@@ -161,7 +161,7 @@ unsafe extern "C" fn lich_std_int_result(out: Ptr, data: Ptr, count: usize) {
 // The receiving actor may keep the engine vector after dispatch. Preserve its
 // three-word layout. Rust owns the memory until the receiver explicitly
 // transfers it. There are no element destructors for bytes or packed IDs.
-#[repr(transparent)]
+#[repr(C, align(8))]
 pub(crate) struct WireArray<const KIND: i32>(owners::Vector);
 
 impl<const KIND: i32> Default for WireArray<KIND> {

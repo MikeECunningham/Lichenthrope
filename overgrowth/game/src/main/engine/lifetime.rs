@@ -122,7 +122,7 @@ unsafe extern "C" fn destroy(p: Ptr) {
         state::destroy(p.add(ENGINE_CURRENT_ENGINE_STATE));
         DebugLabels::release(p.add(ENGINE_GUI));
         Text::release(p.add(ENGINE_SAVE_FILE + SAVE_FILENAME));
-        saved::LEVELS.free(p.add(ENGINE_SAVE_FILE));
+        saved::release_records(p.add(ENGINE_SAVE_FILE));
         for at in IMAGES.into_iter().rev() {
             crate::asset::assetref::release(p.add(at));
         }

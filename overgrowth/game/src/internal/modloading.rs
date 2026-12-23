@@ -56,7 +56,7 @@ const MOD_INSTANCE_PATH: usize = 264;
 const MOD_INSTANCE_ID: usize = 296;
 const MOD_INSTANCE_NAME: usize = 361;
 const MOD_INSTANCE_CATEGORY: usize = 490;
-const MOD_INSTANCE_VERSION: usize = 555;
+pub(crate) const MOD_INSTANCE_VERSION: usize = 555;
 const MOD_INSTANCE_AUTHOR: usize = 588;
 const MOD_INSTANCE_DESCRIPTION: usize = 717;
 const MOD_INSTANCE_THUMBNAIL: usize = 8717;
@@ -555,10 +555,43 @@ pub(crate) unsafe fn declares_map(path: &[u8]) -> bool {
     }
 }
 
-// Campaign scripts may load a standalone level from their own pack instead
-// of a campaign level id. Neither the replay path nor another pack's list
-// can vouch for that relationship. Match the first active campaign just
-// like GetCampaign and use the engine's level path resolution.
+// Some campaign menus open an unlisted intro before the first public map.
+// The actual mounted file must be a level in that campaign's own pack.
+fn bundled_entry(root: &[u8], map: &str) -> bool {
+    use lichenthrope_storage::OsStrExt;
+    use std::{ffi::OsStr, path::Path};
+    if root.is_empty() || !campaign_level_path(map) {
+        return false;
+    }
+    let Some(resolved) =
+        crate::internal::filesystem::resolve_file(map.as_bytes(), K_ANY_PATH as i32)
+    else {
+        return false;
+    };
+    inside_level_folder(Path::new(OsStr::from_bytes(root)), &resolved)
+}
+
+fn campaign_level_path(map: &str) -> bool {
+    map.strip_prefix("Data/Levels/").is_some_and(|relative| {
+        relative.to_ascii_lowercase().ends_with(".xml")
+            && !relative.contains(['\\', ':', '\0'])
+            && !relative
+                .split('/')
+                .any(|part| matches!(part, "" | "." | ".."))
+    })
+}
+
+fn inside_level_folder(root: &std::path::Path, file: &std::path::Path) -> bool {
+    // Resolve the pack itself first. A symlink replacing Data/Levels must
+    // not make a different pack's maps part of this campaign.
+    let (Ok(root), Ok(file)) = (root.canonicalize(), file.canonicalize()) else {
+        return false;
+    };
+    file.starts_with(root.join("Data/Levels")) && file.is_file()
+}
+
+// Match the first active campaign just like GetCampaign. A declaration in
+// another pack cannot vouch for this campaign's relationship to the map.
 pub(crate) fn campaign_declares_map(id: &str, map: &str) -> bool {
     // SAFETY: Called on the engine thread with the mounted registry. All
     // references into its manifests are consumed before returning.
@@ -584,7 +617,12 @@ pub(crate) fn campaign_declares_map(id: &str, map: &str) -> bool {
                     == id.as_bytes()
                 {
                     return listed(campaign.add(CAMPAIGN_LEVELS))
-                        || listed(entry.add(MOD_INSTANCE_LEVELS));
+                        || listed(entry.add(MOD_INSTANCE_LEVELS))
+                        || (campaign.add(CAMPAIGN_MENU_SCRIPT).read() != 0
+                            && bundled_entry(
+                                crate::text::bytes(entry.add(MOD_INSTANCE_PATH)),
+                                map,
+                            ));
                 }
             }
         }
@@ -8886,6 +8924,22 @@ unsafe fn provider(loader: Ptr, feature: &[u8]) -> Ptr {
     NULL
 }
 
+/// Opt into host-side player slots in a solo game. This is independent of
+/// the network transport and applies only to the selected mode or all modes.
+pub(crate) unsafe fn needs_local_roster(mode: &[u8]) -> bool {
+    let scoped = [b"local_roster.".as_slice(), mode].concat();
+    unsafe {
+        providers::catalog(mod_loading_instance()).iter().any(|&m| {
+            let rules = m.add(MOD_INSTANCE_SESSION + SESSION_CONTRACT_RULES);
+            mod_instance_is_active(m)
+                && [b"local_roster".as_slice(), &scoped].iter().any(|key| {
+                    view::tree::lookup::Key::text_pair(rules, key)
+                        .is_some_and(|pair| pair.add(32).cast::<f64>().read() == 1.)
+                })
+        })
+    }
+}
+
 /// Resolve the contract once and copy out scalar rules. No SDK string or
 /// pointer to a mod survives the next catalog change. Absent rules are zero,
 /// while an absent provider leaves the caller's feature defaults in effect.
@@ -9009,4 +9063,47 @@ pub(crate) mod callback_base {
 /// An empty mod handle has no assigned slot.
 pub(crate) unsafe fn init_empty_id(p: crate::Ptr) {
     unsafe { p.cast::<i32>().write(-1) }
+}
+
+#[cfg(test)]
+mod campaign_entry_tests {
+    use super::*;
+
+    #[test]
+    fn only_maps_can_be_bundled_campaign_entries() {
+        assert!(campaign_level_path("Data/Levels/chapter/intro.XML"));
+        for path in [
+            "Data/Scripts/main.as",
+            "Data/Levels/../intro.xml",
+            "Data/Levels//intro.xml",
+            "Data/Levels/C:/intro.xml",
+            "Data/Levels/intro.xml.bak",
+            "Data/Levels/chapter\\intro.xml",
+        ] {
+            assert!(!campaign_level_path(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn an_unlisted_map_must_belong_to_the_selected_pack() {
+        use std::fs;
+        let dir = std::env::temp_dir().join(format!("lt-campaign-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let pack = dir.join("campaign");
+        let other = dir.join("other");
+        let entry = pack.join("Data/Levels/intro.xml");
+        fs::create_dir_all(entry.parent().unwrap()).unwrap();
+        fs::create_dir_all(other.join("Data")).unwrap();
+        fs::write(&entry, b"").unwrap();
+        assert!(inside_level_folder(&pack, &entry));
+        assert!(!inside_level_folder(&other, &entry));
+        assert!(!inside_level_folder(&pack, &pack.join("Data/Levels/missing.xml")));
+        #[cfg(unix)]
+        {
+            let link = other.join("Data/Levels");
+            std::os::unix::fs::symlink(entry.parent().unwrap(), &link).unwrap();
+            assert!(!inside_level_folder(&other, &link.join("intro.xml")));
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

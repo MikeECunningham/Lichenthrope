@@ -18,7 +18,7 @@ const _: () = {
     assert!(offset_of!(Sample, ai) == SAMPLE_AI);
     assert!(offset_of!(Sample, armor) == SAMPLE_ARMOR);
     assert!(offset_of!(Sample, weapons) == SAMPLE_WEAPONS);
-    assert!(offset_of!(Sample, ai_rate) == SAMPLE_AI_RATE);
+    assert!(offset_of!(Sample, rates) == SAMPLE_RATES);
     assert!(size_of::<Settings>() == 64);
     assert!(offset_of!(Settings, five_minute_gain) == SETTINGS_FIVE_MINUTE_GAIN);
     assert!(offset_of!(Settings, completion_gain) == SETTINGS_COMPLETION_GAIN);
@@ -133,14 +133,7 @@ pub(super) unsafe fn capture(online: Ptr, session: Ptr, new_match: bool) -> Samp
             } else {
                 online_mode_challenge_pressure(online)
             };
-            sample.stats = (ffi::online_coop_campaign(online)
-                || ffi::online_is_survival_mode(online)
-                || competitive)
-                && lookup::boolean("campaign_mp_scaling");
-            sample.ai_rate = lookup::integer("campaign_ai_scaling_rate").clamp(0, 4);
-            sample.ai = sample.ai_rate != 0 && lookup::boolean("campaign_ai_scaling");
-            sample.armor = lookup::boolean("campaign_armor_scaling");
-            sample.weapons = lookup::boolean("campaign_weapon_scaling");
+            sample.set_rates(crate::online::lobby_settings::director_rates(online));
         }
         sample
     }
@@ -153,10 +146,7 @@ mod tests {
     #[test]
     fn the_first_sample_freezes_the_preset_even_for_an_empty_party() {
         let pending = Sample::default();
-        assert_eq!(
-            (pending.humans, pending.base, pending.ai_rate),
-            (0, -1.0, 2)
-        );
+        assert_eq!((pending.humans, pending.base, pending.rates), (0, -1.0, 0));
         assert_eq!(Settings::default().performance_rate, 2);
         for (preset, held) in [(-1., 0.), (0.72, 0.72), (2., 1.), (f32::NAN, 1.)] {
             let snapshot = Party::default().sample(preset);

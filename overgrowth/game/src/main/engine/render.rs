@@ -74,6 +74,34 @@ pub(crate) fn display_delta() -> f32 {
     crate::internal::timer::GAME.render_time() - PREV_VIEW_TIME.get()
 }
 
+// Use one clock sample per frame. Waiting for a real start signal is
+// separate from the short fade once the world can be played.
+fn loading_opacity(first: &mut u32, waiting: bool, now: u32) -> Option<f32> {
+    const FADE_MS: u32 = 300;
+    if waiting {
+        *first = u32::MAX;
+        return Some(1.0);
+    }
+    if *first == u32::MAX {
+        *first = now;
+    }
+    let elapsed = now.wrapping_sub(*first);
+    (elapsed < FADE_MS).then(|| 1.0 - elapsed as f32 / FADE_MS as f32)
+}
+
+#[test]
+fn load_screen_waits_for_start_and_finishes_even_on_slow_frames() {
+    let mut first = u32::MAX;
+    assert_eq!(loading_opacity(&mut first, true, 100), Some(1.0));
+    assert_eq!(loading_opacity(&mut first, true, 15_000), Some(1.0));
+    assert_eq!(loading_opacity(&mut first, false, 15_001), Some(1.0));
+    assert_eq!(loading_opacity(&mut first, false, 15_151), Some(0.5));
+    assert_eq!(loading_opacity(&mut first, false, 15_301), None);
+    first = u32::MAX;
+    assert_eq!(loading_opacity(&mut first, false, u32::MAX - 10), Some(1.0));
+    assert_eq!(loading_opacity(&mut first, false, 3_000), None);
+}
+
 // One source of truth for the menu branch and the menu-only frame cap.
 unsafe fn draws_menu(this: Ptr) -> bool {
     unsafe {
@@ -1811,20 +1839,17 @@ impl RenderFrame {
         };
         let this = self.runtime.engine.as_ptr();
         unsafe {
-            let fade_ticks: f32 = 300.0f32;
-            if *this.add(ENGINE_LEVEL_HAS_SCREENSHOT).cast::<bool>()
-                && ((*this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>()
-                    == ((2147483647i32 as u32).wrapping_mul(2u32)).wrapping_add(1u32))
-                    || ((ffi::sdl_ts_get_ticks() as f32)
-                        < ((*this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>() as f32)
-                            + fade_ticks)))
-            {
-                if (*this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>()
-                    == ((2147483647i32 as u32).wrapping_mul(2u32)).wrapping_add(1u32))
-                    && !(*this.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>())
-                {
-                    *this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>() = ffi::sdl_ts_get_ticks();
-                }
+            if *this.add(ENGINE_LEVEL_HAS_SCREENSHOT).cast::<bool>() {
+                let waiting = *this.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>();
+                let Some(alpha) = loading_opacity(
+                    &mut *this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>(),
+                    waiting,
+                    ffi::sdl_ts_get_ticks(),
+                ) else {
+                    *this.add(ENGINE_LEVEL_HAS_SCREENSHOT).cast::<bool>() = false;
+                    crate::graphics::graphics::loading_overlay_finished();
+                    return;
+                };
                 // no coloring
                 let graphics_3: Ptr = ffi::graphics_instance();
                 let shaders: Ptr = ffi::shaders_instance();
@@ -2148,16 +2173,8 @@ impl RenderFrame {
                 ffi::shaders_set_uniform_mat4(ffi::shaders_instance(), uniform_mvp_mat, mvp_mat);
                 let color_2_storage = std::pin::pin!(Storage::<16>::new(None));
                 let color_2 = color_2_storage.create(|dst| {
-                    (view::Components::<4>::splat(1.0f32)).store(dst);
+                    view::Components::<4>([1.0, 1.0, 1.0, alpha]).store(dst);
                 });
-                if !(*this.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>()) {
-                    *(color_2.wrapping_offset((3i32 as isize).wrapping_mul(4))).cast::<f32>() =
-                        1.0f32
-                            - ((ffi::sdl_ts_get_ticks()
-                                .wrapping_sub(*this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>())
-                                as f32)
-                                / fade_ticks);
-                }
                 ffi::shaders_set_uniform_vec4(
                     ffi::shaders_instance(),
                     uniform_color,
@@ -2176,7 +2193,7 @@ impl RenderFrame {
                     NULL,
                 );
                 ffi::graphics_end_vertex_layout(graphics_3);
-                if *this.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>() {
+                if waiting {
                     // Draw loading screen tip
                     let font_size: i32 = {
                         crate::math::scalar::maximum::<i32>(

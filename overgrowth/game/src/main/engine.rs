@@ -13846,8 +13846,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 }
                 if ffi::asset_ref_valid_2(this.add(ENGINE_LEVEL_SCREENSHOT)) {
                     *this.add(ENGINE_LEVEL_HAS_SCREENSHOT).cast::<bool>() = true;
-                    *this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>() =
-                        ((2147483647i32 as u32).wrapping_mul(2u32)).wrapping_add(1u32);
+                    *this.add(ENGINE_FIRST_LEVEL_DRAWN).cast::<u32>() = u32::MAX;
                 }
                 ffi::engine_add_level_path_to_recent_levels(this, level_path);
                 clear_for_transition(this, true);
@@ -14532,17 +14531,16 @@ pub(crate) unsafe extern "C" fn engine_get_avatar_ids(this: Ptr, avatars: Ptr) {
 // Engine::QueueLevelToLoad
 pub(crate) unsafe extern "C" fn engine_queue_level_to_load(this: Ptr, level: Ptr) {
     unsafe {
-        if ffi::online_is_hosting(ffi::online_instance()) {
-            ffi::online_perform_level_change_clean_up(ffi::online_instance());
-            {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::online_change_level(
-                    ffi::online_instance(),
-                    tmp.create(|dst| {
-                        ffi::path_get_original_path_str(dst, level);
-                    }),
-                );
+        let online = ffi::online_instance();
+        if ffi::online_is_hosting(online) {
+            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let path = tmp.create(|dst| ffi::path_get_original_path_str(dst, level));
+            if !crate::online::lobby::begin_launcher_level(online, path) {
+                engine_return_to_lobby(this);
+                return;
             }
+            ffi::online_perform_level_change_clean_up(online);
+            ffi::online_change_level(online, path);
         }
         ffi::path_assign(this.add(ENGINE_QUEUED_LEVEL), level);
         ffi::ui_show_cursor(1i32 != 0i32);
@@ -16037,7 +16035,9 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
                 ffi::config_get_ref(ffi::global_config(), c_text(c"ohl_host_on_load")),
                 false,
             );
-            if !(ffi::online_single_player_run(ffi::online_instance())) {
+            if !ffi::online_single_player_run(ffi::online_instance())
+                && !ffi::online_is_hosting(ffi::online_instance())
+            {
                 {
                     crate::logging::Line::new(INFO, b"__", b"engine.cpp", 6791)
                         .bytes(b"Hosting the next level online (ohl_host_on_load)")

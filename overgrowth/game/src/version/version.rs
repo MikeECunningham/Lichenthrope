@@ -29,11 +29,11 @@ use std::mem::MaybeUninit;
 use std::sync::OnceLock;
 
 // Overdone gameplay baseline for this port, independent of the client version.
-const FORK: &CStr = c"0.42.0-alpha.25";
-const REVISION: &CStr = c"0f55fe4c191613ba87e4ffc61f38c1f5e33bb889";
+const FORK: &CStr = c"0.42.0";
+const REVISION: &CStr = c"b4add1cc9da7aeab89f6511687262efc19526b54";
 const ASSETS: &CStr = c"0.41.36";
 // The existing Overdone wire protocol is independent of Command Link.
-const PROTOCOL: i32 = 21;
+const PROTOCOL: i32 = 22;
 
 fn with_metadata(metadata: &str) -> String {
     let fork = FORK.to_str().unwrap();
@@ -196,7 +196,7 @@ mod compatibility_tests {
             "0.41.",
             "0.41.36",
             "0.41.36.19",
-            "0.42.0-alpha.25+git.0f55fe4c1916",
+            "0.42.0+git.b4add1cc9da7",
         ] {
             assert!(supports(yes.as_bytes()), "{yes}");
         }
@@ -208,7 +208,7 @@ mod compatibility_tests {
             "0.41.036",
             "0.41.35",
             "0.41.36-alpha",
-            "0.42.0-alpha.25",
+            "0.42.0",
         ] {
             assert!(!supports(no.as_bytes()), "{no}");
         }

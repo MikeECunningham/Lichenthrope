@@ -4,9 +4,13 @@ bool LinkHosting() {
 }
 
 bool LinkStart() {
-    if(selected_launcher !is null || !LinkHosting()) return StartSelectedLobbyMap();
+    if(!LinkHosting()) return StartSelectedLobbyMap();
     if(!LobbyCanStart()) return false;
     string level = LobbyGetMap();
+    if(selected_launcher !is null) {
+        LichLink("choose_map",level);
+        return StartSelectedLobbyMap(true);
+    }
     if(level.findFirst(kRandomMapPrefix) == 0) {
         int index = LobbySelectedMode();
         if(index < 0) return false;

@@ -39,9 +39,9 @@ impl Package {
         ) {
             ("og-online-progression", "progression", 26, 11) => Some("progression"),
             ("og-online-deathmatch", "deathmatch", 4, 1) => Some("deathmatch"),
-            ("og-online-survival", "survival", 12, 1) => Some("survival"),
+            ("og-online-survival", "survival", 14, 1) => Some("survival"),
             ("og-online-ctf", "ctf", 3, 1) => Some("ctf"),
-            ("og-online-scaling", "scaling", 6, 1) => Some("scaling"),
+            ("og-online-scaling", "scaling", 8, 1) => Some("scaling"),
             ("com-dynamicai", _, _, _) if self.version == "1.5.1" => Some("aggression"),
             ("crxhvrd-overhaul", _, _, _) if self.version == "0.41.36" => Some("overhaul"),
             ("seans-smarter-deaths", _, _, _) if self.version == "1.2.5" => Some("recovery"),

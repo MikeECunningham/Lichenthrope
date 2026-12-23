@@ -6,10 +6,9 @@ use crate::{
     director::{self, Budget, Factors, Plan, Sample},
 };
 
-pub(crate) unsafe extern "C" fn factors(out: Ptr, plan: i32, pressure: f32, rate: i32) {
+pub(crate) unsafe extern "C" fn factors(out: Ptr, plan: i32) {
     unsafe {
-        out.cast::<Factors>()
-            .write(director::factors(plan, pressure, rate));
+        out.cast::<Factors>().write(director::factors(plan));
     }
 }
 

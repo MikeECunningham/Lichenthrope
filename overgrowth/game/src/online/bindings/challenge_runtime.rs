@@ -15,7 +15,6 @@ pub(super) use crate::online::challenge_scaling::state_wipe as state_wipe;
 pub(super) use crate::online::lobby::online_broadcast_lobby as online_broadcast_lobby;
 pub(super) use crate::objects::movementobject::movement_object_as_get_bool_var as movement_object_as_get_bool_var;
 pub(super) use crate::online::campaign_factions::online_campaign_player_on_main_team as online_campaign_player_on_main_team;
-pub(super) use crate::online::online::online_coop_campaign as online_coop_campaign;
 pub(super) use crate::online::lobby::online_campaign_main_avatar_id as online_campaign_main_avatar_id;
 pub(super) use crate::online::online::online_host_avatar_id as online_host_avatar_id;
 pub(super) use crate::online::online::online_is_active as online_is_active;

@@ -28,6 +28,7 @@ SUITES = {
     "profile-intermission": ("player_profiles", "profile_intermission"),
     "lobby-authority": ("lobby_authority", "lobby_authority"),
     "lobby-transport": ("mode_settings", "lobby_transport"),
+    "party-launcher": ("party", "party_launcher"),
     "lobby-defaults": ("mode_settings", "lobby_defaults"),
     "lobby-freeplay": ("mode_settings", "lobby_freeplay"),
     "lobby-bots": ("lobby_bots", "lobby_bots"),
@@ -45,6 +46,14 @@ SUITES = {
     "ctf": ("ctf", "ctf"),
     "ctf-director": ("ctf_director", "ctf_director"),
     "mod-state": ("session_mod_state", "session_mod_state"),
+    "director": ("director", "director"),
+    "director-authored": ("director", "director_authored"),
+    "director-network": ("director", "director_network"),
+    "director-rates": ("director", "director_rates"),
+    "difficulty-ui": ("difficulty_ui", "difficulty_ui"),
+    "difficulty-rates": ("difficulty_rates", "difficulty_rates"),
+    "difficulty-hud": ("difficulty_hud", "difficulty_hud"),
+    "survival-hud": ("survival_status_hud", "survival_status_hud"),
     "gameplay-mods": ("gameplay_mods", "gameplay_mods"),
     "arena": ("lobby_bot_arena", "roster_bots_arena"),
     "arena-saves": ("arena_saves", "arena_saves"),
@@ -809,12 +818,10 @@ try:
                         args.chat_cycles)
             result["metrics"]["chat_cycles"] = args.chat_cycles
         if args.suite == "survival" and not REFERENCE:
-            from hashlib import sha256
-            stock_sha = "186a4dbf46acc8efb57f51a990cc360bce2c384db95d8c2048df5fb542c76ba0"
-            stock = FORK / "Data/Mods/og-online-survival/Data/Scripts/survival.as"
-            if stock.is_file() and sha256(stock.read_bytes()).hexdigest() == stock_sha:
-                assert any("Rust Survival wave planner bound" in peer.log() for peer in ctx.instances), (
-                    "Stock Survival did not reach the Rust wave planner")
+            # The shop is a native level API, also exercised directly by
+            # survival_waves. Only these two bindings depend on stock source.
+            assert any("Survival replay HUD and final clears bound" in peer.log()
+                       for peer in ctx.instances), "Check the bundled Survival script and its digest"
     else:
         if args.combat:
             # Keep the same map objective alive as for the short duel.

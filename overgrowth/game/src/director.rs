@@ -5,6 +5,9 @@
 
 #![cfg_attr(not(lich_reference), forbid(unsafe_code))]
 
+#[cfg(test)]
+mod comparison;
+pub(crate) mod rates;
 pub(crate) mod survival;
 
 // Five consecutive script integers per planned actor. Neither the director
@@ -25,10 +28,9 @@ pub struct WaveRequest {
     pub seed: i32,
     pub battery: i32,
     pub wave: i32,
-    pub members: i32,
-    pub credits: i32,
+    pub budget: i32,
     pub options: i32,
-    pub total: i32,
+    pub prices: i32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +44,26 @@ pub(crate) struct Sample {
     pub(crate) ai: bool,
     pub(crate) armor: bool,
     pub(crate) weapons: bool,
-    pub(crate) ai_rate: i32,
+    pub(crate) rates: i32,
+}
+
+impl Sample {
+    pub(crate) fn apply_order(&mut self, plan: i64) {
+        self.pressure = 0.;
+        self.armor = full_rank(plan, PROTECTION) > 0;
+        self.weapons = full_rank(plan, ARMAMENT) > 0;
+        self.ai = full_rank(plan, TRAINING) > 0 || drills(plan) != 0;
+    }
+    pub(crate) fn rate(&self, field: usize) -> i32 {
+        rates::get(self.rates, field)
+    }
+    pub(crate) fn set_rates(&mut self, word: i32) {
+        self.rates = word;
+        self.stats = self.rate(rates::STATS) != 0;
+        self.ai = self.rate(rates::AI) != 0;
+        self.armor = self.rate(rates::ARMOR) != 0;
+        self.weapons = self.rate(rates::WEAPONS) != 0;
+    }
 }
 
 impl Default for Sample {
@@ -57,7 +78,7 @@ impl Default for Sample {
             ai: false,
             armor: false,
             weapons: false,
-            ai_rate: 2,
+            rates: 0,
         }
     }
 }
@@ -91,47 +112,12 @@ const SPEAR: i32 = 4;
 const WOLF: i32 = 4;
 const BIG_DOG: i32 = 3;
 
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_party_TweakForUnit"))]
-pub(crate) extern "C" fn tweak(id: u32) -> i32 {
-    let key = id.wrapping_mul(1664525).wrapping_add(1013904223);
-    if id == u32::MAX || key & 7 != 0 {
-        0
-    } else {
-        1 + ((key >> 3) % 3) as i32
-    }
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_party_HumanAIAmount"))]
-pub(crate) extern "C" fn human_ai(humans: i32) -> f32 {
-    match humans {
-        ..=3 => 0.,
-        4..=7 => 0.01,
-        8..=15 => 0.02,
-        _ => 0.03,
-    }
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_party_AIAmount"))]
-pub(crate) extern "C" fn ai_amount(humans: i32, pressure: f64, rate: i32) -> f32 {
-    let pressure_ai = if pressure < 0.6 {
-        0.
-    } else if pressure < 1.1 {
-        0.01
-    } else if pressure < 1.5 {
-        0.02
-    } else {
-        0.03
-    };
-    human_ai(humans).max(pressure_ai) * (rate.clamp(0, 4) as f32 * 0.5)
-}
 fn taper(allies: f32) -> f32 {
     if allies <= 3. {
         allies
     } else {
         3. + libm::sqrtf(allies - 3.)
     }
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_party_ExtraPlayers"))]
-pub(crate) extern "C" fn extra_players(humans: i32) -> f32 {
-    taper((humans.clamp(1, 64) - 1) as f32)
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_party_PartyAllyUnits"))]
 pub(crate) extern "C" fn ally_units(humans: i32, bots: i32) -> i32 {
@@ -147,96 +133,6 @@ pub(crate) extern "C" fn party_size(humans: i32, bots: i32) -> f32 {
 )]
 pub(crate) extern "C" fn extra_party(humans: i32, bots: i32) -> f32 {
     taper(ally_units(humans, bots) as f32 / 20.)
-}
-
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_party_ForExtraPlayers"))]
-pub(crate) extern "C" fn extra_factors(
-    extra: f32,
-    humans: i32,
-    boss: bool,
-    strength: i32,
-    stats: bool,
-    ai: bool,
-    id: u32,
-) -> Factors {
-    let rank = strength.clamp(0, WOLF) as f32;
-    let mut out = Factors {
-        vitality: 1.,
-        damage: 1.,
-        armor: 1.,
-        ai: 0.,
-    };
-    if stats {
-        let step = if boss {
-            0.65 + 0.08 * rank
-        } else {
-            0.18 + 0.035 * rank
-        } * 0.85;
-        out.vitality = (1. + step * extra).min(if boss { 6. } else { 3. });
-        out.damage =
-            (1. + if boss { 0.025 } else { 0.015 } * extra).min(if boss { 1.225 } else { 1.15 });
-    }
-    if ai && tweak(id) != 0 {
-        out.ai = human_ai(humans);
-    }
-    out
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_party_ForPlayers"))]
-pub(crate) extern "C" fn for_players(
-    n: i32,
-    boss: bool,
-    strength: i32,
-    stats: bool,
-    ai: bool,
-    id: u32,
-) -> Factors {
-    extra_factors(extra_players(n), n, boss, strength, stats, ai, id)
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_party_ForParty"))]
-pub(crate) extern "C" fn for_party(
-    humans: i32,
-    bots: i32,
-    boss: bool,
-    strength: i32,
-    stats: bool,
-    ai: bool,
-    id: u32,
-) -> Factors {
-    extra_factors(
-        extra_party(humans, bots),
-        humans,
-        boss,
-        strength,
-        stats,
-        ai,
-        id,
-    )
-}
-#[cfg_attr(
-    lich_reference,
-    unsafe(export_name = "lich_party_ExtraEnemiesForParty")
-)]
-pub(crate) extern "C" fn extras(
-    humans: i32,
-    bots: i32,
-    count: i32,
-    boss: bool,
-    strength: i32,
-) -> i32 {
-    if count <= 0 {
-        return 0;
-    }
-    // Spawn count weighs a bot as half an ally, independently of stat boosts.
-    let allies = f64::from(humans.clamp(1, 64) - 1) + f64::from(bots.clamp(0, 64)) * 0.5;
-    let growth = 2. * libm::log2(1. + allies * 0.5);
-    let (rate, cap) = match (boss, strength.clamp(0, WOLF)) {
-        (true, WOLF) => (0.25, 1),
-        (true, BIG_DOG) => (0.30, 1),
-        (true, _) => (0.4, 2),
-        (false, 0..=1) => (1., 6),
-        _ => (0.85, 6),
-    };
-    cap.min((growth * rate).round() as i32)
 }
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_Mix"))]
@@ -255,10 +151,6 @@ pub(crate) extern "C" fn ease(amount: f64, delay: f64, softness: f64) -> f64 {
     let log = libm::log1p(x * x * x);
     log / (softness + log)
 }
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_Intensity"))]
-pub(crate) extern "C" fn intensity(pressure: f64, allies: f32) -> f64 {
-    (pressure + 0.10 * f64::from(allies.max(0.))).max(0.)
-}
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_ArmoredFraction"))]
 pub(crate) extern "C" fn armored(level: f64) -> f64 {
     ease(level, 0.30, 0.65)
@@ -268,10 +160,6 @@ pub(crate) extern "C" fn armor_tier(seed: u32, slot: u32, level: f64) -> i32 {
     let first = if slot < 3 { 2 } else { 1 };
     let strength = 0.65 * armored(level) + 0.35 * roll(seed, slot.wrapping_add(60));
     (first + (strength * f64::from(5 - first)) as i32).min(4)
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_ArmedFraction"))]
-pub(crate) extern "C" fn armed(level: f64) -> f64 {
-    ease(level, 0.10, 0.45)
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_RetargetAnchor"))]
 pub(crate) extern "C" fn anchor(
@@ -288,36 +176,6 @@ pub(crate) extern "C" fn anchor(
     target_com + (target_bind - target_com) * model_scale + (normalized - bind) * target_scale
 }
 
-fn arm(seed: u32, level: f64) -> i32 {
-    if roll(seed, 42) < ease(level, 1.15, 0.45) {
-        if roll(seed, 43) < 0.5 { SWORD } else { SPEAR }
-    } else {
-        DAGGER
-    }
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_ForUnit"))]
-pub(crate) extern "C" fn for_unit(
-    seed: u32,
-    level: f64,
-    armor: bool,
-    weapons: bool,
-    wolf: bool,
-) -> Plan {
-    let mut result = Plan::default();
-    let maturity = armored(level);
-    if armor && roll(seed, 0) < maturity {
-        let first = mix(seed ^ 0x9e3779b9) % 9;
-        for slot in 0..9 {
-            if slot == first || roll(seed, 10 + slot) < maturity {
-                result.armor_regions |= 1 << slot;
-            }
-        }
-    }
-    if weapons && !wolf && roll(seed, 40) < armed(level) {
-        result.weapon = arm(seed, level);
-    }
-    result
-}
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_Pieces"))]
 pub(crate) extern "C" fn pieces(mask: i32) -> i32 {
     (mask & 511).count_ones() as i32
@@ -329,47 +187,6 @@ pub(crate) extern "C" fn extra_seed(source: u32, hotspot: u32, goal: i32, slot: 
         ^ mix((goal as u32).wrapping_add(17))
         ^ mix((slot as u32).wrapping_add(101)))
 }
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_ArmedCount"))]
-pub(crate) extern "C" fn armed_count(count: i32, level: f64) -> i32 {
-    if count <= 0 {
-        return 0;
-    }
-    let floor = if level >= 0.75 {
-        2
-    } else if level >= 0.35 {
-        1
-    } else {
-        0
-    };
-    ((f64::from(count) * armed(level)).round() as i32)
-        .max(floor)
-        .min(count)
-}
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_loadout_WaveWeapon"))]
-pub(crate) extern "C" fn wave_weapon(
-    base: u32,
-    slot: i32,
-    count: i32,
-    level: f64,
-    wolf: bool,
-) -> i32 {
-    if wolf || !(0..count).contains(&slot) {
-        return UNARMED;
-    }
-    let score = roll(base, 100 + slot as u32);
-    let rank = (0..count)
-        .filter(|&i| {
-            let other = roll(base, 100 + i as u32);
-            other < score || (other == score && i < slot)
-        })
-        .count();
-    if rank >= armed_count(count, level) as usize {
-        UNARMED
-    } else {
-        arm(mix(base ^ mix(101 + slot as u32)), level)
-    }
-}
-
 const ENDURANCE: i32 = 0;
 const POWER: i32 = 1;
 const TRAINING: i32 = 2;
@@ -419,11 +236,28 @@ pub(crate) fn from_words(base: i32, bits: i32) -> i64 {
     };
     i64::from(base & 0x0fff_ffff) | (ranks << 32)
 }
-fn full_rank(plan: i64, option: i32) -> i32 {
+pub(crate) extern "C" fn full_rank(plan: i64, option: i32) -> i32 {
     if !(0..LIMITS.len() as i32).contains(&option) {
         return 0;
     }
     (plan >> shift(option)) as i32 & if option < JUDGMENT { 15 } else { 7 }
+}
+pub(crate) extern "C" fn valid(plan: i64, options: i32) -> bool {
+    plan >= 0
+        && from_words(plan as i32, i32::from(drills(plan))) == plan
+        && LIMITS.iter().enumerate().all(|(option, &cap)| {
+            let n = full_rank(plan, option as i32);
+            n <= cap && (n == 0 || options & (1 << option) != 0)
+        })
+}
+pub(crate) extern "C" fn with_rank(plan: i64, option: i32, rank: i32) -> i64 {
+    let Some(&cap) = LIMITS.get(option as usize) else {
+        return -1;
+    };
+    if !(0..=cap).contains(&rank) || !valid(plan, -1) {
+        return -1;
+    }
+    plan + (i64::from(rank - full_rank(plan, option)) << shift(option))
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Rank"))]
 pub(crate) extern "C" fn rank(plan: i32, option: i32) -> i32 {
@@ -437,19 +271,54 @@ pub(crate) extern "C" fn price(option: i32, level: i32) -> i32 {
         _ => 1,
     }
 }
+fn category(option: i32) -> usize {
+    match option {
+        ARMAMENT => rates::WEAPONS,
+        PROTECTION => rates::ARMOR,
+        TRAINING | JUDGMENT..=THROWS => rates::AI,
+        _ => rates::STATS,
+    }
+}
+fn marginal(option: i32, rank: i32, previous: i32, prices: i32) -> i32 {
+    if prices == -1 {
+        return price(option, rank);
+    }
+    let rate = rates::get(prices, category(option));
+    if !(1..=4).contains(&rate) {
+        return -1;
+    }
+    if option == ARMAMENT {
+        let total = |r| {
+            if r == 0 {
+                0
+            } else {
+                rates::tier(1 + 4 * (r - 1), rate)
+            }
+        };
+        return total(rank) - total(rank - 1);
+    }
+    price(option, rank) + rates::premium(previous + 1, rate) - rates::premium(previous, rate)
+}
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Cost"))]
-pub extern "C" fn cost(plan: i64) -> i32 {
-    (0..LIMITS.len() as i32)
-        .map(|i| (1..=full_rank(plan, i)).map(|n| price(i, n)).sum::<i32>())
-        .sum()
+pub extern "C" fn cost(plan: i64, prices: i32) -> i32 {
+    let mut total = 0;
+    let mut counts = [0; 4];
+    for i in 0..LIMITS.len() as i32 {
+        let previous = &mut counts[category(i)];
+        for rank in 1..=full_rank(plan, i) {
+            let price = marginal(i, rank, *previous, prices);
+            if price < 0 {
+                return -1;
+            }
+            total += price;
+            *previous += 1;
+        }
+    }
+    total
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Options"))]
 pub(crate) extern "C" fn options(s: &Sample) -> i32 {
-    let mut mask = if s.stats || s.pressure > 0. {
-        0b1100011
-    } else {
-        0
-    };
+    let mut mask = if s.stats { 0b1100011 } else { 0 };
     for (on, index) in [
         (s.ai, TRAINING),
         (s.ai, JUDGMENT),
@@ -468,27 +337,25 @@ pub(crate) extern "C" fn options(s: &Sample) -> i32 {
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Credits"))]
 pub(crate) extern "C" fn credits(s: &Sample) -> i32 {
-    let mut party = if s.stats {
-        2. * extra_party(s.humans, s.bots)
-    } else {
-        0.
-    };
-    if s.ai {
-        party = party.max(200. * human_ai(s.humans));
-    }
+    let party = s.rate(rates::PARTY) as f32 * extra_party(s.humans, s.bots);
     ((s.pressure * 10. + party).round() as i32).clamp(-4, 60)
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Buy"))]
-pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32) -> i64 {
+pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32, prices: i32) -> i64 {
     let mut plan = 0;
+    let mut counts = [0; 4];
     while budget > 0 {
-        let mut choices = [0; LIMITS.len()];
+        let mut choices = [(0, 0); LIMITS.len()];
         let mut n = 0;
         for (index, &limit) in LIMITS.iter().enumerate() {
             let i = index as i32;
             let next = full_rank(plan, i) + 1;
-            if mask & (1 << i) != 0 && next <= limit && price(i, next) <= budget {
-                choices[n] = i;
+            if mask & (1 << i) == 0 || next > limit {
+                continue;
+            }
+            let price = marginal(i, next, counts[category(i)], prices);
+            if price > 0 && price <= budget {
+                choices[n] = (i, price);
                 n += 1;
             }
         }
@@ -496,20 +363,20 @@ pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32) -> i64 {
             break;
         }
         seed = mix(seed.wrapping_add(1));
-        let chosen = choices[seed as usize % n];
+        let (chosen, price) = choices[seed as usize % n];
         plan += 1 << shift(chosen);
-        budget -= price(chosen, full_rank(plan, chosen));
+        counts[category(chosen)] += 1;
+        budget -= price;
     }
     plan
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Factors"))]
-pub(crate) extern "C" fn factors(plan: i32, pressure: f32, rate: i32) -> Factors {
-    let relief = pressure.min(0.);
+pub(crate) extern "C" fn factors(plan: i32) -> Factors {
     Factors {
-        vitality: (1. + relief + 0.22 * rank(plan, ENDURANCE) as f32).max(0.75),
-        damage: (1. + 0.15 * relief + 0.025 * rank(plan, POWER) as f32).max(0.9625),
+        vitality: 1. + 0.22 * rank(plan, ENDURANCE) as f32,
+        damage: 1. + 0.025 * rank(plan, POWER) as f32,
         armor: 1.,
-        ai: (0.006 * rate as f32 * rank(plan, TRAINING) as f32).min(0.06),
+        ai: (0.012 * rank(plan, TRAINING) as f32).min(0.06),
     }
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Equipment"))]
@@ -543,32 +410,55 @@ pub(crate) extern "C" fn lich_encounter_budget(
     goal: i32,
     spawned: i32,
 ) -> Budget {
-    let mut remaining = credits(s).max(0).saturating_mul(originals);
-    let cap = if s.stats {
-        extras(s.humans, s.bots, originals, boss, strength)
-    } else {
-        0
+    let rate = s.rate(rates::COUNT);
+    const MAX_RECRUITS: i32 = 6;
+    let cap = match (rate, originals, boss, strength) {
+        (0 | 5.., _, _, _) | (_, ..=0, _, _) => 0,
+        (_, _, false, _) => MAX_RECRUITS,
+        (_, _, true, BIG_DOG..) => 1,
+        _ => 2,
     };
-    let price = 3 + strength.clamp(0, WOLF);
+    let funds = credits(s).max(0).saturating_mul(originals.max(0));
+    let mut pool = funds;
+    let mut spent = 0;
+    let base = 3 + strength.clamp(0, WOLF);
     let mut seed = mix(hotspot ^ mix(goal as u32));
     let mut recruits = 0;
-    for _ in 0..remaining / price {
-        if recruits >= cap {
+    for _ in 0..cap {
+        let price = base + rates::crowding(recruits, rate, 1);
+        if price > pool {
             break;
         }
+        pool -= price;
         seed = mix(seed.wrapping_add(1));
-        if !seed.is_multiple_of(3) {
-            recruits += 1;
+        if options(s) != 0 && seed.is_multiple_of(3) {
+            continue;
         }
+        spent += price;
+        recruits += 1;
     }
-    recruits = recruits.max(spawned);
-    remaining = remaining
-        .saturating_sub(price.saturating_mul(recruits))
-        .max(0);
+    if spawned > MAX_RECRUITS {
+        return Budget {
+            originals,
+            recruits: spawned,
+            remaining: 0,
+        };
+    }
+    // Disabling new hires still leaves the existing guards in the party's
+    // way. Charge their Standard cost and leave the balance for upgrades.
+    let retained = if (1..=4).contains(&rate) {
+        rate
+    } else {
+        rates::STANDARD
+    };
+    while recruits < spawned {
+        spent += base + rates::crowding(recruits, retained, 1);
+        recruits += 1;
+    }
     Budget {
         originals,
         recruits,
-        remaining,
+        remaining: (funds - spent).max(0),
     }
 }
 #[cfg_attr(lich_reference, unsafe(no_mangle))]
@@ -579,6 +469,20 @@ pub(crate) extern "C" fn lich_encounter_share(b: &Budget, slot: i32) -> i32 {
     } else {
         0
     }
+}
+
+#[test]
+fn disabling_recruits_preserves_the_unspent_credits() {
+    let mut s = Sample {
+        pressure: 1.0,
+        ..Sample::default()
+    };
+    s.set_rates(rates::pack([2, 2, 2, 2, 0, 0, 2]));
+    let plan = lich_encounter_budget(&s, 2, false, 1, 8, 0, 2);
+    assert_eq!(
+        (plan.recruits, plan.remaining),
+        (2, 2 * credits(&s) - 4 - 5)
+    );
 }
 
 #[test]
@@ -596,20 +500,20 @@ fn strategic_drills_share_the_budget_and_preserve_existing_ranks() {
     assert_eq!(training, (1 << TRAINING) | (31 << JUDGMENT));
     for option in JUDGMENT..=THROWS {
         for credits in 0..=8 {
-            let plan = buy(credits, 1 << option, 5);
+            let plan = buy(credits, 1 << option, 5, -1);
             assert_eq!(full_rank(plan, option), credits.min(DRILL_LIMIT));
-            assert_eq!(cost(plan), credits.min(DRILL_LIMIT));
+            assert_eq!(cost(plan, -1), credits.min(DRILL_LIMIT));
             assert_eq!(from_words(0, drills(plan).into()), plan);
         }
         assert!(!valid_drills(6 << (3 * (option - JUDGMENT))));
     }
     assert!(!valid_drills(32768));
-    assert_eq!(cost(buy(40, 31 << JUDGMENT, 5)), 25);
+    assert_eq!(cost(buy(40, 31 << JUDGMENT, 5, -1), -1), 25);
     for seed in 0..512 {
         let budget = seed as i32 % 61;
-        let plan = buy(budget, all, seed);
-        assert!(plan >= 0 && cost(plan) <= budget);
-        assert_eq!(drills(buy(budget, classic, seed)), 0);
+        let plan = buy(budget, all, seed, -1);
+        assert!(plan >= 0 && cost(plan, -1) <= budget);
+        assert_eq!(drills(buy(budget, classic, seed, -1)), 0);
         for (index, cap) in LIMITS.iter().enumerate() {
             assert!(full_rank(plan, index as i32) <= *cap);
         }

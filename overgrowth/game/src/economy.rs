@@ -188,51 +188,23 @@ pub extern "C" fn reward(
     xp.round()
 }
 
-#[derive(Default, Debug, PartialEq, Clone, Copy)]
-#[repr(C)]
-pub struct Wallet {
-    pub held: f64,
-    pub pooled: f64,
-    pub commit_amount: f64,
-    pub serial: u32,
-}
-const _: () = assert!(size_of::<Wallet>() == 32);
-pub const MAX_XP: f64 = 9_007_199_254_740_991.;
+mod wallet;
+pub use wallet::Wallet;
+pub use wallet::MAXIMUM as MAX_XP;
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_earn"))]
 pub extern "C" fn earn(wallet: &mut Wallet, amount: f64, bank: bool) {
-    if !amount.is_finite() {
-        return;
-    }
-    let balance = if bank {
-        &mut wallet.held
-    } else {
-        &mut wallet.pooled
-    };
-    *balance = (*balance + amount).clamp(0., MAX_XP);
+    wallet.earn(amount, bank);
 }
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_lose"))]
 pub extern "C" fn lose(wallet: &mut Wallet, cost: f64, committed: bool) {
-    if !cost.is_finite() || cost <= 0. {
-        return;
-    }
-    let debit = wallet.pooled.min(cost);
-    wallet.pooled -= debit;
-    if committed {
-        wallet.held = (wallet.held - (cost - debit)).max(0.);
-    }
+    wallet.lose(cost, committed);
 }
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_commit"))]
 pub extern "C" fn commit(wallet: &mut Wallet) {
-    if wallet.pooled <= 0. {
-        return;
-    }
-    wallet.commit_amount = wallet.pooled;
-    earn(wallet, wallet.pooled, true);
-    wallet.pooled = 0.;
-    wallet.serial = wallet.serial.wrapping_add(1);
+    wallet.commit();
 }
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_heal_ceiling"))]

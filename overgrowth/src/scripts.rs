@@ -15,7 +15,7 @@ struct Group {
 
 const GROUPS: &[Group] = include!("scripts/groups.rs");
 const SURVIVAL: Group = include!("scripts/survival.rs");
-const SURVIVAL_DIGEST: &str = "a6e6906243c5fdba3f5ad6efcea3b3f0f55a8c1ab74a23b1b39119b89e923d26";
+const SURVIVAL_DIGEST: &str = "bc377426f1c74079ec9e23fd9cc176e1f730e7b3c7ddd38d062bc79b14864d3a";
 
 // Compare the source *before* applying any edits. Custom versions and
 // differently formatted overrides must retain their original behavior.
@@ -126,14 +126,14 @@ pub fn adapt(path: &Path, core: bool, mut text: Vec<u8>, log: &mut dyn FnMut(&[u
         text = include_bytes!("chronicle/load_menu.as").to_vec();
         text.extend_from_slice(include_bytes!("chronicle/command_panel.as"));
     }
-    // Allow the standard bundled Survival director to run through the Rust
-    // implementation even though its path is correctly marked as mod data.
+    // The engine shop is directly available to every level. Only the replay
+    // HUD and simultaneous final-clear handling need stock script bindings.
     // Match the full path suffix and source, so custom versions remain intact.
     if path.ends_with("og-online-survival/Data/Scripts/survival.as")
         && stock(&text, SURVIVAL_DIGEST)
         && SURVIVAL.bind(&mut text)
     {
-        log(b"Rust Survival wave planner bound");
+        log(b"Survival replay HUD and final clears bound");
     }
     if crate::chronicle::active() {
         fixed::bind(path, &mut text, core, |message| log(message));

@@ -156,19 +156,116 @@ pub(crate) unsafe extern "C" fn session_mods_get_data(output: Ptr, id: Ptr) -> P
     }
 }
 
-pub(crate) unsafe extern "C" fn session_mods_set_data(id: Ptr, json: Ptr) -> bool {
+unsafe fn authority() -> (bool, bool) {
     unsafe {
         let net = online_instance();
         let hosting = online_is_hosting(net);
         let local = !hosting
             && online_can_adopt_local_session(net)
             && crate::view::fields::engine_is_level_loaded(crate::main::engine::engine_instance());
+        (hosting, local)
+    }
+}
+
+pub(crate) unsafe extern "C" fn session_mods_set_data(id: Ptr, json: Ptr) -> bool {
+    unsafe {
+        let (hosting, local) = authority();
         if !hosting && !local {
             return false;
         }
         let id = text::bytes(id);
         session_contracts(Some(id)).set(id, text::bytes(json), hosting, local, &mut Game)
     }
+}
+
+pub(crate) unsafe extern "C" fn set_stat_modifier(id: Ptr, slot: u32, stat: Ptr, ranks: i32) -> bool {
+    unsafe {
+        let id = text::bytes(id);
+        session_contracts(Some(id)).set_modifier(id, slot, text::bytes(stat), ranks, authority(), &mut Game)
+    }
+}
+
+pub(crate) unsafe extern "C" fn stat_modifier(id: Ptr, slot: u32, stat: Ptr) -> i32 {
+    unsafe { registry::modifiers::adjustment(text::bytes(id), slot, text::bytes(stat)) }
+}
+
+pub(crate) unsafe extern "C" fn stat_rank(slot: u32, stat: Ptr) -> i32 {
+    unsafe {
+        let Some(index) = registry::modifiers::index(text::bytes(stat)) else { return -1; };
+        if slot == u32::MAX { return -1; }
+        super::friendly_progression::effective_ranks(slot)[index]
+    }
+}
+
+pub(crate) unsafe extern "C" fn wallet_balance(
+    id: Ptr,
+    currency: Ptr,
+    owner: Ptr,
+    pending: bool,
+) -> f64 {
+    unsafe {
+        let account = [id, currency, owner].map(|v| text::bytes(v));
+        session_contracts(Some(account[0])).balance(account, pending)
+    }
+}
+
+unsafe fn transaction(id: Ptr, currency: Ptr, owner: Ptr, action: registry::Action) -> bool {
+    unsafe {
+        let (hosting, local) = authority();
+        let account = [id, currency, owner].map(|v| text::bytes(v));
+        session_contracts(Some(account[0])).transact(account, action, hosting, local, &mut Game)
+    }
+}
+
+pub(crate) unsafe extern "C" fn wallet_credit(
+    id: Ptr,
+    currency: Ptr,
+    owner: Ptr,
+    amount: f64,
+    pending: bool,
+) -> bool {
+    unsafe {
+        transaction(
+            id,
+            currency,
+            owner,
+            registry::Action::Credit(amount, pending),
+        )
+    }
+}
+
+pub(crate) unsafe extern "C" fn wallet_spend(
+    id: Ptr,
+    currency: Ptr,
+    owner: Ptr,
+    amount: f64,
+) -> bool {
+    unsafe { transaction(id, currency, owner, registry::Action::Spend(amount)) }
+}
+
+pub(crate) unsafe extern "C" fn wallet_lose(
+    id: Ptr,
+    currency: Ptr,
+    owner: Ptr,
+    amount: f64,
+    use_held: bool,
+) -> bool {
+    unsafe {
+        transaction(
+            id,
+            currency,
+            owner,
+            registry::Action::Lose(amount, use_held),
+        )
+    }
+}
+
+pub(crate) unsafe extern "C" fn wallet_commit(id: Ptr, currency: Ptr, owner: Ptr) -> bool {
+    unsafe { transaction(id, currency, owner, registry::Action::Commit) }
+}
+
+pub(crate) unsafe extern "C" fn wallet_discard(id: Ptr, currency: Ptr, owner: Ptr) -> bool {
+    unsafe { transaction(id, currency, owner, registry::Action::Discard) }
 }
 
 pub(crate) unsafe extern "C" fn session_mods_keep_lobby_edits(mods: Ptr) {

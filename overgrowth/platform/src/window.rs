@@ -320,10 +320,12 @@ impl Desktop {
             .as_ref()
             .map_or(std::ptr::null(), |g| g.address(name))
     }
-    pub fn swap(&mut self) {
-        if let Some(Err(e)) = self.gl.as_ref().map(Gl::swap) {
-            self.failure(e)
-        }
+    pub fn swap(&self) -> Result<(), String> {
+        self.gl
+            .as_ref()
+            .ok_or_else(|| "OpenGL context unavailable".to_owned())?
+            .swap()
+            .map_err(|e| e.to_string())
     }
     pub fn vsync(&self, v: i32) -> bool {
         self.gl.as_ref().is_some_and(|gl| gl.interval(v))
@@ -703,8 +705,8 @@ pub fn inject(data: Record) {
 pub fn poll() -> Option<Record> {
     HOST.with_borrow_mut(Host::poll)
 }
-/// Service the native window during driver startup. Leave the buffered
-/// events for the game's regular input pass.
+/// Service the native window during driver startup and long graphics jobs.
+/// Leave the buffered events for the game's regular input pass.
 #[cfg(windows)]
 pub fn pump_pending() {
     HOST.with_borrow_mut(Host::pump);

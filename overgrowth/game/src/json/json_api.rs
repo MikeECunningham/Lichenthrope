@@ -54,6 +54,34 @@ pub(super) unsafe fn val<'a>(p: Ptr) -> &'a Value {
 pub(super) unsafe fn cell<'a>(p: Ptr) -> &'a mut Value {
     unsafe { &mut *storage(p) }
 }
+/// Take an owned snapshot of a constructed JSONValue argument before calling
+/// into another VM. No borrow of the script's stack survives that call.
+pub(crate) unsafe fn clone_slot(p: Ptr) -> Value {
+    unsafe { val(p).clone() }
+}
+/// Replace an initialized JSONValue output parameter in either VM layout.
+pub(crate) unsafe fn replace_slot(p: Ptr, value: Value) {
+    unsafe { *cell(p) = value }
+}
+
+#[cfg(test)]
+#[test]
+fn script_arguments_can_begin_on_either_four_byte_word() {
+    for at in [0, 4] {
+        let mut words = [0u64; 4];
+        unsafe {
+            let p = words.as_mut_ptr().cast::<u8>().add(at);
+            initialize(p);
+            replace_slot(p, Value::array());
+            let mut snapshot = clone_slot(p);
+            snapshot.push(Value::integer(7));
+            assert_eq!(val(p).size(), 0);
+            replace_slot(p, snapshot);
+            assert_eq!(clone_slot(p).size(), 1);
+            destroy(p);
+        }
+    }
+}
 fn pointer(v: &Value) -> Ptr {
     ptr::from_ref(v).cast_mut().cast()
 }

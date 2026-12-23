@@ -47,6 +47,8 @@ fn identifiers(array: &Value) -> Option<BTreeSet<&[u8]>> {
     Some(ids)
 }
 
+use crate::director::rates as policy;
+
 fn difficulty(e: &Value) -> Option<(Sample, &[u8])> {
     if e.null() {
         return Some((Sample::default(), &[]));
@@ -68,20 +70,46 @@ fn difficulty(e: &Value) -> Option<(Sample, &[u8])> {
     {
         return None;
     }
-    Some((
-        Sample {
-            humans,
-            bots,
-            pressure: pressure as f32,
-            base,
-            ai_rate,
-            stats: e.field(b"stats").boolean_value()?,
-            ai: e.field(b"ai").boolean_value()?,
-            armor: e.field(b"armor").boolean_value()?,
-            weapons: e.field(b"weapons").boolean_value()?,
-        },
-        level,
-    ))
+    let mut sample = Sample {
+        humans,
+        bots,
+        pressure: pressure as f32,
+        base,
+        ..Default::default()
+    };
+    let stats = e.field(b"stats").boolean_value()?;
+    let ai = e.field(b"ai").boolean_value()?;
+    let armor = e.field(b"armor").boolean_value()?;
+    let weapons = e.field(b"weapons").boolean_value()?;
+    if let Some(word) = e.lookup(b"rates") {
+        let word = word.int()?;
+        if !policy::valid(word) {
+            return None;
+        }
+        sample.set_rates(word);
+        if (
+            sample.stats,
+            sample.ai,
+            sample.armor,
+            sample.weapons,
+            sample.rate(policy::AI),
+        ) != (stats, ai, armor, weapons, ai_rate)
+        {
+            return None;
+        }
+    } else {
+        let party = if stats { 2 } else { 0 };
+        sample.set_rates(policy::pack([
+            if ai { ai_rate } else { 0 },
+            party,
+            if armor { 2 } else { 0 },
+            if weapons { 2 } else { 0 },
+            party,
+            2,
+            party,
+        ]));
+    }
+    Some((sample, level))
 }
 
 impl<'a> Snapshot<'a> {
@@ -221,7 +249,8 @@ impl<'a> Snapshot<'a> {
             *e.member(b"pressure") = Value::real(enemy.pressure.into());
             *e.member(b"humans") = Value::integer(enemy.humans);
             *e.member(b"bots") = Value::integer(enemy.bots);
-            *e.member(b"ai_rate") = Value::integer(enemy.ai_rate);
+            *e.member(b"ai_rate") = Value::integer(enemy.rate(policy::AI));
+            *e.member(b"rates") = Value::integer(enemy.rates);
             *e.member(b"ai") = Value::boolean(enemy.ai);
             *e.member(b"stats") = Value::boolean(enemy.stats);
             *e.member(b"armor") = Value::boolean(enemy.armor);
@@ -423,7 +452,7 @@ mod tests {
                 bots: 2,
                 pressure: -0.125,
                 ai: true,
-                ai_rate: 4,
+                rates: policy::pack([4, 3, 0, 0, 1, 4, 3]),
                 stats: true,
                 ..Sample::default()
             },
@@ -447,8 +476,14 @@ mod tests {
         assert_eq!(canonical(&payload).as_ref(), Some(&payload));
         let mut root = decode(&payload).unwrap();
         let sample = root.member(b"enemy_difficulty");
+        assert_eq!(difficulty(sample).unwrap().0.rates, snapshot.enemy.rates);
+        for bad in [-1, 0, 1 << 21, 5 << 12] {
+            *sample.member(b"rates") = Value::integer(bad);
+            assert!(difficulty(sample).is_none());
+        }
+        sample.remove_key(b"rates");
         sample.remove_key(b"ai_rate");
-        assert_eq!(difficulty(sample).unwrap().0.ai_rate, 2);
+        assert_eq!(difficulty(sample).unwrap().0.rate(policy::AI), 2);
         *sample.member(b"ai_rate") = Value::integer(5);
         assert!(canonical(&writer::encode(&root, false)).is_none());
         *root.member(b"enemy_difficulty") = Value::default();

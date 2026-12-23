@@ -263,8 +263,27 @@ pub(crate) unsafe fn gl_get_attribute(k: u32, out: Ptr) -> i32 {
 pub(crate) fn gl_set_swap_interval(interval: i32) -> i32 {
     success(with(|d| d.vsync(interval)))
 }
-pub(crate) fn gl_swap_window(_: Ptr) {
-    with(|d| d.swap())
+pub(crate) fn gl_swap_window(_: Ptr) -> bool {
+    // Retain the first failure in logfile.txt even for a GUI launch without
+    // a console. Avoid flooding the log if a driver rejects every frame.
+    thread_local! {
+        static LAST_SWAP_OK: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    }
+    let result = with(|d| d.swap());
+    let swapped = result.is_ok();
+    if LAST_SWAP_OK.replace(swapped) != swapped {
+        if let Err(error) = result {
+            crate::logging::Line::new(16, b"__", b"desktop.rs", line!() as i32)
+                .bytes(b"OpenGL presentation failed. ")
+                .bytes(error.as_bytes())
+                .newline();
+        } else {
+            crate::logging::Line::new(4, b"__", b"desktop.rs", line!() as i32)
+                .bytes(b"OpenGL presentation resumed")
+                .newline();
+        }
+    }
+    swapped
 }
 fn instance(handle: Ptr) -> i32 {
     if handle.is_null() {

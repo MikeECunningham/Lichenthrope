@@ -196,7 +196,6 @@ pub(super) use crate::services::shaders_instance;
 pub(super) use crate::services::textures_instance;
 pub(super) use crate::sdk::write_integer as basic_ostream_append;
 unsafe extern "C" {
-    #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
 }
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::assign as asset_ref_assign;

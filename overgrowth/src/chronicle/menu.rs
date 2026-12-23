@@ -230,9 +230,17 @@ impl Menu {
             return Ok(super::watch::action(operation, value));
         }
         match kind {
+            "choose_map" if self.host => {
+                lichenthrope_game::timeline::prepare_launcher(value);
+                Ok(String::new())
+            }
+            "chosen_map" if self.host => Ok(lichenthrope_game::timeline::resume_launcher(value)),
             "role" => {
                 match value {
-                    "ordinary" => self.host = false,
+                    "ordinary" => {
+                        self.host = false;
+                        lichenthrope_game::timeline::prepare_launcher("");
+                    }
                     "host" => self.host = true,
                     _ => (),
                 }

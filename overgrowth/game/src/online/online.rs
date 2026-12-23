@@ -4058,20 +4058,11 @@ pub(crate) unsafe fn begin_session(
             }
         }
         if !local && ffi::online_utility_has_active_incompatible_mods() {
-            {
-                crate::logging::Line::new(ERROR, b"__", b"regroup.cpp", 1142)
-                    .bytes(b"Online multiplayer was enabled despite using unsupported mods, this might cause issues!")
-                    .newline();
-            }
-            {
-                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                crate::logging::Line::new(ERROR, b"__", b"regroup.cpp", 1143)
-                    .bytes(b"Incompatible mods: ")
-                    .text(tmp_5.create(|dst| {
-                        ffi::online_utility_get_active_incompatible_mods_string(dst);
-                    }))
-                    .newline();
-            }
+            let names = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            crate::logging::Line::new(WARNING, b"__", b"regroup.cpp", 1143)
+                .bytes(b"Mods without declared multiplayer support: ")
+                .text(names.create(|dst| ffi::online_utility_get_active_incompatible_mods_string(dst)))
+                .newline();
         }
         if !adopting_world && !ffi::session_saves_loading() {
             ffi::session_mods_clear();

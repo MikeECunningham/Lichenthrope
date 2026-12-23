@@ -52,10 +52,12 @@ impl<const STRIDE: usize> Elements<STRIDE> {
 pub(crate) unsafe fn elements<const STRIDE: usize>(object: Ptr) -> Elements<STRIDE> {
     const { assert!(STRIDE > 0) }
     unsafe {
-        let p = object.cast::<Ptr>();
+        // Embedded vectors in script values (e.g. a LobbySetting's
+        // choices) may start on any word of the VM's 32-bit stack.
+        let p = object.cast::<super::owners::Vector>();
         Elements {
-            first: p.read(),
-            last: p.add(1).read(),
+            first: (*p).begin,
+            last: (*p).end,
         }
     }
 }

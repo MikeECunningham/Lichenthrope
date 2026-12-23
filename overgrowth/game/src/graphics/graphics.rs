@@ -1901,6 +1901,15 @@ pub(crate) unsafe extern "C" fn graphics_take_screenshot(this: Ptr) {
     }
 }
 
+thread_local! {
+    static AFTER_LOAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A load-screen swap is not proof that the game itself reached the window.
+pub(crate) fn loading_overlay_finished() {
+    AFTER_LOAD.set(true);
+}
+
 // Graphics::SwapToScreen
 
 // End the scene drawing by drawing the backbuffer to the screen
@@ -1927,20 +1936,36 @@ pub(crate) unsafe extern "C" fn graphics_swap_to_screen(this: Ptr) {
                     .cast::<bool>(),
             );
         }
-        if ffi::explicit_renderer() {
+        let presented = if ffi::explicit_renderer() {
             PRESENT_ATTEMPTED.set(true);
-            if !ffi::vk_draw_present() {
+            let presented = ffi::vk_draw_present();
+            if !presented {
                 graphics_init_screen_callback();
                 crate::user_input::input::input_request_quit(crate::services::input_instance());
             }
-            ffi::log_slow_frame();
             if ffi::vk_backend_frames_presented() == VULKAN_GUARD_FRAMES {
                 retire_vulkan_start_guard();
             }
+            presented
         } else {
-            ffi::sdl_gl_swap_window(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>());
-            ffi::log_slow_frame();
+            ffi::sdl_gl_swap_window(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>())
+        };
+        if AFTER_LOAD.replace(false) {
+            crate::logging::Line::new(
+                if presented { INFO } else { ERROR },
+                b"__",
+                b"graphics.rs",
+                line!() as i32,
+            )
+            .bytes(crate::globals::renderer().name().as_bytes())
+            .bytes(if presented {
+                b" accepted first frame after loading overlay"
+            } else {
+                b" rejected first frame after loading overlay"
+            })
+            .newline();
         }
+        ffi::log_slow_frame();
         ffi::frame_ring_end_frame();
         if *this.add(GRAPHICS_QUEUED_SCREENSHOT).cast::<i32>() != 0i32 {
             {
@@ -2574,58 +2599,6 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                         .newline();
                 }
             }
-            use crate::globals::{Renderer, select_renderer};
-            let renderer_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let renderer = renderer_storage.create(|dst| {
-                ffi::string_variant_str(
-                    dst,
-                    crate::internal::config::lookup::global_value("renderer"),
-                );
-            });
-            let mut requested = Renderer::from_config(crate::text::bytes(renderer));
-            // The startup guard also protects D3D driver initialization.
-            let interrupted = {
-                let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                requested != Renderer::Gl
-                    && (ffi::fileexists(
-                        view::characters(tmp_6.create(|dst| {
-                            ffi::vulkan_start_guard(dst);
-                        }))
-                        .first,
-                    ) == 0i32)
-            };
-            #[cfg(windows)]
-            let interrupted =
-                interrupted || (requested == Renderer::D3d12 && super::vulkan::dx::dx_retrying());
-            if interrupted {
-                requested = requested.fallback();
-                crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1481)
-                    .bytes(b"Graphics startup did not finish. Trying ")
-                    .bytes(requested.name().as_bytes())
-                    .newline();
-                save_renderer_fallback(requested, requested == Renderer::D3d11);
-            }
-            let want_explicit = requested != Renderer::Gl;
-            if want_explicit {
-                PRESENT_ATTEMPTED.set(false);
-                {
-                    let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    ffi::createfile(
-                        view::characters(tmp_11.create(|dst| {
-                            ffi::vulkan_start_guard(dst);
-                        }))
-                        .first,
-                    );
-                }
-            }
-            select_renderer(
-                if want_explicit && (requested != Renderer::Vulkan || ffi::vk_backend_load_vulkan())
-                {
-                    requested
-                } else {
-                    Renderer::Gl
-                },
-            );
             // Set GL attributes
             ffi::sdl_gl_set_attribute_err_check(SDL_GL_RED_SIZE, 8i32);
             ffi::sdl_gl_set_attribute_err_check(SDL_GL_GREEN_SIZE, 8i32);
@@ -2656,7 +2629,6 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     .newline();
             }
             // Create window
-            let window_title: Ptr = c_text(c"Lichenthrope");
             let mut window_flags: u32 = 0i32 as u32;
             let mut target_monitor: i32 =
                 ffi::graphics_config_target_monitor(this.add(GRAPHICS_CONFIG));
@@ -2852,93 +2824,12 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     );
                 }
             }
-            *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
-            while ffi::explicit_renderer() {
-                *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = ffi::sdl_create_window(
-                    window_title,
-                    (536805376u32 | (target_monitor as u32)) as i32,
-                    (536805376u32 | (target_monitor as u32)) as i32,
-                    *this.add(GRAPHICS_WINDOW_DIMS).cast::<i32>(),
-                    *this.add(GRAPHICS_WINDOW_DIMS).wrapping_add(4).cast::<i32>(),
-                    window_flags
-                        | if crate::globals::use_vulkan() {
-                            SDL_WINDOW_VULKAN
-                        } else {
-                            0
-                        },
+            if !startup::open(this, target_monitor, window_flags) {
+                ffi::fatal_error_2(
+                    c_text(c"Graphics startup failed"),
+                    c_text(c"Lichenthrope could not start a supported renderer. Check logfile.txt for the graphics driver errors."),
                 );
-                let window = *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>();
-                if !window.is_null()
-                    && ffi::vk_backend_init(
-                        window,
-                        ffi::graphics_config_v_sync(this.add(GRAPHICS_CONFIG)),
-                        crate::internal::config::lookup::integer("vk_validation"),
-                    )
-                {
-                    break;
-                }
-                let current = crate::globals::renderer();
-                let next = current.fallback();
-                crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1608)
-                    .bytes(current.name().as_bytes())
-                    .bytes(b" did not start. Trying ")
-                    .bytes(next.name().as_bytes())
-                    .newline();
-                if window.is_null() {
-                    crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1609)
-                        .c_string(ffi::sdl_get_error())
-                        .newline();
-                } else {
-                    // A failed flip-model swap chain can still own its HWND.
-                    ffi::sdl_destroy_window(window);
-                    *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = NULL;
-                }
-                if crate::globals::direct3d() {
-                    save_renderer_fallback(next, next == Renderer::D3d11);
-                }
-                select_renderer(next);
-            }
-            if !ffi::explicit_renderer() {
-                if want_explicit {
-                    {
-                        let tmp_20 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::deletefile(
-                            view::characters(tmp_20.create(|dst| {
-                                ffi::vulkan_start_guard(dst);
-                            }))
-                            .first,
-                        );
-                    }
-                }
-                *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>() = ffi::sdl_create_window(
-                    window_title,
-                    (536805376u32 | (target_monitor as u32)) as i32,
-                    (536805376u32 | (target_monitor as u32)) as i32,
-                    *this.add(GRAPHICS_WINDOW_DIMS).cast::<i32>(),
-                    *this.add(GRAPHICS_WINDOW_DIMS).wrapping_add(4).cast::<i32>(),
-                    window_flags | SDL_WINDOW_OPENGL,
-                );
-            } else {
-                super::vulkan::vk_backend::hooks::on_fatal(graphics_init_screen_callback);
-            }
-            if (*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>()).is_null() {
-                let sdl_error: Ptr = ffi::sdl_get_error();
-                {
-                    crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1635)
-                        .bytes(b"Unable to create window, sdl reason: ")
-                        .c_string(sdl_error)
-                        .newline();
-                }
-                if ffi::strcmp(c_text(c"No matching GL pixel format available"), sdl_error) == 0i32
-                {
-                    ffi::fatal_error_2(
-                        c_text(c"Error"),
-                         c_text(c"Could not create window. Make sure your computer is set to 32 bit color depth")
-                    );
-                } else {
-                    ffi::fatal_error_2(c_text(c"Error"), c_text(c"Could not create window"));
-                }
+                return;
             }
             {
                 crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 1642)
@@ -2994,39 +2885,12 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                     .bytes(b"Set display mode")
                     .newline();
             }
-            if ffi::explicit_renderer() {
-                ffi::get_drawable_size(
-                    *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>(),
-                    this.add(GRAPHICS_WINDOW_DIMS),
-                    this.add(GRAPHICS_WINDOW_DIMS).wrapping_add(4),
-                );
-            } else {
-                *this.add(GRAPHICS_GL_CONTEXT).cast::<Ptr>() =
-                    ffi::sdl_gl_create_context(*this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>());
-                if *this.add(GRAPHICS_GL_CONTEXT).cast::<Ptr>() == NULL {
-                    {
-                        crate::logging::Line::new(ERROR, b"__", b"graphics.cpp", 1663)
-                            .bytes(b"OpenGL 4.6 context: ")
-                            .c_string(ffi::sdl_get_error())
-                            .newline();
-                    }
-                    ffi::fatal_error_2(
-                        c_text(c"Error"),
-                         c_text(
-                            c"Overgrowth Online needs OpenGL 4.6, which this graphics driver doesn't offer. Update the graphics driver (every GPU since about 2012 has OpenGL 4.6), or hold Shift when starting Overgrowth for the normal game."
-                        )
-                    );
-                }
-                {
-                    crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 1666)
-                        .bytes(b"Created OpenGL Context")
-                        .newline();
-                }
-                ffi::get_drawable_size(
-                    *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>(),
-                    this.add(GRAPHICS_WINDOW_DIMS),
-                    this.add(GRAPHICS_WINDOW_DIMS).wrapping_add(4),
-                );
+            ffi::get_drawable_size(
+                *this.add(GRAPHICS_SDL_WINDOW).cast::<Ptr>(),
+                this.add(GRAPHICS_WINDOW_DIMS),
+                this.add(GRAPHICS_WINDOW_DIMS).wrapping_add(4),
+            );
+            if !ffi::explicit_renderer() {
                 // Check what GL context we actually received
                 let data_storage = std::pin::pin!(Storage::<20>::new(None));
                 let data = data_storage.zeroed();
@@ -3089,12 +2953,6 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                         .c_string(ffi::sdl_g_lprofile_string(sdl_gl_profile_mask as u32))
                         .bytes(b" profile context")
                         .newline();
-                }
-                if !super::drivers::attach_gl() {
-                    ffi::fatal_error_2(
-                        c_text(c"Error"),
-                        c_text(c"Could not initialize the OpenGL driver"),
-                    );
                 }
                 {
                     crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 1694)
@@ -3166,20 +3024,6 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
                                 .newline();
                         }
                     }
-                }
-                if ffi::global_gl_version_4_6() {
-                    {
-                        crate::logging::Line::new(INFO, b"__", b"graphics.cpp", 1715)
-                            .bytes(b"Context seems acceptable for running the application, continuing.")
-                            .newline();
-                    }
-                } else {
-                    ffi::fatal_error_2(
-                        c_text(c"Error"),
-                         c_text(
-                            c"Overgrowth Online needs OpenGL 4.6, which this graphics driver doesn't offer. Update the graphics driver (every GPU since about 2012 has OpenGL 4.6), or hold Shift when starting Overgrowth for the normal game."
-                        )
-                    );
                 }
             }
             ffi::detect_and_set_open_gl_feature_restrictions();
@@ -4057,10 +3901,12 @@ pub(crate) unsafe extern "C" fn graphics_init_screen_callback() {
 
 unsafe fn save_renderer_fallback(next: crate::globals::Renderer, still_starting: bool) {
     unsafe {
-        let value = if next == crate::globals::Renderer::D3d11 {
-            c"d3d11"
-        } else {
-            c"gl"
+        use crate::globals::Renderer;
+        let value = match next {
+            Renderer::Gl => c"gl",
+            Renderer::D3d11 => c"d3d11",
+            Renderer::D3d12 => c"d3d12",
+            Renderer::Vulkan => c"vulkan",
         };
         let renderer = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
         ffi::string_variant_assign(
@@ -5425,6 +5271,7 @@ pub(crate) unsafe extern "C" fn graphics_vk_draw_call(
 // LogSlowFrame
 
 mod diagnostics;
+mod startup;
 
 pub(crate) unsafe fn log_slow_frame() {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

@@ -3,8 +3,11 @@
 //! Provider order follows the mod loader. Received sections apply in bytewise key
 //! order like JsonCpp, regardless of the host's enumeration order.
 use crate::json::jsoncpp::{Value, reader, writer};
+pub(crate) mod modifiers;
+mod wallets;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
+pub(super) use wallets::Action;
 
 pub(super) const NETWORK: i32 = 0;
 pub(super) const SAVE: i32 = 1;
@@ -21,8 +24,14 @@ fn cost(b: &[u8]) -> usize {
 }
 
 #[derive(Clone, Default)]
-struct Scripts(BTreeMap<String, Vec<u8>>);
-static STORE: Mutex<Scripts> = Mutex::new(Scripts(BTreeMap::new()));
+struct Scripts(BTreeMap<String, Vec<u8>>, BTreeMap<u32, modifiers::Ranks>);
+static STORE: Mutex<Scripts> = Mutex::new(Scripts(BTreeMap::new(), BTreeMap::new()));
+
+fn owner(key: &str) -> &str {
+    key.strip_prefix(wallets::PREFIX)
+        .or_else(|| key.strip_prefix(modifiers::PREFIX))
+        .unwrap_or(key)
+}
 fn scripts() -> MutexGuard<'static, Scripts> {
     STORE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -50,24 +59,39 @@ impl Scripts {
     fn retained(&self, id: &str) -> usize {
         self.0
             .iter()
-            .filter(|(key, _)| key.as_str() != id)
+            .filter(|(key, _)| owner(key) != id)
             .map(|(_, data)| cost(data))
             .sum()
     }
     fn write(&mut self, id: &str, data: Vec<u8>) -> Change {
-        if !valid(&data) || self.retained(id) + cost(&data) > MAX_TOTAL {
+        let provider = owner(id);
+        let size = cost(&data)
+            + self
+                .0
+                .iter()
+                .filter(|(k, _)| k.as_str() != id && owner(k) == provider)
+                .map(|(_, b)| cost(b))
+                .sum::<usize>();
+        if !valid(&data) || size > MAX_BYTES || self.retained(provider) + size > MAX_TOTAL {
             return Change::Rejected;
         }
         if self.0.get(id) == Some(&data) {
             return Change::Unchanged;
         }
-        self.0.insert(id.to_owned(), data);
+        if id != provider && data == EMPTY {
+            self.0.remove(id);
+        } else {
+            self.0.insert(id.to_owned(), data);
+        }
+        if id.starts_with(modifiers::PREFIX) {
+            self.refresh_modifiers();
+        }
         Change::Published
     }
 }
 
 pub(super) fn clear() {
-    scripts().0.clear()
+    *scripts() = Scripts::default();
 }
 
 /// The archive visitor must see the exact compact bytes at this tick. Replacement
@@ -85,7 +109,28 @@ pub fn checkpoint(
     {
         return Err("invalid checkpoint mod payload");
     }
-    scripts().0 = data;
+    let mut sizes = BTreeMap::new();
+    for (id, encoded) in &data {
+        let provider = owner(id);
+        let bytes = sizes.entry(provider).or_insert(0usize);
+        *bytes += cost(encoded);
+        if provider.is_empty() || provider.contains('\0') || *bytes > MAX_BYTES {
+            return Err("invalid checkpoint provider");
+        }
+        if id.starts_with(wallets::PREFIX)
+            && !parse(encoded).is_some_and(|v| wallets::valid_book(&v))
+        {
+            return Err("invalid checkpoint wallets");
+        }
+        if id.starts_with(modifiers::PREFIX)
+            && !parse(encoded).is_some_and(|v| modifiers::valid_rows(&v))
+        {
+            return Err("invalid checkpoint modifiers");
+        }
+    }
+    let mut state = scripts();
+    state.0 = data;
+    state.refresh_modifiers();
     Ok(())
 }
 
@@ -138,10 +183,23 @@ impl Provider {
 
     fn section(&self, version: &str, network: bool, engine: &mut impl Engine) -> Value {
         // Release this lock before calling hooks. They may publish recursively.
-        let data = scripts().get(&self.id).to_owned();
+        let (data, wallets, modifiers) = {
+            let state = scripts();
+            (
+                state.get(&self.id).to_owned(),
+                state.0.get(&wallets::key(&self.id)).cloned(),
+                state.0.get(&modifiers::key(&self.id)).cloned(),
+            )
+        };
         let mut section = Value::object();
         *section.member(b"version") = Value::string(version.as_bytes());
         *section.member(b"data") = parse(&data).unwrap_or_default();
+        if let Some(book) = wallets {
+            *section.member(b"wallets") = parse(&book).unwrap_or_default();
+        }
+        if let Some(rows) = modifiers {
+            *section.member(b"modifiers") = parse(&rows).unwrap_or_default();
+        }
         if let Some(runtime) = self.runtime() {
             *section.member(b"runtime") = engine.snapshot(runtime, network);
         }
@@ -258,11 +316,20 @@ impl Registry {
             let data = section.field(b"data");
             let bytes = writer::encode(data, false);
             if partial {
-                total = scripts().retained(&p.id);
+                let state = scripts();
+                total = state.retained(&p.id);
             }
-            total += cost(&bytes);
+            let book = section.lookup(b"wallets");
+            let rows = section.lookup(b"modifiers");
+            let size = cost(&bytes)
+                + book.map_or(0, |b| cost(&writer::encode(b, false)))
+                + rows.map_or(0, |r| cost(&writer::encode(r, false)));
+            total += size;
             if !data.is_object()
                 || !valid(&bytes)
+                || size > MAX_BYTES
+                || book.is_some_and(|v| !wallets::valid_book(v))
+                || rows.is_some_and(|v| !p.sends || !modifiers::valid_rows(v))
                 || total > MAX_TOTAL
                 || match p.runtime() {
                     Some(r) => !engine.apply(r, section.field(b"runtime"), true),
@@ -309,9 +376,30 @@ impl Registry {
                 continue;
             };
             if restore_data {
-                scripts()
+                let mut state = scripts();
+                state
                     .0
                     .insert(p.id.clone(), writer::encode(section.field(b"data"), false));
+                for (field, key) in [
+                    (b"wallets".as_slice(), wallets::key(&p.id)),
+                    (b"modifiers", modifiers::key(&p.id)),
+                ] {
+                    let exists = state.0.contains_key(&key);
+                    if let Some(value) = section.lookup(field).filter(|v| v.size() != 0) {
+                        let bytes = writer::encode(value, false);
+                        if bytes == state.get(&key) {
+                            continue;
+                        }
+                        state.0.insert(key, bytes);
+                    } else if exists {
+                        state.0.remove(&key);
+                    } else {
+                        continue;
+                    }
+                    if field == b"modifiers" {
+                        state.refresh_modifiers();
+                    }
+                }
             }
             if let Some(r) = p.runtime() {
                 engine.apply(r, section.field(b"runtime"), false);

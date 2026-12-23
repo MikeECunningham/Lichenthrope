@@ -243,6 +243,7 @@ Data/Scripts/campaign/linear_campaign.as
 Data/Scripts/campaign/progression_transition.as
 Data/Scripts/campaign/therium_campaign.as
 Data/Scripts/campaign/versus_campaign.as
+Data/Scripts/campaign_entry.as
 Data/Scripts/challenge_arena_events.as
 Data/Scripts/challenge_campaign_events.as
 Data/Scripts/challengelevel.as
@@ -263,6 +264,7 @@ Data/Scripts/displaytext_button.as
 Data/Scripts/drikafall.as
 Data/Scripts/emitter.as
 Data/Scripts/emprysmoke.as
+Data/Scripts/encounter_director.as
 Data/Scripts/enemycontrol.as
 Data/Scripts/enemycontroldebug.as
 Data/Scripts/fall_timeout.as

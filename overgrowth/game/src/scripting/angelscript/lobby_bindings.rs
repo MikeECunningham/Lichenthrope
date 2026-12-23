@@ -55,6 +55,35 @@ pub(crate) unsafe fn copy_setting(dst: Ptr, src: Ptr) {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn lobby_option_copy_and_drop_on_odd_script_words() {
+    // Include an inline choice and a heap-backed one. After the original is
+    // released both strings must still belong to the copied script local.
+    let mut stack = [0_u64; 72];
+    let choices = [b"Off".as_slice(), b"A longer custom difficulty label"];
+    unsafe {
+        let src = stack.as_mut_ptr().cast::<u8>().add(4);
+        let dst = src.add(280);
+        view::initial::lobby_setting(src);
+        for choice in choices {
+            crate::calls::with_text(choice, |s| {
+                view::records::TEXT.push(src.add(LOBBY_SETTING_CHOICES), s);
+            });
+        }
+        src.add(216).cast::<u64>().write_unaligned(1);
+        copy_setting(dst, src);
+        view::release::lobby_setting(src);
+        assert_eq!(ffi::lobby_setting_choice_count(dst, false), 1);
+        assert_eq!(ffi::lobby_setting_choice_count(dst, true), 2);
+        for (i, expected) in choices.iter().enumerate() {
+            let item = view::elements::<32>(dst.add(LOBBY_SETTING_CHOICES)).get(i as u64);
+            assert_eq!(crate::text::bytes(item), *expected);
+        }
+        view::release::lobby_setting(dst);
+    }
+}
+
 use crate::scripting::angelscript::callable::HostCall;
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
 
@@ -3960,6 +3989,51 @@ pub(crate) unsafe extern "C" fn attach_lobby(context: Ptr) {
         HostCall::Cdecl(crate::online::session_mods::session_mods_set_data as *const ()).function(
             context,
             c"bool SessionSetModData(const string &in, const string &in)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::set_stat_modifier as *const ()).function(
+            context,
+            c"bool SessionSetStatModifier(const string &in, uint slot, const string &in, int ranks)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::stat_modifier as *const ()).function(
+            context,
+            c"int SessionStatModifier(const string &in, uint slot, const string &in)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::stat_rank as *const ()).function(
+            context,
+            c"int SessionStatRank(uint slot, const string &in)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::wallet_balance as *const ()).function(
+            context,
+            c"double SessionWalletBalance(const string &in, const string &in, const string &in, bool pending = false)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::wallet_credit as *const ()).function(
+            context,
+            c"bool SessionWalletCredit(const string &in, const string &in, const string &in, double amount, bool pending = false)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::wallet_spend as *const ()).function(
+            context,
+            c"bool SessionWalletSpend(const string &in, const string &in, const string &in, double amount)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::wallet_lose as *const ()).function(
+            context,
+            c"bool SessionWalletLose(const string &in, const string &in, const string &in, double amount, bool use_held = false)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::wallet_commit as *const ()).function(
+            context,
+            c"bool SessionWalletCommit(const string &in, const string &in, const string &in)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::session_mods::wallet_discard as *const ()).function(
+            context,
+            c"bool SessionWalletDiscard(const string &in, const string &in, const string &in)",
             None,
         );
         HostCall::Cdecl(self::anonymous_namespace_manage_saves as *const ()).function(

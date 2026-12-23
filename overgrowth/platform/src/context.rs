@@ -9,7 +9,9 @@ use glutin::{
     prelude::*,
     surface::{Surface, SurfaceAttributesBuilder, SwapInterval, WindowSurface},
 };
-use glutin_winit::{DisplayBuilder, GlWindow};
+#[cfg(not(windows))]
+use glutin_winit::DisplayBuilder;
+use glutin_winit::GlWindow;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::{
     ffi::{CStr, c_void},
@@ -25,6 +27,25 @@ pub struct Gl {
     surface: Surface<WindowSurface>,
     display: glutin::display::Display,
 }
+
+#[cfg(any(windows, test))]
+fn wgl_failure(code: i64) -> Option<&'static str> {
+    // WGL_ARB_create_context codes can arrive as a sign-extended Windows
+    // status. FormatMessageW doesn't know these driver errors.
+    match code as u32 {
+        0x2095 | 0xc007_2095 => Some("The driver rejected OpenGL 4.6 (WGL 0x2095)"),
+        0x2096 | 0xc007_2096 => Some("The driver rejected the OpenGL core profile (WGL 0x2096)"),
+        _ => None,
+    }
+}
+
+#[test]
+fn signed_wgl_error_identifies_the_version_request() {
+    assert_eq!(wgl_failure(-1073274731), wgl_failure(0x2095));
+    assert!(wgl_failure(-1073274731).unwrap().contains("4.6"));
+    assert_eq!(wgl_failure(0), None);
+}
+
 impl Gl {
     pub fn new(
         el: &ActiveEventLoop,
@@ -39,21 +60,41 @@ impl Gl {
             .with_alpha_size(0)
             .with_transparency(false)
             .with_depth_size(24);
+        let rank = |c: &glutin::config::Config| {
+            (
+                !c.supports_transparency().unwrap_or(c.alpha_size() != 0),
+                c.num_samples() == 0,
+                c.srgb_capable(),
+                c.hardware_accelerated(),
+                c.alpha_size() == 0,
+            )
+        };
+        #[cfg(windows)]
+        let (window, config) = {
+            use glutin::display::{Display, DisplayApiPreference};
+            // DisplayBuilder's picker must return a Config, even if the driver
+            // offered none. Allow this window to be dropped and DirectX tried.
+            let window = el.create_window(attrs)?;
+            let raw = window.window_handle()?.as_raw();
+            let preference = DisplayApiPreference::WglThenEgl(Some(raw));
+            let template = template.compatible_with_native_window(raw).build();
+            // SAFETY: window and event loop own the native handles for the
+            // entire selection and outlive all uses of the returned context.
+            let display = unsafe { Display::new(el.display_handle()?.as_raw(), preference)? };
+            let config = unsafe { display.find_configs(template)? }
+                .max_by_key(rank)
+                .ok_or("The display offered no OpenGL pixel formats")?;
+            (window, config)
+        };
+        #[cfg(not(windows))]
         let (window, config) = DisplayBuilder::new()
             .with_window_attributes(Some(attrs))
             .build(el, template, |configs| {
                 configs
-                    .max_by_key(|c| {
-                        (
-                            !c.supports_transparency().unwrap_or(c.alpha_size() != 0),
-                            c.num_samples() == 0,
-                            c.srgb_capable(),
-                            c.hardware_accelerated(),
-                            c.alpha_size() == 0,
-                        )
-                    })
+                    .max_by_key(rank)
                     .expect("display has no OpenGL pixel formats")
             })?;
+        #[cfg(not(windows))]
         let window = window.ok_or("no window")?;
         let display = config.display();
         let context_attrs = ContextAttributesBuilder::new()
@@ -66,7 +107,13 @@ impl Gl {
         )?;
         // SAFETY: same display and live window supplied to the config, context
         // and surface constructors. Desktop keeps the window alive until drop.
-        let ctx = unsafe { display.create_context(&config, &context_attrs)? };
+        let ctx = unsafe { display.create_context(&config, &context_attrs) }.map_err(|error| {
+            #[cfg(windows)]
+            if let Some(reason) = error.raw_code().and_then(wgl_failure) {
+                return reason.to_owned();
+            }
+            format!("Could not create an OpenGL 4.6 core context ({error})")
+        })?;
         let surface = unsafe { display.create_window_surface(&config, &surface_attrs)? };
         let ctx = ctx.make_current(&surface)?;
         Ok((
@@ -102,7 +149,15 @@ impl Gl {
         }
     }
     pub fn swap(&self) -> glutin::error::Result<()> {
-        self.surface.swap_buffers(&self.ctx)
+        let result = self.surface.swap_buffers(&self.ctx);
+        #[cfg(windows)]
+        if result.is_err() {
+            // Restore the WGL drawable on this thread and retry just once.
+            // Never discard a live scene's buffers by creating a new context.
+            self.ctx.make_current(&self.surface)?;
+            return self.surface.swap_buffers(&self.ctx);
+        }
+        result
     }
 }
 pub fn extensions(window: &Window) -> Option<&'static [*const std::ffi::c_char]> {
