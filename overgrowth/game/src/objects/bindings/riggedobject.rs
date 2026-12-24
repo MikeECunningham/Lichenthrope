@@ -1,16 +1,13 @@
 pub(super) use crate::dispatch::object::update as rigged_object_update;
 pub(super) use crate::graphics::bonetransform::copy as init_bone_transform_3;
-pub(super) use crate::math::values::axis_angle as quat_2_aa;
-pub(super) use crate::math::values::normalize2 as normalize;
-pub(super) use crate::math::values::set_rotation_part as mat4_set_rotation_part;
-pub(super) use crate::objects::riggedobject::anonymous_namespace_apply_new_edge_collapse_to_model;
-pub(super) use crate::objects::riggedobject::rigged_layout;
-pub(super) const init_array_vector: unsafe extern "C" fn(Ptr) =
-    crate::view::construct::cleared::<120>;
 pub(super) use crate::graphics::texture_passes::swap as std_swap;
 pub(super) use crate::graphics::textureref::destroy_texture_ref_texture_ref as drop_texture_ref;
 pub(super) use crate::graphics::textureref::initialize_texture_ref_texture_ref_3 as init_texture_ref;
 pub(super) use crate::math::quaternions::axis_from_words as init_quaternion_3;
+pub(super) use crate::math::values::axis_angle as quat_2_aa;
+pub(super) use crate::math::values::normalize2 as normalize;
+pub(super) use crate::math::values::set_rotation_part as mat4_set_rotation_part;
+pub(super) use crate::objects::riggedobject::rigged_layout;
 pub(super) use crate::scripting::angelscript::arguments::destroy as drop_as_arglist;
 pub(super) use crate::scripting::angelscript::arguments::init as init_as_arglist;
 pub(super) use crate::scripting::angelscript::arguments::integer as as_arglist_add;
@@ -43,7 +40,6 @@ pub(super) use crate::asset::asset::lipsyncfile::lip_sync_file_reader_update;
 pub(super) use crate::asset::asset::lipsyncfile::lip_sync_file_reader_update_weights;
 pub(super) use crate::asset::asset::lipsyncfile::lip_sync_file_reader_valid;
 pub(super) use crate::asset::asset::skeletonasset::skeleton_asset_get_data;
-pub(super) use crate::compat::fileio::my_fopen;
 pub(super) use crate::editors::map_editor::is_being_moved;
 pub(super) use crate::game::characterscript::character_script_getter_get_default_scale;
 pub(super) use crate::game::characterscript::character_script_getter_get_model_scale;
@@ -88,7 +84,6 @@ pub(super) use crate::graphics::graphics::graphics_set_clear_color;
 pub(super) use crate::graphics::graphics::graphics_set_cull_face;
 pub(super) use crate::graphics::lightprobecollection::light_probe_collection_shader_num_light_probes;
 pub(super) use crate::graphics::lightprobecollection::light_probe_collection_shader_num_tetrahedra;
-pub(super) use crate::graphics::model::model_copy_vert_collapse;
 pub(super) use crate::graphics::model::model_create_vbo;
 pub(super) use crate::graphics::model::model_optimize_triangle_order;
 pub(super) use crate::graphics::model::model_optimize_vertex_order;
@@ -174,7 +169,6 @@ pub(super) use crate::objects::riggedobject::draw_available_attachment_slots;
 pub(super) use crate::objects::riggedobject::get_ik_attach_bone;
 pub(super) use crate::objects::riggedobject::morph_target_calc_verts_modified;
 pub(super) use crate::objects::riggedobject::morph_target_dispose;
-pub(super) use crate::objects::riggedobject::morph_target_load as morph_target_load_2;
 pub(super) use crate::objects::riggedobject::morph_target_set_script_weight;
 pub(super) use crate::objects::riggedobject::morph_target_update_for_interpolation;
 pub(super) use crate::objects::riggedobject::rigged_object_apply_bone_matrices_to_model;
@@ -189,8 +183,6 @@ pub(super) use crate::objects::riggedobject::rigged_object_get_time_between_last
 pub(super) use crate::objects::riggedobject::rigged_object_get_time_since_last_anim_update;
 pub(super) use crate::objects::riggedobject::rigged_object_get_transformed_tri;
 pub(super) use crate::objects::riggedobject::rigged_object_invalidated_item;
-pub(super) use crate::objects::riggedobject::rigged_object_load_simplification_cache;
-pub(super) use crate::objects::riggedobject::rigged_object_save_simplification_cache;
 pub(super) use crate::objects::riggedobject::rigged_object_set_weapon_offset;
 pub(super) use crate::objects::riggedobject::rigged_object_stab;
 pub(super) use crate::objects::riggedobject::rigged_object_update_after_pose;
@@ -225,7 +217,6 @@ pub(super) use crate::scripting::angelscript::ascontext::as_context_load_expecte
 pub(super) use crate::scripting::angelscript::ascontext::as_context_register_expected_function;
 pub(super) use crate::scripting::angelscript::ascontext::as_context_type_exists;
 
-pub(super) use crate::globals::global_core_game_mod_id;
 pub(super) use crate::graphics::animationclient::animation_client_get_active_events;
 pub(super) use crate::graphics::bonetransform::bone_transform_get_mat4;
 pub(super) use crate::graphics::bonetransform::star as star_4;
@@ -237,8 +228,6 @@ pub(super) use crate::graphics::sky::sky_get_specular_cube_map_texture;
 pub(super) use crate::graphics::temporal::temporal_motion_suffix;
 pub(super) use crate::graphics::vbocontainer::destroy_vbo_container_vbo_container as drop_vbo_container;
 pub(super) use crate::internal::filesystem::get_morph_path;
-pub(super) use crate::internal::filesystem::get_write_path;
-pub(super) use crate::internal::path::valid as path_is_valid;
 pub(super) use crate::math::mat4::invert;
 pub(super) use crate::math::mat4::mat4_get_rotation_part;
 pub(super) use crate::math::mat4::mat4_get_translation_part;
@@ -291,19 +280,14 @@ pub(super) use crate::sdk::basic_stringstream_str;
 pub(super) use crate::sdk::bit_reference_as_bool;
 pub(super) use crate::sdk::bit_reference_assign;
 pub(super) use crate::sdk::drop_basic_stringstream;
-pub(super) use crate::sdk::drop_unique_ptr;
 pub(super) use crate::sdk::drop_vector_v10 as drop_vector_13;
 pub(super) use crate::sdk::init_basic_stringstream;
-pub(super) use crate::sdk::init_unique_ptr;
 pub(super) use crate::sdk::init_vector_v6 as init_vector_15;
 pub(super) use crate::sdk::init_vector_v10 as init_vector_12;
 pub(super) use crate::sdk::init_vector_v12 as init_vector_16;
-pub(super) use crate::sdk::init_vector_v13 as init_vector_5;
 pub(super) use crate::sdk::init_vector_v21 as init_vector_14;
 pub(super) use crate::sdk::pair_assign;
 pub(super) use crate::sdk::std_add;
-pub(super) use crate::sdk::std_add_v2 as std_add_2;
-pub(super) use crate::sdk::std_add_v3 as std_add_3;
 pub(super) use crate::sdk::std_append_v2 as std_append;
 pub(super) use crate::sdk::std_swap_v3 as std_swap_2;
 pub(super) use crate::sdk::vector_assign as vector_assign_5;
@@ -316,11 +300,7 @@ pub(super) use crate::sdk::vector_push_back_v7 as vector_push_back_11;
 pub(super) use crate::sdk::vector_push_back_v8 as vector_push_back_17;
 pub(super) use crate::sdk::vector_reserve as vector_reserve_3;
 pub(super) use crate::sdk::vector_resize as vector_resize_9;
-pub(super) use crate::sdk::vector_resize_v2 as vector_resize_3;
-pub(super) use crate::sdk::vector_resize_v3 as vector_resize_15;
-pub(super) use crate::sdk::vector_resize_v6 as vector_resize_16;
 pub(super) use crate::sdk::vector_resize_v7 as vector_resize_17;
-pub(super) use crate::sdk::vector_resize_v9 as vector_resize_13;
 pub(super) use crate::sdk::write_integer as basic_ostream_append;
 pub(super) use crate::services::active_cameras_get;
 pub(super) use crate::services::debug_draw_instance;
@@ -354,12 +334,6 @@ unsafe extern "C" {
     pub(super) fn std_pow(a0: f32, a1: f32) -> f32;
     #[link_name = "asGetActiveContext"]
     pub(super) fn as_get_active_context() -> Ptr;
-    #[link_name = "fwrite"]
-    pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
-    #[link_name = "fclose"]
-    pub(super) fn fclose(a0: Ptr) -> i32;
-    #[link_name = "fread"]
-    pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
 }
 pub(super) use crate::asset::assetmanager::sync::animation::open as asset_manager_load_sync_7;
 pub(super) use crate::asset::assetmanager::sync::attachment::copy as init_asset_ref_6;
@@ -575,11 +549,6 @@ crate::view::vector::bind!(
 );
 crate::view::vector::bind!(crate::view::list::COLUMNS, drop_vector_6, free(object: Ptr));
 crate::view::vector::bind!(
-    crate::view::list::COLUMNS,
-    init_vector_8,
-    init_copy(object: Ptr, a0: Ptr)
-);
-crate::view::vector::bind!(
     crate::view::records::VECTOR4,
     vector_resize_10,
     resize_repeat(object: Ptr, a0: u64, a1: Ptr)
@@ -669,8 +638,6 @@ crate::view::vector::bind!(
 pub(super) use crate::calls::as_context_call_script_function;
 pub(super) use crate::calls::as_context_call_script_function_with_args as as_context_call_script_function_2;
 pub(super) use crate::calls::debug_draw_add_line_2;
-pub(super) use crate::calls::filename_lookup as find_file_path_2;
-pub(super) use crate::calls::find_file_path_3 as find_file_path;
 pub(super) use crate::calls::find_file_path_3_with_required as find_file_path_3;
 pub(super) use crate::calls::graphics_set_blend_func as graphics_set_blend_func_2;
 pub(super) use crate::calls::models_load_model_with_flags as models_load_model;
@@ -680,7 +647,6 @@ pub(super) use crate::calls::textures_bind_texture_2 as textures_bind_texture_3;
 pub(super) use crate::graphics::config::blood as graphics_config_blood;
 pub(super) use crate::graphics::config::blood_color as graphics_config_blood_color;
 pub(super) use crate::graphics::vbocontainer::vbo_id as vbo_container_id;
-pub(super) use crate::internal::path::source as path_get_modsource;
 pub(super) use crate::internal::printing::fatal_i as fatal_error_2;
 pub(super) use crate::internal::printing::fatal_s as fatal_error;
 pub(super) use crate::internal::printing::format_s as format_string_2;
@@ -742,8 +708,6 @@ pub(super) use crate::view::tree_ops::sdk_set_insert_v4 as set_insert_2;
 pub(super) const mix_2: unsafe fn(Ptr, Ptr, Ptr, f32) = crate::math::values::mix_vector::<2>;
 pub(super) const mix_3: unsafe fn(Ptr, Ptr, Ptr, f32) = crate::math::values::mix_vector::<3>;
 pub(super) use crate::calls::defaults::blood_surface_update_default1 as blood_surface_update;
-pub(super) use crate::calls::defaults::morph_target_load_default1 as morph_target_load;
-pub(super) use crate::calls::defaults::morph_target_load_default2 as morph_target_load_3;
 pub(super) use crate::calls::defaults::vbo_ring_container_set_hint_default1 as vbo_ring_container_set_hint;
 pub(super) use crate::dispatch::object::get_type as object_get_type;
 pub(super) use crate::dispatch::object::selected as object_selected;
@@ -799,17 +763,12 @@ pub(super) use crate::view::factory::vbo_ring_container as new_vbo_ring_containe
 pub(super) use crate::view::initial::anim_output as init_anim_output;
 pub(super) use crate::view::initial::labeled_color as init_labeled_color;
 pub(super) use crate::view::initial::morph_target as init_morph_target;
-pub(super) use crate::view::initial::simplify_model_input as init_simplify_model_input;
 pub(super) use crate::view::release::anim_input as drop_anim_input;
-pub(super) use crate::view::release::simplify_model_input as drop_simplify_model_input;
 pub(super) const network_bone_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<64>;
 pub(super) const pair_assign_2: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<8>;
 
 pub(super) static BLOOD_INITED: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(super) use crate::objects::riggedobject::update_attached_item;
-
-pub(super) const init_array_morph_model: unsafe extern "C" fn(Ptr) =
-    crate::view::construct::cleared::<960>;
 
 pub(super) const drop_simplify_model: unsafe extern "C" fn(Ptr) =
     crate::view::records::model::release::<6>;

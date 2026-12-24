@@ -1341,10 +1341,10 @@ bind!(main_engine_map_assign_2, crate::internal::config::snapshot::ENTRIES, (dst
 bind!(online_lobby_map_assign, nodes::Pair::<Int, crate::view::records::online::Slot>::COPY, (dst, src) -> Ptr, move_assign(dst, src));
 
 bind!(
-    release_morphs,
+    clear_morphs,
     nodes::Pair::<Pair<Text, Int>, Int>::ACCESS,
     (tree),
-    free(tree)
+    clear(tree)
 );
 bind!(
     release_debug_meshes,

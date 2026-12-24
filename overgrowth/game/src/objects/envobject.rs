@@ -262,7 +262,7 @@ const AS_CALL_THISCALL: u32 = 3u32;
 
 // UpdateDetailObjectSurfaces
 unsafe fn update_detail_object_surfaces(
-    detail_object_surfaces: Ptr,
+    object: Ptr,
     ofr: Ptr,
     base_color: Ptr,
     base_normal: Ptr,
@@ -270,6 +270,8 @@ unsafe fn update_detail_object_surfaces(
     model_id: i32,
 ) {
     unsafe {
+        let detail_object_surfaces = object.add(ENV_OBJECT_DETAIL_OBJECT_SURFACES);
+        let had_details = has_detail_object_surfaces(object);
         let mut matrix = transform.cast::<[f32; 16]>().read_unaligned();
         let transform = (&raw mut matrix).cast::<u8>();
         // TODO: Make sure we aren't duplicating code from Terrain.cpp
@@ -299,6 +301,12 @@ unsafe fn update_detail_object_surfaces(
             view::elements::<112>(ffi::asset_ref_get(ofr).add(OBJECT_FILE_M_DETAIL_OBJECT_LAYERS))
                 .len(),
         );
+        if had_details != has_detail_object_surfaces(object) {
+            let scene = object.add(OBJECT_SCENEGRAPH).cast::<Ptr>().read();
+            if !scene.is_null() {
+                crate::main::scenegraph::refresh_draw_rows(scene);
+            }
+        }
         let mut counter: i32 = 0i32;
         {
             let range1_2: Ptr = detail_object_surfaces;
@@ -1525,7 +1533,17 @@ pub(crate) unsafe fn env_object_draw_instances(
             256 * ubo_batch_size_multiplier as usize
         };
         batches::submit(
-            pass, objects, model, graphics, textures, shaders, the_shader, limit, modern, use_tesselation,
+            pass,
+            objects,
+            model,
+            graphics,
+            textures,
+            shaders,
+            the_shader,
+            limit,
+            modern,
+            use_tesselation,
+            type_value,
         );
         if shader_changed {
             pass.remember(crate::text::bytes(key), the_shader);
@@ -1800,6 +1818,7 @@ pub(crate) unsafe extern "C" fn env_object_draw_depth_map(
 pub(crate) unsafe extern "C" fn env_object_set_enabled(this: Ptr, val: bool) {
     unsafe {
         if val != *this.add(OBJECT_ENABLED).cast::<bool>() {
+            crate::main::scenegraph::placements::touched(this);
             crate::main::scenegraph::meshes::invalidate();
             ffi::object_set_enabled(this, val);
             if !(*this.add(OBJECT_ENABLED).cast::<bool>()) {
@@ -2421,6 +2440,8 @@ pub(crate) unsafe extern "C" fn env_object_get_collision_model_id(this: Ptr) -> 
 
 // EnvObject::CreatePhysicsShape
 pub(crate) unsafe extern "C" fn env_object_create_physics_shape(this: Ptr) {
+    crate::main::scenegraph::placements::collisions_changed();
+    crate::main::scenegraph::placements::touched(this);
     unsafe {
         let mut flags: u8 = BW_NO_FLAGS as u8;
         if *((ffi::asset_ref_get(this.add(ENV_OBJECT_OFR))).add(OBJECT_FILE_NO_COLLISION))
@@ -2484,6 +2505,8 @@ pub(crate) unsafe extern "C" fn env_object_create_physics_shape(this: Ptr) {
 
 // EnvObject::RemovePhysicsShape
 pub(crate) unsafe extern "C" fn env_object_remove_physics_shape(this: Ptr) {
+    crate::main::scenegraph::placements::collisions_changed();
+    crate::main::scenegraph::placements::touched(this);
     unsafe {
         if !(*this.add(ENV_OBJECT_BULLET_OBJECT).cast::<Ptr>()).is_null() {
             ffi::bullet_world_remove_static_object(
@@ -2571,6 +2594,7 @@ pub(crate) unsafe extern "C" fn env_object_update(this: Ptr, timestep: f32) {
     unsafe {
         let online: Ptr = ffi::online_instance();
         if !(ffi::unique_ptr_get(this.add(ENV_OBJECT_PLANT_COMPONENT))).is_null() {
+            crate::main::scenegraph::placements::touched(this);
             if plants::advance(ffi::unique_ptr_get_2(this.add(ENV_OBJECT_PLANT_COMPONENT))) {
                 ffi::plant_component_update(
                     ffi::unique_ptr_get_2(this.add(ENV_OBJECT_PLANT_COMPONENT)),
@@ -2737,6 +2761,7 @@ pub(crate) unsafe extern "C" fn env_object_line_check(
 
 // EnvObject::Moved
 pub(crate) unsafe extern "C" fn env_object_moved(this: Ptr, type_value: u32) {
+    crate::main::scenegraph::placements::touched(this);
     unsafe {
         this.add(AT_GENERATED_POSE).write(0);
         ffi::object_moved(this, type_value);
@@ -2758,7 +2783,7 @@ pub(crate) unsafe extern "C" fn env_object_moved(this: Ptr, type_value: u32) {
             {
                 let tmp = std::pin::pin!(Storage::<64>::new(None));
                 update_detail_object_surfaces(
-                    this.add(ENV_OBJECT_DETAIL_OBJECT_SURFACES),
+                    this,
                     this.add(ENV_OBJECT_OFR),
                     view::elements::<16>(this.add(ENV_OBJECT_TEXTURE_REF)).get(0i32 as u64),
                     view::elements::<16>(this.add(ENV_OBJECT_NORMAL_TEXTURE_REF)).get(0i32 as u64),
@@ -2874,6 +2899,7 @@ pub(crate) unsafe extern "C" fn env_object_update_physics_transform(this: Ptr) -
         if (*this.add(ENV_OBJECT_BULLET_OBJECT).cast::<Ptr>()).is_null() {
             return false;
         }
+        crate::main::scenegraph::placements::collisions_changed();
         {
             let tmp = std::pin::pin!(Storage::<16>::new(None));
             let tmp_2 = std::pin::pin!(Storage::<64>::new(None));
@@ -2988,6 +3014,7 @@ pub(crate) unsafe extern "C" fn env_object_get_material_particle(
 
 // EnvObject::Load
 pub(crate) unsafe extern "C" fn env_object_load(this: Ptr, type_file: Ptr) -> bool {
+    crate::main::scenegraph::placements::touched(this);
     crate::main::scenegraph::meshes::invalidate();
     unsafe {
         let mut ret: bool = true;
@@ -3567,7 +3594,7 @@ pub(crate) unsafe extern "C" fn env_object_load(this: Ptr, type_file: Ptr) -> bo
                 {
                     let tmp_16 = std::pin::pin!(Storage::<64>::new(None));
                     update_detail_object_surfaces(
-                        this.add(ENV_OBJECT_DETAIL_OBJECT_SURFACES),
+                        this,
                         this.add(ENV_OBJECT_OFR),
                         view::elements::<16>(this.add(ENV_OBJECT_TEXTURE_REF)).get(0i32 as u64),
                         view::elements::<16>(this.add(ENV_OBJECT_NORMAL_TEXTURE_REF))
@@ -3797,6 +3824,8 @@ pub(crate) unsafe extern "C" fn env_object_get_bounding_box_size(
 
 // EnvObject::CreateBushPhysicsShape
 pub(crate) unsafe extern "C" fn env_object_create_bush_physics_shape(this: Ptr) {
+    crate::main::scenegraph::placements::collisions_changed();
+    crate::main::scenegraph::placements::touched(this);
     unsafe {
         let bw: Ptr = ffi::env_object_get_bullet_world(this);
         let model: Ptr = ffi::models_get_model(
@@ -4080,6 +4109,7 @@ pub(crate) unsafe extern "C" fn env_object_receive_as_vec3_message(
         {
             let pos: Ptr = vec_a;
             let vel: Ptr = vec_b;
+            crate::main::scenegraph::placements::touched(this);
             {
                 let tmp = std::pin::pin!(Storage::<12>::new(None));
                 ffi::plant_component_handle_collision(

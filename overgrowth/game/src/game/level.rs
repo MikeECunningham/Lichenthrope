@@ -251,62 +251,7 @@ pub(crate) unsafe extern "C" fn level_dispose(this: Ptr) {
                 }),
             );
         }
-        {
-            let range1: Ptr = this.add(LEVEL_AS_CONTEXTS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4280>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4280>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let hook: Ptr = view::cursor(begin1);
-                    {
-                        if !(*hook.add(HOOKED_AS_CONTEXT_CTX).cast::<Ptr>()).is_null() {
-                            ffi::as_i_script_context_set_user_data(
-                                *((*hook.add(HOOKED_AS_CONTEXT_CTX).cast::<Ptr>())
-                                    .add(AS_CONTEXT_CTX))
-                                .cast::<Ptr>(),
-                                NULL,
-                                1u64,
-                            );
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 4280);
-            }
-        }
-        {
-            let range1_2: Ptr = this.add(LEVEL_AS_CONTEXTS);
-            let begin1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1_2 = begin1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4280>(range1_2).first);
-            });
-            let end1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1_2 = end1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4280>(range1_2).last);
-            });
-            while view::cursor(begin1_2) != view::cursor(end1_2) {
-                {
-                    let as_context: Ptr = view::cursor(begin1_2);
-                    {
-                        ffi::delete_as_context(
-                            *as_context.add(HOOKED_AS_CONTEXT_CTX).cast::<Ptr>(),
-                        );
-                        *as_context.add(HOOKED_AS_CONTEXT_CTX).cast::<Ptr>() = NULL;
-                    }
-                }
-                view::advance_cursor(begin1_2, 4280);
-            }
-        }
-        ffi::vector_clear(this.add(LEVEL_AS_CONTEXTS));
-        ffi::as_network_de_register_as_network_callback(
-            ffi::engine_get_as_network(ffi::engine_instance()),
-            this,
-        );
+        lifetime::retire_scripts(this);
         ffi::map_clear(this.add(LEVEL_OLD_COL_MAP));
         {
             let range1_3: Ptr = this.add(LEVEL_TEXT_ELEMENTS);

@@ -169,13 +169,9 @@ pub(super) unsafe fn apply(rig: Ptr, lod: usize) {
         if lod >= 4 {
             return;
         }
-        let body = model(rig, RIGGED_OBJECT_MODEL_ID, lod);
         let active = select(rig, lod);
-        let uv = view::elements::<8>(body.add(MODEL_TEX_TRANSFORM_VEC));
-        let positions = view::elements::<12>(body.add(MODEL_MORPH_TRANSFORM_VEC));
-        let count = (view::elements::<4>(body.add(MODEL_VERTICES)).len() / 3)
-            .min(uv.len())
-            .min(positions.len()) as usize;
+        let layer = &mut (&mut *skin::layers(rig))[lod];
+        let count = layer.positions.len();
         if count == 0 {
             return;
         }
@@ -208,12 +204,6 @@ pub(super) unsafe fn apply(rig: Ptr, lod: usize) {
         } else {
             (&mut [][..], &[][..])
         };
-        morph::accumulate(
-            &mut uv.write_slice()[..count],
-            &mut positions.write_slice()[..count],
-            &sources,
-            offsets,
-            ids,
-        );
+        morph::accumulate(&mut layer.uv, &mut layer.positions, &sources, offsets, ids);
     }
 }

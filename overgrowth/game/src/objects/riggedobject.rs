@@ -276,10 +276,6 @@ const MORPH_INFO_LABEL: usize = 0;
 const MORPH_INFO_NUM_STEPS: usize = 32;
 const MORPH_TARGET_SCRIPT_WEIGHT_WEIGHT: usize = 64;
 const MORPH_TARGET_SCRIPT_WEIGHT: usize = 60;
-const SIMPLIFY_MODEL_INPUT_VERTICES: usize = 0;
-const SIMPLIFY_MODEL_INPUT_OLD_VERT_ID: usize = 48;
-const SIMPLIFY_MODEL_INPUT_TEX_COORDS: usize = 24;
-const SIMPLIFY_MODEL_INPUT_OLD_TEX_ID: usize = 72;
 const MORPH_MODEL_MODEL: usize = 0;
 const MORPH_TARGET_MORPH_TARGETS: usize = 472;
 const MORPH_TARGET_MODEL_ID: usize = 32;
@@ -405,10 +401,16 @@ const ITEM_OBJECT: u32 = 32u32;
 const AT_ATTACHMENT: u32 = 2u32;
 const K_PRELOAD_TYPE_ALL: u32 = 127u32;
 
+mod detail;
 mod dynamics;
+pub(crate) mod expressions;
+mod fur;
 mod items;
+mod lod;
 mod measure;
 mod pose;
+pub(crate) mod preload;
+pub(crate) mod skin;
 
 // RiggedObject::ApplyForceToRagdoll
 pub(crate) unsafe extern "C" fn rigged_object_apply_force_to_ragdoll(
@@ -569,16 +571,6 @@ pub(crate) unsafe extern "C" fn initialize_rigged_object_rigged_object(this: Ptr
             let mut i: i32 = 0i32;
             while i < 4i32 {
                 {
-                    *(array_element::<8>(this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO0), i as isize))
-                        .cast::<Ptr>() = ffi::new_vbo_ring_container(
-                        1024i32.wrapping_mul(1024i32) as u32,
-                        ((K_VBO_FLOAT as i32) | (K_VBO_DYNAMIC as i32)) as i8,
-                    );
-                    *(array_element::<8>(this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO1), i as isize))
-                        .cast::<Ptr>() = ffi::new_vbo_ring_container(
-                        1024i32.wrapping_mul(1024i32) as u32,
-                        ((K_VBO_FLOAT as i32) | (K_VBO_DYNAMIC as i32)) as i8,
-                    );
                     *(array_element::<8>(this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO2), i as isize))
                         .cast::<Ptr>() = ffi::new_vbo_ring_container(
                         1024i32.wrapping_mul(1024i32) as u32,
@@ -675,20 +667,7 @@ pub(crate) unsafe extern "C" fn destroy_rigged_object_rigged_object(this: Ptr) {
                 .add(ATTACHED_ITEMS_ITEMS),
         );
         ffi::free(*this.add(RIGGED_OBJECT_SIMD_BONE_MATS).cast::<Ptr>());
-        {
-            let range1: Ptr = this.add(RIGGED_OBJECT_MODEL_ID);
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((4i64 as isize) * 4);
-            while begin1 != end1 {
-                {
-                    let i: i32 = *begin1.cast::<i32>();
-                    {
-                        ffi::models_delete_model(ffi::models_instance(), i);
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 4);
-            }
-        }
+        skin::release(this);
         {
             let range1_2: Ptr = this.add(RIGGED_OBJECT_MORPH_TARGETS);
             let begin1_2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -713,20 +692,6 @@ pub(crate) unsafe extern "C" fn destroy_rigged_object_rigged_object(this: Ptr) {
             let mut i_2: i32 = 0i32;
             while i_2 < 4i32 {
                 {
-                    ffi::delete_vbo_ring_container(
-                        *(array_element::<8>(
-                            this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO0),
-                            i_2 as isize,
-                        ))
-                        .cast::<Ptr>(),
-                    );
-                    ffi::delete_vbo_ring_container(
-                        *(array_element::<8>(
-                            this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO1),
-                            i_2 as isize,
-                        ))
-                        .cast::<Ptr>(),
-                    );
                     ffi::delete_vbo_ring_container(
                         *(array_element::<8>(
                             this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO2),
@@ -2224,6 +2189,10 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     (model_num_verts.wrapping_mul(3i32) as u64).wrapping_mul(4u64) as u32,
                     K_VBO_DYNAMIC as i8,
                 );
+                let pose = skin::pose(
+                    this,
+                    this.add(RIGGED_OBJECT_LOD_LEVEL).cast::<i32>().read() as usize,
+                );
                 ffi::vbo_ring_container_fill(
                     *(array_element::<8>(
                         this.add(RIGGED_OBJECT_TRANSFORM_VEC_VBO2),
@@ -2231,7 +2200,7 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                     ))
                     .cast::<Ptr>(),
                     (model_num_verts.wrapping_mul(3i32) as u64).wrapping_mul(4u64) as u32,
-                    view::elements::<12>(model.add(MODEL_MORPH_TRANSFORM_VEC)).get(0i32 as u64),
+                    pose.positions.as_ptr().cast_mut().cast(),
                 );
                 display::velocity(this, model, model_num_verts, graphics);
                 if (*this.add(RIGGED_OBJECT_LOD_LEVEL).cast::<i32>() == 0i32)
@@ -2261,8 +2230,7 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                             ))
                             .cast::<Ptr>(),
                             (model_num_verts.wrapping_mul(2i32) as u64).wrapping_mul(4u64) as u32,
-                            view::elements::<8>(model.add(MODEL_TEX_TRANSFORM_VEC))
-                                .get(0i32 as u64),
+                            pose.uv.as_ptr().cast_mut().cast(),
                         );
                     } else {
                         // Was static
@@ -2282,8 +2250,7 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_rigged_object(
                             ))
                             .cast::<Ptr>(),
                             (model_num_verts.wrapping_mul(2i32) as u64).wrapping_mul(4u64) as u32,
-                            view::elements::<8>(model.add(MODEL_TEX_TRANSFORM_VEC))
-                                .get(0i32 as u64),
+                            pose.uv.as_ptr().cast_mut().cast(),
                         );
                     }
                 }
@@ -3511,349 +3478,6 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_bone_info_weight_sort(a: Ptr
     unsafe { *a.add(BONE_INFO_WEIGHT).cast::<f32>() > *b.add(BONE_INFO_WEIGHT).cast::<f32>() }
 }
 
-// (anonymous namespace)::ApplyNewEdgeCollapseToModel
-pub(crate) unsafe extern "C" fn anonymous_namespace_apply_new_edge_collapse_to_model(
-    base_model: Ptr,
-    model: Ptr,
-    sm: Ptr,
-    vert_parent: Ptr,
-    tex_parent: Ptr,
-) {
-    unsafe {
-        let sm_vertices_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_5)));
-        let sm_vertices = sm_vertices_storage.create(|dst| {
-            ffi::init_vector_5(
-                dst,
-                view::elements::<4>(sm.add(SIMPLIFY_MODEL_VERTICES)).len(),
-            );
-        });
-        let sm_tex_coords_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_5)));
-        let sm_tex_coords = sm_tex_coords_storage.create(|dst| {
-            ffi::init_vector_5(
-                dst,
-                view::elements::<4>(sm.add(SIMPLIFY_MODEL_TEX_COORDS)).len(),
-            );
-        });
-        {
-            let range1: Ptr = vert_parent;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<24>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<24>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let parents_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_list)));
-                    let parents = parents_storage.create(|dst| {
-                        ffi::init_list(dst, view::cursor(begin1));
-                    });
-                    {
-                        let total_storage = std::pin::pin!(Storage::<12>::new(None));
-                        let total = total_storage.zeroed();
-                        {
-                            let range2: Ptr = total;
-                            let mut begin2: Ptr = range2;
-                            let end2: Ptr = range2.wrapping_offset((3i64 as isize) * 4);
-                            while begin2 != end2 {
-                                {
-                                    let j: Ptr = begin2;
-                                    {
-                                        *j.cast::<f32>() = 0.0f32;
-                                    }
-                                }
-                                begin2 = begin2.wrapping_offset((1i32 as isize) * 4);
-                            }
-                        }
-                        {
-                            let range2_2: Ptr = parents;
-                            let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin2_2 = begin2_2_storage.create(|dst| {
-                                ffi::list_begin_2(dst, range2_2);
-                            });
-                            let end2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end2_2 = end2_2_storage.create(|dst| {
-                                ffi::list_end_2(dst, range2_2);
-                            });
-                            while ffi::std_different_4(begin2_2, end2_2) {
-                                {
-                                    let parent: Ptr = ffi::list_iterator_star_2(begin2_2);
-                                    {
-                                        let pr_storage = std::pin::pin!(Storage::<8>::new(None));
-                                        let pr = pr_storage.create(|dst| {
-                                            copy_bytes(parent, dst, 8);
-                                        });
-                                        if *pr.add(PARENT_RECORD_WEIGHT).cast::<f32>() > 0.0f32 {
-                                            let parent_vert: i32 = *(view::elements::<4>(
-                                                sm.add(SIMPLIFY_MODEL_OLD_VERT_ID),
-                                            )
-                                            .get(*pr.add(PARENT_RECORD_ID).cast::<i32>() as u64))
-                                            .cast::<i32>();
-                                            let parent_vert_index: i32 =
-                                                parent_vert.wrapping_mul(3i32);
-                                            {
-                                                let mut j_2: i32 = 0i32;
-                                                while j_2 < 3i32 {
-                                                    {
-                                                        {
-                                                            let place = array_element::<4>(
-                                                                total,
-                                                                j_2 as isize,
-                                                            );
-                                                            *place.cast::<f32>() = *place
-                                                                .cast::<f32>()
-                                                                + (*(view::elements::<4>(
-                                                                    base_model.add(MODEL_VERTICES),
-                                                                )
-                                                                .get(
-                                                                    parent_vert_index
-                                                                        .wrapping_add(j_2)
-                                                                        as u64,
-                                                                ))
-                                                                .cast::<f32>()
-                                                                    * *pr
-                                                                        .add(PARENT_RECORD_WEIGHT)
-                                                                        .cast::<f32>());
-                                                        };
-                                                    }
-                                                    j_2 = j_2.wrapping_add(1i32);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                ffi::list_iterator_next_2(begin2_2);
-                            }
-                        }
-                        {
-                            let range2_3: Ptr = parents;
-                            let begin2_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin2_3 = begin2_3_storage.create(|dst| {
-                                ffi::list_begin_2(dst, range2_3);
-                            });
-                            let end2_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end2_3 = end2_3_storage.create(|dst| {
-                                ffi::list_end_2(dst, range2_3);
-                            });
-                            while ffi::std_different_4(begin2_3, end2_3) {
-                                {
-                                    let parent_2: Ptr = ffi::list_iterator_star_2(begin2_3);
-                                    {
-                                        let pr_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                                        let pr_2 = pr_2_storage.create(|dst| {
-                                            copy_bytes(parent_2, dst, 8);
-                                        });
-                                        let parent_vert_index_2: i32 =
-                                            (*pr_2.add(PARENT_RECORD_ID).cast::<i32>())
-                                                .wrapping_mul(3i32);
-                                        {
-                                            let mut j_3: i32 = 0i32;
-                                            while j_3 < 3i32 {
-                                                {
-                                                    *(view::elements::<4>(sm_vertices).get(
-                                                        parent_vert_index_2.wrapping_add(j_3)
-                                                            as u64,
-                                                    ))
-                                                    .cast::<f32>() =
-                                                        *(array_element::<4>(total, j_3 as isize))
-                                                            .cast::<f32>();
-                                                }
-                                                j_3 = j_3.wrapping_add(1i32);
-                                            }
-                                        }
-                                    }
-                                }
-                                ffi::list_iterator_next_2(begin2_3);
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 24);
-            }
-        }
-        {
-            let range1_2: Ptr = tex_parent;
-            let begin1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1_2 = begin1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<24>(range1_2).first);
-            });
-            let end1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1_2 = end1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<24>(range1_2).last);
-            });
-            while view::cursor(begin1_2) != view::cursor(end1_2) {
-                {
-                    let parents_2_storage =
-                        std::pin::pin!(Storage::<24>::new(Some(ffi::drop_list)));
-                    let parents_2 = parents_2_storage.create(|dst| {
-                        ffi::init_list(dst, view::cursor(begin1_2));
-                    });
-                    {
-                        let total_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let total_2 = total_2_storage.zeroed();
-                        {
-                            let range2_4: Ptr = total_2;
-                            let mut begin2_4: Ptr = range2_4;
-                            let end2_4: Ptr = range2_4.wrapping_offset((2i64 as isize) * 4);
-                            while begin2_4 != end2_4 {
-                                {
-                                    let j_4: Ptr = begin2_4;
-                                    {
-                                        *j_4.cast::<f32>() = 0.0f32;
-                                    }
-                                }
-                                begin2_4 = begin2_4.wrapping_offset((1i32 as isize) * 4);
-                            }
-                        }
-                        {
-                            let range2_5: Ptr = parents_2;
-                            let begin2_5_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin2_5 = begin2_5_storage.create(|dst| {
-                                ffi::list_begin_2(dst, range2_5);
-                            });
-                            let end2_5_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end2_5 = end2_5_storage.create(|dst| {
-                                ffi::list_end_2(dst, range2_5);
-                            });
-                            while ffi::std_different_4(begin2_5, end2_5) {
-                                {
-                                    let parent_3: Ptr = ffi::list_iterator_star_2(begin2_5);
-                                    {
-                                        let pr_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                                        let pr_3 = pr_3_storage.create(|dst| {
-                                            copy_bytes(parent_3, dst, 8);
-                                        });
-                                        let parent_tex_index: i32 = (*(view::elements::<4>(
-                                            sm.add(SIMPLIFY_MODEL_OLD_TEX_ID),
-                                        )
-                                        .get(*pr_3.add(PARENT_RECORD_ID).cast::<i32>() as u64))
-                                        .cast::<i32>())
-                                        .wrapping_mul(2i32);
-                                        {
-                                            let mut j_5: i32 = 0i32;
-                                            while j_5 < 2i32 {
-                                                {
-                                                    {
-                                                        let place = array_element::<4>(
-                                                            total_2,
-                                                            j_5 as isize,
-                                                        );
-                                                        *place.cast::<f32>() = *place.cast::<f32>()
-                                                            + (*(view::elements::<4>(
-                                                                base_model.add(MODEL_TEX_COORDS),
-                                                            )
-                                                            .get(parent_tex_index.wrapping_add(j_5)
-                                                                as u64))
-                                                            .cast::<f32>()
-                                                                * *pr_3
-                                                                    .add(PARENT_RECORD_WEIGHT)
-                                                                    .cast::<f32>());
-                                                    };
-                                                }
-                                                j_5 = j_5.wrapping_add(1i32);
-                                            }
-                                        }
-                                    }
-                                }
-                                ffi::list_iterator_next_2(begin2_5);
-                            }
-                        }
-                        {
-                            let range2_6: Ptr = parents_2;
-                            let begin2_6_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin2_6 = begin2_6_storage.create(|dst| {
-                                ffi::list_begin_2(dst, range2_6);
-                            });
-                            let end2_6_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end2_6 = end2_6_storage.create(|dst| {
-                                ffi::list_end_2(dst, range2_6);
-                            });
-                            while ffi::std_different_4(begin2_6, end2_6) {
-                                {
-                                    let parent_4: Ptr = ffi::list_iterator_star_2(begin2_6);
-                                    {
-                                        let pr_4_storage = std::pin::pin!(Storage::<8>::new(None));
-                                        let pr_4 = pr_4_storage.create(|dst| {
-                                            copy_bytes(parent_4, dst, 8);
-                                        });
-                                        let parent_tex_index_2: i32 =
-                                            (*pr_4.add(PARENT_RECORD_ID).cast::<i32>())
-                                                .wrapping_mul(2i32);
-                                        {
-                                            let mut j_6: i32 = 0i32;
-                                            while j_6 < 2i32 {
-                                                {
-                                                    *(view::elements::<4>(sm_tex_coords).get(
-                                                        parent_tex_index_2.wrapping_add(j_6) as u64,
-                                                    ))
-                                                    .cast::<f32>() = *(array_element::<4>(
-                                                        total_2,
-                                                        j_6 as isize,
-                                                    ))
-                                                    .cast::<f32>();
-                                                }
-                                                j_6 = j_6.wrapping_add(1i32);
-                                            }
-                                        }
-                                    }
-                                }
-                                ffi::list_iterator_next_2(begin2_6);
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin1_2, 24);
-            }
-        }
-        let num_indices: i32 =
-            view::elements::<4>(sm.add(SIMPLIFY_MODEL_VERT_INDICES)).len() as i32;
-        {
-            let mut i: i32 = 0i32;
-            while i < num_indices {
-                {
-                    let vert_index: i32 =
-                        (*(view::elements::<4>(sm.add(SIMPLIFY_MODEL_VERT_INDICES)).get(i as u64))
-                            .cast::<i32>())
-                        .wrapping_mul(3i32);
-                    {
-                        let mut j_7: i32 = 0i32;
-                        while j_7 < 3i32 {
-                            {
-                                ffi::vector_push_back_5(
-                                    model.add(MODEL_VERTICES),
-                                    view::elements::<4>(sm_vertices)
-                                        .get(vert_index.wrapping_add(j_7) as u64),
-                                );
-                            }
-                            j_7 = j_7.wrapping_add(1i32);
-                        }
-                    }
-                    let tex_index: i32 =
-                        (*(view::elements::<4>(sm.add(SIMPLIFY_MODEL_TEX_INDICES)).get(i as u64))
-                            .cast::<i32>())
-                        .wrapping_mul(2i32);
-                    {
-                        let mut j_8: i32 = 0i32;
-                        while j_8 < 2i32 {
-                            {
-                                ffi::vector_push_back_5(
-                                    model.add(MODEL_TEX_COORDS),
-                                    view::elements::<4>(sm_tex_coords)
-                                        .get(tex_index.wrapping_add(j_8) as u64),
-                                );
-                            }
-                            j_8 = j_8.wrapping_add(1i32);
-                        }
-                    }
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
-    }
-}
-
 // RiggedObject::Load
 pub(crate) unsafe extern "C" fn rigged_object_load(
     this: Ptr,
@@ -3968,26 +3592,15 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
             }
             _ => {}
         }
-        let mut use_tangent: bool = false;
-        if ffi::basic_string_find(
-            (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC))).add(OBJECT_FILE_SHADER_NAME),
-            c_text(c"#TANGENT"),
-        ) != u64::MAX
-        {
-            use_tangent = true;
-        }
-        let mut flags: i8 = 0i32 as i8;
-        if use_tangent {
-            flags = ((flags as i32) | (MDL_USE_TANGENT as i32)) as i8;
-        }
-        flags = ((flags as i32) | (MDL_CENTER as i32)) as i8;
         let mi: Ptr = ffi::models_instance();
-        let the_model_id: i32 = ffi::models_load_model(
-            mi,
-            (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC))).add(OBJECT_FILE_MODEL_NAME),
-            flags,
-        );
+        let (the_model_id, use_tangent) =
+            preload::model(ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC)));
         *this.add(RIGGED_OBJECT_MODEL_ID).cast::<i32>() = the_model_id;
+        let reduction = preload::take(
+            scenegraph_ptr,
+            the_model_id,
+            ffi::asset_ref_get_3(char_ref).add(ASSET_PATH),
+        );
         let _ti: Ptr = ffi::textures_instance();
         {
             let tmp_11 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref)));
@@ -4203,10 +3816,6 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
             *this.add(RIGGED_OBJECT_CHAR_SCALE).cast::<f32>(),
             fzx_ref,
         );
-        let num_verts: i32 =
-            (view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64) as i32;
-        ffi::vector_resize_8(model.add(MODEL_TEX_TRANSFORM_VEC), num_verts as u64);
-        ffi::vector_resize_6(model.add(MODEL_MORPH_TRANSFORM_VEC), num_verts as u64);
         let skeleton_asset_ref_storage =
             std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_3)));
         let skeleton_asset_ref = skeleton_asset_ref_storage.create(|dst| {
@@ -4343,1002 +3952,18 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
                 }
             }
         }
-        let morphs: Ptr = ffi::character_get_morphs(ffi::asset_ref_get_3(char_ref));
-        {
-            let range1_3: Ptr = morphs;
-            let begin1_3_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1_3 = begin1_3_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<40>(range1_3).first);
-            });
-            let end1_3_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1_3 = end1_3_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<40>(range1_3).last);
-            });
-            while view::cursor(begin1_3) != view::cursor(end1_3) {
-                {
-                    let morph: Ptr = view::cursor(begin1_3);
-                    {
-                        let mt_storage =
-                            std::pin::pin!(Storage::<496>::new(Some(ffi::drop_morph_target)));
-                        let mt = mt_storage.create(|dst| {
-                            ffi::init_morph_target(dst);
-                        });
-                        ffi::morph_target_load(
-                            mt,
-                            (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC)))
-                                .add(OBJECT_FILE_MODEL_NAME),
-                            the_model_id,
-                            morph.add(MORPH_INFO_LABEL),
-                            *morph.add(MORPH_INFO_NUM_STEPS).cast::<i32>(),
-                        );
-                        ffi::vector_push_back_7(this.add(RIGGED_OBJECT_MORPH_TARGETS), mt);
-                    }
-                }
-                view::advance_cursor(begin1_3, 40);
-            }
-        }
-        let morph_path: Ptr =
-            ffi::character_get_permanent_morph_path(ffi::asset_ref_get_3(char_ref));
-        if !view::characters(morph_path).is_empty()
-            && ffi::file_exists(
-                view::characters(morph_path).first,
-                (K_DATA_PATHS as i32) | (K_MOD_PATHS as i32),
-            )
-        {
-            let mt_2_storage = std::pin::pin!(Storage::<496>::new(Some(ffi::drop_morph_target)));
-            let mt_2 = mt_2_storage.create(|dst| {
-                ffi::init_morph_target(dst);
-            });
-            ffi::morph_target_load_2(
-                mt_2,
-                (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC))).add(OBJECT_FILE_MODEL_NAME),
-                the_model_id,
-                morph_path,
-                1i32,
-                true,
-            );
-            ffi::basic_string_assign_2(mt_2.add(MORPH_TARGET_NAME), c_text(c"permanent"));
-            *mt_2.add(MORPH_TARGET_SCRIPT_WEIGHT_WEIGHT).cast::<f32>() = 1.0f32;
-            *mt_2.add(MORPH_TARGET_SCRIPT_WEIGHT).cast::<f32>() = 1.0f32;
-            ffi::vector_push_back_7(this.add(RIGGED_OBJECT_MORPH_TARGETS), mt_2);
-        }
-        if !(ffi::rigged_object_load_simplification_cache(
-            this,
-            ffi::asset_ref_get_3(char_ref).add(ASSET_PATH),
+        detail::prepare(
+            detail::Binding {
+                ids: this.add(RIGGED_OBJECT_MODEL_ID),
+                targets: this.add(RIGGED_OBJECT_MORPH_TARGETS),
+            },
+            ffi::asset_ref_get_3(char_ref),
+            ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC)),
+            the_model_id,
             ffi::skeleton_asset_checksum(ffi::asset_ref_get_2(skeleton_asset_ref)),
-        )) {
-            let base_model: Ptr = ffi::models_get_model(
-                ffi::models_instance(),
-                *this.add(RIGGED_OBJECT_MODEL_ID).cast::<i32>(),
-            );
-            let smi_storage =
-                std::pin::pin!(Storage::<96>::new(Some(ffi::drop_simplify_model_input)));
-            let smi = smi_storage.create(|dst| {
-                ffi::init_simplify_model_input(dst);
-            });
-            // Prepare model to pass to simplify algorithm
-            {
-                let mut i_3: i32 = 0i32;
-                let len: i32 = view::elements::<4>(base_model.add(MODEL_FACES)).len() as i32;
-                while i_3 < len {
-                    {
-                        let vert_index: i32 =
-                            (*(view::elements::<4>(base_model.add(MODEL_FACES)).get(i_3 as u64))
-                                .cast::<u32>())
-                            .wrapping_mul(3i32 as u32) as i32;
-                        {
-                            let mut j: i32 = 0i32;
-                            while j < 3i32 {
-                                {
-                                    ffi::vector_push_back_5(
-                                        smi.add(SIMPLIFY_MODEL_INPUT_VERTICES),
-                                        view::elements::<4>(base_model.add(MODEL_VERTICES))
-                                            .get(vert_index.wrapping_add(j) as u64),
-                                    );
-                                }
-                                j = j.wrapping_add(1i32);
-                            }
-                        }
-                        {
-                            let tmp_23 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::vector_push_back_8(
-                                smi.add(SIMPLIFY_MODEL_INPUT_OLD_VERT_ID),
-                                tmp_23.put(
-                                    *(view::elements::<4>(base_model.add(MODEL_FACES))
-                                        .get(i_3 as u64))
-                                    .cast::<u32>() as i32,
-                                ),
-                            );
-                        }
-                        let tex_index: i32 =
-                            (*(view::elements::<4>(base_model.add(MODEL_FACES)).get(i_3 as u64))
-                                .cast::<u32>())
-                            .wrapping_mul(2i32 as u32) as i32;
-                        {
-                            let mut j_2: i32 = 0i32;
-                            while j_2 < 2i32 {
-                                {
-                                    ffi::vector_push_back_5(
-                                        smi.add(SIMPLIFY_MODEL_INPUT_TEX_COORDS),
-                                        view::elements::<4>(base_model.add(MODEL_TEX_COORDS))
-                                            .get(tex_index.wrapping_add(j_2) as u64),
-                                    );
-                                }
-                                j_2 = j_2.wrapping_add(1i32);
-                            }
-                        }
-                        {
-                            let tmp_24 = std::pin::pin!(Storage::<4>::new(None));
-                            ffi::vector_push_back_8(
-                                smi.add(SIMPLIFY_MODEL_INPUT_OLD_TEX_ID),
-                                tmp_24.put(
-                                    *(view::elements::<4>(base_model.add(MODEL_FACES))
-                                        .get(i_3 as u64))
-                                    .cast::<u32>() as i32,
-                                ),
-                            );
-                        }
-                    }
-                    i_3 = i_3.wrapping_add(1i32);
-                }
-            }
-            let lod_levels: i32 = 5i32;
-            let lod_storage = std::pin::pin!(Storage::<960>::new({
-                unsafe extern "C" fn destroy_values(base: Ptr) {
-                    for i in (0..5).rev() {
-                        unsafe { ffi::drop_morph_model(base.add(i * 192)) }
-                    }
-                }
-                Some(destroy_values)
-            }));
-            let lod = lod_storage.create(|dst| ffi::init_array_morph_model(dst));
-            let vert_parents_storage = std::pin::pin!(Storage::<120>::new({
-                unsafe extern "C" fn destroy_values(base: Ptr) {
-                    for i in (0..5).rev() {
-                        unsafe { ffi::drop_vector_6(base.add(i * 24)) }
-                    }
-                }
-                Some(destroy_values)
-            }));
-            let vert_parents = vert_parents_storage.create(|dst| ffi::init_array_vector(dst));
-            let tex_parents_storage = std::pin::pin!(Storage::<120>::new({
-                unsafe extern "C" fn destroy_values(base: Ptr) {
-                    for i in (0..5).rev() {
-                        unsafe { ffi::drop_vector_6(base.add(i * 24)) }
-                    }
-                }
-                Some(destroy_values)
-            }));
-            let tex_parents = tex_parents_storage.create(|dst| ffi::init_array_vector(dst));
-            if ffi::wolfire_simplify_simplify_morph_lod(
-                smi,
-                lod,
-                vert_parents,
-                tex_parents,
-                lod_levels,
-            ) {
-                let bone_info_accumulate_storage =
-                    std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_7)));
-                let bone_info_accumulate = bone_info_accumulate_storage.create(|dst| {
-                    ffi::init_vector_6(dst);
-                });
-                let bone_id_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_8)));
-                let bone_id = bone_id_storage.create(|dst| {
-                    ffi::init_vector_7(dst);
-                });
-                let bone_weight_storage =
-                    std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_8)));
-                let bone_weight = bone_weight_storage.create(|dst| {
-                    ffi::init_vector_7(dst);
-                });
-                {
-                    let mut lod_index: i32 = 1i32;
-                    while lod_index < 4i32 {
-                        {
-                            *(array_element::<4>(
-                                this.add(RIGGED_OBJECT_MODEL_ID),
-                                lod_index as isize,
-                            ))
-                            .cast::<i32>() = ffi::models_add_model(ffi::models_instance());
-                            let model_2: Ptr = ffi::models_get_model(
-                                ffi::models_instance(),
-                                *(array_element::<4>(
-                                    this.add(RIGGED_OBJECT_MODEL_ID),
-                                    lod_index as isize,
-                                ))
-                                .cast::<i32>(),
-                            );
-                            let sm_storage =
-                                std::pin::pin!(Storage::<144>::new(Some(ffi::drop_simplify_model)));
-                            let sm = sm_storage.create(|dst| {
-                                ffi::init_simplify_model(
-                                    dst,
-                                    (array_element::<192>(lod, lod_index as isize))
-                                        .add(MORPH_MODEL_MODEL),
-                                );
-                            });
-                            let vert_parent_storage =
-                                std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
-                            let vert_parent = vert_parent_storage.create(|dst| {
-                                ffi::init_vector_8(
-                                    dst,
-                                    array_element::<24>(
-                                        vert_parents,
-                                        lod_index.wrapping_sub(1i32) as isize,
-                                    ),
-                                );
-                            });
-                            let tex_parent_storage =
-                                std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
-                            let tex_parent = tex_parent_storage.create(|dst| {
-                                ffi::init_vector_8(
-                                    dst,
-                                    array_element::<24>(
-                                        tex_parents,
-                                        lod_index.wrapping_sub(1i32) as isize,
-                                    ),
-                                );
-                            });
-                            ffi::vector_clear_2(bone_id);
-                            ffi::vector_clear_2(bone_weight);
-                            {
-                                let tmp_25 = std::pin::pin!(Storage::<16>::new(None));
-                                ffi::vector_resize_10(
-                                    bone_id,
-                                    (view::elements::<4>(sm.add(SIMPLIFY_MODEL_VERTICES)).len())
-                                        .wrapping_div(3i32 as u64),
-                                    tmp_25.create(|dst| {
-                                        (view::Components::<4>::splat(0.0f32)).store(dst);
-                                    }),
-                                );
-                            }
-                            {
-                                let tmp_26 = std::pin::pin!(Storage::<16>::new(None));
-                                ffi::vector_resize_10(
-                                    bone_weight,
-                                    (view::elements::<4>(sm.add(SIMPLIFY_MODEL_VERTICES)).len())
-                                        .wrapping_div(3i32 as u64),
-                                    tmp_26.create(|dst| {
-                                        (view::Components::<4>::splat(0.0f32)).store(dst);
-                                    }),
-                                );
-                            }
-                            {
-                                let range4: Ptr = vert_parent;
-                                let begin4_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let begin4 = begin4_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<24>(range4).first);
-                                });
-                                let end4_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let end4 = end4_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<24>(range4).last);
-                                });
-                                while view::cursor(begin4) != view::cursor(end4) {
-                                    {
-                                        let parents_2_storage = std::pin::pin!(Storage::<24>::new(
-                                            Some(ffi::drop_list)
-                                        ));
-                                        let parents_2 = parents_2_storage.create(|dst| {
-                                            ffi::init_list(dst, view::cursor(begin4));
-                                        });
-                                        {
-                                            let total_storage =
-                                                std::pin::pin!(Storage::<12>::new(None));
-                                            let total = total_storage.zeroed();
-                                            ffi::vector_clear_3(bone_info_accumulate);
-                                            {
-                                                let range5: Ptr = total;
-                                                let mut begin5: Ptr = range5;
-                                                let end5: Ptr =
-                                                    range5.wrapping_offset((3i64 as isize) * 4);
-                                                while begin5 != end5 {
-                                                    {
-                                                        let j_3: Ptr = begin5;
-                                                        {
-                                                            *j_3.cast::<f32>() = 0.0f32;
-                                                        }
-                                                    }
-                                                    begin5 =
-                                                        begin5.wrapping_offset((1i32 as isize) * 4);
-                                                }
-                                            }
-                                            {
-                                                let range5_2: Ptr = parents_2;
-                                                let begin5_2_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let begin5_2 = begin5_2_storage.create(|dst| {
-                                                    ffi::list_begin_2(dst, range5_2);
-                                                });
-                                                let end5_2_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let end5_2 = end5_2_storage.create(|dst| {
-                                                    ffi::list_end_2(dst, range5_2);
-                                                });
-                                                while ffi::std_different_4(begin5_2, end5_2) {
-                                                    {
-                                                        let parent: Ptr =
-                                                            ffi::list_iterator_star_2(begin5_2);
-                                                        {
-                                                            let pr_storage = std::pin::pin!(
-                                                                Storage::<8>::new(None)
-                                                            );
-                                                            let pr = pr_storage.create(|dst| {
-                                                                copy_bytes(parent, dst, 8);
-                                                            });
-                                                            if *pr
-                                                                .add(PARENT_RECORD_WEIGHT)
-                                                                .cast::<f32>()
-                                                                > 0.0f32
-                                                            {
-                                                                let parent_vert: i32 =
-                                                                    *(view::elements::<4>(sm.add(
-                                                                        SIMPLIFY_MODEL_OLD_VERT_ID,
-                                                                    ))
-                                                                    .get(
-                                                                        *pr.add(PARENT_RECORD_ID)
-                                                                            .cast::<i32>()
-                                                                            as u64,
-                                                                    ))
-                                                                    .cast::<i32>();
-                                                                let parent_vert_index: i32 =
-                                                                    parent_vert.wrapping_mul(3i32);
-                                                                {
-                                                                    let mut j_4: i32 = 0i32;
-                                                                    while j_4 < 3i32 {
-                                                                        {
-                                                                            {
-                                                                                let place=array_element::<4>(total, j_4 as isize);
-                                                                                *place.cast::<f32>() = *place.cast::<f32>() + (*(view::elements::<4>(base_model.add(MODEL_VERTICES)).get(parent_vert_index.wrapping_add(j_4) as u64)).cast::<f32>() * *pr.add(PARENT_RECORD_WEIGHT).cast::<f32>());
-                                                                            };
-                                                                        }
-                                                                        j_4 =
-                                                                            j_4.wrapping_add(1i32);
-                                                                    }
-                                                                }
-                                                                {
-                                                                    let mut j_5: i32 = 0i32;
-                                                                    while j_5 < 4i32 {
-                                                                        {
-                                                                            let bi_storage = std::pin::pin!(
-                                                                                Storage::<8>::new(
-                                                                                    None,
-                                                                                )
-                                                                            );
-                                                                            let bi = bi_storage
-                                                                                .create(|dst| {
-                                                                                    zero_bytes(
-                                                                                        dst, 8,
-                                                                                    );
-                                                                                });
-                                                                            *bi.add(BONE_INFO_ID).cast::<i32>() = *((view::elements::<16>(base_model.add(MODEL_BONE_IDS)).get(parent_vert as u64)).wrapping_offset((j_5 as isize).wrapping_mul(4))).cast::<f32>() as i32;
-                                                                            *bi.add(BONE_INFO_WEIGHT).cast::<f32>() = *((view::elements::<16>(base_model.add(MODEL_BONE_WEIGHTS)).get(parent_vert as u64)).wrapping_offset((j_5 as isize).wrapping_mul(4))).cast::<f32>() * *pr.add(PARENT_RECORD_WEIGHT).cast::<f32>();
-                                                                            if *bi.add(BONE_INFO_WEIGHT).cast::<f32>() > 0.0f32 {ffi::vector_push_back_9(bone_info_accumulate, bi);}
-                                                                        }
-                                                                        j_5 =
-                                                                            j_5.wrapping_add(1i32);
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    ffi::list_iterator_next_2(begin5_2);
-                                                }
-                                            }
-                                            // Merge duplicates
-                                            {
-                                                let tmp_27 =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let tmp_28 =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                ffi::std_sort(
-                                                    tmp_27.create(|dst|{
-                                                        view::set_pointer(dst,view::elements::<8>(bone_info_accumulate).first);
-                                                    }),
-                                                     tmp_28.create(|dst|{
-                                                        view::set_pointer(dst,view::elements::<8>(bone_info_accumulate).last);
-                                                    }),
-                                                     crate::objects::riggedobject::anonymous_namespace_bone_info_id_sort as *const () as Ptr
-                                                );
-                                            }
-                                            if !(view::elements::<8>(bone_info_accumulate)
-                                                .is_empty())
-                                            {
-                                                let mut last_unique: i32 = 0i32;
-                                                {
-                                                    let mut i_4: i32 = 1i32;
-                                                    let len_2: i32 =
-                                                        view::elements::<8>(bone_info_accumulate)
-                                                            .len()
-                                                            as i32;
-                                                    while i_4 < len_2 {
-                                                        {
-                                                            let bi_2: Ptr = view::elements::<8>(
-                                                                bone_info_accumulate,
-                                                            )
-                                                            .get(i_4 as u64);
-                                                            let unique_bi: Ptr =
-                                                                view::elements::<8>(
-                                                                    bone_info_accumulate,
-                                                                )
-                                                                .get(last_unique as u64);
-                                                            if *bi_2.add(BONE_INFO_ID).cast::<i32>()
-                                                                == *unique_bi
-                                                                    .add(BONE_INFO_ID)
-                                                                    .cast::<i32>()
-                                                            {
-                                                                {
-                                                                    let place = unique_bi
-                                                                        .add(BONE_INFO_WEIGHT);
-                                                                    *place.cast::<f32>() = *place
-                                                                        .cast::<f32>(
-                                                                    )
-                                                                        + *bi_2
-                                                                            .add(BONE_INFO_WEIGHT)
-                                                                            .cast::<f32>();
-                                                                };
-                                                            } else {
-                                                                last_unique =
-                                                                    last_unique.wrapping_add(1i32);
-                                                                ffi::bone_info_assign(
-                                                                    view::elements::<8>(
-                                                                        bone_info_accumulate,
-                                                                    )
-                                                                    .get(last_unique as u64),
-                                                                    bi_2,
-                                                                );
-                                                            }
-                                                        }
-                                                        i_4 = i_4.wrapping_add(1i32);
-                                                    }
-                                                }
-                                                ffi::vector_resize_11(
-                                                    bone_info_accumulate,
-                                                    last_unique.wrapping_add(1i32) as u64,
-                                                );
-                                            }
-                                            // Only use most-weighted 4 bones
-                                            {
-                                                let tmp_29 =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let tmp_30 =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                ffi::std_sort(
-                                                    tmp_29.create(|dst|{
-                                                        view::set_pointer(dst,view::elements::<8>(bone_info_accumulate).first);
-                                                    }),
-                                                     tmp_30.create(|dst|{
-                                                        view::set_pointer(dst,view::elements::<8>(bone_info_accumulate).last);
-                                                    }),
-                                                     crate::objects::riggedobject::anonymous_namespace_bone_info_weight_sort as *const () as Ptr
-                                                );
-                                            }
-                                            if view::elements::<8>(bone_info_accumulate).len()
-                                                > (4i32 as u64)
-                                            {
-                                                ffi::vector_resize_11(
-                                                    bone_info_accumulate,
-                                                    4i32 as u64,
-                                                );
-                                            }
-                                            // Normalize weights to add up to 1.0
-                                            let mut total_weight: f32 = 0.0f32;
-                                            {
-                                                let range5_3: Ptr = bone_info_accumulate;
-                                                let begin5_3_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let begin5_3 = begin5_3_storage.create(|dst| {
-                                                    view::set_pointer(
-                                                        dst,
-                                                        view::elements::<8>(range5_3).first,
-                                                    );
-                                                });
-                                                let end5_3_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let end5_3 = end5_3_storage.create(|dst| {
-                                                    view::set_pointer(
-                                                        dst,
-                                                        view::elements::<8>(range5_3).last,
-                                                    );
-                                                });
-                                                while view::cursor(begin5_3) != view::cursor(end5_3)
-                                                {
-                                                    {
-                                                        let bi_3: Ptr = view::cursor(begin5_3);
-                                                        {
-                                                            total_weight = total_weight
-                                                                + *bi_3
-                                                                    .add(BONE_INFO_WEIGHT)
-                                                                    .cast::<f32>();
-                                                        }
-                                                    }
-                                                    view::advance_cursor(begin5_3, 8);
-                                                }
-                                            }
-                                            if total_weight != 0.0f32 {
-                                                {
-                                                    let range6: Ptr = bone_info_accumulate;
-                                                    let begin6_storage =
-                                                        std::pin::pin!(Storage::<8>::new(None));
-                                                    let begin6 = begin6_storage.create(|dst| {
-                                                        view::set_pointer(
-                                                            dst,
-                                                            view::elements::<8>(range6).first,
-                                                        );
-                                                    });
-                                                    let end6_storage =
-                                                        std::pin::pin!(Storage::<8>::new(None));
-                                                    let end6 = end6_storage.create(|dst| {
-                                                        view::set_pointer(
-                                                            dst,
-                                                            view::elements::<8>(range6).last,
-                                                        );
-                                                    });
-                                                    while view::cursor(begin6) != view::cursor(end6)
-                                                    {
-                                                        {
-                                                            let bi_4: Ptr = view::cursor(begin6);
-                                                            {
-                                                                {
-                                                                    let place =
-                                                                        bi_4.add(BONE_INFO_WEIGHT);
-                                                                    *place.cast::<f32>() =
-                                                                        *place.cast::<f32>()
-                                                                            / total_weight;
-                                                                };
-                                                            }
-                                                        }
-                                                        view::advance_cursor(begin6, 8);
-                                                    }
-                                                }
-                                            }
-                                            {
-                                                let range5_4: Ptr = parents_2;
-                                                let begin5_4_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let begin5_4 = begin5_4_storage.create(|dst| {
-                                                    ffi::list_begin_2(dst, range5_4);
-                                                });
-                                                let end5_4_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let end5_4 = end5_4_storage.create(|dst| {
-                                                    ffi::list_end_2(dst, range5_4);
-                                                });
-                                                while ffi::std_different_4(begin5_4, end5_4) {
-                                                    {
-                                                        let parent_2: Ptr =
-                                                            ffi::list_iterator_star_2(begin5_4);
-                                                        {
-                                                            let pr_2_storage = std::pin::pin!(
-                                                                Storage::<8>::new(None)
-                                                            );
-                                                            let pr_2 = pr_2_storage.create(|dst| {
-                                                                copy_bytes(parent_2, dst, 8);
-                                                            });
-                                                            let parent_vert_index_2: i32 = (*pr_2
-                                                                .add(PARENT_RECORD_ID)
-                                                                .cast::<i32>())
-                                                            .wrapping_mul(3i32);
-                                                            {
-                                                                let mut j_6: i32 = 0i32;
-                                                                while j_6 < 3i32 {
-                                                                    {
-                                                                        *(view::elements::<4>(sm.add(SIMPLIFY_MODEL_VERTICES)).get(parent_vert_index_2.wrapping_add(j_6) as u64)).cast::<f32>() = *(array_element::<4>(total, j_6 as isize)).cast::<f32>();
-                                                                    }
-                                                                    j_6 = j_6.wrapping_add(1i32);
-                                                                }
-                                                            }
-                                                            {
-                                                                let mut j_7: i32 = 0i32;
-                                                                let len_3: i32 =
-                                                                    view::elements::<8>(
-                                                                        bone_info_accumulate,
-                                                                    )
-                                                                    .len()
-                                                                        as i32;
-                                                                while j_7 < len_3 {
-                                                                    {
-                                                                        *((view::elements::<16>(bone_id).get(*pr_2.add(PARENT_RECORD_ID).cast::<i32>() as u64)).wrapping_offset((j_7 as isize).wrapping_mul(4))).cast::<f32>() = *((view::elements::<8>(bone_info_accumulate).get(j_7 as u64)).add(BONE_INFO_ID)).cast::<i32>() as f32;
-                                                                        *((view::elements::<16>(bone_weight).get(*pr_2.add(PARENT_RECORD_ID).cast::<i32>() as u64)).wrapping_offset((j_7 as isize).wrapping_mul(4))).cast::<f32>() = *((view::elements::<8>(bone_info_accumulate).get(j_7 as u64)).add(BONE_INFO_WEIGHT)).cast::<f32>();
-                                                                    }
-                                                                    j_7 = j_7.wrapping_add(1i32);
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    ffi::list_iterator_next_2(begin5_4);
-                                                }
-                                            }
-                                        }
-                                    }
-                                    view::advance_cursor(begin4, 24);
-                                }
-                            }
-                            {
-                                let range4_2: Ptr = tex_parent;
-                                let begin4_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let begin4_2 = begin4_2_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<24>(range4_2).first);
-                                });
-                                let end4_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let end4_2 = end4_2_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<24>(range4_2).last);
-                                });
-                                while view::cursor(begin4_2) != view::cursor(end4_2) {
-                                    {
-                                        let parents_3_storage = std::pin::pin!(Storage::<24>::new(
-                                            Some(ffi::drop_list)
-                                        ));
-                                        let parents_3 = parents_3_storage.create(|dst| {
-                                            ffi::init_list(dst, view::cursor(begin4_2));
-                                        });
-                                        {
-                                            let total_2_storage =
-                                                std::pin::pin!(Storage::<8>::new(None));
-                                            let total_2 = total_2_storage.zeroed();
-                                            {
-                                                let range5_5: Ptr = total_2;
-                                                let mut begin5_5: Ptr = range5_5;
-                                                let end5_5: Ptr =
-                                                    range5_5.wrapping_offset((2i64 as isize) * 4);
-                                                while begin5_5 != end5_5 {
-                                                    {
-                                                        let j_8: Ptr = begin5_5;
-                                                        {
-                                                            *j_8.cast::<f32>() = 0.0f32;
-                                                        }
-                                                    }
-                                                    begin5_5 = begin5_5
-                                                        .wrapping_offset((1i32 as isize) * 4);
-                                                }
-                                            }
-                                            {
-                                                let range5_6: Ptr = parents_3;
-                                                let begin5_6_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let begin5_6 = begin5_6_storage.create(|dst| {
-                                                    ffi::list_begin_2(dst, range5_6);
-                                                });
-                                                let end5_6_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let end5_6 = end5_6_storage.create(|dst| {
-                                                    ffi::list_end_2(dst, range5_6);
-                                                });
-                                                while ffi::std_different_4(begin5_6, end5_6) {
-                                                    {
-                                                        let parent_3: Ptr =
-                                                            ffi::list_iterator_star_2(begin5_6);
-                                                        {
-                                                            let pr_3_storage = std::pin::pin!(
-                                                                Storage::<8>::new(None)
-                                                            );
-                                                            let pr_3 = pr_3_storage.create(|dst| {
-                                                                copy_bytes(parent_3, dst, 8);
-                                                            });
-                                                            let parent_tex_index: i32 =
-                                                                (*(view::elements::<4>(sm.add(
-                                                                    SIMPLIFY_MODEL_OLD_TEX_ID,
-                                                                ))
-                                                                .get(
-                                                                    *pr_3
-                                                                        .add(PARENT_RECORD_ID)
-                                                                        .cast::<i32>()
-                                                                        as u64,
-                                                                ))
-                                                                .cast::<i32>())
-                                                                .wrapping_mul(2i32);
-                                                            {
-                                                                let mut j_9: i32 = 0i32;
-                                                                while j_9 < 2i32 {
-                                                                    {
-                                                                        {
-                                                                            let place =
-                                                                                array_element::<4>(
-                                                                                    total_2,
-                                                                                    j_9 as isize,
-                                                                                );
-                                                                            *place.cast::<f32>() = *place.cast::<f32>() + (*(view::elements::<4>(base_model.add(MODEL_TEX_COORDS)).get(parent_tex_index.wrapping_add(j_9) as u64)).cast::<f32>() * *pr_3.add(PARENT_RECORD_WEIGHT).cast::<f32>());
-                                                                        };
-                                                                    }
-                                                                    j_9 = j_9.wrapping_add(1i32);
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    ffi::list_iterator_next_2(begin5_6);
-                                                }
-                                            }
-                                            {
-                                                let range5_7: Ptr = parents_3;
-                                                let begin5_7_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let begin5_7 = begin5_7_storage.create(|dst| {
-                                                    ffi::list_begin_2(dst, range5_7);
-                                                });
-                                                let end5_7_storage =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                let end5_7 = end5_7_storage.create(|dst| {
-                                                    ffi::list_end_2(dst, range5_7);
-                                                });
-                                                while ffi::std_different_4(begin5_7, end5_7) {
-                                                    {
-                                                        let parent_4: Ptr =
-                                                            ffi::list_iterator_star_2(begin5_7);
-                                                        {
-                                                            let pr_4_storage = std::pin::pin!(
-                                                                Storage::<8>::new(None)
-                                                            );
-                                                            let pr_4 = pr_4_storage.create(|dst| {
-                                                                copy_bytes(parent_4, dst, 8);
-                                                            });
-                                                            let parent_tex_index_2: i32 = (*pr_4
-                                                                .add(PARENT_RECORD_ID)
-                                                                .cast::<i32>())
-                                                            .wrapping_mul(2i32);
-                                                            {
-                                                                let mut j_10: i32 = 0i32;
-                                                                while j_10 < 2i32 {
-                                                                    {
-                                                                        *(view::elements::<4>(sm.add(SIMPLIFY_MODEL_TEX_COORDS)).get(parent_tex_index_2.wrapping_add(j_10) as u64)).cast::<f32>() = *(array_element::<4>(total_2, j_10 as isize)).cast::<f32>();
-                                                                    }
-                                                                    j_10 = j_10.wrapping_add(1i32);
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                    ffi::list_iterator_next_2(begin5_7);
-                                                }
-                                            }
-                                        }
-                                    }
-                                    view::advance_cursor(begin4_2, 24);
-                                }
-                            }
-                            let num_indices: i32 =
-                                view::elements::<4>(sm.add(SIMPLIFY_MODEL_VERT_INDICES)).len()
-                                    as i32;
-                            {
-                                let mut i_5: i32 = 0i32;
-                                while i_5 < num_indices {
-                                    {
-                                        let vert_index_2: i32 = (*(view::elements::<4>(
-                                            sm.add(SIMPLIFY_MODEL_VERT_INDICES),
-                                        )
-                                        .get(i_5 as u64))
-                                        .cast::<i32>())
-                                        .wrapping_mul(3i32);
-                                        {
-                                            let mut j_11: i32 = 0i32;
-                                            while j_11 < 3i32 {
-                                                {
-                                                    ffi::vector_push_back_5(
-                                                        model_2.add(MODEL_VERTICES),
-                                                        view::elements::<4>(
-                                                            sm.add(SIMPLIFY_MODEL_VERTICES),
-                                                        )
-                                                        .get(
-                                                            vert_index_2.wrapping_add(j_11)
-                                                                as u64,
-                                                        ),
-                                                    );
-                                                }
-                                                j_11 = j_11.wrapping_add(1i32);
-                                            }
-                                        }
-                                        ffi::vector_push_back_10(
-                                            model_2.add(MODEL_BONE_IDS),
-                                            view::elements::<16>(bone_id).get(
-                                                *(view::elements::<4>(
-                                                    sm.add(SIMPLIFY_MODEL_VERT_INDICES),
-                                                )
-                                                .get(i_5 as u64))
-                                                .cast::<i32>()
-                                                    as u64,
-                                            ),
-                                        );
-                                        ffi::vector_push_back_10(
-                                            model_2.add(MODEL_BONE_WEIGHTS),
-                                            view::elements::<16>(bone_weight).get(
-                                                *(view::elements::<4>(
-                                                    sm.add(SIMPLIFY_MODEL_VERT_INDICES),
-                                                )
-                                                .get(i_5 as u64))
-                                                .cast::<i32>()
-                                                    as u64,
-                                            ),
-                                        );
-                                        let tex_index_2: i32 = (*(view::elements::<4>(
-                                            sm.add(SIMPLIFY_MODEL_TEX_INDICES),
-                                        )
-                                        .get(i_5 as u64))
-                                        .cast::<i32>())
-                                        .wrapping_mul(2i32);
-                                        {
-                                            let mut j_12: i32 = 0i32;
-                                            while j_12 < 2i32 {
-                                                {
-                                                    ffi::vector_push_back_5(
-                                                        model_2.add(MODEL_TEX_COORDS),
-                                                        view::elements::<4>(
-                                                            sm.add(SIMPLIFY_MODEL_TEX_COORDS),
-                                                        )
-                                                        .get(tex_index_2.wrapping_add(j_12) as u64),
-                                                    );
-                                                }
-                                                j_12 = j_12.wrapping_add(1i32);
-                                            }
-                                        }
-                                        {
-                                            let tmp_31 = std::pin::pin!(Storage::<4>::new(None));
-                                            ffi::vector_push_back_11(
-                                                model_2.add(MODEL_FACES),
-                                                tmp_31.put(i_5 as u32),
-                                            );
-                                        }
-                                    }
-                                    i_5 = i_5.wrapping_add(1i32);
-                                }
-                            }
-                            ffi::model_remove_duplicated_verts(model_2);
-                            ffi::model_remove_degenerate_triangles(model_2);
-                            ffi::model_optimize_triangle_order(model_2);
-                            ffi::model_optimize_vertex_order(model_2);
-                            let model_num_verts: i32 =
-                                (view::elements::<4>(model_2.add(MODEL_VERTICES)).len())
-                                    .wrapping_div(3i32 as u64)
-                                    as i32;
-                            ffi::vector_resize_8(
-                                model_2.add(MODEL_TEX_TRANSFORM_VEC),
-                                model_num_verts as u64,
-                            );
-                            ffi::vector_resize_6(
-                                model_2.add(MODEL_MORPH_TRANSFORM_VEC),
-                                model_num_verts as u64,
-                            );
-                            let queue_storage =
-                                std::pin::pin!(Storage::<80>::new(Some(ffi::drop_queue)));
-                            let queue = queue_storage.create(|dst| {
-                                ffi::init_queue(dst);
-                            });
-                            {
-                                let range4_3: Ptr = this.add(RIGGED_OBJECT_MORPH_TARGETS);
-                                let begin4_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let begin4_3 = begin4_3_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<496>(range4_3).first);
-                                });
-                                let end4_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let end4_3 = end4_3_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<496>(range4_3).last);
-                                });
-                                while view::cursor(begin4_3) != view::cursor(end4_3) {
-                                    {
-                                        let morph_target: Ptr = view::cursor(begin4_3);
-                                        {
-                                            {
-                                                let tmp_32 =
-                                                    std::pin::pin!(Storage::<8>::new(None));
-                                                ffi::queue_push(queue, tmp_32.put(morph_target));
-                                            }
-                                        }
-                                    }
-                                    view::advance_cursor(begin4_3, 496);
-                                }
-                            }
-                            while !ffi::queue_empty(queue) {
-                                let morph_2: Ptr = *ffi::queue_front(queue).cast::<Ptr>();
-                                ffi::queue_pop(queue);
-                                {
-                                    let range5_8: Ptr = morph_2.add(MORPH_TARGET_MORPH_TARGETS);
-                                    let begin5_8_storage = std::pin::pin!(Storage::<8>::new(None));
-                                    let begin5_8 = begin5_8_storage.create(|dst| {
-                                        view::set_pointer(
-                                            dst,
-                                            view::elements::<496>(range5_8).first,
-                                        );
-                                    });
-                                    let end5_8_storage = std::pin::pin!(Storage::<8>::new(None));
-                                    let end5_8 = end5_8_storage.create(|dst| {
-                                        view::set_pointer(
-                                            dst,
-                                            view::elements::<496>(range5_8).last,
-                                        );
-                                    });
-                                    while view::cursor(begin5_8) != view::cursor(end5_8) {
-                                        {
-                                            let morph_target_2: Ptr = view::cursor(begin5_8);
-                                            {
-                                                {
-                                                    let tmp_33 =
-                                                        std::pin::pin!(Storage::<8>::new(None));
-                                                    ffi::queue_push(
-                                                        queue,
-                                                        tmp_33.put(morph_target_2),
-                                                    );
-                                                }
-                                            }
-                                        }
-                                        view::advance_cursor(begin5_8, 496);
-                                    }
-                                }
-                                if *morph_2.add(MORPH_TARGET_MODEL_ID).cast::<i32>()
-                                    != 1i32.wrapping_neg()
-                                {
-                                    *(array_element::<4>(
-                                        morph_2.add(MORPH_TARGET_MODEL_ID),
-                                        lod_index as isize,
-                                    ))
-                                    .cast::<i32>() = ffi::models_add_model(ffi::models_instance());
-                                    *(array_element::<1>(
-                                        morph_2.add(MORPH_TARGET_MODEL_COPY),
-                                        lod_index as isize,
-                                    ))
-                                    .cast::<bool>() = true;
-                                    let morph_model: Ptr = ffi::models_get_model(
-                                        ffi::models_instance(),
-                                        *(array_element::<4>(
-                                            morph_2.add(MORPH_TARGET_MODEL_ID),
-                                            lod_index as isize,
-                                        ))
-                                        .cast::<i32>(),
-                                    );
-                                    let base_morph_model: Ptr = ffi::models_get_model(
-                                        ffi::models_instance(),
-                                        *morph_2.add(MORPH_TARGET_MODEL_ID).cast::<i32>(),
-                                    );
-                                    ffi::anonymous_namespace_apply_new_edge_collapse_to_model(
-                                        base_morph_model,
-                                        morph_model,
-                                        sm,
-                                        vert_parent,
-                                        tex_parent,
-                                    );
-                                    ffi::model_copy_vert_collapse(morph_model, model_2);
-                                }
-                            }
-                            {
-                                let range4_4: Ptr = this.add(RIGGED_OBJECT_MORPH_TARGETS);
-                                let begin4_4_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let begin4_4 = begin4_4_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<496>(range4_4).first);
-                                });
-                                let end4_4_storage = std::pin::pin!(Storage::<8>::new(None));
-                                let end4_4 = end4_4_storage.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<496>(range4_4).last);
-                                });
-                                while view::cursor(begin4_4) != view::cursor(end4_4) {
-                                    {
-                                        let morph_target_3: Ptr = view::cursor(begin4_4);
-                                        {
-                                            ffi::morph_target_calc_verts_modified(
-                                                morph_target_3,
-                                                *(array_element::<4>(
-                                                    this.add(RIGGED_OBJECT_MODEL_ID),
-                                                    lod_index as isize,
-                                                ))
-                                                .cast::<i32>(),
-                                                lod_index,
-                                            );
-                                        }
-                                    }
-                                    view::advance_cursor(begin4_4, 496);
-                                }
-                            }
-                        }
-                        lod_index = lod_index.wrapping_add(1i32);
-                    }
-                }
-                ffi::rigged_object_save_simplification_cache(
-                    this,
-                    ffi::asset_ref_get_3(char_ref).add(ASSET_PATH),
-                    ffi::skeleton_asset_checksum(ffi::asset_ref_get_2(skeleton_asset_ref)),
-                );
-            } else {
-                {
-                    crate::logging::Line::new(INFO, b"__", b"ragdoll.cpp", 2078)
-                        .bytes(b"Simplification failed!")
-                        .newline();
-                }
-            }
-        }
+            reduction,
+        );
+        expressions::finish(this.add(RIGGED_OBJECT_MORPH_TARGETS));
         // Some outfits add cosmetic tail bones. Bind those vertices to the closest
         // ancestor on the gameplay skeleton, after loading the outfit's LOD cache.
         let body_bones: u64 = if ffi::asset_ref_valid_3(physics_rig) {
@@ -5425,6 +4050,7 @@ pub(crate) unsafe extern "C" fn rigged_object_load(
                 }
             }
         }
+        skin::bind(this, the_model_id);
         let attach_model: Ptr = ffi::models_get_model(
             ffi::models_instance(),
             *this.add(RIGGED_OBJECT_MODEL_ID).cast::<i32>(),
@@ -6548,6 +5174,13 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_model(this: Ptr, model: Ptr, 
             ],
             MODEL_VBO_TEX_COORDS,
         );
+        use crate::graphics::frame_timers::batches::{self, Pass as DrawPass};
+        batches::submit(
+            DrawPass::Body,
+            true,
+            1,
+            view::elements::<4>(model.add(MODEL_FACES)).len() as u32,
+        );
         ffi::graphics_draw_elements(
             graphics,
             4i32 as u32,
@@ -6592,6 +5225,13 @@ pub(crate) unsafe extern "C" fn rigged_object_draw_model(this: Ptr, model: Ptr, 
                     this.add(RIGGED_OBJECT_FUR_TEX_TRANSFORM_VBO),
                 ],
                 MODEL_VBO_TEX_COORDS2,
+            );
+            batches::submit(
+                DrawPass::Fur,
+                true,
+                1,
+                view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES)).len()
+                    as u32,
             );
             ffi::graphics_draw_elements(
                 graphics,
@@ -6969,224 +5609,21 @@ pub(crate) unsafe extern "C" fn rigged_object_set_as_context(this: Ptr, as_conte
 // MorphTarget::CalcVertsModified
 pub(crate) unsafe extern "C" fn morph_target_calc_verts_modified(
     this: Ptr,
-    base_model_id: i32,
+    _base_model_id: i32,
     lod_level: i32,
 ) {
-    unsafe {
-        let model: Ptr = ffi::models_get_model(
-            ffi::models_instance(),
-            *(array_element::<4>(this.add(MORPH_TARGET_MODEL_ID), lod_level as isize))
-                .cast::<i32>(),
-        );
-        let model_num_verts: i32 =
-            (view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64) as i32;
-        if view::elements::<496>(this.add(MORPH_TARGET_MORPH_TARGETS)).is_empty() {
-            {
-                let tmp = std::pin::pin!(Storage::<1>::new(None));
-                ffi::vector_resize_13(
-                    array_element::<24>(this.add(MORPH_TARGET_VERTS_MODIFIED), lod_level as isize),
-                    model_num_verts as u64,
-                    tmp.put(false as i8),
-                );
-            }
-            {
-                let tmp_2 = std::pin::pin!(Storage::<1>::new(None));
-                ffi::vector_resize_13(
-                    array_element::<24>(this.add(MORPH_TARGET_TC_MODIFIED), lod_level as isize),
-                    model_num_verts as u64,
-                    tmp_2.put(false as i8),
-                );
-            }
-            {
-                let mut i: i32 = 0i32;
-                while i < model_num_verts {
-                    {
-                        if ((f32::abs(
-                            *(view::elements::<4>(model.add(MODEL_VERTICES))
-                                .get(i.wrapping_mul(3i32).wrapping_add(0i32) as u64))
-                            .cast::<f32>(),
-                        ) > crate::math::scalar::EPSILON)
-                            || (f32::abs(
-                                *(view::elements::<4>(model.add(MODEL_VERTICES))
-                                    .get(i.wrapping_mul(3i32).wrapping_add(1i32) as u64))
-                                .cast::<f32>(),
-                            ) > crate::math::scalar::EPSILON))
-                            || (f32::abs(
-                                *(view::elements::<4>(model.add(MODEL_VERTICES))
-                                    .get(i.wrapping_mul(3i32).wrapping_add(2i32) as u64))
-                                .cast::<f32>(),
-                            ) > crate::math::scalar::EPSILON)
-                        {
-                            ffi::vector_push_back_14(
-                                array_element::<24>(
-                                    this.add(MORPH_TARGET_MODIFIED_VERTS),
-                                    lod_level as isize,
-                                ),
-                                (&raw mut i).cast::<u8>(),
-                            );
-                            *(view::elements::<1>(array_element::<24>(
-                                this.add(MORPH_TARGET_VERTS_MODIFIED),
-                                lod_level as isize,
-                            ))
-                            .get(i as u64))
-                            .cast::<i8>() = true as i8;
-                        }
-                        if (f32::abs(
-                            *(view::elements::<4>(model.add(MODEL_TEX_COORDS))
-                                .get(i.wrapping_mul(2i32).wrapping_add(0i32) as u64))
-                            .cast::<f32>(),
-                        ) > crate::math::scalar::EPSILON)
-                            || (f32::abs(
-                                *(view::elements::<4>(model.add(MODEL_TEX_COORDS))
-                                    .get(i.wrapping_mul(2i32).wrapping_add(1i32) as u64))
-                                .cast::<f32>(),
-                            ) > crate::math::scalar::EPSILON)
-                        {
-                            ffi::vector_push_back_14(
-                                array_element::<24>(
-                                    this.add(MORPH_TARGET_MODIFIED_TC),
-                                    lod_level as isize,
-                                ),
-                                (&raw mut i).cast::<u8>(),
-                            );
-                            *(view::elements::<1>(array_element::<24>(
-                                this.add(MORPH_TARGET_TC_MODIFIED),
-                                lod_level as isize,
-                            ))
-                            .get(i as u64))
-                            .cast::<i8>() = true as i8;
-                        }
-                    }
-                    i = i.wrapping_add(1i32);
-                }
-            }
-        } else {
-            {
-                let tmp_3 = std::pin::pin!(Storage::<1>::new(None));
-                ffi::vector_resize_13(
-                    array_element::<24>(this.add(MORPH_TARGET_VERTS_MODIFIED), lod_level as isize),
-                    model_num_verts as u64,
-                    tmp_3.put(false as i8),
-                );
-            }
-            {
-                let tmp_4 = std::pin::pin!(Storage::<1>::new(None));
-                ffi::vector_resize_13(
-                    array_element::<24>(this.add(MORPH_TARGET_TC_MODIFIED), lod_level as isize),
-                    model_num_verts as u64,
-                    tmp_4.put(false as i8),
-                );
-            }
-            {
-                let range2: Ptr = this.add(MORPH_TARGET_MORPH_TARGETS);
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<496>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<496>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let mt: Ptr = view::cursor(begin2);
-                        {
-                            ffi::morph_target_calc_verts_modified(mt, base_model_id, lod_level);
-                            {
-                                let mut j: i32 = 0i32;
-                                while j < model_num_verts {
-                                    {
-                                        if *(view::elements::<1>(array_element::<24>(
-                                            mt.add(MORPH_TARGET_VERTS_MODIFIED),
-                                            lod_level as isize,
-                                        ))
-                                        .get(j as u64))
-                                        .cast::<i8>()
-                                            != 0i8
-                                        {
-                                            *(view::elements::<1>(array_element::<24>(
-                                                this.add(MORPH_TARGET_VERTS_MODIFIED),
-                                                lod_level as isize,
-                                            ))
-                                            .get(j as u64))
-                                            .cast::<i8>() = true as i8;
-                                        }
-                                        if *(view::elements::<1>(array_element::<24>(
-                                            mt.add(MORPH_TARGET_TC_MODIFIED),
-                                            lod_level as isize,
-                                        ))
-                                        .get(j as u64))
-                                        .cast::<i8>()
-                                            != 0i8
-                                        {
-                                            *(view::elements::<1>(array_element::<24>(
-                                                this.add(MORPH_TARGET_TC_MODIFIED),
-                                                lod_level as isize,
-                                            ))
-                                            .get(j as u64))
-                                            .cast::<i8>() = true as i8;
-                                        }
-                                    }
-                                    j = j.wrapping_add(1i32);
-                                }
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin2, 496);
-                }
-            }
-            {
-                let mut i_2: i32 = 0i32;
-                while i_2 < model_num_verts {
-                    {
-                        if *(view::elements::<1>(array_element::<24>(
-                            this.add(MORPH_TARGET_VERTS_MODIFIED),
-                            lod_level as isize,
-                        ))
-                        .get(i_2 as u64))
-                        .cast::<i8>()
-                            != 0i8
-                        {
-                            ffi::vector_push_back_14(
-                                array_element::<24>(
-                                    this.add(MORPH_TARGET_MODIFIED_VERTS),
-                                    lod_level as isize,
-                                ),
-                                (&raw mut i_2).cast::<u8>(),
-                            );
-                        }
-                        if *(view::elements::<1>(array_element::<24>(
-                            this.add(MORPH_TARGET_TC_MODIFIED),
-                            lod_level as isize,
-                        ))
-                        .get(i_2 as u64))
-                        .cast::<i8>()
-                            != 0i8
-                        {
-                            ffi::vector_push_back_14(
-                                array_element::<24>(
-                                    this.add(MORPH_TARGET_MODIFIED_TC),
-                                    lod_level as isize,
-                                ),
-                                (&raw mut i_2).cast::<u8>(),
-                            );
-                        }
-                    }
-                    i_2 = i_2.wrapping_add(1i32);
-                }
-            }
-        }
-    }
+    unsafe { expressions::modified(this, lod_level as usize) }
 }
 
 // MorphTarget::Load
-pub(crate) unsafe extern "C" fn morph_target_load(
+unsafe fn morph_target_load(
     this: Ptr,
     base_model_name: Ptr,
     base_model_id: i32,
     name: Ptr,
     parts: i32,
     absolute_path: bool,
+    base: &mut crate::graphics::model::MorphBase,
 ) {
     unsafe {
         let k_buf_size: i32 = 256i32;
@@ -7206,20 +5643,12 @@ pub(crate) unsafe extern "C" fn morph_target_load(
         *this.add(MORPH_TARGET_SCRIPT_WEIGHT).cast::<f32>() = 0.0f32;
         *this.add(MORPH_TARGET_SCRIPT_WEIGHT_WEIGHT).cast::<f32>() = 0.0f32;
         *this.add(MORPH_TARGET_CHECKSUM).cast::<u16>() = 0i32 as u16;
-        {
-            let range1: Ptr = this.add(MORPH_TARGET_MODEL_ID);
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((4i64 as isize) * 4);
-            while begin1 != end1 {
-                {
-                    let i: Ptr = begin1;
-                    {
-                        *i.cast::<i32>() = 1i32.wrapping_neg();
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 4);
-            }
-        }
+        this.add(MORPH_TARGET_MODEL_ID)
+            .cast::<[i32; 4]>()
+            .write([-1; 4]);
+        this.add(MORPH_TARGET_MODEL_COPY)
+            .cast::<[bool; 4]>()
+            .write([false; 4]);
         if parts == 1i32 {
             let path_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let path = path_storage.create(|dst| {
@@ -7238,89 +5667,42 @@ pub(crate) unsafe extern "C" fn morph_target_load(
                     );
                 }
             }
-            {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                *this.add(MORPH_TARGET_MODEL_ID).cast::<i32>() = ffi::models_load_model_as_morph(
-                    ffi::models_instance(),
-                    tmp_2.create(|dst| {
-                        ffi::init_basic_string(dst, view::characters(path).first);
-                    }),
-                    base_model_id,
-                    base_model_name,
-                );
-            }
-            let abs_path_storage = std::pin::pin!(Storage::<2048>::new(None));
-            let abs_path = abs_path_storage.zeroed();
-            if ffi::find_file_path(
-                view::characters(path).first,
-                abs_path,
-                2048i32,
-                (K_DATA_PATHS as i32) | (K_MOD_PATHS as i32),
-            ) == 1i32.wrapping_neg()
-            {
-                ffi::fatal_error(
-                    c_text(c"Error"),
-                    c_text(c"Could not find %s"),
-                    view::characters(path).first,
-                );
-            }
-            {
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                *this.add(MORPH_TARGET_CHECKSUM).cast::<u16>() =
-                    ffi::checksum(tmp_3.create(|dst| {
-                        ffi::init_basic_string(dst, abs_path);
-                    }));
-            }
+            let (id, checksum) = ffi::models_load_model_as_morph(
+                ffi::models_instance(),
+                path,
+                base_model_id,
+                base_model_name,
+                base,
+            );
+            *this.add(MORPH_TARGET_MODEL_ID).cast::<i32>() = id;
+            // A freshly loaded model already checked the file. For resident
+            // models keep probing the current mount, including editor edits.
+            *this.add(MORPH_TARGET_CHECKSUM).cast::<u16>() = checksum.unwrap_or_else(|| {
+                let mut abs_path = [0; 2048];
+                let name = std::ffi::CStr::from_ptr(view::characters(path).first.cast());
+                if base.files.find(name, &mut abs_path).is_none() {
+                    ffi::fatal_error(
+                        c_text(c"Error"),
+                        c_text(c"Could not find %s"),
+                        view::characters(path).first,
+                    );
+                }
+                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                ffi::checksum(tmp.create(|dst| ffi::init_basic_string(dst, abs_path.as_mut_ptr())))
+            });
             *this.add(MORPH_TARGET_MODEL_COPY).cast::<bool>() = false;
             if *this.add(MORPH_TARGET_MODEL_ID).cast::<i32>() == 1i32.wrapping_neg() {
                 return;
             }
         } else {
-            *this.add(MORPH_TARGET_MODEL_ID).cast::<i32>() =
-                ffi::models_copy_model(ffi::models_instance(), base_model_id);
-            let model: Ptr = ffi::models_get_model(
-                ffi::models_instance(),
-                *this.add(MORPH_TARGET_MODEL_ID).cast::<i32>(),
-            );
-            {
-                let range2: Ptr = model.add(MODEL_VERTICES);
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<4>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<4>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let vertex: Ptr = view::cursor(begin2);
-                        {
-                            *vertex.cast::<f32>() = 0.0f32;
-                        }
-                    }
-                    view::advance_cursor(begin2, 4);
-                }
-            }
-            {
-                let range2_2: Ptr = model.add(MODEL_TEX_COORDS);
-                let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2_2 = begin2_2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<4>(range2_2).first);
-                });
-                let end2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2_2 = end2_2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<4>(range2_2).last);
-                });
-                while view::cursor(begin2_2) != view::cursor(end2_2) {
-                    {
-                        let tex_coord: Ptr = view::cursor(begin2_2);
-                        {
-                            *tex_coord.cast::<f32>() = 0.0f32;
-                        }
-                    }
-                    view::advance_cursor(begin2_2, 4);
-                }
+            let registry = ffi::models_instance();
+            let id = ffi::models_add_model(registry);
+            this.add(MORPH_TARGET_MODEL_ID).cast::<i32>().write(id);
+            let mesh = ffi::models_get_model(registry, base_model_id);
+            let output = ffi::models_get_model(registry, id);
+            for channel in [MODEL_VERTICES, MODEL_TEX_COORDS] {
+                let count = view::elements::<4>(mesh.add(channel)).len();
+                view::element::Ops::plain(4).resize(output.add(channel), count);
             }
             *this.add(MORPH_TARGET_MODEL_COPY).cast::<bool>() = true;
             {
@@ -7341,13 +5723,16 @@ pub(crate) unsafe extern "C" fn morph_target_load(
                         {
                             let tmp_4 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::morph_target_load_3(
+                            morph_target_load(
                                 mt,
                                 base_model_name,
                                 base_model_id,
                                 tmp_4.create(|dst| {
                                     ffi::basic_stringstream_str(dst, oss);
                                 }),
+                                1,
+                                false,
+                                base,
                             );
                         }
                         {
@@ -7383,42 +5768,9 @@ pub(crate) unsafe extern "C" fn morph_target_update_for_interpolation(this: Ptr)
 // MorphTarget::Dispose
 pub(crate) unsafe extern "C" fn morph_target_dispose(this: Ptr) {
     unsafe {
-        {
-            let mut i: i32 = 0i32;
-            while i < 4i32 {
-                {
-                    if *(array_element::<1>(this.add(MORPH_TARGET_MODEL_COPY), i as isize))
-                        .cast::<bool>()
-                    {
-                        ffi::models_delete_model(
-                            ffi::models_instance(),
-                            *(array_element::<4>(this.add(MORPH_TARGET_MODEL_ID), i as isize))
-                                .cast::<i32>(),
-                        );
-                    }
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
-        {
-            let range1: Ptr = this.add(MORPH_TARGET_MORPH_TARGETS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let morph_target: Ptr = view::cursor(begin1);
-                    {
-                        ffi::morph_target_dispose(morph_target);
-                    }
-                }
-                view::advance_cursor(begin1, 496);
-            }
+        expressions::release(this);
+        for part in view::elements::<496>(this.add(MORPH_TARGET_MORPH_TARGETS)).iter() {
+            morph_target_dispose(part);
         }
     }
 }
@@ -11197,667 +9549,6 @@ pub(crate) unsafe extern "C" fn rigged_object_appearance_object_path(this: Ptr) 
     unsafe { (ffi::asset_ref_get(this.add(RIGGED_OBJECT_OFC))).add(ASSET_PATH) }
 }
 
-// RiggedObject::SaveSimplificationCache
-pub(crate) unsafe extern "C" fn rigged_object_save_simplification_cache(
-    this: Ptr,
-    path: Ptr,
-    rig_checksum: u16,
-) {
-    unsafe {
-        let mut file: Ptr = NULL;
-        let found_path_storage = std::pin::pin!(Storage::<4108>::new(None));
-        let found_path = found_path_storage.create(|dst| {
-            ffi::find_file_path_2(dst, view::characters(path).first, K_ANY_PATH as i32, false);
-        });
-        if ffi::path_is_valid(found_path) {
-            {
-                let tmp = std::pin::pin!(Storage::<4>::new(None));
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                file = ffi::my_fopen(
-                    view::characters(tmp_4.create(|dst| {
-                        ffi::std_add(
-                            dst,
-                            tmp_3.create(|dst| {
-                                ffi::std_add_2(
-                                    dst,
-                                    view::characters(tmp_2.create(|dst| {
-                                        ffi::get_write_path(
-                                            dst,
-                                            tmp.create(|dst| {
-                                                ffi::path_get_modsource(dst, found_path);
-                                            }),
-                                        );
-                                    }))
-                                    .first,
-                                    path,
-                                );
-                            }),
-                            c_text(c".lod_cache"),
-                        );
-                    }))
-                    .first,
-                    c_text(c"wb"),
-                );
-            }
-        } else {
-            {
-                crate::logging::Line::new(WARNING, b"__", b"ragdoll.cpp", 3801)
-                    .bytes(b"Couldn't find path to \x22")
-                    .text(path)
-                    .bytes(b"\x22 when saving simplification cache. This might result in a mod writing to the wrong directory")
-                    .newline();
-            }
-            {
-                let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                file = ffi::my_fopen(
-                    view::characters(tmp_8.create(|dst| {
-                        ffi::std_add(
-                            dst,
-                            tmp_7.create(|dst| {
-                                ffi::std_add_2(
-                                    dst,
-                                    view::characters(tmp_6.create(|dst| {
-                                        ffi::get_write_path(dst, ffi::global_core_game_mod_id());
-                                    }))
-                                    .first,
-                                    path,
-                                );
-                            }),
-                            c_text(c".lod_cache"),
-                        );
-                    }))
-                    .first,
-                    c_text(c"wb"),
-                );
-            }
-        }
-        if file.is_null() {
-            return;
-        }
-        let mut checksum: u16 = (rig_checksum as i32).wrapping_add(
-            *((ffi::models_get_model(
-                ffi::models_instance(),
-                *this.add(RIGGED_OBJECT_MODEL_ID).cast::<i32>(),
-            ))
-            .add(MODEL_CHECKSUM))
-            .cast::<u16>() as i32,
-        ) as u16;
-        {
-            let range1: Ptr = this.add(RIGGED_OBJECT_MORPH_TARGETS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let morph_target: Ptr = view::cursor(begin1);
-                    {
-                        checksum = (checksum as i32).wrapping_add(
-                            *morph_target.add(MORPH_TARGET_CHECKSUM).cast::<u16>() as i32,
-                        ) as u16;
-                    }
-                }
-                view::advance_cursor(begin1, 496);
-            }
-        }
-        ffi::fwrite(
-            {
-                static CONSTANT: i32 = 11i32;
-                (&raw const CONSTANT).cast_mut().cast::<u8>()
-            },
-            4u64,
-            1i32 as u64,
-            file,
-        );
-        ffi::fwrite((&raw mut checksum).cast::<u8>(), 2u64, 1i32 as u64, file);
-        {
-            let mut i: u32 = 1i32 as u32;
-            while i < (4i32 as u32) {
-                {
-                    let model: Ptr = ffi::models_get_model(
-                        ffi::models_instance(),
-                        *(array_element::<4>(this.add(RIGGED_OBJECT_MODEL_ID), i as isize))
-                            .cast::<i32>(),
-                    );
-                    let mut model_num_verts: i32 =
-                        (view::elements::<4>(model.add(MODEL_VERTICES)).len())
-                            .wrapping_div(3i32 as u64) as i32;
-                    ffi::fwrite(
-                        (&raw mut model_num_verts).cast::<u8>(),
-                        4u64,
-                        1i32 as u64,
-                        file,
-                    );
-                    ffi::fwrite(
-                        view::elements::<4>(model.add(MODEL_VERTICES)).get(0i32 as u64),
-                        4u64,
-                        model_num_verts.wrapping_mul(3i32) as u64,
-                        file,
-                    );
-                    ffi::fwrite(
-                        view::elements::<16>(model.add(MODEL_BONE_WEIGHTS)).get(0i32 as u64),
-                        16u64,
-                        model_num_verts as u64,
-                        file,
-                    );
-                    ffi::fwrite(
-                        view::elements::<16>(model.add(MODEL_BONE_IDS)).get(0i32 as u64),
-                        16u64,
-                        model_num_verts as u64,
-                        file,
-                    );
-                    ffi::fwrite(
-                        view::elements::<4>(model.add(MODEL_TEX_COORDS)).get(0i32 as u64),
-                        4u64,
-                        model_num_verts.wrapping_mul(2i32) as u64,
-                        file,
-                    );
-                    let mut num_faces: i32 = (view::elements::<4>(model.add(MODEL_FACES)).len())
-                        .wrapping_div(3i32 as u64)
-                        as i32;
-                    ffi::fwrite((&raw mut num_faces).cast::<u8>(), 4u64, 1i32 as u64, file);
-                    ffi::fwrite(
-                        view::elements::<4>(model.add(MODEL_FACES)).get(0i32 as u64),
-                        4u64,
-                        view::elements::<4>(model.add(MODEL_FACES)).len(),
-                        file,
-                    );
-                }
-                i = i.wrapping_add(1u32);
-            }
-        }
-        {
-            let mut num_morphs: i32 =
-                view::elements::<496>(this.add(RIGGED_OBJECT_MORPH_TARGETS)).len() as i32;
-            ffi::fwrite((&raw mut num_morphs).cast::<u8>(), 4u64, 1i32 as u64, file);
-        }
-        let queue_storage = std::pin::pin!(Storage::<80>::new(Some(ffi::drop_queue)));
-        let queue = queue_storage.create(|dst| {
-            ffi::init_queue(dst);
-        });
-        {
-            let range1_2: Ptr = this.add(RIGGED_OBJECT_MORPH_TARGETS);
-            let begin1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1_2 = begin1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1_2).first);
-            });
-            let end1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1_2 = end1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1_2).last);
-            });
-            while view::cursor(begin1_2) != view::cursor(end1_2) {
-                {
-                    let morph_target_2: Ptr = view::cursor(begin1_2);
-                    {
-                        {
-                            let tmp_9 = std::pin::pin!(Storage::<8>::new(None));
-                            ffi::queue_push(queue, tmp_9.put(morph_target_2));
-                        }
-                    }
-                }
-                view::advance_cursor(begin1_2, 496);
-            }
-        }
-        while !ffi::queue_empty(queue) {
-            let morph: Ptr = *ffi::queue_front(queue).cast::<Ptr>();
-            ffi::queue_pop(queue);
-            {
-                let range2: Ptr = morph.add(MORPH_TARGET_MORPH_TARGETS);
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<496>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<496>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let morph_target_3: Ptr = view::cursor(begin2);
-                        {
-                            {
-                                let tmp_10 = std::pin::pin!(Storage::<8>::new(None));
-                                ffi::queue_push(queue, tmp_10.put(morph_target_3));
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin2, 496);
-                }
-            }
-            {
-                let mut i_2: u32 = 1i32 as u32;
-                while i_2 < (4i32 as u32) {
-                    {
-                        let model_2: Ptr = ffi::models_get_model(
-                            ffi::models_instance(),
-                            *(array_element::<4>(morph.add(MORPH_TARGET_MODEL_ID), i_2 as isize))
-                                .cast::<i32>(),
-                        );
-                        let model_num_verts_2: i32 =
-                            (view::elements::<4>(model_2.add(MODEL_VERTICES)).len())
-                                .wrapping_div(3i32 as u64) as i32;
-                        ffi::fwrite(
-                            view::elements::<4>(model_2.add(MODEL_VERTICES)).get(0i32 as u64),
-                            4u64,
-                            model_num_verts_2.wrapping_mul(3i32) as u64,
-                            file,
-                        );
-                        ffi::fwrite(
-                            view::elements::<4>(model_2.add(MODEL_TEX_COORDS)).get(0i32 as u64),
-                            4u64,
-                            model_num_verts_2.wrapping_mul(2i32) as u64,
-                            file,
-                        );
-                        let vm: Ptr = array_element::<24>(
-                            morph.add(MORPH_TARGET_VERTS_MODIFIED),
-                            i_2 as isize,
-                        );
-                        ffi::fwrite(
-                            view::elements::<1>(vm).get(0i32 as u64),
-                            1u64,
-                            model_num_verts_2 as u64,
-                            file,
-                        );
-                        let mut mv_size: i32 = view::elements::<4>(array_element::<24>(
-                            morph.add(MORPH_TARGET_MODIFIED_VERTS),
-                            i_2 as isize,
-                        ))
-                        .len() as i32;
-                        ffi::fwrite((&raw mut mv_size).cast::<u8>(), 4u64, 1i32 as u64, file);
-                        if mv_size != 0i32 {
-                            let mv: Ptr = array_element::<24>(
-                                morph.add(MORPH_TARGET_MODIFIED_VERTS),
-                                i_2 as isize,
-                            );
-                            ffi::fwrite(
-                                view::elements::<4>(mv).get(0i32 as u64),
-                                4u64,
-                                mv_size as u64,
-                                file,
-                            );
-                        }
-                        let tcm: Ptr =
-                            array_element::<24>(morph.add(MORPH_TARGET_TC_MODIFIED), i_2 as isize);
-                        ffi::fwrite(
-                            view::elements::<1>(tcm).get(0i32 as u64),
-                            1u64,
-                            model_num_verts_2 as u64,
-                            file,
-                        );
-                        let mut mtc_size: i32 = view::elements::<4>(array_element::<24>(
-                            morph.add(MORPH_TARGET_MODIFIED_TC),
-                            i_2 as isize,
-                        ))
-                        .len() as i32;
-                        ffi::fwrite((&raw mut mtc_size).cast::<u8>(), 4u64, 1i32 as u64, file);
-                        if mtc_size != 0i32 {
-                            let mtc: Ptr = array_element::<24>(
-                                morph.add(MORPH_TARGET_MODIFIED_TC),
-                                i_2 as isize,
-                            );
-                            ffi::fwrite(
-                                view::elements::<4>(mtc).get(0i32 as u64),
-                                4u64,
-                                mtc_size as u64,
-                                file,
-                            );
-                        }
-                    }
-                    i_2 = i_2.wrapping_add(1u32);
-                }
-            }
-        }
-        ffi::fclose(file);
-    }
-}
-
-// RiggedObject::LoadSimplificationCache
-pub(crate) unsafe extern "C" fn rigged_object_load_simplification_cache(
-    this: Ptr,
-    path: Ptr,
-    rig_checksum: u16,
-) -> bool {
-    unsafe {
-        let lod_cache_path_storage = std::pin::pin!(Storage::<2048>::new(None));
-        let lod_cache_path = lod_cache_path_storage.zeroed();
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::find_file_path_3(
-                view::characters(tmp.create(|dst| {
-                    ffi::std_add_3(dst, path, c_text(c".lod_cache"));
-                }))
-                .first,
-                lod_cache_path,
-                2048i32,
-                K_ANY_PATH as i32,
-                false,
-            ) == 1i32.wrapping_neg()
-        } {
-            return false;
-        }
-        let file: Ptr = ffi::my_fopen(lod_cache_path, c_text(c"rb"));
-        if file.is_null() {
-            return false;
-        }
-        let mut vers: i32 = 0i32;
-        let input_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_unique_ptr)));
-        let _input = {
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            input_storage.create(|dst| {
-                ffi::init_unique_ptr(dst, file, tmp_2.put(libc::fclose as *const () as Ptr));
-            })
-        };
-        if (ffi::fread((&raw mut vers).cast::<u8>(), 4u64, 1i32 as u64, file) != (1i32 as u64))
-            || (vers != 11i32)
-        {
-            return false;
-        }
-        let mut checksum: u16 = (rig_checksum as i32).wrapping_add(
-            *((ffi::models_get_model(
-                ffi::models_instance(),
-                *this.add(RIGGED_OBJECT_MODEL_ID).cast::<i32>(),
-            ))
-            .add(MODEL_CHECKSUM))
-            .cast::<u16>() as i32,
-        ) as u16;
-        {
-            let range1: Ptr = this.add(RIGGED_OBJECT_MORPH_TARGETS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let morph_target: Ptr = view::cursor(begin1);
-                    {
-                        checksum = (checksum as i32).wrapping_add(
-                            *morph_target.add(MORPH_TARGET_CHECKSUM).cast::<u16>() as i32,
-                        ) as u16;
-                    }
-                }
-                view::advance_cursor(begin1, 496);
-            }
-        }
-        let mut file_checksum: u16 = 0u16;
-        if (ffi::fread(
-            (&raw mut file_checksum).cast::<u8>(),
-            2u64,
-            1i32 as u64,
-            file,
-        ) != (1i32 as u64))
-            || ((file_checksum as i32) != (checksum as i32))
-        {
-            return false;
-        }
-        {
-            let mut i: u32 = 1i32 as u32;
-            while i < (4i32 as u32) {
-                {
-                    *(array_element::<4>(this.add(RIGGED_OBJECT_MODEL_ID), i as isize))
-                        .cast::<i32>() = ffi::models_add_model(ffi::models_instance());
-                    let model: Ptr = ffi::models_get_model(
-                        ffi::models_instance(),
-                        *(array_element::<4>(this.add(RIGGED_OBJECT_MODEL_ID), i as isize))
-                            .cast::<i32>(),
-                    );
-                    let mut model_num_verts: i32 = 0i32;
-                    ffi::fread(
-                        (&raw mut model_num_verts).cast::<u8>(),
-                        4u64,
-                        1i32 as u64,
-                        file,
-                    );
-                    ffi::vector_resize_9(
-                        model.add(MODEL_VERTICES),
-                        model_num_verts.wrapping_mul(3i32) as u64,
-                    );
-                    ffi::vector_resize_14(model.add(MODEL_BONE_WEIGHTS), model_num_verts as u64);
-                    ffi::vector_resize_14(model.add(MODEL_BONE_IDS), model_num_verts as u64);
-                    ffi::vector_resize_9(
-                        model.add(MODEL_TEX_COORDS),
-                        model_num_verts.wrapping_mul(2i32) as u64,
-                    );
-                    ffi::vector_resize_8(
-                        model.add(MODEL_TEX_TRANSFORM_VEC),
-                        model_num_verts as u64,
-                    );
-                    ffi::vector_resize_6(
-                        model.add(MODEL_MORPH_TRANSFORM_VEC),
-                        model_num_verts as u64,
-                    );
-                    ffi::fread(
-                        view::elements::<4>(model.add(MODEL_VERTICES)).get(0i32 as u64),
-                        4u64,
-                        model_num_verts.wrapping_mul(3i32) as u64,
-                        file,
-                    );
-                    ffi::fread(
-                        view::elements::<16>(model.add(MODEL_BONE_WEIGHTS)).get(0i32 as u64),
-                        16u64,
-                        model_num_verts as u64,
-                        file,
-                    );
-                    ffi::fread(
-                        view::elements::<16>(model.add(MODEL_BONE_IDS)).get(0i32 as u64),
-                        16u64,
-                        model_num_verts as u64,
-                        file,
-                    );
-                    ffi::fread(
-                        view::elements::<4>(model.add(MODEL_TEX_COORDS)).get(0i32 as u64),
-                        4u64,
-                        model_num_verts.wrapping_mul(2i32) as u64,
-                        file,
-                    );
-                    let mut num_faces: i32 = 0i32;
-                    ffi::fread((&raw mut num_faces).cast::<u8>(), 4u64, 1i32 as u64, file);
-                    ffi::vector_resize_15(
-                        model.add(MODEL_FACES),
-                        num_faces.wrapping_mul(3i32) as u64,
-                    );
-                    ffi::fread(
-                        view::elements::<4>(model.add(MODEL_FACES)).get(0i32 as u64),
-                        4u64,
-                        num_faces.wrapping_mul(3i32) as u64,
-                        file,
-                    );
-                }
-                i = i.wrapping_add(1u32);
-            }
-        }
-        {
-            let mut num_morphs: i32 = 0i32;
-            ffi::fread((&raw mut num_morphs).cast::<u8>(), 4u64, 1i32 as u64, file);
-            if num_morphs
-                != (view::elements::<496>(this.add(RIGGED_OBJECT_MORPH_TARGETS)).len() as i32)
-            {
-                return false;
-            }
-        }
-        let queue_storage = std::pin::pin!(Storage::<80>::new(Some(ffi::drop_queue)));
-        let queue = queue_storage.create(|dst| {
-            ffi::init_queue(dst);
-        });
-        {
-            let range1_2: Ptr = this.add(RIGGED_OBJECT_MORPH_TARGETS);
-            let begin1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1_2 = begin1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1_2).first);
-            });
-            let end1_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1_2 = end1_2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<496>(range1_2).last);
-            });
-            while view::cursor(begin1_2) != view::cursor(end1_2) {
-                {
-                    let morph_target_2: Ptr = view::cursor(begin1_2);
-                    {
-                        {
-                            let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-                            ffi::queue_push(queue, tmp_3.put(morph_target_2));
-                        }
-                    }
-                }
-                view::advance_cursor(begin1_2, 496);
-            }
-        }
-        while !ffi::queue_empty(queue) {
-            let morph: Ptr = *ffi::queue_front(queue).cast::<Ptr>();
-            ffi::queue_pop(queue);
-            {
-                let range2: Ptr = morph.add(MORPH_TARGET_MORPH_TARGETS);
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<496>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<496>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let morph_target_3: Ptr = view::cursor(begin2);
-                        {
-                            {
-                                let tmp_4 = std::pin::pin!(Storage::<8>::new(None));
-                                ffi::queue_push(queue, tmp_4.put(morph_target_3));
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin2, 496);
-                }
-            }
-            {
-                let mut i_2: u32 = 1i32 as u32;
-                while i_2 < (4i32 as u32) {
-                    {
-                        *(array_element::<4>(morph.add(MORPH_TARGET_MODEL_ID), i_2 as isize))
-                            .cast::<i32>() = ffi::models_add_model(ffi::models_instance());
-                        *(array_element::<1>(morph.add(MORPH_TARGET_MODEL_COPY), i_2 as isize))
-                            .cast::<bool>() = true;
-                        let base_model: Ptr = ffi::models_get_model(
-                            ffi::models_instance(),
-                            *(array_element::<4>(this.add(RIGGED_OBJECT_MODEL_ID), i_2 as isize))
-                                .cast::<i32>(),
-                        );
-                        let model_2: Ptr = ffi::models_get_model(
-                            ffi::models_instance(),
-                            *(array_element::<4>(morph.add(MORPH_TARGET_MODEL_ID), i_2 as isize))
-                                .cast::<i32>(),
-                        );
-                        let model_num_verts_2: i32 =
-                            (view::elements::<4>(base_model.add(MODEL_VERTICES)).len())
-                                .wrapping_div(3i32 as u64) as i32;
-                        let base_model_num_verts: i32 =
-                            (view::elements::<4>(base_model.add(MODEL_VERTICES)).len())
-                                .wrapping_div(3i32 as u64) as i32;
-                        ffi::vector_resize_9(
-                            model_2.add(MODEL_VERTICES),
-                            base_model_num_verts.wrapping_mul(3i32) as u64,
-                        );
-                        ffi::vector_resize_9(
-                            model_2.add(MODEL_TEX_COORDS),
-                            base_model_num_verts.wrapping_mul(2i32) as u64,
-                        );
-                        ffi::vector_resize_16(
-                            array_element::<24>(
-                                morph.add(MORPH_TARGET_VERTS_MODIFIED),
-                                i_2 as isize,
-                            ),
-                            base_model_num_verts as u64,
-                        );
-                        ffi::vector_resize_16(
-                            array_element::<24>(morph.add(MORPH_TARGET_TC_MODIFIED), i_2 as isize),
-                            base_model_num_verts as u64,
-                        );
-                        ffi::fread(
-                            view::elements::<4>(model_2.add(MODEL_VERTICES)).get(0i32 as u64),
-                            4u64,
-                            model_num_verts_2.wrapping_mul(3i32) as u64,
-                            file,
-                        );
-                        ffi::fread(
-                            view::elements::<4>(model_2.add(MODEL_TEX_COORDS)).get(0i32 as u64),
-                            4u64,
-                            model_num_verts_2.wrapping_mul(2i32) as u64,
-                            file,
-                        );
-                        let vm: Ptr = array_element::<24>(
-                            morph.add(MORPH_TARGET_VERTS_MODIFIED),
-                            i_2 as isize,
-                        );
-                        ffi::fread(
-                            view::elements::<1>(vm).get(0i32 as u64),
-                            1u64,
-                            model_num_verts_2 as u64,
-                            file,
-                        );
-                        let mut mv_size: i32 = 0i32;
-                        ffi::fread((&raw mut mv_size).cast::<u8>(), 4u64, 1i32 as u64, file);
-                        ffi::vector_resize_3(
-                            array_element::<24>(
-                                morph.add(MORPH_TARGET_MODIFIED_VERTS),
-                                i_2 as isize,
-                            ),
-                            mv_size as u64,
-                        );
-                        let mv: Ptr = array_element::<24>(
-                            morph.add(MORPH_TARGET_MODIFIED_VERTS),
-                            i_2 as isize,
-                        );
-                        if mv_size != 0i32 {
-                            ffi::fread(
-                                view::elements::<4>(mv).get(0i32 as u64),
-                                4u64,
-                                mv_size as u64,
-                                file,
-                            );
-                        }
-                        let tcm: Ptr =
-                            array_element::<24>(morph.add(MORPH_TARGET_TC_MODIFIED), i_2 as isize);
-                        ffi::fread(
-                            view::elements::<1>(tcm).get(0i32 as u64),
-                            1u64,
-                            model_num_verts_2 as u64,
-                            file,
-                        );
-                        let mut mtc_size: i32 = 0i32;
-                        ffi::fread((&raw mut mtc_size).cast::<u8>(), 4u64, 1i32 as u64, file);
-                        ffi::vector_resize_3(
-                            array_element::<24>(morph.add(MORPH_TARGET_MODIFIED_TC), i_2 as isize),
-                            mtc_size as u64,
-                        );
-                        let mtc: Ptr =
-                            array_element::<24>(morph.add(MORPH_TARGET_MODIFIED_TC), i_2 as isize);
-                        if mtc_size != 0i32 {
-                            ffi::fread(
-                                view::elements::<4>(mtc).get(0i32 as u64),
-                                4u64,
-                                mtc_size as u64,
-                                file,
-                            );
-                        }
-                    }
-                    i_2 = i_2.wrapping_add(1u32);
-                }
-            }
-        }
-        true
-    }
-}
-
 // RiggedObject::CreateFurModel
 pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
     this: Ptr,
@@ -11865,8 +9556,29 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
     fur_model_id: i32,
 ) {
     unsafe {
-        let base_model: Ptr = ffi::models_get_model(ffi::models_instance(), model_id);
-        let fur_ref_model: Ptr = ffi::models_get_model(ffi::models_instance(), fur_model_id);
+        let body = ffi::models_get_model(ffi::models_instance(), model_id);
+        let coat = ffi::models_get_model(ffi::models_instance(), fur_model_id);
+        if !fur::recover(this, body, coat) {
+            let mesh = this.add(RIGGED_OBJECT_FUR_MODEL);
+            stitch_fur(
+                Some(this),
+                body,
+                coat,
+                [
+                    mesh.add(MODEL_VERTICES),
+                    mesh.add(MODEL_FACES),
+                    mesh.add(MODEL_TEX_COORDS2),
+                ],
+            );
+        }
+    }
+}
+
+// No actor data is needed until the final bind. During preloading the three
+// outputs are owned temporary arrays with the same layout as model channels.
+unsafe fn stitch_fur(rig: Option<Ptr>, base_model: Ptr, fur_ref_model: Ptr, channels: [Ptr; 3]) {
+    let [fur_vertices, fur_faces, fur_uv] = channels;
+    unsafe {
         // Create map to look up duplicate vertex positions
         let base_model_points_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_map_4)));
         let base_model_points = base_model_points_storage.create(|dst| {
@@ -12018,17 +9730,17 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                         } {
                             new_tris = new_tris.wrapping_add(1i32);
                             ffi::vector_push_back_16(
-                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
+                                fur_faces,
                                 view::elements::<4>(faces)
                                     .get(i_3.wrapping_add(0i32 as u32) as u64),
                             );
                             ffi::vector_push_back_16(
-                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
+                                fur_faces,
                                 view::elements::<4>(faces)
                                     .get(i_3.wrapping_add(1i32 as u32) as u64),
                             );
                             ffi::vector_push_back_16(
-                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
+                                fur_faces,
                                 view::elements::<4>(faces)
                                     .get(i_3.wrapping_add(2i32 as u32) as u64),
                             );
@@ -12052,7 +9764,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 })
             };
             {
-                let range1: Ptr = this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES);
+                let range1: Ptr = fur_faces;
                 let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
                 let begin1 = begin1_storage.create(|dst| {
                     view::set_pointer(dst, view::elements::<4>(range1).first);
@@ -12110,7 +9822,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                             {
                                 let tmp_13 = std::pin::pin!(Storage::<4>::new(None));
                                 ffi::vector_push_back_17(
-                                    this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
+                                    fur_vertices,
                                     tmp_13.put(
                                         *(view::elements::<4>(fur_ref_model.add(MODEL_VERTICES))
                                             .get(vert_index.wrapping_add(0i32) as u64))
@@ -12125,7 +9837,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                             {
                                 let tmp_14 = std::pin::pin!(Storage::<4>::new(None));
                                 ffi::vector_push_back_17(
-                                    this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
+                                    fur_vertices,
                                     tmp_14.put(
                                         *(view::elements::<4>(fur_ref_model.add(MODEL_VERTICES))
                                             .get(vert_index.wrapping_add(1i32) as u64))
@@ -12140,7 +9852,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                             {
                                 let tmp_15 = std::pin::pin!(Storage::<4>::new(None));
                                 ffi::vector_push_back_17(
-                                    this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
+                                    fur_vertices,
                                     tmp_15.put(
                                         *(view::elements::<4>(fur_ref_model.add(MODEL_VERTICES))
                                             .get(vert_index.wrapping_add(2i32) as u64))
@@ -12158,7 +9870,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 }
             }
             {
-                let range1_2: Ptr = this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES);
+                let range1_2: Ptr = fur_faces;
                 let begin1_2_storage = std::pin::pin!(Storage::<8>::new(None));
                 let begin1_2 = begin1_2_storage.create(|dst| {
                     view::set_pointer(dst, view::elements::<4>(range1_2).first);
@@ -12187,14 +9899,11 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
         });
         ffi::vector_reserve(
             fur_verts_2,
-            (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES)).len())
-                .wrapping_div(3i32 as u64),
+            (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
         );
         {
             let mut i_5: u32 = 0i32 as u32;
-            while (i_5 as u64)
-                < view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES)).len()
-            {
+            while (i_5 as u64) < view::elements::<4>(fur_vertices).len() {
                 {
                     {
                         let tmp_16 = std::pin::pin!(Storage::<12>::new(None));
@@ -12202,20 +9911,14 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                             fur_verts_2,
                             tmp_16.create(|dst| {
                                 (view::Components::<3>([
-                                    *(view::elements::<4>(
-                                        this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                                    )
-                                    .get(i_5.wrapping_add(0i32 as u32) as u64))
+                                    *(view::elements::<4>(fur_vertices)
+                                        .get(i_5.wrapping_add(0i32 as u32) as u64))
                                     .cast::<f32>(),
-                                    *(view::elements::<4>(
-                                        this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                                    )
-                                    .get(i_5.wrapping_add(1i32 as u32) as u64))
+                                    *(view::elements::<4>(fur_vertices)
+                                        .get(i_5.wrapping_add(1i32 as u32) as u64))
                                     .cast::<f32>(),
-                                    *(view::elements::<4>(
-                                        this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                                    )
-                                    .get(i_5.wrapping_add(2i32 as u32) as u64))
+                                    *(view::elements::<4>(fur_vertices)
+                                        .get(i_5.wrapping_add(2i32 as u32) as u64))
                                     .cast::<f32>(),
                                 ]))
                                 .store(dst);
@@ -12234,11 +9937,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 vert_dup_storage.create(|dst| {
                     ffi::init_vector_16(
                         dst,
-                        (view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                        )
-                        .len())
-                        .wrapping_div(3i32 as u64),
+                        (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
                         tmp_17.put(1i32.wrapping_neg()),
                     );
                 })
@@ -12250,10 +9949,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
             });
             {
                 let mut i_6: u32 = 0i32 as u32;
-                while (i_6 as u64)
-                    < view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES))
-                        .len()
-                {
+                while (i_6 as u64) < view::elements::<4>(fur_vertices).len() {
                     {
                         {
                             let tmp_18 = std::pin::pin!(Storage::<12>::new(None));
@@ -12263,23 +9959,14 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                     fur_model_points,
                                     tmp_18.create(|dst| {
                                         (view::Components::<3>([
-                                            *(view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_VERTICES),
-                                            )
-                                            .get(i_6.wrapping_add(0i32 as u32) as u64))
+                                            *(view::elements::<4>(fur_vertices)
+                                                .get(i_6.wrapping_add(0i32 as u32) as u64))
                                             .cast::<f32>(),
-                                            *(view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_VERTICES),
-                                            )
-                                            .get(i_6.wrapping_add(1i32 as u32) as u64))
+                                            *(view::elements::<4>(fur_vertices)
+                                                .get(i_6.wrapping_add(1i32 as u32) as u64))
                                             .cast::<f32>(),
-                                            *(view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_VERTICES),
-                                            )
-                                            .get(i_6.wrapping_add(2i32 as u32) as u64))
+                                            *(view::elements::<4>(fur_vertices)
+                                                .get(i_6.wrapping_add(2i32 as u32) as u64))
                                             .cast::<f32>(),
                                         ]))
                                         .store(dst);
@@ -12295,9 +9982,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
             {
                 let mut i_7: i32 = 0i32;
                 let len_2: i32 =
-                    (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES))
-                        .len())
-                    .wrapping_div(3i32 as u64) as i32;
+                    (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64) as i32;
                 while i_7 < len_2 {
                     {
                         *(view::elements::<4>(vert_dup).get(i_7 as u64)).cast::<i32>() =
@@ -12312,7 +9997,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 }
             }
             {
-                let range1_3: Ptr = this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES);
+                let range1_3: Ptr = fur_faces;
                 let begin1_3_storage = std::pin::pin!(Storage::<8>::new(None));
                 let begin1_3 = begin1_3_storage.create(|dst| {
                     view::set_pointer(dst, view::elements::<4>(range1_3).first);
@@ -12339,8 +10024,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
         let attachments = attachments_storage.create(|dst| {
             ffi::init_vector_17(
                 dst,
-                (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES)).len())
-                    .wrapping_div(3i32 as u64),
+                (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
             );
         });
         {
@@ -12376,15 +10060,12 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
         let connections = connections_storage.create(|dst| {
             ffi::init_vector_18(
                 dst,
-                (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES)).len())
-                    .wrapping_div(3i32 as u64),
+                (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
             );
         });
         {
             let mut i_9: u32 = 0i32 as u32;
-            while (i_9 as u64)
-                < view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES)).len()
-            {
+            while (i_9 as u64) < view::elements::<4>(fur_faces).len() {
                 {
                     {
                         let mut j: u32 = 0i32 as u32;
@@ -12397,20 +10078,13 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                         ffi::set_insert_2(
                                             dst,
                                             view::elements::<48>(connections).get(
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(i_9.wrapping_add(j) as u64))
+                                                *(view::elements::<4>(fur_faces)
+                                                    .get(i_9.wrapping_add(j) as u64))
                                                 .cast::<u32>()
                                                     as u64,
                                             ),
                                             tmp_21.put(
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     i_9.wrapping_add(
                                                         ((1i32 as u32).wrapping_add(j))
                                                             .wrapping_rem(3i32 as u32),
@@ -12430,20 +10104,13 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                         ffi::set_insert_2(
                                             dst,
                                             view::elements::<48>(connections).get(
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(i_9.wrapping_add(j) as u64))
+                                                *(view::elements::<4>(fur_faces)
+                                                    .get(i_9.wrapping_add(j) as u64))
                                                 .cast::<u32>()
                                                     as u64,
                                             ),
                                             tmp_23.put(
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     i_9.wrapping_add(
                                                         ((2i32 as u32).wrapping_add(j))
                                                             .wrapping_rem(3i32 as u32),
@@ -12567,8 +10234,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
             {
                 let mut i_11: i32 = 0i32;
                 let len_3: i32 =
-                    (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES)).len())
-                        .wrapping_div(3i32 as u64) as i32;
+                    (view::elements::<4>(fur_faces).len()).wrapping_div(3i32 as u64) as i32;
                 while i_11 < len_3 {
                     'body_16: {
                         *edge.add(PAIR_FIRST_2).cast::<i32>() = 1i32.wrapping_neg();
@@ -12578,11 +10244,10 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                             while j_3 < (3i32 as u32) {
                                 {
                                     if !(*(view::elements::<8>(attachments).get(
-                                        *(view::elements::<4>(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                        )
-                                        .get((i_11.wrapping_mul(3i32) as u32).wrapping_add(j_3)
-                                            as u64))
+                                        *(view::elements::<4>(fur_faces).get(
+                                            (i_11.wrapping_mul(3i32) as u32).wrapping_add(j_3)
+                                                as u64,
+                                        ))
                                         .cast::<u32>()
                                             as u64,
                                     ))
@@ -12593,11 +10258,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                             == 1i32.wrapping_neg()
                                         {
                                             *edge.add(PAIR_FIRST_2).cast::<i32>() =
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     (i_11.wrapping_mul(3i32) as u32)
                                                         .wrapping_add(j_3)
                                                         as u64,
@@ -12606,11 +10267,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                                     as i32;
                                         } else {
                                             *edge.add(PAIR_SECOND_8).cast::<i32>() =
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     (i_11.wrapping_mul(3i32) as u32)
                                                         .wrapping_add(j_3)
                                                         as u64,
@@ -12775,10 +10432,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
         }
         let face_attach_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_12)));
         let face_attach = face_attach_storage.create(|dst| {
-            ffi::init_vector_15(
-                dst,
-                view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES)).len(),
-            );
+            ffi::init_vector_15(dst, view::elements::<4>(fur_faces).len());
         });
         {
             // Get vector specifying which fur verts are attached to base mesh
@@ -12789,11 +10443,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 in_base_pair_storage.create(|dst| {
                     ffi::init_vector_14(
                         dst,
-                        (view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                        )
-                        .len())
-                        .wrapping_div(3i32 as u64),
+                        (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
                         tmp_36.put(false),
                     );
                 })
@@ -12892,9 +10542,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 {
                     let mut i_12: i32 = 0i32;
                     let len_4: i32 =
-                        (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES))
-                            .len())
-                        .wrapping_div(3i32 as u64) as i32;
+                        (view::elements::<4>(fur_faces).len()).wrapping_div(3i32 as u64) as i32;
                     while i_12 < len_4 {
                         {
                             {
@@ -12902,20 +10550,14 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                 while j_4 < (3i32 as u32) {
                                     {
                                         *edge_2.add(PAIR_FIRST_2).cast::<i32>() =
-                                            *(view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                            )
-                                            .get(
+                                            *(view::elements::<4>(fur_faces).get(
                                                 (i_12.wrapping_mul(3i32) as u32).wrapping_add(j_4)
                                                     as u64,
                                             ))
                                             .cast::<u32>()
                                                 as i32;
                                         *edge_2.add(PAIR_SECOND_8).cast::<i32>() =
-                                            *(view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                            )
-                                            .get(
+                                            *(view::elements::<4>(fur_faces).get(
                                                 (i_12.wrapping_mul(3i32) as u32).wrapping_add(
                                                     (j_4.wrapping_add(1i32 as u32))
                                                         .wrapping_rem(3i32 as u32),
@@ -13049,9 +10691,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 {
                     let mut i_13: i32 = 0i32;
                     let len_5: i32 =
-                        (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES))
-                            .len())
-                        .wrapping_div(3i32 as u64) as i32;
+                        (view::elements::<4>(fur_faces).len()).wrapping_div(3i32 as u64) as i32;
                     while i_13 < len_5 {
                         {
                             ffi::set_erase(
@@ -13150,11 +10790,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                         while j_5 < (3i32 as u32) {
                                             'body_29: {
                                                 *edge_3.add(PAIR_FIRST_2).cast::<i32>() =
-                                                    *(view::elements::<4>(
-                                                        this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                            .add(MODEL_FACES),
-                                                    )
-                                                    .get(
+                                                    *(view::elements::<4>(fur_faces).get(
                                                         ((*ffi::rb_tree_const_iterator_star(
                                                             set_iter_2,
                                                         )
@@ -13167,11 +10803,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                                     .cast::<u32>()
                                                         as i32;
                                                 *edge_3.add(PAIR_SECOND_8).cast::<i32>() =
-                                                    *(view::elements::<4>(
-                                                        this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                            .add(MODEL_FACES),
-                                                    )
-                                                    .get(
+                                                    *(view::elements::<4>(fur_faces).get(
                                                         ((*ffi::rb_tree_const_iterator_star(
                                                             set_iter_2,
                                                         )
@@ -13354,11 +10986,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                             ffi::vector_at(
                                                 dst,
                                                 in_base_pair,
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     (edge_tri.wrapping_mul(3i32) as u32)
                                                         .wrapping_add(i_14)
                                                         as u64,
@@ -13368,10 +10996,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                             );
                                         }))
                                     } {
-                                        edge_vert_in_base = *(view::elements::<4>(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                        )
-                                        .get(
+                                        edge_vert_in_base = *(view::elements::<4>(fur_faces).get(
                                             (edge_tri.wrapping_mul(3i32) as u32).wrapping_add(i_14)
                                                 as u64,
                                         ))
@@ -13384,11 +11009,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                             ffi::vector_at(
                                                 dst,
                                                 in_base_pair,
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     (base_tri_2.wrapping_mul(3i32) as u32)
                                                         .wrapping_add(i_14)
                                                         as u64,
@@ -13398,10 +11019,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                             );
                                         })))
                                     } {
-                                        base_vert_in_edge = *(view::elements::<4>(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                        )
-                                        .get(
+                                        base_vert_in_edge = *(view::elements::<4>(fur_faces).get(
                                             (base_tri_2.wrapping_mul(3i32) as u32)
                                                 .wrapping_add(i_14)
                                                 as u64,
@@ -13458,11 +11076,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                         .cast::<i32>() = *(ffi::map_at_10(
                                             vert_attach,
                                             tmp_69.put(
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     (edge_tri.wrapping_mul(3i32) as u32)
                                                         .wrapping_add(i_15)
                                                         as u64,
@@ -13483,11 +11097,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                         .cast::<i32>() = *(ffi::map_at_10(
                                             vert_attach,
                                             tmp_70.put(
-                                                *(view::elements::<4>(
-                                                    this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                        .add(MODEL_FACES),
-                                                )
-                                                .get(
+                                                *(view::elements::<4>(fur_faces).get(
                                                     (base_tri_2.wrapping_mul(3i32) as u32)
                                                         .wrapping_add(i_15)
                                                         as u64,
@@ -13508,13 +11118,9 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 {
                     let tmp_71 = std::pin::pin!(Storage::<4>::new(None));
                     ffi::vector_resize_17(
-                        this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS2),
-                        ((view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                        )
-                        .len())
-                        .wrapping_div(3i32 as u64))
-                        .wrapping_mul(2i32 as u64),
+                        fur_uv,
+                        ((view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64))
+                            .wrapping_mul(2i32 as u64),
                         tmp_71.put(0.0f32),
                     );
                 }
@@ -13550,18 +11156,12 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                             let edge_pair_2: Ptr =
                                 ffi::rb_tree_const_iterator_get_4(edge_pair_iter_2)
                                     .add(PAIR_SECOND_10);
-                            *(view::elements::<4>(
-                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS2),
-                            )
-                            .get(
+                            *(view::elements::<4>(fur_uv).get(
                                 ((*edge_pair_2.add(PAIR_FIRST_2).cast::<i32>()).wrapping_mul(2i32))
                                     .wrapping_add(1i32) as u64,
                             ))
                             .cast::<f32>() = 1.0f32;
-                            *(view::elements::<4>(
-                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS2),
-                            )
-                            .get(
+                            *(view::elements::<4>(fur_uv).get(
                                 ((*edge_pair_2.add(PAIR_SECOND_8).cast::<i32>()).wrapping_mul(2i32))
                                     .wrapping_add(1i32) as u64,
                             ))
@@ -13589,22 +11189,16 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                         fur_tex_set_storage.create(|dst| {
                             ffi::init_vector_14(
                                 dst,
-                                (view::elements::<4>(
-                                    this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                                )
-                                .len())
-                                .wrapping_div(3i32 as u64),
+                                (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
                                 tmp_75.put(false),
                             );
                         })
                     };
                     {
                         let mut i_16: i32 = 0i32;
-                        let len_6: i32 = (view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                        )
-                        .len())
-                        .wrapping_div(3i32 as u64) as i32;
+                        let len_6: i32 = (view::elements::<4>(fur_vertices).len())
+                            .wrapping_div(3i32 as u64)
+                            as i32;
                         while i_16 < len_6 {
                             'body_34: {
                                 if {
@@ -13705,11 +11299,9 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                                     .get(next_point as u64),
                                             );
                                         point = next_point;
-                                        *(view::elements::<4>(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                .add(MODEL_TEX_COORDS2),
-                                        )
-                                        .get(point.wrapping_mul(2i32).wrapping_add(0i32) as u64))
+                                        *(view::elements::<4>(fur_uv).get(
+                                            point.wrapping_mul(2i32).wrapping_add(0i32) as u64,
+                                        ))
                                         .cast::<f32>() = tex_val * tex_scale;
                                         {
                                             let tmp_82 = std::pin::pin!(Storage::<16>::new(None));
@@ -13817,20 +11409,14 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                         )
                     } {
                         {
-                            *(view::elements::<4>(
-                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS2),
-                            )
-                            .get(
+                            *(view::elements::<4>(fur_uv).get(
                                 ((*ffi::rb_tree_iterator_get_3(iter_3)
                                     .add(PAIR_FIRST_4)
                                     .cast::<i32>())
                                 .wrapping_mul(2i32))
                                 .wrapping_add(0i32) as u64,
                             ))
-                            .cast::<f32>() = *(view::elements::<4>(
-                                this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS2),
-                            )
-                            .get(
+                            .cast::<f32>() = *(view::elements::<4>(fur_uv).get(
                                 ((*ffi::rb_tree_iterator_get_3(iter_3)
                                     .add(PAIR_SECOND_11)
                                     .cast::<i32>())
@@ -13845,22 +11431,19 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
             }
         }
         let mut next_vert: i32 =
-            (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES)).len())
-                .wrapping_div(3i32 as u64) as i32;
+            (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64) as i32;
         let vert_attach_2_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_16)));
         let vert_attach_2 = vert_attach_2_storage.create(|dst| {
             ffi::init_vector_19(
                 dst,
-                (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES)).len())
-                    .wrapping_div(3i32 as u64),
+                (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
             );
         });
         let attach_base_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_12)));
         let attach_base = attach_base_storage.create(|dst| {
             ffi::init_vector_15(
                 dst,
-                (view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES)).len())
-                    .wrapping_div(3i32 as u64),
+                (view::elements::<4>(fur_vertices).len()).wrapping_div(3i32 as u64),
             );
         });
         let edge_4_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -13871,8 +11454,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
         let mut v_id: i32 = 0i32;
         {
             let mut i_17: i32 = 0i32;
-            let len_7: i32 = view::elements::<4>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES))
-                .len() as i32;
+            let len_7: i32 = view::elements::<4>(fur_faces).len() as i32;
             while i_17 < len_7 {
                 'body_40: {
                     if ((*(view::elements::<4>(face_attach).get(i_17.wrapping_add(0i32) as u64))
@@ -13886,31 +11468,20 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                             .cast::<i32>()
                             == 0i32)
                     {
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                        )
-                        .get(i_17.wrapping_add(0i32) as u64))
-                        .cast::<u32>() = 0i32 as u32;
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                        )
-                        .get(i_17.wrapping_add(1i32) as u64))
-                        .cast::<u32>() = 0i32 as u32;
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                        )
-                        .get(i_17.wrapping_add(2i32) as u64))
-                        .cast::<u32>() = 0i32 as u32;
+                        *(view::elements::<4>(fur_faces).get(i_17.wrapping_add(0i32) as u64))
+                            .cast::<u32>() = 0i32 as u32;
+                        *(view::elements::<4>(fur_faces).get(i_17.wrapping_add(1i32) as u64))
+                            .cast::<u32>() = 0i32 as u32;
+                        *(view::elements::<4>(fur_faces).get(i_17.wrapping_add(2i32) as u64))
+                            .cast::<u32>() = 0i32 as u32;
                         break 'body_40;
                     }
                     {
                         let mut j_6: u32 = 0i32 as u32;
                         while j_6 < (3i32 as u32) {
                             {
-                                v_id = *(view::elements::<4>(
-                                    this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                )
-                                .get((i_17 as u32).wrapping_add(j_6) as u64))
+                                v_id = *(view::elements::<4>(fur_faces)
+                                    .get((i_17 as u32).wrapping_add(j_6) as u64))
                                 .cast::<u32>() as i32;
                                 attach_id = *(view::elements::<4>(face_attach)
                                     .get((i_17 as u32).wrapping_add(j_6) as u64))
@@ -13952,51 +11523,37 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                             (&raw mut attach_id).cast::<u8>(),
                                         );
                                         ffi::vector_push_back_5(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                                            view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_VERTICES),
-                                            )
-                                            .get(v_id.wrapping_mul(3i32).wrapping_add(0i32) as u64),
+                                            fur_vertices,
+                                            view::elements::<4>(fur_vertices)
+                                                .get(v_id.wrapping_mul(3i32).wrapping_add(0i32)
+                                                    as u64),
                                         );
                                         ffi::vector_push_back_5(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                                            view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_VERTICES),
-                                            )
-                                            .get(v_id.wrapping_mul(3i32).wrapping_add(1i32) as u64),
+                                            fur_vertices,
+                                            view::elements::<4>(fur_vertices)
+                                                .get(v_id.wrapping_mul(3i32).wrapping_add(1i32)
+                                                    as u64),
                                         );
                                         ffi::vector_push_back_5(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_VERTICES),
-                                            view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_VERTICES),
-                                            )
-                                            .get(v_id.wrapping_mul(3i32).wrapping_add(2i32) as u64),
+                                            fur_vertices,
+                                            view::elements::<4>(fur_vertices)
+                                                .get(v_id.wrapping_mul(3i32).wrapping_add(2i32)
+                                                    as u64),
                                         );
                                         ffi::vector_push_back_5(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                .add(MODEL_TEX_COORDS2),
-                                            view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_TEX_COORDS2),
-                                            )
-                                            .get(v_id.wrapping_mul(2i32).wrapping_add(0i32) as u64),
+                                            fur_uv,
+                                            view::elements::<4>(fur_uv)
+                                                .get(v_id.wrapping_mul(2i32).wrapping_add(0i32)
+                                                    as u64),
                                         );
                                         ffi::vector_push_back_5(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                .add(MODEL_TEX_COORDS2),
-                                            view::elements::<4>(
-                                                this.add(RIGGED_OBJECT_FUR_MODEL)
-                                                    .add(MODEL_TEX_COORDS2),
-                                            )
-                                            .get(v_id.wrapping_mul(2i32).wrapping_add(1i32) as u64),
+                                            fur_uv,
+                                            view::elements::<4>(fur_uv)
+                                                .get(v_id.wrapping_mul(2i32).wrapping_add(1i32)
+                                                    as u64),
                                         );
-                                        *(view::elements::<4>(
-                                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                        )
-                                        .get((i_17 as u32).wrapping_add(j_6) as u64))
+                                        *(view::elements::<4>(fur_faces)
+                                            .get((i_17 as u32).wrapping_add(j_6) as u64))
                                         .cast::<u32>() = next_vert as u32;
                                         *(ffi::map_at_9(
                                             view::elements::<48>(vert_attach_2).get(v_id as u64),
@@ -14009,10 +11566,8 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                                         };
                                     }
                                 } else {
-                                    *(view::elements::<4>(
-                                        this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_FACES),
-                                    )
-                                    .get((i_17 as u32).wrapping_add(j_6) as u64))
+                                    *(view::elements::<4>(fur_faces)
+                                        .get((i_17 as u32).wrapping_add(j_6) as u64))
                                     .cast::<u32>() = *(ffi::map_at_9(
                                         view::elements::<48>(vert_attach_2).get(v_id as u64),
                                         (&raw mut attach_id).cast::<u8>(),
@@ -14028,205 +11583,7 @@ pub(crate) unsafe extern "C" fn rigged_object_create_fur_model(
                 i_17 = i_17.wrapping_add(3i32);
             }
         }
-        let fur_model_num_vertices: i32 = view::elements::<4>(attach_base).len() as i32;
-        ffi::vector_resize_9(
-            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_NORMALS),
-            (if view::elements::<4>(base_model.add(MODEL_NORMALS)).is_empty() {
-                0i32
-            } else {
-                fur_model_num_vertices.wrapping_mul(3i32)
-            }) as u64,
-        );
-        ffi::vector_resize_9(
-            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TANGENTS),
-            (if view::elements::<4>(base_model.add(MODEL_TANGENTS)).is_empty() {
-                0i32
-            } else {
-                fur_model_num_vertices.wrapping_mul(3i32)
-            }) as u64,
-        );
-        ffi::vector_resize_9(
-            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BITANGENTS),
-            (if view::elements::<4>(base_model.add(MODEL_BITANGENTS)).is_empty() {
-                0i32
-            } else {
-                fur_model_num_vertices.wrapping_mul(3i32)
-            }) as u64,
-        );
-        ffi::vector_resize_9(
-            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS),
-            fur_model_num_vertices.wrapping_mul(2i32) as u64,
-        );
-        ffi::vector_resize_14(
-            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BONE_WEIGHTS),
-            fur_model_num_vertices as u64,
-        );
-        ffi::vector_resize_14(
-            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BONE_IDS),
-            fur_model_num_vertices as u64,
-        );
-        ffi::vector_resize_3(
-            this.add(RIGGED_OBJECT_FUR_BASE_VERTEX_IDS),
-            fur_model_num_vertices as u64,
-        );
-        {
-            let mut i_18: i32 = 0i32;
-            while i_18 < fur_model_num_vertices {
-                {
-                    let base_id: Ptr = view::elements::<4>(attach_base).get(i_18 as u64);
-                    *(view::elements::<4>(this.add(RIGGED_OBJECT_FUR_BASE_VERTEX_IDS))
-                        .get(i_18 as u64))
-                    .cast::<i32>() = *base_id.cast::<i32>();
-                    if !view::elements::<4>(base_model.add(MODEL_NORMALS)).is_empty() {
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_NORMALS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(0i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_NORMALS)).get(
-                            ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(0i32) as u64,
-                        ))
-                        .cast::<f32>();
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_NORMALS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(1i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_NORMALS)).get(
-                            ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(1i32) as u64,
-                        ))
-                        .cast::<f32>();
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_NORMALS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(2i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_NORMALS)).get(
-                            ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(2i32) as u64,
-                        ))
-                        .cast::<f32>();
-                    }
-                    if !view::elements::<4>(base_model.add(MODEL_TANGENTS)).is_empty() {
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TANGENTS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(0i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_TANGENTS))
-                            .get(
-                                ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(0i32)
-                                    as u64,
-                            ))
-                        .cast::<f32>();
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TANGENTS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(1i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_TANGENTS))
-                            .get(
-                                ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(1i32)
-                                    as u64,
-                            ))
-                        .cast::<f32>();
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TANGENTS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(2i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_TANGENTS))
-                            .get(
-                                ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(2i32)
-                                    as u64,
-                            ))
-                        .cast::<f32>();
-                    }
-                    if !view::elements::<4>(base_model.add(MODEL_BITANGENTS)).is_empty() {
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BITANGENTS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(0i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_BITANGENTS))
-                            .get(
-                                ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(0i32)
-                                    as u64,
-                            ))
-                        .cast::<f32>();
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BITANGENTS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(1i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_BITANGENTS))
-                            .get(
-                                ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(1i32)
-                                    as u64,
-                            ))
-                        .cast::<f32>();
-                        *(view::elements::<4>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BITANGENTS),
-                        )
-                        .get(i_18.wrapping_mul(3i32).wrapping_add(2i32) as u64))
-                        .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_BITANGENTS))
-                            .get(
-                                ((*base_id.cast::<i32>()).wrapping_mul(3i32)).wrapping_add(2i32)
-                                    as u64,
-                            ))
-                        .cast::<f32>();
-                    }
-                    *(view::elements::<4>(
-                        this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS),
-                    )
-                    .get(i_18.wrapping_mul(2i32).wrapping_add(0i32) as u64))
-                    .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_TEX_COORDS)).get(
-                        ((*base_id.cast::<i32>()).wrapping_mul(2i32)).wrapping_add(0i32) as u64,
-                    ))
-                    .cast::<f32>();
-                    *(view::elements::<4>(
-                        this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_TEX_COORDS),
-                    )
-                    .get(i_18.wrapping_mul(2i32).wrapping_add(1i32) as u64))
-                    .cast::<f32>() = *(view::elements::<4>(base_model.add(MODEL_TEX_COORDS)).get(
-                        ((*base_id.cast::<i32>()).wrapping_mul(2i32)).wrapping_add(1i32) as u64,
-                    ))
-                    .cast::<f32>();
-                    view::Components::<4>::load(
-                        view::elements::<16>(base_model.add(MODEL_BONE_WEIGHTS))
-                            .get(*base_id.cast::<i32>() as u64),
-                    )
-                    .store(
-                        view::elements::<16>(
-                            this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BONE_WEIGHTS),
-                        )
-                        .get(i_18 as u64),
-                    );
-                    view::Components::<4>::load(
-                        view::elements::<16>(base_model.add(MODEL_BONE_IDS))
-                            .get(*base_id.cast::<i32>() as u64),
-                    )
-                    .store(
-                        view::elements::<16>(this.add(RIGGED_OBJECT_FUR_MODEL).add(MODEL_BONE_IDS))
-                            .get(i_18 as u64),
-                    );
-                }
-                i_18 = i_18.wrapping_add(1i32);
-            }
-        }
-        {
-            let tmp_90 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::vector_resize_18(
-                this.add(RIGGED_OBJECT_FUR_MODEL)
-                    .add(MODEL_TEX_TRANSFORM_VEC),
-                fur_model_num_vertices as u64,
-                tmp_90.create(|dst| {
-                    (view::Components::<2>::splat(0.0f32)).store(dst);
-                }),
-            );
-        }
-        {
-            let tmp_91 = std::pin::pin!(Storage::<12>::new(None));
-            ffi::vector_resize(
-                this.add(RIGGED_OBJECT_FUR_MODEL)
-                    .add(MODEL_MORPH_TRANSFORM_VEC),
-                fur_model_num_vertices as u64,
-                tmp_91.create(|dst| {
-                    (view::Components::<3>::splat(0.0f32)).store(dst);
-                }),
-            );
-        }
+        fur::finish(rig, base_model, fur_ref_model, channels, attach_base);
     }
 }
 

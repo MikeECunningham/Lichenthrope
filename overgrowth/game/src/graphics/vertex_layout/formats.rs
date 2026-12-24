@@ -100,6 +100,9 @@ pub(super) struct Array {
     pub name: u32,
     pub locations: Vec<i32>,
     pub enabled: u32,
+    // The format, attribute locations and divisors are fixed per array.
+    // Optional inputs can still disappear when their stream is absent.
+    pub vertex_hash: Option<(u32, u64)>,
     pub elements: Elements,
 }
 #[derive(Default)]
@@ -152,6 +155,7 @@ impl Cache {
                         name,
                         locations,
                         enabled: 0,
+                        vertex_hash: None,
                         elements: Elements::default(),
                     });
                     self.arrays.len() - 1

@@ -41,6 +41,36 @@ pub(crate) unsafe extern "C" fn drop_hooked_as_context(ptr: Ptr) {
     unsafe { assets::HookedContext::release(ptr) }
 }
 
+// A script destructor may remove map objects, sending notify_deleted back
+// into this level. Keep the hooks alive but unreachable during teardown.
+pub(super) unsafe fn retire_scripts(level: Ptr) {
+    unsafe {
+        let owner = std::pin::pin!(Storage::<24>::new(None));
+        let retired = owner.create(|dst| view::owners::take(dst, level.add(LEVEL_AS_CONTEXTS)));
+        ffi::vector_resize(level.add(LEVEL_LEVEL_EVENT_RECEIVERS), 0);
+        ffi::as_network_de_register_as_network_callback(
+            ffi::engine_get_as_network(ffi::engine_instance()),
+            level,
+        );
+        let hooks = view::elements::<4280>(retired);
+        let context = |i| hooks.get(i).add(HOOKED_AS_CONTEXT_CTX).cast::<Ptr>().read();
+        for i in 0..hooks.len() {
+            let ctx = context(i);
+            if !ctx.is_null() {
+                ffi::as_i_script_context_set_user_data(
+                    ctx.add(AS_CONTEXT_CTX).cast::<Ptr>().read(),
+                    NULL,
+                    1,
+                );
+            }
+        }
+        for i in 0..hooks.len() {
+            ffi::delete_as_context(context(i));
+        }
+        assets::CONTEXTS.free(retired);
+    }
+}
+
 pub(super) unsafe fn initialize(p: Ptr) {
     unsafe {
         p.write_bytes(0, LEVEL_BYTES);

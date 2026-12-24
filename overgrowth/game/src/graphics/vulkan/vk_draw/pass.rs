@@ -168,7 +168,7 @@ impl Surface {
 // that reuses the pass only needs its extent, formats and sample count.
 thread_local! {
     static REQUESTED: Cell<Target> = const { Cell::new(Target::WINDOW) };
-    static BOUND: Cell<vk::Pipeline> = const { Cell::new(vk::Pipeline::null()) };
+    static BOUND: Cell<Option<(vk::Pipeline, submit::Dynamic)>> = const { Cell::new(None) };
     static ACTIVE: Cell<Option<Surface>> = const { Cell::new(None) };
     static ATTACHED: Cell<Target> = const { Cell::new(Target::WINDOW) };
     static DRAW_COUNT: Cell<i32> = const { Cell::new(-1) };
@@ -181,7 +181,7 @@ pub(super) fn reset() {
     ACTIVE.set(None);
     WINDOW.set(Window::default());
     DRAW_COUNT.set(-1);
-    BOUND.set(vk::Pipeline::null());
+    BOUND.set(None);
 }
 
 fn hook() {
@@ -216,8 +216,14 @@ pub(super) fn depth_texture() -> u32 {
     }
 }
 
-pub(super) fn change_pipeline(pipeline: vk::Pipeline) -> bool {
-    BOUND.replace(pipeline) != pipeline
+/// Every pipeline in this pass uses the same dynamic states (factory::DYNAMIC).
+/// Changing a material leaves these states intact. A new pass, including a
+/// pass restarted by a transfer, always sends a complete first draw.
+pub(super) fn changes(pipeline: vk::Pipeline, dynamic: submit::Dynamic) -> (bool, bool) {
+    match BOUND.replace(Some((pipeline, dynamic))) {
+        Some((old, state)) => (old != pipeline, state != dynamic),
+        None => (true, true),
+    }
 }
 
 pub(crate) fn end() {
@@ -304,7 +310,7 @@ pub(super) fn begin(read_only: bool) -> Option<Surface> {
     backend::record_draw(|dev, _, cmd, _| unsafe { dev.cmd_begin_rendering(cmd, &rendering) });
     ATTACHED.set(std::mem::replace(&mut acquired.0, Target::WINDOW));
     ACTIVE.set(Some(surface));
-    BOUND.set(vk::Pipeline::null());
+    BOUND.set(None);
     let mut stats = super::STATS.get();
     stats.passes = stats.passes.wrapping_add(1);
     super::STATS.set(stats);

@@ -235,18 +235,21 @@ pub(super) fn clear(graph: Ptr) {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Roster {
+    // Place the fallback layout before variable-size inventories and
+    // costumes. A new character must not shift every authored prop.
+    #[serde(default)]
+    layout: placements::Layout,
     sources: BTreeMap<i32, Source>,
     actors: Vec<i32>,
     costumes: BTreeMap<i32, Vec<u8>>,
     mode_teams: BTreeMap<i32, i32>,
     items: Vec<i32>,
     gear: equipment::Gear,
+    connections: equipment::Connections,
     triggers: Vec<i32>,
     patrol: patrol::Routes,
     #[serde(default)]
     team_changes: Option<crate::timeline::TeamChanges>,
-    #[serde(default)]
-    layout: placements::Layout,
 }
 
 type Reconcile<'a> = (Vec<i32>, Vec<(i32, &'a Source)>);
@@ -317,7 +320,19 @@ fn plan<'a>(have: &'a Roster, want: &'a Roster) -> Result<Reconcile<'a>, &'stati
 impl Roster {
     /// # Safety
     /// The engine thread owns the loaded graph at a simulation barrier.
-    pub unsafe fn capture(graph: Ptr) -> Self {
+    pub unsafe fn capture(
+        graph: Ptr,
+        cache: &mut placements::SceneryCache,
+        pages: &mut Vec<std::sync::Arc<[u8]>>,
+    ) -> Self {
+        let mut roster = unsafe { Self::members(graph) };
+        if !unsafe { cache.capture(graph, pages) } {
+            roster.layout = unsafe { placements::Layout::capture(graph) };
+        }
+        roster
+    }
+
+    unsafe fn members(graph: Ptr) -> Self {
         unsafe {
             let scene = graph as usize;
             let sources = registry()
@@ -338,14 +353,18 @@ impl Roster {
                     (ffi::object_get_id(actor), rig_asset(actor))
                 })
                 .collect();
+            let mut connections = equipment::Connections::default();
             let gear = (0..actors.len())
                 .map(|i| {
                     let actor = actors.get(i).cast::<Ptr>().read();
-                    (ffi::object_get_id(actor), equipment::capture(actor))
+                    let id = ffi::object_get_id(actor);
+                    connections.capture(id, actor);
+                    (id, equipment::capture(actor))
                 })
                 .collect();
             Self {
                 gear,
+                connections,
                 sources,
                 costumes,
                 patrol: patrol::Routes::capture(graph),
@@ -354,17 +373,23 @@ impl Roster {
                 items: ids(SCENE_GRAPH_ITEM_OBJECTS),
                 triggers: ids(SCENE_GRAPH_HOTSPOTS),
                 team_changes: Some(crate::timeline::team_changes()),
-                layout: placements::Layout::capture(graph),
+                layout: placements::Layout::default(),
             }
         }
     }
     /// # Safety
     /// Same requirements as capture. Scene initialization is complete, no
     /// script is executing and no iterator or object handle is outstanding.
-    pub unsafe fn restore(&self, graph: Ptr) -> Result<(), &'static str> {
+    pub unsafe fn restore(
+        &self,
+        graph: Ptr,
+        cache: &mut placements::SceneryCache,
+        pages: &[std::sync::Arc<[u8]>],
+    ) -> Result<(), &'static str> {
         unsafe {
-            let have = Self::capture(graph);
-            if have == *self {
+            let mut current = Vec::new();
+            let have = Self::capture(graph, cache, &mut current);
+            if have == *self && pages == current {
                 return Ok(());
             }
             if self.mode_teams.values().any(|&n| n == 0 || n == i32::MIN) {
@@ -376,6 +401,7 @@ impl Roster {
                 return Err("incompatible team choices");
             }
             equipment::validate(&self.gear, &self.actors, &self.items)?;
+            self.connections.validate(&self.actors, &self.items)?;
             self.patrol.validate(&self.actors)?;
             let (retire, create) = plan(&have, self)?;
             let at = |id| get_id_to_object_map_value(graph.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), id);
@@ -536,7 +562,7 @@ impl Roster {
                     return Err("could not restore fitted armor");
                 }
             }
-            let rebuilt = Self::capture(graph);
+            let rebuilt = Self::members(graph);
             if rebuilt.sources != self.sources || rebuilt.actors != self.actors {
                 return Err("scene construction changed object set");
             }
@@ -545,7 +571,12 @@ impl Roster {
             // Attachment callbacks can update scripts and the animation
             // reader. Run them before restoring the fields of either.
             equipment::restore(&self.gear, &self.actors, at)?;
-            self.layout.restore(graph)?;
+            self.connections.restore(&self.actors, at)?;
+            if pages.is_empty() {
+                self.layout.restore(graph)?;
+            } else {
+                cache.restore(graph, pages)?;
+            }
             self.patrol.restore(graph);
             if let Some(choices) = &self.team_changes
                 && have.team_changes != self.team_changes

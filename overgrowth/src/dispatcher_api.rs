@@ -502,3 +502,36 @@ pub(in crate::physics) mod multi {
     }
     bt_class!("23btCollisionDispatcherMt","21btCollisionDispatcher";16,super::SLOTS;1=>dispose,3=>create,4=>release,8=>dispatch);
 }
+
+#[cfg(all(test, feature = "game"))]
+#[test]
+fn private_rig_pools_overflow_and_recycle_without_changing_level_defaults() {
+    use crate::physics::game::{delete, new_config, new_dispatcher, new_query_config};
+    for (config, count) in [(new_query_config(), 32), (new_config(), 4096)] {
+        // SAFETY: no broadphase or worker can access this dispatcher. Return
+        // all slots before releasing the dispatcher and then its configuration.
+        unsafe {
+            let dispatcher = new_dispatcher(config).cast::<Dispatcher>();
+            for raw in [(*dispatcher).contacts, (*dispatcher).algorithms] {
+                let slots = pool(raw);
+                assert_eq!(slots.count, count);
+                if count == 32 {
+                    let mut live = Vec::new();
+                    for _ in 0..80 {
+                        let slot = lich_bt_pool_acquire(&slots, slots.size, (*dispatcher).flags & 4 == 0);
+                        assert!(!slot.is_null() && slot.addr().is_multiple_of(16));
+                        assert!(!live.contains(&slot));
+                        live.push(slot);
+                    }
+                    assert_eq!((*raw).remaining, 0);
+                    for slot in live {
+                        lich_bt_pool_return(&slots, slot);
+                    }
+                    assert_eq!((*raw).remaining, count);
+                }
+            }
+            delete(dispatcher.cast());
+            delete(config);
+        }
+    }
+}

@@ -82,8 +82,8 @@ unsafe fn destroy_program(program: &mut Program) {
             } else {
                 gl(|ctx| ctx.DeleteProgram(program.handle));
             }
-            program.reset();
         }
+        program.reset();
     }
 }
 
@@ -147,10 +147,11 @@ pub(crate) unsafe fn shaders_reload(this: Ptr, force: bool) {
         }
         let bound = this.add(SHADERS_BOUND_PROGRAM).cast::<i32>();
         for (i, program) in data::programs_mut(this).iter_mut().enumerate() {
-            if program
-                .stages
-                .iter()
-                .any(|&id| changed.get(id as usize) == Some(&true))
+            if (force && program.failed)
+                || program
+                    .stages
+                    .iter()
+                    .any(|&id| changed.get(id as usize) == Some(&true))
             {
                 if bound.read() == i as i32 {
                     shaders_no_program(this);
@@ -207,7 +208,7 @@ pub(crate) unsafe fn shaders_create_program(this: Ptr, which: i32) {
         let Some(slot) = data::programs(this).get(which) else {
             return;
         };
-        if slot.handle != UNLOADED {
+        if slot.handle != UNLOADED || slot.failed {
             return;
         }
         let _zone = crate::graphics::frame_timers::zone(c"Shaders::createProgram");
@@ -218,9 +219,14 @@ pub(crate) unsafe fn shaders_create_program(this: Ptr, which: i32) {
             flags: slot.flags,
             stages: slot.stages,
             handle: UNLOADED,
+            failed: false,
             interface: Default::default(),
         };
         link::build(this, &mut candidate);
+        // Shader errors are tied to a source revision and graphics context.
+        // Retrying FXC for every subsequent draw can stall the whole frame.
+        // Reloading a stage or resetting video memory clears this failure.
+        candidate.failed = candidate.handle == UNLOADED;
         // A cold level can need many seconds of shader compilation. Keep
         // servicing the window even while no loading frame can be drawn.
         // Input stays queued until the regular game loop consumes it.
@@ -254,6 +260,9 @@ pub(crate) unsafe fn shaders_set_program(this: Ptr, which: i32) {
         let bound = this.add(SHADERS_BOUND_PROGRAM).cast::<i32>();
         if bound.read() == which {
             return;
+        }
+        if program.failed {
+            return shaders_no_program(this);
         }
         if program.handle == UNLOADED {
             if *this.add(SHADERS_CREATE_PROGRAM_WARNING).cast::<bool>() {

@@ -229,6 +229,32 @@ unsafe fn primitive(p: Object) -> Shape {
     }
     s
 }
+/// GJK queries the same two immutable shapes in several directions. Decode
+/// the Bullet layout once for that search, retaining the virtual fallback
+/// for shapes whose support function is supplied by the caller.
+pub(in super::super) struct SupportMap {
+    pub(in super::super) object: Object,
+    geometry: Shape,
+}
+impl SupportMap {
+    pub(in super::super) unsafe fn new(object: Object) -> Self {
+        Self {
+            object,
+            geometry: unsafe { primitive(object) },
+        }
+    }
+
+    /// The shape and its vertex arrays must still be live and unchanged.
+    #[inline]
+    pub(in super::super) unsafe fn vertex(&self, d: V) -> V {
+        if self.geometry.kind < 0 {
+            unsafe { method::<SupportFn>(self.object, 17)(self.object, &vector(d)).0 }
+        } else {
+            unsafe { self.geometry.support(d, NONVIRTUAL).point }
+        }
+    }
+}
+
 unsafe extern "C" fn get_support(p: Object, d: &Vector, out: &mut Vector) {
     *out = unsafe { method::<SupportFn>(p, 16)(p, d) }
 }

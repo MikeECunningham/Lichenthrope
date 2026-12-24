@@ -2,8 +2,8 @@
 use super::super::{
     bullet_array::method,
     dynamics::{Transform, Vector, apply, rows, transpose},
-    epa::api::support as get_support,
     manifold::simplex::api as simplex,
+    shapes::api::SupportMap,
 };
 use super::*;
 use std::mem::MaybeUninit;
@@ -132,8 +132,8 @@ unsafe extern "C" fn base_create(
     unsafe { create(out, a, b, simplex, depth) }
 }
 struct Pair {
-    a: Shape,
-    b: Shape,
+    a: SupportMap,
+    b: SupportMap,
     ta: Transform,
     tb: Transform,
     simplex: Solver,
@@ -141,17 +141,17 @@ struct Pair {
     debug: Context,
     flat: bool,
 }
-fn support_point(shape: Shape, pose: &Transform, dir: V) -> V {
+unsafe fn support_point(shape: &SupportMap, pose: &Transform, dir: V) -> V {
     let matrix = rows(&pose.basis);
     let local = apply(transpose(matrix), dir);
-    let mut point = ZERO;
-    get_support(shape, &local, false, &mut point);
+    let point = unsafe { shape.vertex(local) };
     add(apply(matrix, point), pose.origin.xyz)
 }
 extern "C" fn support(ctx: Context, d: &V, flatten: i32, out: &mut Support) {
     let p = unsafe { &*ctx.cast::<Pair>() };
-    out.a = support_point(p.a, &p.ta, *d);
-    out.b = support_point(p.b, &p.tb, neg(*d));
+    // Pair and both source shapes are borrowed for one synchronous solve.
+    out.a = unsafe { support_point(&p.a, &p.ta, *d) };
+    out.b = unsafe { support_point(&p.b, &p.tb, neg(*d)) };
     if flatten != 0 && p.flat {
         out.a[2] = 0.;
         out.b[2] = 0.;
@@ -219,8 +219,8 @@ extern "C" fn penetration(ctx: Context, axis: &mut V, a: &mut V, b: &mut V) -> i
     let found = depth(
         p.depth,
         p.simplex,
-        p.a,
-        p.b,
+        p.a.object,
+        p.b.object,
         &p.ta,
         &p.tb,
         &mut normal,
@@ -241,8 +241,8 @@ unsafe fn solve(
     this.cached_distance = 0.;
     let planar = |shape| matches!(unsafe { kind(shape) }, 17 | 18);
     let mut state = Pair {
-        a: this.a,
-        b: this.b,
+        a: unsafe { SupportMap::new(this.a) },
+        b: unsafe { SupportMap::new(this.b) },
         ta: input.a,
         tb: input.b,
         simplex: this.simplex,

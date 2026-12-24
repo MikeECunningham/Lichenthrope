@@ -28,7 +28,9 @@ pub(crate) use images::*;
 pub(crate) use samplers::*;
 pub(crate) use transfer::*;
 
-type Names<T> = RefCell<HashMap<u32, T>>;
+// These keys are renderer-assigned integers, looked up for every draw.
+// Keep the same randomized maps for external keys such as asset names.
+type Names<T> = RefCell<HashMap<u32, T, bevy_platform::hash::FixedHasher>>;
 thread_local! {
     static TEXTURES: Names<images::Texture> = Default::default();
     static BUFFERS: Names<buffers::Buffer> = Default::default();

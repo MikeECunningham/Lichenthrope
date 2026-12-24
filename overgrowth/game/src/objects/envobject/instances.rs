@@ -4,7 +4,7 @@
 //! The shader cache is valid only for adjacent batches from the same pass.
 #![forbid(unsafe_code)]
 use crate::graphics::vertex_layout::Source;
-use std::cell::Cell;
+use std::{cell::Cell, sync::LazyLock};
 
 #[derive(Default)]
 struct Scratch {
@@ -16,6 +16,7 @@ thread_local! { static SPARE: Cell<Scratch> = Cell::default(); }
 pub(crate) struct Pass {
     scratch: Scratch,
     program: Option<i32>,
+    pub(crate) uploads: Uploads,
 }
 
 impl Default for Pass {
@@ -23,6 +24,7 @@ impl Default for Pass {
         Self {
             scratch: SPARE.take(),
             program: None,
+            uploads: Uploads::default(),
         }
     }
 }
@@ -34,6 +36,9 @@ impl Drop for Pass {
 }
 
 impl Pass {
+    pub(super) fn retain_upload(&mut self, group: Group, binding: Binding) {
+        self.uploads.remember(group, binding, &self.scratch.data);
+    }
     pub(super) fn program(&self, key: &[u8]) -> Option<i32> {
         self.program.filter(|_| self.scratch.key == key)
     }
@@ -75,6 +80,87 @@ impl Layout {
             Self::Uniform => configured.min(block_bytes / 64),
             Self::Legacy => configured.min(block_bytes / 144),
         }
+    }
+}
+
+/// Frame-ring allocations remain live through the end of the display frame.
+/// Store only bindings, never mapped addresses. The owner is one ordered
+/// visibility list, reused once for the matching camera's color pass.
+#[derive(Default)]
+pub(crate) struct Uploads {
+    frame: Option<u64>,
+    writing: bool,
+    entries: Vec<(Group, Binding)>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Group {
+    pub start: usize,
+    pub count: usize,
+    pub model: usize,
+    pub layout: Layout,
+}
+#[derive(Clone, Copy)]
+pub(super) struct Binding {
+    pub buffer: u32,
+    pub offset: u32,
+    pub uniform: u32,
+    pub streams: [Source; 5],
+    pub check: Option<blake3::Hash>,
+}
+static SKIP: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("LICH_DISABLE_INSTANCE_REUSE").is_some());
+static CHECK: LazyLock<bool> = LazyLock::new(|| std::env::var_os("LICH_CHECK_CULLING").is_some());
+impl Uploads {
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+        self.frame = None;
+        self.writing = false;
+    }
+    pub(crate) fn begin(&mut self, prepass: bool) {
+        if !*SKIP {
+            self.begin_at(
+                prepass,
+                crate::graphics::vboringcontainer::frame_ring_frame(),
+            );
+        }
+    }
+    fn begin_at(&mut self, prepass: bool, frame: u64) {
+        if prepass || self.frame != Some(frame) {
+            self.clear();
+        }
+        self.writing = prepass;
+        if prepass {
+            self.frame = Some(frame);
+        }
+    }
+    pub(super) fn remember(&mut self, key: Group, binding: Binding, data: &[f32]) {
+        if self.writing {
+            debug_assert!(
+                self.entries
+                    .last()
+                    .is_none_or(|(prev, _)| prev.start < key.start)
+            );
+            self.entries.push((
+                key,
+                Binding {
+                    check: (*CHECK).then(|| blake3::hash(bytemuck::cast_slice(data))),
+                    ..binding
+                },
+            ));
+        }
+    }
+    pub(super) fn get(&self, key: Group) -> Option<Binding> {
+        if self.writing || self.entries.is_empty() {
+            return None;
+        }
+        // A shader can skip a batch or reflect a smaller uniform block.
+        // Search by range in this list instead of relying on draw order.
+        self.entries
+            .binary_search_by_key(&key.start, |(g, _)| g.start)
+            .ok()
+            .map(|index| self.entries[index])
+            .filter(|(g, _)| *g == key)
+            .map(|(_, binding)| binding)
     }
 }
 
@@ -168,6 +254,56 @@ impl Batch<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn streams_are_local_to_one_list_and_frame_and_match_reflected_ranges() {
+        let mut uploads = Uploads::default();
+        let key = Group {
+            start: 8,
+            model: 15,
+            count: 12,
+            layout: Layout::Uniform,
+        };
+        let binding = Binding {
+            buffer: 7,
+            offset: 0,
+            uniform: 768,
+            streams: [Source::default(); 5],
+            check: None,
+        };
+        uploads.begin_at(true, 9);
+        uploads.remember(key, binding, &[]);
+        uploads.remember(Group { start: 104, ..key }, binding, &[]);
+        assert!(uploads.get(key).is_none());
+        uploads.begin_at(false, 9);
+        assert_eq!(uploads.get(key).unwrap().buffer, 7);
+        assert_eq!(
+            uploads.get(Group { start: 104, ..key }).unwrap().uniform,
+            768
+        );
+        for different in [
+            Group {
+                layout: Layout::Attributes,
+                ..key
+            },
+            Group { count: 6, ..key },
+            Group {
+                start: 104,
+                model: 16,
+                ..key
+            },
+            Group { start: 56, ..key },
+        ] {
+            assert!(uploads.get(different).is_none());
+        }
+        uploads.begin_at(false, 10);
+        assert!(uploads.get(key).is_none());
+        uploads.begin_at(true, 12);
+        uploads.remember(key, binding, &[]);
+        uploads.clear();
+        uploads.begin_at(false, 12);
+        assert!(uploads.get(key).is_none());
+    }
+
     fn surface() -> Surface {
         Surface {
             tint: [1., 2., 3., 4.],

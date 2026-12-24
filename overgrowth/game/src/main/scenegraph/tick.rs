@@ -84,6 +84,62 @@ unsafe fn movement(actor: Ptr) -> bool {
     unsafe { ffi::object_get_type(actor) as i32 == MOVEMENT_OBJECT as i32 }
 }
 
+/// Preserve the extra online plant step, including the order in which
+/// retiring plants swap out of the update list. Only a legacy state-stream
+/// client can also have transform packets queued on otherwise idle meshes.
+pub(in crate::main) unsafe fn sync_meshes(scene: Ptr, client: bool, mut update: impl FnMut(Ptr)) {
+    unsafe {
+        let meshes = view::elements::<8>(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES));
+        if client {
+            for i in 0..meshes.len() {
+                update(meshes.get(i).cast::<Ptr>().read());
+            }
+            return;
+        }
+        // Impacts register the plant with the scene. Checkpoint restoration
+        // reinstates that same list. Snapshot before any updates unlink it.
+        let mut plants = Vec::new();
+        let mut index = 0;
+        while let Some(object) = next(scene, index) {
+            if ffi::object_get_type(object) == ENV_OBJECT {
+                plants.push(object);
+            }
+            index += 1;
+        }
+        match plants.as_slice() {
+            [] => (),
+            [one] => update(*one),
+            _ if plants.len() <= 4 => {
+                // Walk contiguous pointers only. Never touch each prop's
+                // allocation or advance in hash-table or update-list order.
+                for i in 0..meshes.len() {
+                    let mesh = meshes.get(i).cast::<Ptr>().read();
+                    if let Some(at) = plants.iter().position(|&p| p == mesh) {
+                        update(plants.swap_remove(at));
+                        if plants.is_empty() {
+                            break;
+                        }
+                    }
+                }
+            }
+            _ => {
+                // A large collision can wake many plants at once. The set
+                // answers membership queries only. Never traverse it for work.
+                let mut awake: HashSet<_> = plants.into_iter().collect();
+                for i in 0..meshes.len() {
+                    let mesh = meshes.get(i).cast::<Ptr>().read();
+                    if awake.remove(&mesh) {
+                        update(mesh);
+                        if awake.is_empty() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Removing a sleeping plant swaps in the last entry. Visit that replacement
 // now, before advancing the cursor. Other updates (including a script that
 // spawns more objects) retain the original iteration rules.
@@ -324,6 +380,8 @@ unsafe fn changed(s: Ptr) -> bool {
 /// are synchronous. No other thread may advance or unload it.
 pub(in crate::main) unsafe fn update(key: Option<(u32, u64)>, s: Ptr, dt: f32, time: f32) {
     unsafe {
+        crate::objects::movementobject::reserve::pump(s);
+        crate::objects::riggedobject::preload::pump(s);
         let mut buffers = BUFFERS.with(Cell::take);
         if s.add(SCENE_GRAPH_QUEUED_LEVEL_RESET)
             .cast::<bool>()

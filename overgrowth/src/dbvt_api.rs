@@ -116,6 +116,23 @@ pub(in super::super) unsafe extern "C" fn remove(owner: &mut Dbvt, leaf: Link) {
     });
     owner.leaves -= 1;
 }
+
+/// Move a sleeping proxy between the two trees in the same broadphase.
+/// Both use the same allocator. The detached leaf can keep its payload,
+/// and its former branch can usually serve as the new parent. Insertion
+/// must use the proxy's exact bounds, without the moving tree's margin.
+pub(super) unsafe fn settle([moving, fixed]: &mut [Dbvt; 2], leaf: Link, bounds: Volume) {
+    unsafe {
+        moving.edit(|tree| lich_dbvt_remove(tree, leaf));
+        moving.leaves -= 1;
+        if fixed.free.is_null() {
+            std::mem::swap(&mut moving.free, &mut fixed.free);
+        }
+        (*leaf).bounds = bounds;
+        fixed.edit(|tree| lich_dbvt_insert(tree, leaf));
+        fixed.leaves += 1;
+    }
+}
 #[unsafe(export_name = "_ZN6btDbvt6updateEP10btDbvtNodeR12btDbvtAabbMm")]
 pub(in super::super) unsafe extern "C" fn update(
     owner: &mut Dbvt,

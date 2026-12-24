@@ -338,6 +338,20 @@ impl Ops {
         unsafe {
             let bytes = self.size(count);
             let old = range(owner);
+            // Let the allocator supply clean pages on first use. Explicitly
+            // clearing a multi-megabyte image here would touch every page
+            // immediately before a file read overwrites it.
+            if bytes >= 65536 && old.begin.is_null() && value.is_null() && self.init.is_none() {
+                let begin = lichenthrope_storage::allocate_zeroed(bytes);
+                let end = begin.add(bytes);
+                Vector {
+                    begin,
+                    end,
+                    limit: end,
+                }
+                .store(owner);
+                return;
+            }
             if bytes > old.bytes() {
                 let add = bytes - old.bytes();
                 // The fill overload moves (or copies) the complete old
@@ -527,6 +541,35 @@ macro_rules! construct {
     };
 }
 pub(crate) use construct;
+
+#[test]
+fn large_plain_buffers_start_and_regrow_zeroed() {
+    unsafe {
+        let mut header = [0usize; 3];
+        let p = header.as_mut_ptr().cast();
+        let values = Ops::plain(4);
+        values.resize(p, 32768);
+        let first = range(p);
+        assert_eq!(first.bytes(), 131072);
+        assert_eq!(first.capacity(), first.bytes());
+        assert!(
+            std::slice::from_raw_parts(first.begin, first.bytes())
+                .iter()
+                .all(|&b| b == 0)
+        );
+        first.begin.write_bytes(0x35, first.bytes());
+        values.resize(p, 1);
+        values.resize(p, 32768);
+        assert!(range(p).begin == first.begin);
+        assert_eq!(first.begin.cast::<u32>().read(), 0x35353535);
+        assert!(
+            std::slice::from_raw_parts(first.begin.add(4), first.bytes() - 4)
+                .iter()
+                .all(|&b| b == 0)
+        );
+        values.free(p);
+    }
+}
 
 #[test]
 fn failed_face_allocation_preserves_storage_until_retry() {

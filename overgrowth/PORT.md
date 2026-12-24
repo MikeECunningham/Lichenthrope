@@ -116,6 +116,10 @@ The [live physics module](src/physics.rs) is also the entry point for the standa
 
 Overgrowth passes a time interval of 1, a substep limit of 1 and the actual game timestep as the fixed interval. Bullet removes the full number of requested steps from its accumulator before applying the limit. The port keeps that behavior, including synchronization on frames with no physics step. CCD predicts contacts before solving, then integrates rotation and translation again up to the first hit. Collision effects run on the game thread after workers join and before temporary constraints are removed.
 
+[Collision hull construction](src/game_shapes.rs) copies the vertices in input order and computes the bounds once. Packed mesh vertices use a 12-byte stride. Sampled Bullet vectors use a 16-byte stride. Only the first three coordinates count.
+
+On large scenes the [collision world](src/collision_world.rs) checks the leading run of sleeping static bodies at the start of a step. These bodies stay in the broadphase. The step can skip redundant kinematic, bounds and island work until the first body that needs an update. This check is independent of any replay declaration. A newly sleeping [tree leaf](src/dbvt.rs) can move to the fixed tree with its existing allocation, using the same bounds and insertion order as a fresh leaf.
+
 ### Determinism boundary
 
 The input to a physics step includes the body and constraint creation order, transforms, contact caches, callbacks, forces and timestep. With these held fixed, the following rules keep the step reproducible on the tested x86-64 Linux build.
@@ -160,7 +164,23 @@ The mixed tree and linear compound test runs only on the port. The native parall
 
 ### Timeline persistence
 
-[The tape](src/chronicle/tape.rs) accepts only revision 42 of the simulation record and requires a matching simulation environment for playback. Checkpoints default to every 1,200 ticks. They can be discarded and rebuilt from the command stream. A local [checkpoint index](src/chronicle/checkpoint/cache.rs) accelerates seeking. Each entry identifies a completed tick, an offset and input state, and contains compressed engine state with an integrity check. The [scene visitor](src/chronicle/checkpoint/scene.rs) and [VM visitor](src/chronicle/checkpoint/vm.rs) resolve engine references locally. Some unsupported scene or mod state can require replaying a longer prefix. A command game can only predict across a state it can restore.
+[The tape](src/chronicle/tape.rs) records simulation commands and requires a matching simulation revision and environment for playback. The local [checkpoint index](src/chronicle/checkpoint/cache.rs) stores the state at a completed tick, its stream offset and its inputs. By default the game writes a checkpoint every 1,200 ticks. If the index is missing or belongs to another build, the game can rebuild it from the recording.
+
+The [scenery cache](game/src/main/scenegraph/placements/pages.rs) groups unparented placements in scene ID order, up to 256 per page. It separates [declared fixed props](../DEVELOPMENT.md#declaring-fixed-scenery) from other objects. A prop edit refreshes the affected page. A membership change rebuilds the table. Pages containing triggers are checked at every capture because a script can change their collision state independently. Nested groups and small scenes without declarations get a full layout check and share unchanged 32 KiB blocks.
+
+After loading a chapter, the [mounted scene](src/chronicle/checkpoint/mounted.rs) records the declared pages once in memory. The generator marks fixed placements explicitly and supplies their ID ranges only for a matching recipe. A map variant using the same heightmap has its own declarations. Each anchor represents clean ranges by a fingerprint and page intervals. A changed page leaves that set for the rest of the chapter. The reader can still expand an old interval against the original scene. A different fingerprint prevents restoring the anchor.
+
+New simulation fields for an environment object must participate in the placement capture, restore and checksum. Notify `placements::touched` on edits and `placements::collisions_changed` on collision changes. Keep script state in the script visitor. Treat new generator objects as live unless their placement and collision are fixed by the recipe. Use `Level::fixed_env` to opt in.
+
+The [page directory](src/chronicle/checkpoint/cache/runs.rs) also groups consecutive references to previously stored pages. A range points straight at a contiguous set of literal descriptors. The reader checks its bounds and digest, rejects nested references and validates the compressed pages. An anchor can use pages first written at several ticks without replaying any of those ticks.
+
+Replay seeks and multiplayer prediction share unchanged pages in memory. Each checkpoint references the compressed pages it needs directly, so jumping backward never requires walking a chain of earlier frames. The reader verifies the index and each page even when the page is already in memory. The recording itself still consists of commands, observations and chapter information.
+
+The [physics visitor](src/chronicle/checkpoint/pages.rs) tracks fixed colliders separately from foliage motion. When the fixed bodies occupy a stable prefix of the physics world, the moving collision tree, joints, contacts and clocks can change independently of the fixed tree. If Bullet rebalances the fixed tree while the same bodies remain in order, the visitor writes the new traversal and reuses the body and proxy tables. Future contacts depend on that exact traversal. Edited hierarchies, interleaved bodies and unsupported layouts use a full traversal where needed.
+
+The [tick checksum](src/chronicle/scenery.rs) can reuse the portions of the placement stream between the actors and the rules. The scene journal marks edited 16 KiB ranges. The client checks each cached portion's position in both the scene and the complete byte stream, since changing an actor's inventory may shift the entire scene. It uses the BLAKE3 crate's subtree API to produce the same digest as a single streaming pass. Set `LICH_CHECK_PLACEMENTS=1` to compare the two on every tick and check cached checkpoint data against a fresh capture.
+
+The [scene visitor](src/chronicle/checkpoint/scene.rs) and [VM visitor](src/chronicle/checkpoint/vm.rs) resolve engine references locally. Some unsupported scene or mod state can require replaying a longer prefix. A command game can only predict across a state it can restore.
 
 Timed slow motion stores the remaining delay and duration of each cue in units of 1/120 millisecond. A simulation step consumes its unscaled duration divided by the current game speed. This lets a tenfold slowdown wear off in real time. A checkpoint carries the remaining intervals and the current speed, so a seek or rollback gives the same combat timing.
 
@@ -322,7 +342,9 @@ When a camera move reveals new [terrain detail patches](game/src/graphics/detail
 
 The level loader borrows [Bevy workers](game/src/job/pool.rs) for independent jobs until its scoped thread exits. Fresh terrain and navigation work consumes no gameplay random sequence. The [terrain reducer](game/src/graphics/models/simplify.rs) computes face normals and edge costs in disjoint batches. It folds plane errors into vertices in input order. When one pass changes several corners of the same triangle, only the affected edges are recalculated at the next barrier. The original ordering of edge collapses breaks ties.
 
-When a level needs a fresh mesh, [the geometry reader](src/nav_input.rs) loads positions and face fans and [the triangle tree](src/nav_chunks.rs) groups them in stable longest-axis order. [The Rust Recast port](game/src/ai/bake/mod.rs) rasterizes spans, filters floors, finds regions and builds polygon and detail meshes. [The editor](game/src/ai/tilemesh/build.rs) submits independent batches of up to 32 tiles. Workers return owned results. The scene thread [encodes the tiles](src/navigation_builder.rs) and publishes them in coordinate order so the completion sequence cannot change handles.
+When a level needs a fresh mesh, [the geometry reader](src/nav_input.rs) loads positions and face fans. The [triangle tree](src/nav_chunks.rs) splits along its longest axis. A child splitting on the same axis already has the required order. On an axis change, a stable radix sort preserves the parent order for ties, including positive and negative zero.
+
+[The Rust Recast port](game/src/ai/bake/mod.rs) rasterizes spans, filters floors, finds regions and builds polygon and detail meshes. [The editor](game/src/ai/tilemesh/build.rs) submits independent batches of up to 32 tiles. Workers return owned results. The scene thread [encodes the tiles](src/navigation_builder.rs) and publishes them in coordinate order so the completion sequence cannot change handles.
 
 The terrain comparison checks full-precision vertices, indices and exported OBJ bytes against the original reducer, including reverse worker assignment. The ice campaign test compares regenerated terrain and navigation files in fresh profiles with different worker counts, while testing a fall, checkpoint recovery, replay and rollback.
 

@@ -30,6 +30,14 @@ fn test(op: Op, n: i32) -> bool {
 }
 
 impl Machine {
+    #[inline(always)]
+    fn branch(&mut self, taken: bool) {
+        if taken {
+            self.pc = self.pc.wrapping_offset(self.constant::<i32>() as isize);
+        }
+        self.pc = self.pc.wrapping_add(2);
+    }
+
     /// # Safety
     /// See the module contract. Control returns on completion, suspension or
     /// failure. Only the locally installed compiler constructs instructions.
@@ -123,7 +131,14 @@ impl Machine {
                     }
                     PSF => {
                         self.push(self.local(0));
-                        1
+                        // Value constructors frequently follow a frame address.
+                        // Advance before the call so callbacks and exceptions
+                        // still observe the CALLSYS instruction itself.
+                        self.pc = self.pc.wrapping_add(1);
+                        if self.pc.cast::<u8>().read() == CALLSYS as u8 {
+                            self.system(false)?;
+                        }
+                        continue;
                     }
                     SwapPtr => {
                         let other = self.sp.add(2).cast::<Ptr>();
@@ -156,10 +171,8 @@ impl Machine {
                             JLowZ | JLowNZ => test(op, i32::from(self.value::<u8>())),
                             _ => test(op, self.value::<i32>()),
                         };
-                        if taken {
-                            self.pc = self.pc.wrapping_offset(self.constant::<i32>() as isize)
-                        }
-                        2
+                        self.branch(taken);
+                        continue;
                     }
                     TZ | TNZ | TS | TNS | TP | TNP => {
                         self.result(u64::from(test(op, self.value())));
@@ -325,8 +338,17 @@ impl Machine {
                         2
                     }
                     CpyVtoR4 => {
-                        self.result(self.get::<u32>(0));
-                        1
+                        let value = self.get::<u32>(0);
+                        // A boolean test can consume the low byte directly,
+                        // but later instructions still see the complete word.
+                        self.result(value);
+                        self.pc = self.pc.wrapping_add(1);
+                        if let Some(branch @ (JLowZ | JLowNZ)) =
+                            Op::decode(self.pc.cast::<u8>().read())
+                        {
+                            self.branch(test(branch, i32::from(value as u8)));
+                        }
+                        continue;
                     }
                     CpyVtoR8 => {
                         self.result(self.get::<u64>(0));

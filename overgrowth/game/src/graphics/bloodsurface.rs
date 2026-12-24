@@ -26,6 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/bloodsurface.rs"]
 mod ffi;
+use super::attachment::Texture;
 use crate::graphics::vertex_layout::{self, Source as VertexSource};
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 
@@ -241,6 +242,9 @@ pub(crate) unsafe extern "C" fn blood_surface_dispose(this: Ptr) {
     unsafe {
         ffi::texture_ref_clear(this.add(BLOOD_SURFACE_BLOOD_TEX));
         ffi::texture_ref_clear(this.add(BLOOD_SURFACE_BLOOD_WORK_TEX));
+        this.add(BLOOD_SURFACE_FRAMEBUFFER_CREATED)
+            .cast::<bool>()
+            .write(false);
     }
 }
 
@@ -445,59 +449,98 @@ pub(crate) unsafe extern "C" fn blood_surface_init_uniforms(this: Ptr) {
     }
 }
 
+/// Only the render thread may use or release these device references.
+/// The item retains a reference of its own through cache eviction.
+type ItemMasks = Vec<([i32; 2], Texture)>;
+thread_local! {
+    static CLEAN_MASKS: std::cell::RefCell<ItemMasks> = const { std::cell::RefCell::new(Vec::new()) };
+}
+pub(super) unsafe fn release_item_masks() {
+    CLEAN_MASKS.with_borrow_mut(|cache| {
+        for (_, mut mask) in cache.drain(..) {
+            unsafe { mask.clear() };
+        }
+    });
+}
+
+unsafe fn mask(target: Ptr, [w, h]: [i32; 2], name: &'static std::ffi::CStr) {
+    unsafe {
+        let manager = ffi::textures_instance();
+        let tmp = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
+        let rgba = crate::graphics::drivers::api::RGBA as i32;
+        let image = tmp.create(|dst| {
+            ffi::textures_make_texture_color(
+                dst, manager, w, h, rgba, rgba, 0.0, 0.0, 0.0, 0.0, true,
+            );
+        });
+        ffi::texture_ref_assign(target, image);
+        ffi::textures_set_texture_name(manager, target, c_text(name));
+    }
+}
+
+pub(crate) unsafe fn prepare_item_mask(this: Ptr, diffuse: Ptr) {
+    unsafe {
+        let target = this.add(BLOOD_SURFACE_BLOOD_TEX);
+        if ffi::texture_ref_valid(target)
+            || crate::graphics::passes::Pass::BloodSurfacePreDraw.disabled()
+        {
+            return;
+        }
+        let manager = ffi::textures_instance();
+        let size = [
+            (ffi::textures_get_width(manager, diffuse) / 4).max(1),
+            (ffi::textures_get_height(manager, diffuse) / 4).max(1),
+        ];
+        // Preserve the actual dimensions for mod shaders. Never retain
+        // an unusually large texture just for a possible future spawn.
+        CLEAN_MASKS.with_borrow_mut(|cache| {
+            if let Some((_, mask)) = cache.iter().find(|(key, _)| *key == size) {
+                ffi::texture_ref_assign(target, mask.handle());
+                return;
+            }
+            mask(target, size, c"Unmarked item");
+            if size.iter().all(|&d| d <= 512) {
+                if cache.len() == 8 {
+                    cache.remove(0).1.clear();
+                }
+                let mut retained = Texture::default();
+                retained.retain(target);
+                cache.push((size, retained));
+            }
+        });
+    }
+}
+
 // BloodSurface::PreDrawFrame
 pub(crate) unsafe extern "C" fn blood_surface_pre_draw_frame(this: Ptr, width: i32, height: i32) {
     unsafe {
-        if crate::graphics::passes::Pass::BloodSurfacePreDraw.disabled() {
+        let ready = this.add(BLOOD_SURFACE_FRAMEBUFFER_CREATED).cast::<bool>();
+        if ready.read() || crate::graphics::passes::Pass::BloodSurfacePreDraw.disabled() {
             return;
         }
-        if !(*this.add(BLOOD_SURFACE_FRAMEBUFFER_CREATED).cast::<bool>()) {
-            let textures: Ptr = ffi::textures_instance();
-            {
-                let tmp = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-                ffi::texture_ref_assign(
-                    this.add(BLOOD_SURFACE_BLOOD_TEX),
-                    tmp.create(|dst| {
-                        ffi::textures_make_texture_color(
-                            dst, textures, width, height, 6408i32, 6408i32, 0.0f32, 0.0f32, 0.0f32,
-                            0.0f32, true,
-                        );
-                    }),
-                );
-            }
-            ffi::textures_set_texture_name(
-                textures,
-                this.add(BLOOD_SURFACE_BLOOD_TEX),
-                c_text(c"Blood Surface"),
-            );
-            {
-                let tmp_2 = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
-                ffi::texture_ref_assign(
-                    this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                    tmp_2.create(|dst| {
-                        ffi::textures_make_texture_color(
-                            dst, textures, width, height, 6408i32, 6408i32, 0.0f32, 0.0f32, 0.0f32,
-                            0.0f32, true,
-                        );
-                    }),
-                );
-            }
-            ffi::textures_set_texture_name(
-                textures,
-                this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
-                c_text(c"Blood Surface - Work"),
-            );
-            // into blood_tex through BindRenderTarget)
-            *this.add(BLOOD_SURFACE_FRAMEBUFFER_CREATED).cast::<bool>() = true;
-            ffi::blood_surface_init_shaders(this);
-        }
+        let size = [width, height];
+        mask(this.add(BLOOD_SURFACE_BLOOD_TEX), size, c"Blood Surface");
+        mask(
+            this.add(BLOOD_SURFACE_BLOOD_WORK_TEX),
+            size,
+            c"Blood Surface - Work",
+        );
+        ready.write(true);
+        ffi::blood_surface_init_shaders(this);
+    }
+}
+
+// Weapons only stamp triangles. They never walk the mesh to simulate drips.
+pub(crate) unsafe fn attach_item_model(this: Ptr, model: Ptr) {
+    unsafe {
+        this.add(BLOOD_SURFACE_MODEL).cast::<Ptr>().write(model);
     }
 }
 
 // BloodSurface::AttachToModel
 pub(crate) unsafe extern "C" fn blood_surface_attach_to_model(this: Ptr, attach_model: Ptr) {
     unsafe {
-        *this.add(BLOOD_SURFACE_MODEL).cast::<Ptr>() = attach_model;
+        attach_item_model(this, attach_model);
         ffi::model_surface_walker_attach_to(
             this.add(BLOOD_SURFACE_MODEL_SURFACE_WALKER),
             attach_model.add(MODEL_VERTICES),
@@ -705,8 +748,13 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                                         ffi::shaders_instance(),
                                         c"color",
                                         tmp_16.create(|dst| {
-                                            (view::Components::<4>([1.0f32, (253.0f32 / 255.0f32), 0.0f32, 1.0f32]))
-                                                .store(dst);
+                                            (view::Components::<4>([
+                                                1.0f32,
+                                                (253.0f32 / 255.0f32),
+                                                0.0f32,
+                                                1.0f32,
+                                            ]))
+                                            .store(dst);
                                         }),
                                     );
                                 }
@@ -716,8 +764,13 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                                         ffi::shaders_instance(),
                                         c"color",
                                         tmp_18.create(|dst| {
-                                            (view::Components::<4>([0.0f32, (253.0f32 / 255.0f32), 0.0f32, 1.0f32]))
-                                                .store(dst);
+                                            (view::Components::<4>([
+                                                0.0f32,
+                                                (253.0f32 / 255.0f32),
+                                                0.0f32,
+                                                1.0f32,
+                                            ]))
+                                            .store(dst);
                                         }),
                                     );
                                 }
@@ -727,7 +780,10 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                                         ffi::shaders_instance(),
                                         c"color",
                                         tmp_20.create(|dst| {
-                                            (view::Components::<4>([0.0f32, 0.0f32, 1.0f32, 1.0f32])).store(dst);
+                                            (view::Components::<4>([
+                                                0.0f32, 0.0f32, 1.0f32, 1.0f32,
+                                            ]))
+                                            .store(dst);
                                         }),
                                     );
                                 }
@@ -915,7 +971,9 @@ pub(crate) unsafe extern "C" fn blood_surface_update(
                 vertex_layout::begin(
                     ffi::graphics_instance(),
                     ffi::vert_coord_layout(),
-                    *this .add(BLOOD_SURFACE_CHARACTER_ACCUMULATE_ID) .cast::<i32>(),
+                    *this
+                        .add(BLOOD_SURFACE_CHARACTER_ACCUMULATE_ID)
+                        .cast::<i32>(),
                     &[VertexSource::model(square_vbo)],
                     ffi::vbo_container_id(index_vbo),
                 );
@@ -1245,10 +1303,26 @@ pub(crate) unsafe extern "C" fn blood_surface_add_decal_to_triangles(
     let pos = (&raw mut pos).cast::<u8>();
     let dir = (&raw mut dir).cast::<u8>();
     unsafe {
-        if !(*this.add(BLOOD_SURFACE_FRAMEBUFFER_CREATED).cast::<bool>())
-            || view::elements::<4>(hit_list).is_empty()
-        {
+        if view::elements::<4>(hit_list).is_empty() {
             return;
+        }
+        let ready = this.add(BLOOD_SURFACE_FRAMEBUFFER_CREATED).cast::<bool>();
+        if !ready.read() {
+            // A rigid item with a shared blank must acquire private targets
+            // before the first render pass that can write to its mask.
+            let blank = this.add(BLOOD_SURFACE_BLOOD_TEX);
+            if !ffi::texture_ref_valid(blank) {
+                return;
+            }
+            let manager = ffi::textures_instance();
+            blood_surface_pre_draw_frame(
+                this,
+                ffi::textures_get_width(manager, blank),
+                ffi::textures_get_height(manager, blank),
+            );
+            if !ready.read() {
+                return;
+            }
         }
         let _p478 = crate::graphics::frame_timers::zone(c"BloodSurface::AddDecalToTriangles");
         let data_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));

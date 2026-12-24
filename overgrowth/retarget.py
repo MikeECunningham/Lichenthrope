@@ -14,17 +14,14 @@ BUILD = Path(os.environ.get("OVERDONE_BUILD", ROOT / "Build")).resolve()
 OUT = PROJECT / "target" / "retarget-check"
 sys.path.insert(0, str(HERE / "native"))
 import blend
+import check_crates
 
 
 def cargo_libm():
-    report = subprocess.check_output(
-        ["cargo", "build", "--locked", "--release", "-p", "overgrowth-port",
-         "--message-format=json-render-diagnostics"],
-        cwd=PROJECT, text=True,
-    )
-    return next(path for msg in map(json.loads, report.splitlines())
-                if msg["reason"] == "compiler-artifact" and msg["target"]["name"] == "libm"
-                for path in msg["filenames"] if path.endswith(".rlib"))
+    # Standalone comparison drivers only link libm. Asking for the entire
+    # game would also give the system linker the client's LTO bitcode.
+    path, = check_crates.libraries("libm")["libm"]
+    return str(path)
 
 
 def control():

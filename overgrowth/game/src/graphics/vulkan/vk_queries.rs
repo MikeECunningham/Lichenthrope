@@ -344,7 +344,7 @@ pub(crate) fn vk_queries_end_occlusion() {
 pub(crate) fn vk_queries_write_timestamp(id: u32) {
     #[cfg(windows)]
     if crate::globals::direct3d() {
-        return;
+        return super::dx::dx_timestamp(id);
     }
     if !ensure() {
         return;

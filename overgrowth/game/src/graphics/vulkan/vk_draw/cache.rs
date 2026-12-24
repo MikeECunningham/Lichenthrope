@@ -13,7 +13,8 @@ use std::{
     sync::Arc,
 };
 
-type Pipelines = HashMap<Key, vk::Pipeline>;
+// Only pipeline state and renderer-generated IDs enter this hot lookup.
+type Pipelines = HashMap<Key, vk::Pipeline, bevy_platform::hash::FixedHasher>;
 
 thread_local! {
     static READY:RefCell<Pipelines>=RefCell::default();

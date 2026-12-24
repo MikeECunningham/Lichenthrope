@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     main::steps::action::Bytes,
-    script_state::{lich_ck_count, lich_ck_id, lich_ck_slot, lich_ck_type},
+    script_state::{lich_ck_count, lich_ck_slot, lich_ck_type},
 };
 
 pub(super) const VALUES: [&CStr; 39] = [
@@ -85,12 +85,11 @@ pub(super) unsafe fn collect(out: &mut Bytes, ctx: Ptr, module: Ptr, vars: &Symb
                 None => out.byte(0),
             }
         }
-        let vec = lich_ck_id(ctx.cast(), c"vec3".as_ptr());
-        if vec > 0 && lich_ck_type(ctx.cast(), vec).size == 12 {
+        if let Some(vec) = vars.vec3(ctx) {
             out.byte(1);
             for &name in &vars.vectors {
                 if let Some((ty, p)) = field(module, name)
-                    && ty == vec as u32
+                    && ty == vec
                 {
                     out.byte(1);
                     out.words(p, &[0, 4, 8]);
@@ -102,7 +101,7 @@ pub(super) unsafe fn collect(out: &mut Bytes, ctx: Ptr, module: Ptr, vars: &Symb
             out.byte(0);
         }
         if let Some((ty, p)) = field(module, vars.weapon_slots)
-            && ty as i32 == lich_ck_id(ctx.cast(), c"array<int>".as_ptr())
+            && Some(ty) == vars.int_array(ctx)
         {
             let len = lich_ck_count(p.cast());
             out.number(len);

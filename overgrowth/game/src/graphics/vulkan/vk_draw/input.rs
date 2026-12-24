@@ -31,13 +31,31 @@ impl VertexInput {
         }
         self.attributes.push(attribute);
     }
-    pub(crate) fn bind(&mut self, element: u32, divisors: impl Iterator<Item = u32>) {
+    pub(crate) fn bind(
+        &mut self,
+        element: u32,
+        divisors: impl Iterator<Item = u32>,
+        active: u32,
+        cache: &mut Option<(u32, u64)>,
+    ) {
         self.element = element;
         self.divisors.fill(0);
         for (slot, d) in self.divisors.iter_mut().zip(divisors) {
             *slot = d;
         }
-        self.hash = pipeline::vertex_hash(self.attributes.iter().copied(), &self.divisors);
+        // D3D builds its own descriptor. Only Vulkan consumes this key.
+        #[cfg(windows)]
+        if crate::globals::direct3d() {
+            return;
+        }
+        self.hash = match *cache {
+            Some((previous, hash)) if previous == active => hash,
+            _ => {
+                let hash = pipeline::vertex_hash(self.attributes.iter().copied(), &self.divisors);
+                *cache = Some((active, hash));
+                hash
+            }
+        };
     }
 }
 thread_local! {pub(super) static INPUT:RefCell<Option<VertexInput>>=const{RefCell::new(None)};}
@@ -61,9 +79,9 @@ mod tests {
     use super::*;
     #[test]
     fn varying_dynamic_buffers_reuses_the_pipeline() {
-        let layout = |base, divisor| {
+        let layout = |base, divisor, count, cache: &mut Option<_>| {
             let mut v = VertexInput::default();
-            for i in 0..2 {
+            for i in 0..count {
                 v.push(
                     Attribute {
                         location: i,
@@ -78,12 +96,17 @@ mod tests {
                     24,
                 );
             }
-            v.bind(base + 3, std::iter::once(divisor));
+            v.bind(base + 3, std::iter::once(divisor), (1 << count) - 1, cache);
             v
         };
-        let a = layout(2, 0);
+        let mut cache = None;
+        let a = layout(2, 0, 2, &mut cache);
         assert_eq!(a.sources[0].buffer, 3);
-        assert_eq!(a.hash, layout(5, 0).hash);
-        assert_ne!(a.hash, layout(5, 1).hash);
+        assert_eq!(a.hash, layout(5, 0, 2, &mut cache).hash);
+        assert_ne!(a.hash, layout(5, 1, 2, &mut None).hash);
+        let missing = layout(5, 0, 1, &mut cache);
+        assert_ne!(a.hash, missing.hash);
+        assert_eq!(missing.hash, layout(1, 0, 1, &mut None).hash);
+        assert_eq!(a.hash, layout(2, 0, 2, &mut cache).hash);
     }
 }

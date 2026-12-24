@@ -99,7 +99,9 @@ unsafe extern "C" fn find(p: M, _dispatcher: Raw, w: W) {
 unsafe extern "C" fn update(p: M, w: W, d: Raw) {
     unsafe {
         let mut n = 0;
-        for i in 0..(*w).objects.len as usize {
+        // Static bodies never consume a union index. Their temporary
+        // companion value is discarded before the solver reads it.
+        for i in (*w).passive as usize..(*w).objects.len as usize {
             let b = *(*w).objects.data.add(i);
             if (*b).flags & 3 == 0 {
                 (*b).island = n;
@@ -116,7 +118,7 @@ unsafe extern "C" fn update(p: M, w: W, d: Raw) {
 unsafe extern "C" fn store(p: M, w: W) {
     unsafe {
         let mut n = 0;
-        for i in 0..(*w).objects.len as usize {
+        for i in (*w).passive as usize..(*w).objects.len as usize {
             let b = *(*w).objects.data.add(i);
             if (*b).flags & 3 == 0 {
                 (*b).island =

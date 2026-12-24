@@ -76,6 +76,7 @@ unsafe fn plan(descriptor: Ptr, generic: bool) -> Plan {
                 .collect()
         };
         Plan {
+            registers: Default::default(),
             parameters,
             narrow_width: ret.narrow_width(),
             stack_result: ret.stack_result(),
@@ -367,11 +368,51 @@ impl Signature<'_> {
     }
 }
 
+// Up to two integer arguments already occupy the native registers. A
+// leaf tail jump preserves the caller's aligned stack, return address and
+// (on Windows) home area. No signature casts or spill buffers are needed.
+// Only dispatch::classify can select this path. All floating-point,
+// aggregate, generic and adjusted calls retain the normal ABI adapter.
+unsafe extern "C-unwind" {
+    fn lich_call_integer(first: u64, second: u64, address: usize) -> u64;
+}
+#[cfg(windows)]
+core::arch::global_asm!(
+    ".text",
+    ".p2align 4",
+    ".globl lich_call_integer",
+    "lich_call_integer:",
+    "jmp r8",
+);
+#[cfg(not(windows))]
+core::arch::global_asm!(
+    ".text",
+    ".p2align 4",
+    ".globl lich_call_integer",
+    ".hidden lich_call_integer",
+    ".type lich_call_integer,@function",
+    "lich_call_integer:",
+    "xor eax, eax",
+    "jmp rdx",
+    ".size lich_call_integer,.-lich_call_integer",
+);
+
 pub(super) mod dispatch;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_dispatch_preserves_argument_order_and_full_register_width() {
+        extern "C" fn combine(first: u64, second: u64) -> u64 {
+            first.rotate_left(19) ^ second
+        }
+        let a = 0x8899_aabb_ccdd_eeff;
+        let b = 0x1020_3040_5060_7080;
+        let address = combine as *const () as usize;
+        assert_eq!(unsafe { lich_call_integer(a, b, address) }, combine(a, b));
+    }
 
     #[test]
     fn narrow_parameters_ignore_unused_stack_bytes_in_registers_and_spills() {

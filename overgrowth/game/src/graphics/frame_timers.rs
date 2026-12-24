@@ -1,6 +1,7 @@
 //! Render-thread instrumentation from Overdone. Portions copyright 2022
 //! Wolfire Games LLC and Overgrowth Online contributors.
 // SPDX-License-Identifier: Apache-2.0
+pub(crate) mod batches;
 mod samples;
 use crate::{Ptr, globals, job, json::jsoncpp::Value};
 pub use samples::FrameMetrics;
@@ -92,18 +93,14 @@ pub(crate) fn dispose() {
     job::set_measuring(false);
 }
 
-fn set_enabled(mut on: bool) {
-    if on && !queries_available() {
-        crate::logging::Line::new(8, b"__", b"frame_timers.cpp", 273)
-            .bytes(b"Frame timers require GPU timestamp queries")
-            .newline();
-        on = false;
-    }
+fn set_enabled(on: bool) {
+    let cpu_only = on && !queries_available();
     TIMER.with_borrow_mut(|slot| {
         if let Some(sampler) = slot {
             if on != sampler.enabled {
                 PENDING.take();
             }
+            sampler.cpu_only = cpu_only;
             sampler.configure(&mut Driver, on);
             job::set_measuring(on);
         }
@@ -115,6 +112,7 @@ fn set_cpu_zones(on: bool) {
 }
 
 pub(crate) fn begin_frame() {
+    batches::begin_frame();
     if !job::measuring() && !DEBUG.get() {
         return;
     }

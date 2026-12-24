@@ -385,6 +385,10 @@ pub(crate) fn last_frame() -> stream::Diagnostics {
     STREAM.with_borrow(|q| q.as_ref().map(|s| s.last).unwrap_or_default())
 }
 pub(crate) fn vk_backend_timestamp_valid_bits() -> u32 {
+    #[cfg(windows)]
+    if crate::globals::direct3d() {
+        return super::dx::dx_timestamp_bits();
+    }
     gpu(|g| g.timestamp_bits).unwrap_or_default()
 }
 pub(crate) fn vk_backend_depth_resolve_modes() -> u32 {

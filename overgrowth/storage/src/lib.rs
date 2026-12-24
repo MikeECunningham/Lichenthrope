@@ -152,6 +152,15 @@ pub fn allocate(bytes: usize) -> *mut u8 {
     p
 }
 #[must_use]
+pub fn allocate_zeroed(bytes: usize) -> *mut u8 {
+    let layout = Layout::array::<u8>(bytes).expect("object length exceeds addressable memory");
+    let p = unsafe { libc::calloc(1, bytes.max(1)) };
+    if p.is_null() {
+        handle_alloc_error(layout);
+    }
+    p.cast()
+}
+#[must_use]
 pub fn array(bytes: u64) -> *mut u8 {
     allocate(usize::try_from(bytes).expect("array size"))
 }

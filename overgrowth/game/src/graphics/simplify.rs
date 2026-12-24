@@ -1937,9 +1937,12 @@ pub(crate) unsafe extern "C" fn wolfire_simplify_simplify_morph_lod(
                         view::advance_cursor(begin3_2, 4);
                     }
                 }
+                curr_lod = curr_lod.wrapping_add(1i32);
+                if curr_lod == lod_levels {
+                    break;
+                }
                 ffi::simplify_model_assign(last_lod_model, working_model);
                 tri_threshold = tri_threshold.wrapping_div(2i32);
-                curr_lod = curr_lod.wrapping_add(1i32);
             }
             let lowest_err_edge: Ptr = {
                 let tmp_6 = std::pin::pin!(Storage::<8>::new(None));

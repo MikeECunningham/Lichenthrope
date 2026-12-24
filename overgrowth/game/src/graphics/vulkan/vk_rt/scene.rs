@@ -105,13 +105,20 @@ impl Textures {
         Some(slot)
     }
 }
+#[derive(Clone, Copy)]
+struct Binding {
+    custom_and_mask: u32,
+    flags: u32,
+}
+
 #[derive(Default)]
 struct List {
     materials: Vec<Material>,
     instances: Vec<Instance>,
-    // Each instanced draw can have thousands of transforms but references
-    // just one BLAS. Store one end index and handle for the entire run.
-    runs: Vec<(usize, Address)>,
+    // One address per material. Many instances can share it, even
+    // when other models are interleaved in the ray scene.
+    sources: Vec<Address>,
+    rigid: HashMap<usize, (Surface, bool, Binding)>,
     skipped: usize,
     textures: Textures,
 }
@@ -119,7 +126,8 @@ impl List {
     fn clear(&mut self) {
         self.materials.clear();
         self.instances.clear();
-        self.runs.clear();
+        self.sources.clear();
+        self.rigid.clear();
         self.skipped = 0;
     }
     fn material(
@@ -162,10 +170,10 @@ impl List {
         transforms: &[[f32; 16]],
         mask: u8,
         double_sided: bool,
-    ) {
+    ) -> Option<Binding> {
         let idx = self.materials.len();
         if idx >= 1 << 24 || transforms.is_empty() {
-            return;
+            return None;
         }
         mat.indices = source.indices;
         mat.uv = source.uv;
@@ -179,36 +187,52 @@ impl List {
         if alpha || double_sided {
             flags |= Flags::TRIANGLE_FACING_CULL_DISABLE
         }
-        let custom_and_mask = idx as u32 | u32::from(mask) << 24;
+        self.sources.push(address);
+        let binding = Binding {
+            custom_and_mask: idx as u32 | u32::from(mask) << 24,
+            flags: flags.as_raw() << 24,
+        };
+        self.append(binding, transforms);
+        Some(binding)
+    }
+
+    fn append(&mut self, binding: Binding, transforms: &[[f32; 16]]) {
         self.instances.extend(transforms.iter().map(|t| Instance {
             transform: [
                 t[0], t[4], t[8], t[12], t[1], t[5], t[9], t[13], t[2], t[6], t[10], t[14],
             ],
-            custom_and_mask,
-            flags: flags.as_raw() << 24,
+            custom_and_mask: binding.custom_and_mask,
+            flags: binding.flags,
             address: 0,
         }));
-        self.runs.push((self.instances.len(), address));
+    }
+
+    fn repeat(
+        &mut self,
+        model: usize,
+        surface: Surface,
+        transforms: &[[f32; 16]],
+        detail: bool,
+    ) -> bool {
+        let Some(&(prev, prev_detail, binding)) = self.rigid.get(&model) else {
+            return false;
+        };
+        if surface != prev || detail != prev_detail {
+            return false;
+        }
+        self.append(binding, transforms);
+        true
     }
 
     fn ready(&mut self) -> &[Instance] {
-        let mut start = 0;
-        let mut written = 0;
-        for &(end, ref source) in &self.runs {
-            let addr = source.get();
-            if addr != 0 {
-                if written != start {
-                    self.instances.copy_within(start..end, written)
-                }
-                let len = end - start;
-                for instance in &mut self.instances[written..written + len] {
-                    instance.address = addr
-                }
-                written += len;
-            }
-            start = end;
-        }
-        &self.instances[..written]
+        // Resolve after queued builds and compaction. Keep the original
+        // instance order, including when a mesh is still waiting to build.
+        self.instances.retain_mut(|instance| {
+            let material = instance.custom_and_mask & 0x00ff_ffff;
+            instance.address = self.sources[material as usize].get();
+            instance.address != 0
+        });
+        &self.instances
     }
 }
 pub(super) struct Scene {
@@ -262,6 +286,16 @@ impl Scene {
         }
     }
 
+    pub fn repeat(
+        &mut self,
+        model: usize,
+        surface: Surface,
+        transforms: &[[f32; 16]],
+        detail: bool,
+    ) -> bool {
+        self.list.repeat(model, surface, transforms, detail)
+    }
+
     pub fn meshes(
         &mut self,
         ctx: &Context,
@@ -271,7 +305,11 @@ impl Scene {
         transforms: &[[f32; 16]],
         detail: bool,
     ) -> Option<()> {
-        let mat = self.list.material(ctx, p, self.number, &s)?;
+        let Some(mat) = self.list.material(ctx, p, self.number, &s) else {
+            // material() counted the first instance of the missing texture.
+            self.list.skipped += transforms.len().saturating_sub(1);
+            return None;
+        };
         let mesh = self.meshes.get(ctx, m, self.number)?;
         let mask = if detail && s.grass {
             16
@@ -282,14 +320,15 @@ impl Scene {
         } else {
             1
         };
-        self.list.add(
+        let binding = self.list.add(
             mat,
             mesh.source.streams,
             mesh.blas.address.clone(),
             transforms,
             mask,
             s.double_sided,
-        );
+        )?;
+        self.list.rigid.insert(m.id, (s, detail, binding));
         Some(())
     }
     pub fn plant(
@@ -319,7 +358,7 @@ impl Scene {
             &[IDENTITY],
             if s.alpha_tested { 2 } else { 1 },
             true,
-        );
+        )?;
         Some(())
     }
     pub fn actor(
@@ -343,7 +382,7 @@ impl Scene {
                 ..Surface::default()
             },
         )?;
-        self.list.add(mat, streams, address, &[IDENTITY], 9, true);
+        self.list.add(mat, streams, address, &[IDENTITY], 9, true)?;
         Some(())
     }
 
@@ -372,8 +411,9 @@ impl Scene {
                 .count();
             report!(
                 4,
-                "Ray tracing: {} instances ({alpha} alpha-tested, {} waiting for their texture), {} meshes, {} skinned, {} plants moving",
+                "Ray tracing: {} instances, {} materials ({alpha} alpha-tested), {} waiting for their texture, {} meshes, {} skinned, {} plants moving",
                 now.0,
+                self.list.materials.len(),
                 self.list.skipped,
                 now.1,
                 self.dynamic.actor_count(),
@@ -395,6 +435,77 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interleaved_rigid_instances_keep_material_flags_pose_and_order() {
+        let mut list = List::default();
+        let surface = Surface::default();
+        let binding = Binding {
+            custom_and_mask: 1 << 24,
+            flags: 5,
+        };
+        list.rigid.insert(6, (surface, false, binding));
+        list.sources.push(Address::test_address(31));
+        list.sources.push(Address::test_address(0));
+        list.sources.push(Address::test_address(45));
+        list.append(binding, &[IDENTITY]);
+        list.append(
+            Binding {
+                custom_and_mask: 1,
+                flags: 4,
+            },
+            &[IDENTITY; 2],
+        );
+        list.append(
+            Binding {
+                custom_and_mask: 2,
+                flags: 6,
+            },
+            &[IDENTITY],
+        );
+        let mut pose = IDENTITY;
+        pose[13] = 8.;
+        assert!(!list.repeat(
+            6,
+            Surface {
+                tint: [0.25; 3],
+                ..surface
+            },
+            &[pose],
+            false
+        ));
+        assert!(!list.repeat(
+            6,
+            Surface {
+                tint_mask: 5,
+                ..surface
+            },
+            &[pose],
+            false
+        ));
+        assert!(!list.repeat(
+            6,
+            Surface {
+                double_sided: true,
+                ..surface
+            },
+            &[pose],
+            false
+        ));
+        assert!(!list.repeat(6, surface, &[pose], true));
+        assert!(!list.repeat(7, surface, &[pose], false));
+        assert!(list.repeat(6, surface, &[pose], false));
+        let live = list.ready();
+        assert_eq!(
+            live.iter().map(|v| v.address).collect::<Vec<_>>(),
+            [31, 45, 31]
+        );
+        assert_eq!(live[2].flags, 5);
+        assert_eq!(live[2].custom_and_mask, 1 << 24);
+        assert_eq!(live[2].transform[7], 8.);
+        list.clear();
+        assert!(!list.repeat(6, surface, &[pose], false));
+    }
+
     #[test]
     fn a_deferred_mesh_does_not_hide_later_instance_runs() {
         let mut list = List::default();
@@ -419,7 +530,7 @@ mod tests {
             };
             let mut t = IDENTITY;
             t[12] = id as f32;
-            list.add(mat, streams, addr, &vec![t; n], 2, true);
+            list.add(mat, streams, addr, &vec![t; n], 2, true).unwrap();
         }
         let live = list.ready();
         assert_eq!(live.len(), 6);

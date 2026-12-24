@@ -106,6 +106,18 @@ pub unsafe fn transfer(params: *mut std::ffi::c_void, a: &mut impl Archive) -> R
 pub(crate) unsafe fn empty(params: Ptr) -> bool {
     unsafe { tree::size(params.add(SCRIPT_PARAMS_PARAMETER_MAP)) == 0 }
 }
+/// Read a flag without adding a missing parameter or converting its type.
+/// A present but invalid value always opts out.
+pub(crate) unsafe fn replay_flag(params: Ptr, key: &[u8]) -> Option<bool> {
+    unsafe {
+        let entry = Key::text_pair(params.add(SCRIPT_PARAMS_PARAMETER_MAP), key)?;
+        let value = entry.add(PAIR_SECOND);
+        Some(
+            value.add(SCRIPT_PARAM_TYPE).cast::<u32>().read() == super::INT
+                && value.add(NUMBER).cast::<i32>().read() == 1,
+        )
+    }
+}
 pub(crate) unsafe fn clear(params: Ptr) {
     unsafe { TABLE.clear(params.add(SCRIPT_PARAMS_PARAMETER_MAP)) }
 }
@@ -168,6 +180,27 @@ mod tests {
     }
     unsafe extern "C" fn dispose(p: Ptr) {
         unsafe { drop_table(p.add(SCRIPT_PARAMS_PARAMETER_MAP)) }
+    }
+
+    #[test]
+    fn replay_declarations_require_an_explicit_integer_one_and_never_edit_the_map() {
+        let mut original = Tape::default();
+        original.word(3).unwrap();
+        original.push(b"Replay Static", 1);
+        original.push(b"Replay Static Scenery", 0);
+        original.push(b"other", 2);
+        unsafe {
+            let owner = std::pin::pin!(Storage::<56>::new(Some(dispose)));
+            let obj = owner.create(|ptr| owners::tree(ptr.add(SCRIPT_PARAMS_PARAMETER_MAP)));
+            transfer(obj.cast(), &mut Tape::from(&original.bytes)).unwrap();
+            assert_eq!(replay_flag(obj, b"Replay Static"), Some(true));
+            assert_eq!(replay_flag(obj, b"Replay Static Scenery"), Some(false));
+            assert_eq!(replay_flag(obj, b"other"), Some(false));
+            assert_eq!(replay_flag(obj, b"unknown"), None);
+            let mut saved = Tape::default();
+            transfer(obj.cast(), &mut saved).unwrap();
+            assert_eq!(saved.bytes, original.bytes);
+        }
     }
 
     #[test]

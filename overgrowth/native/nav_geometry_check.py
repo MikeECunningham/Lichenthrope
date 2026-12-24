@@ -16,7 +16,8 @@ OUT.mkdir(parents=True,exist_ok=True)
 cpp = shlex.split(os.environ.get("CXX","c++"))
 rust = "".join(f'#[path="{HERE}/src/{name}.rs"] mod {name};\n'
                for name in ("collision","nav_chunks","nav_input"))
-subprocess.run(["rustc", *workspace_crate("lichenthrope-storage"), "--edition=2024","--crate-type=staticlib","-O","-Adead_code",
+subprocess.run(["rustc", *workspace_crate("lichenthrope-storage"), *workspace_crate("radsort"),
+                "--edition=2024","--crate-type=staticlib","-O","-Adead_code",
                 "-C","panic=abort","-","-o",OUT/"index.a"],input=rust,text=True,check=True)
 
 

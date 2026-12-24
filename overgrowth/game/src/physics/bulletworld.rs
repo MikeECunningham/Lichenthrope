@@ -103,6 +103,12 @@ const BULLET_OBJECT_COLLISION_GROUP: usize = 200;
 const BODY_SETTINGS_MASK: usize = 18;
 const BULLET_OBJECT_COLLISION_FLAGS: usize = 202;
 pub(crate) const BULLET_OBJECT_LINKED: usize = 228;
+// Temporary unlink preserves the rig's "linked" setting. Keep actual list
+// membership separate, so removing each bone never walks all scenery.
+const BULLET_OBJECT_MEMBERSHIP: usize = 230;
+const DETACHED: u8 = 0;
+const DYNAMIC: u8 = 1;
+const FIXED: u8 = 2;
 const BONE_CAPSULE_POINTS: usize = 76;
 const BONE_CAPSULE_RADII: usize = 108;
 const BONE_CAPSULE_CENTER: usize = 64;
@@ -213,12 +219,19 @@ pub(crate) unsafe extern "C" fn custom_material_combiner_callback(
 }
 
 // BulletWorld::Init
-pub(crate) unsafe extern "C" fn bullet_world_init(this: Ptr, mut parallel: bool) {
+pub(crate) unsafe extern "C" fn bullet_world_init(this: Ptr, parallel: bool) {
+    unsafe { initialize(this, parallel, ffi::new_bt_default_collision_configuration) }
+}
+
+pub(crate) unsafe fn init_rig_queries(this: Ptr) {
+    unsafe { initialize(this, false, body::new_query_config) }
+}
+
+unsafe fn initialize(this: Ptr, mut parallel: bool, config: fn() -> Ptr) {
     unsafe {
         ffi::bullet_world_dispose(this);
         body::install_contact_callback(custom_material_combiner_callback);
-        *this.add(BULLET_WORLD_COLLISION_CONFIGURATION).cast::<Ptr>() =
-            ffi::new_bt_default_collision_configuration();
+        *this.add(BULLET_WORLD_COLLISION_CONFIGURATION).cast::<Ptr>() = config();
         // Overgrowth Online (perf B3): the level's world on all cores. The collision tests
         // pair by pair (most of the step: characters' compound shapes), the islands (each
         // with the same sequential solver as before) and the integration go to the job
@@ -406,6 +419,7 @@ pub(crate) unsafe extern "C" fn bullet_world_dispose(this: Ptr) {
                 ffi::list_iterator_next(begin1_2);
             }
         }
+        crate::main::scenegraph::placements::world_changed();
         ffi::list_clear(this.add(BULLET_WORLD_STATIC_OBJECTS));
         {
             let range1_3: Ptr = this.add(BULLET_WORLD_HULL_SHAPE_CACHE);
@@ -1617,15 +1631,8 @@ pub(crate) unsafe extern "C" fn bullet_world_create_rigid_body(
             *settings.add(BODY_SETTINGS_SLEEP_LINEAR).cast::<f32>(),
             *settings.add(BODY_SETTINGS_SLEEP_ANGULAR).cast::<f32>(),
         );
-        let mut object: Ptr = ffi::new_bullet_object();
-        ffi::list_push_back(
-            if dynamic {
-                this.add(BULLET_WORLD_DYNAMIC_OBJECTS)
-            } else {
-                this.add(BULLET_WORLD_STATIC_OBJECTS)
-            },
-            (&raw mut object).cast::<u8>(),
-        );
+        let object: Ptr = ffi::new_bullet_object();
+        add_to_list(this, object, dynamic);
         *object.add(BULLET_OBJECT_BODY).cast::<Ptr>() = body;
         {
             let tmp_4 = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_shared_ptr)));
@@ -1831,8 +1838,71 @@ pub(crate) unsafe extern "C" fn bullet_world_remove_object(this: Ptr, bullet_obj
     }
 }
 
+unsafe fn add_to_list(world: Ptr, mut object: Ptr, dynamic: bool) {
+    unsafe {
+        let (list, membership) = if dynamic {
+            (BULLET_WORLD_DYNAMIC_OBJECTS, DYNAMIC)
+        } else {
+            crate::main::scenegraph::placements::world_changed();
+            (BULLET_WORLD_STATIC_OBJECTS, FIXED)
+        };
+        ffi::list_push_back(world.add(list), (&raw mut object).cast());
+        object.add(BULLET_OBJECT_MEMBERSHIP).write(membership);
+    }
+}
+
+unsafe fn remove_from_list(world: Ptr, object: Ptr) -> bool {
+    unsafe {
+        let membership = object.add(BULLET_OBJECT_MEMBERSHIP);
+        let list = match membership.read() {
+            DETACHED => return false,
+            DYNAMIC => BULLET_WORLD_DYNAMIC_OBJECTS,
+            FIXED => BULLET_WORLD_STATIC_OBJECTS,
+            _ => unreachable!("unknown physics list"),
+        };
+        if !view::list::unlink_pointer(world.add(list), object) {
+            return false;
+        }
+        if list == BULLET_WORLD_STATIC_OBJECTS {
+            crate::main::scenegraph::placements::world_changed();
+        }
+        membership.write(DETACHED);
+        true
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn world_lists_survive_temporary_unlinks_and_dynamic_relinks() {
+    // Only the inline list headers and the membership bytes are accessed.
+    let mut headers = [0usize; (BULLET_WORLD_STATIC_OBJECTS + 24) / 8];
+    let mut objects = [[0u8; 232]; 3];
+    let world = headers.as_mut_ptr().cast::<u8>();
+    let [a, b, c] = objects.each_mut().map(|bytes| bytes.as_mut_ptr());
+    unsafe {
+        let dynamic = world.add(BULLET_WORLD_DYNAMIC_OBJECTS);
+        let fixed = world.add(BULLET_WORLD_STATIC_OBJECTS);
+        ffi::init_list(dynamic);
+        ffi::init_list(fixed);
+        add_to_list(world, a, true);
+        add_to_list(world, b, false);
+        add_to_list(world, c, true);
+        assert!(remove_from_list(world, a));
+        assert!(!remove_from_list(world, a));
+        assert_eq!(view::list::front(fixed).cast::<Ptr>().read(), b);
+        assert!(remove_from_list(world, b));
+        add_to_list(world, b, true);
+        assert!(view::list::empty(fixed));
+        assert_eq!(view::list::front(dynamic).cast::<Ptr>().read(), c);
+        assert_eq!(view::list::back(dynamic).cast::<Ptr>().read(), b);
+        assert!(remove_from_list(world, b));
+        assert!(remove_from_list(world, c));
+        assert!(view::list::empty(dynamic));
+    }
+}
+
 // BulletWorld::UnlinkObject
-pub(crate) unsafe extern "C" fn bullet_world_unlink_object(this: Ptr, mut bullet_object: Ptr) {
+pub(crate) unsafe extern "C" fn bullet_world_unlink_object(this: Ptr, bullet_object: Ptr) {
     unsafe {
         ffi::anonymous_namespace_release_joints(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
@@ -1844,96 +1914,7 @@ pub(crate) unsafe extern "C" fn bullet_world_unlink_object(this: Ptr, mut bullet
             this.add(BULLET_WORLD_FIXED_CONSTRAINTS),
             bullet_object,
         );
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::init_list_iterator(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::list_iterator_assign(
-                iter,
-                tmp_3.create(|dst| {
-                    ffi::std_find(
-                        dst,
-                        tmp.create(|dst| {
-                            ffi::list_begin(dst, this.add(BULLET_WORLD_DYNAMIC_OBJECTS));
-                        }),
-                        tmp_2.create(|dst| {
-                            ffi::list_end(dst, this.add(BULLET_WORLD_DYNAMIC_OBJECTS));
-                        }),
-                        (&raw mut bullet_object).cast::<u8>(),
-                    );
-                }),
-            );
-        }
-        if {
-            let tmp_4 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different(
-                iter,
-                tmp_4.create(|dst| {
-                    ffi::list_end(dst, this.add(BULLET_WORLD_DYNAMIC_OBJECTS));
-                }),
-            )
-        } {
-            {
-                let tmp_5 = std::pin::pin!(Storage::<8>::new(None));
-                let tmp_6 = std::pin::pin!(Storage::<8>::new(None));
-                tmp_6.create(|dst| {
-                    ffi::list_erase(
-                        dst,
-                        this.add(BULLET_WORLD_DYNAMIC_OBJECTS),
-                        tmp_5.create(|dst| {
-                            ffi::init_list_const_iterator(dst, iter);
-                        }),
-                    );
-                });
-            }
-        }
-        {
-            let tmp_7 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_8 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_9 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::list_iterator_assign(
-                iter,
-                tmp_9.create(|dst| {
-                    ffi::std_find(
-                        dst,
-                        tmp_7.create(|dst| {
-                            ffi::list_begin(dst, this.add(BULLET_WORLD_STATIC_OBJECTS));
-                        }),
-                        tmp_8.create(|dst| {
-                            ffi::list_end(dst, this.add(BULLET_WORLD_STATIC_OBJECTS));
-                        }),
-                        (&raw mut bullet_object).cast::<u8>(),
-                    );
-                }),
-            );
-        }
-        if {
-            let tmp_10 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different(
-                iter,
-                tmp_10.create(|dst| {
-                    ffi::list_end(dst, this.add(BULLET_WORLD_STATIC_OBJECTS));
-                }),
-            )
-        } {
-            {
-                let tmp_11 = std::pin::pin!(Storage::<8>::new(None));
-                let tmp_12 = std::pin::pin!(Storage::<8>::new(None));
-                tmp_12.create(|dst| {
-                    ffi::list_erase(
-                        dst,
-                        this.add(BULLET_WORLD_STATIC_OBJECTS),
-                        tmp_11.create(|dst| {
-                            ffi::init_list_const_iterator(dst, iter);
-                        }),
-                    );
-                });
-            }
-        }
+        remove_from_list(this, bullet_object);
         ffi::bt_discrete_dynamics_world_remove_rigid_body(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
             *bullet_object.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
@@ -1953,7 +1934,7 @@ pub(crate) unsafe extern "C" fn bullet_world_unlink_object_permanent(
 }
 
 // BulletWorld::LinkObject
-pub(crate) unsafe extern "C" fn bullet_world_link_object(this: Ptr, mut bullet_object: Ptr) {
+pub(crate) unsafe extern "C" fn bullet_world_link_object(this: Ptr, bullet_object: Ptr) {
     unsafe {
         // Overgrowth Online: once. A body added twice (an item stuck in a wall
         // and set loose: SetPhysicsTransform links it, ActivatePhysics again) kept
@@ -1966,10 +1947,7 @@ pub(crate) unsafe extern "C" fn bullet_world_link_object(this: Ptr, mut bullet_o
             *bullet_object.add(BULLET_OBJECT_LINKED).cast::<bool>() = true;
             return;
         }
-        ffi::list_push_back(
-            this.add(BULLET_WORLD_DYNAMIC_OBJECTS),
-            (&raw mut bullet_object).cast::<u8>(),
-        );
+        add_to_list(this, bullet_object, true);
         ffi::bt_discrete_dynamics_world_add_rigid_body(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
             *bullet_object.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
@@ -2023,7 +2001,7 @@ pub(crate) unsafe extern "C" fn bullet_world_link_constraint_callback(world: Ptr
 // BulletWorld::RemoveStaticObject
 pub(crate) unsafe extern "C" fn bullet_world_remove_static_object(this: Ptr, bullet_object: Ptr) {
     unsafe {
-        let mut bullet_object_2: Ptr = *bullet_object.cast::<Ptr>();
+        let bullet_object_2: Ptr = *bullet_object.cast::<Ptr>();
         let constraint_it_storage = std::pin::pin!(Storage::<8>::new(None));
         let constraint_it = constraint_it_storage.create(|dst| {
             ffi::init_normal_iterator(dst);
@@ -2124,58 +2102,12 @@ pub(crate) unsafe extern "C" fn bullet_world_remove_static_object(this: Ptr, bul
                 }
             }
         }
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::init_list_iterator(dst);
-        });
-        {
-            let tmp_7 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_8 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_9 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::list_iterator_assign(
-                iter,
-                tmp_9.create(|dst| {
-                    ffi::std_find(
-                        dst,
-                        tmp_7.create(|dst| {
-                            ffi::list_begin(dst, this.add(BULLET_WORLD_STATIC_OBJECTS));
-                        }),
-                        tmp_8.create(|dst| {
-                            ffi::list_end(dst, this.add(BULLET_WORLD_STATIC_OBJECTS));
-                        }),
-                        (&raw mut bullet_object_2).cast::<u8>(),
-                    );
-                }),
-            );
-        }
-        if {
-            let tmp_10 = std::pin::pin!(Storage::<8>::new(None));
-            !(ffi::std_different(
-                iter,
-                tmp_10.create(|dst| {
-                    ffi::list_end(dst, this.add(BULLET_WORLD_STATIC_OBJECTS));
-                }),
-            ))
-        } {
-            {
-                crate::logging::Line::new(FATAL, b"__", b"contacts.cpp", 935)
-                    .bytes(b"Failed assert \x22iter != static_objects_.end()\x22")
-                    .newline();
-            }
-        }
-        let object: Ptr = *ffi::list_iterator_star(iter).cast::<Ptr>();
-        {
-            let tmp_12 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_13 = std::pin::pin!(Storage::<8>::new(None));
-            tmp_13.create(|dst| {
-                ffi::list_erase(
-                    dst,
-                    this.add(BULLET_WORLD_STATIC_OBJECTS),
-                    tmp_12.create(|dst| {
-                        ffi::init_list_const_iterator(dst, iter);
-                    }),
-                );
-            });
+        let object = bullet_object_2;
+        if !remove_from_list(this, object) {
+            crate::logging::Line::new(FATAL, b"__", b"contacts.cpp", 935)
+                .bytes(b"Missing world entry for static object")
+                .newline();
+            return;
         }
         ffi::bt_discrete_dynamics_world_remove_rigid_body(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
@@ -3071,34 +3003,9 @@ pub(crate) unsafe extern "C" fn create_convex_hull_shape(
                 .store(mesh.add(MODEL_OLD_CENTER));
             }
             ffi::center_at_com_tri(mesh);
-            let convex_hull_shape: Ptr = ffi::new_bt_convex_hull_shape();
-            {
-                let mut i: i32 = 0i32;
-                let len: i32 = (view::elements::<4>(mesh.add(MODEL_VERTICES)).len())
-                    .wrapping_div(3i32 as u64) as i32;
-                while i < len {
-                    {
-                        {
-                            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::bt_convex_hull_shape_add_point(
-                                convex_hull_shape,
-                                tmp_4.create(|dst| {
-                                    ffi::init_bt_vector3(
-                                        dst,
-                                        view::elements::<4>(mesh.add(MODEL_VERTICES))
-                                            .get(i.wrapping_mul(3i32).wrapping_add(0i32) as u64),
-                                        view::elements::<4>(mesh.add(MODEL_VERTICES))
-                                            .get(i.wrapping_mul(3i32).wrapping_add(1i32) as u64),
-                                        view::elements::<4>(mesh.add(MODEL_VERTICES))
-                                            .get(i.wrapping_mul(3i32).wrapping_add(2i32) as u64),
-                                    );
-                                }),
-                            );
-                        }
-                    }
-                    i = i.wrapping_add(1i32);
-                }
-            }
+            let vertices = view::elements::<12>(mesh.add(MODEL_VERTICES));
+            let convex_hull_shape =
+                body::hull_from_vertices::<12>(vertices.first, vertices.len() as usize);
             ffi::bt_convex_internal_shape_set_margin(convex_hull_shape, 0.0f32);
             if !offset.is_null() {
                 view::Components::<3>::load(mesh.add(MODEL_OLD_CENTER)).store(offset);
@@ -3146,8 +3053,7 @@ pub(crate) unsafe extern "C" fn create_convex_hull_shape(
                 i_2 = i_2.wrapping_add(1u32);
             }
         }
-        let mut m_index_vertex_arrays: Ptr = NULL;
-        m_index_vertex_arrays = ffi::new_bt_triangle_index_vertex_array(
+        let m_index_vertex_arrays = ffi::new_bt_triangle_index_vertex_array(
             (view::elements::<4>(mesh_2.add(MODEL_FACES)).len()).wrapping_div(3i32 as u64) as i32,
             view::elements::<4>(faces).get(0i32 as u64),
             index_stride,
@@ -3162,44 +3068,17 @@ pub(crate) unsafe extern "C" fn create_convex_hull_shape(
         if !display_list.is_null() {
             *display_list.cast::<u32>() = 0i32 as u32;
         }
-        let vertices_storage =
-            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_bt_aligned_object_array)));
-        let vertices = vertices_storage.create(|dst| {
-            ffi::init_bt_aligned_object_array(dst);
-        });
-        {
-            let mut i_3: i32 = 0i32;
-            while i_3 < ffi::bt_shape_hull_num_vertices(hull) {
-                {
-                    ffi::bt_aligned_object_array_push_back(
-                        vertices,
-                        array_element::<16>(
-                            ffi::bt_shape_hull_get_vertex_pointer(hull),
-                            i_3 as isize,
-                        ),
-                    );
-                }
-                i_3 = i_3.wrapping_add(1i32);
-            }
-        }
-        let mut sz: i32 = 0i32;
-        sz = ffi::bt_aligned_object_array_size(vertices);
-        let convex_hull_shape_2: Ptr = ffi::new_bt_convex_hull_shape();
-        {
-            let mut i_4: i32 = 0i32;
-            while i_4 < sz {
-                {
-                    ffi::bt_convex_hull_shape_add_point(
-                        convex_hull_shape_2,
-                        ffi::bt_aligned_object_array_at(vertices, i_4),
-                    );
-                }
-                i_4 = i_4.wrapping_add(1i32);
-            }
-        }
-        ffi::bt_convex_internal_shape_set_margin(convex_hull_shape_2, 0.0f32);
-        ffi::delete_bt_convex_triangle_mesh_shape(tmpshape);
+        let count = ffi::bt_shape_hull_num_vertices(hull);
+        let points = if count > 0 {
+            ffi::bt_shape_hull_get_vertex_pointer(hull)
+        } else {
+            NULL
+        };
+        let convex_hull_shape_2 = body::hull_from_vertices::<16>(points, count.max(0) as usize);
+        ffi::bt_convex_internal_shape_set_margin(convex_hull_shape_2, 0.0);
         ffi::delete_bt_shape_hull(hull);
+        ffi::delete_bt_convex_triangle_mesh_shape(tmpshape);
+        body::delete(m_index_vertex_arrays);
         convex_hull_shape_2
     }
 }
@@ -3287,40 +3166,9 @@ pub(crate) unsafe extern "C" fn get_simplified_hull(input: Ptr, output_2: Ptr, f
 // CreateConvexHullShape
 pub(crate) unsafe extern "C" fn create_convex_hull_shape_2(verts: Ptr) -> Ptr {
     unsafe {
-        let convex_hull_shape: Ptr = ffi::new_bt_convex_hull_shape();
-        {
-            let range1: Ptr = verts;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<12>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<12>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let vert: Ptr = view::cursor(begin1);
-                    {
-                        {
-                            let tmp = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::bt_convex_hull_shape_add_point(
-                                convex_hull_shape,
-                                tmp.create(|dst| {
-                                    ffi::init_bt_vector3(
-                                        dst,
-                                        vert.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                                        vert.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                                        vert.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                                    );
-                                }),
-                            );
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 12);
-            }
-        }
+        let vertices = view::elements::<12>(verts);
+        let convex_hull_shape =
+            body::hull_from_vertices::<12>(vertices.first, vertices.len() as usize);
         ffi::bt_convex_internal_shape_set_margin(convex_hull_shape, 0.0f32);
         convex_hull_shape
     }
@@ -3588,32 +3436,8 @@ pub(crate) unsafe extern "C" fn bullet_world_get_hull_shape(this: Ptr, path: Ptr
                     MDL_SIMPLE as i8,
                 );
             }
-            let shape: Ptr = ffi::new_bt_convex_hull_shape();
-            {
-                let mut i: u32 = 0i32 as u32;
-                while (i as u64) < view::elements::<4>(mesh.add(MODEL_VERTICES)).len() {
-                    {
-                        {
-                            let tmp_3 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::bt_convex_hull_shape_add_point(
-                                shape,
-                                tmp_3.create(|dst| {
-                                    ffi::init_bt_vector3(
-                                        dst,
-                                        view::elements::<4>(mesh.add(MODEL_VERTICES))
-                                            .get(i.wrapping_add(0i32 as u32) as u64),
-                                        view::elements::<4>(mesh.add(MODEL_VERTICES))
-                                            .get(i.wrapping_add(1i32 as u32) as u64),
-                                        view::elements::<4>(mesh.add(MODEL_VERTICES))
-                                            .get(i.wrapping_add(2i32 as u32) as u64),
-                                    );
-                                }),
-                            );
-                        }
-                    }
-                    i = i.wrapping_add(3i32 as u32);
-                }
-            }
+            let vertices = view::elements::<12>(mesh.add(MODEL_VERTICES));
+            let shape = body::hull_from_vertices::<12>(vertices.first, vertices.len() as usize);
             ffi::bt_convex_internal_shape_set_margin(shape, 0.0f32);
             *(ffi::map_at_3(this.add(BULLET_WORLD_HULL_SHAPE_CACHE), path)).cast::<Ptr>() = shape;
             shape
@@ -3651,41 +3475,7 @@ pub(crate) unsafe extern "C" fn bullet_world_create_custom_hull_shape(
                     .cast::<Ptr>(),
             );
         }
-        let shape: Ptr = ffi::new_bt_convex_hull_shape();
-        {
-            let range1: Ptr = points;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<12>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<12>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let point: Ptr = view::cursor(begin1);
-                    {
-                        {
-                            let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::bt_convex_hull_shape_add_point(
-                                shape,
-                                tmp_2.create(|dst| {
-                                    ffi::init_bt_vector3(
-                                        dst,
-                                        point.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                                        point.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                                        point.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                                    );
-                                }),
-                            );
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 12);
-            }
-        }
-        ffi::bt_convex_internal_shape_set_margin(shape, 0.0f32);
+        let shape = create_convex_hull_shape_2(points);
         *(ffi::map_at_3(this.add(BULLET_WORLD_HULL_SHAPE_CACHE), key_value)).cast::<Ptr>() = shape;
     }
 }

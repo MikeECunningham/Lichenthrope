@@ -2155,6 +2155,7 @@ dependencies = [
  "cfg-if",
  "constant_time_eq",
  "cpufeatures",
+ "rayon-core",
 ]
 
 [[package]]
@@ -4101,15 +4102,18 @@ dependencies = [
  "libloading",
  "libm",
  "lichenthrope-interface",
+ "lichenthrope-language",
  "lichenthrope-physics",
  "lichenthrope-platform",
  "lichenthrope-storage",
  "lichenthrope-transport",
+ "memchr",
  "ogg",
  "overdone-direct3d",
  "psd",
  "quick-xml",
  "rfd",
+ "rmp-serde",
  "rspirv",
  "serde",
  "serde_json",
@@ -4142,6 +4146,7 @@ dependencies = [
 name = "lichenthrope-physics"
 version = "0.1.0"
 dependencies = [
+ "bevy_platform",
  "bevy_tasks",
  "libm",
  "lichenthrope-storage",
@@ -5067,6 +5072,8 @@ dependencies = [
  "lichenthrope-storage",
  "miniz_oxide 0.8.9",
  "quick-xml",
+ "radsort",
+ "rayon-core",
  "rmp-serde",
  "serde",
  "serde_json",

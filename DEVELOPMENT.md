@@ -171,6 +171,49 @@ client=target/release/lichenthrope-client
 "$client" --resume first.lct --seek 1200 --record second.lct
 ```
 
+### Declaring fixed scenery
+
+Lichenthrope can rebuild fixed props from the selected map or generated
+recipe when loading a replay. This keeps their placements out of the local
+checkpoint file, including the first checkpoint. Maps and mods can leave
+everything unmarked and the engine will continue tracking it normally.
+
+To opt in one unparented environment object, put this in its `<parameters>`
+at authoring time.
+
+```xml
+<parameter name="Replay Static" type="int" val="1" />
+```
+
+For a level whose authored scenery stays fixed, use this in
+`<LevelScriptParameters>`.
+
+```xml
+<parameter name="Replay Static Scenery" type="int" val="1" />
+```
+
+An object's own setting wins. Give a moving bridge, destructible wall or
+animated prop `Replay Static` with `val="0"` to opt it out. Only integer
+`1` opts in. The game reads the declarations once after loading each map.
+Actors, script-spawned objects and triggers stay live. Grouped objects
+use the full placement check.
+
+The declaration only describes placement and collision. Gameplay, visual
+effects and tick checksums still run. If an opted-in prop changes, the
+recorder keeps the changed page for the rest of the chapter. Earlier
+checkpoints can still load the original placement. Use
+`LICH_CHECK_PLACEMENTS=1` during development to compare the cached and
+fully captured state.
+
+To check what your map actually reuses, set `LICH_TRACE_CHECKPOINT_TIME=1`
+and record a game. The `Mounted scenery` line lists the placement and
+collider pages available at load. In each `Checkpoint capture` line,
+`mounted` counts pages still supplied by that map and `ranges` counts
+the contiguous groups of those pages. If a bush moves and settles, its
+page can leave the map group and later reuse the saved, settled state.
+Keep the original map and mod versions available for recordings made
+before you changed the map.
+
 ### Replaying a mod level
 
 Some levels use `GetSavedLevel(level_name)` during startup to decide what to
@@ -281,6 +324,38 @@ Wallets and modifiers participate in the session snapshot, rollback and
 gameplay checksum. Keep the same mod code mounted for playback. Use the
 request seed and stable shared IDs to make decisions. A speculative tick
 can be rolled back and simulated again, so avoid external side effects.
+
+### Preparing assets for later spawns
+
+In a level script or level hook, declare likely actors and weapons during
+`Init`. Use the same paths that you will pass to `CreateObject`.
+
+```angelscript
+void Init(string level_name) {
+    PreloadActorAssets("Data/Objects/characters/rats/rat_actor.xml");
+    PreloadItemAssets("Data/Items/flint_knife.xml");
+}
+```
+
+The loader resolves the paths with the current mods mounted. It can prepare
+body meshes, expressions, fur, item samples and controller bytecode while
+the loading screen is visible. An actor's script globals initialize at
+spawn. The game rechecks the selected controller and its source then.
+Later hints spread mesh and item work over ticks. Newly discovered scripts
+may still compile on first use. Each queue holds up to 12 distinct pending
+paths. The load phase considers up to four different controllers.
+
+These hints are local. Run them on each peer. They provide no object ID or
+completion event. Keep spawning at the same simulation tick regardless of
+worker progress. A miss uses the ordinary loader. Timeline checkpoints
+store the orders and live actors independently of these caches.
+
+Survival 1.8 plans each team's next wave at the start of its current one
+and prepares units and weapons during the countdown. Deployment chooses
+positions using the live battlefield. Recordings that list Survival 1.7
+require that version of the mod, even for a different game mode.
+
+### Checking Director hooks
 
 In a development checkout with isolated loopback networking, run
 `python3 overgrowth/match_replay.py director` to record a third-party

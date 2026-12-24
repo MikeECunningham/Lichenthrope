@@ -55,7 +55,7 @@ unsafe fn release_lips(p: Ptr) {
     }
 }
 
-crate::objects::prototype::default_object!("12RiggedObject", 7216, 30;
+crate::objects::prototype::default_object!("12RiggedObject", skin::PREFIX + size_of::<skin::Layers>(), 30;
     25=>super::rigged_object_update,
     27=>super::rigged_object_initialize,
     45=>super::rigged_object_apply_palette,
@@ -68,7 +68,8 @@ unsafe fn setup(this: Ptr) {
     unsafe {
         // Mirrors the owner order in Objects/riggedobject.h. In particular a
         // hash table's single bucket must point back inside the live rig.
-        this.add(648).write_bytes(0, 7216 - 648);
+        this.add(648).write_bytes(0, skin::PREFIX - 648);
+        skin::layers(this).write(Default::default());
         Identity::init(this.add(RIGGED_OBJECT_OLD_ROOT_BONE));
         owners::chain(this.add(RIGGED_OBJECT_INCOMING_NETWORK_MORPHS));
         for slot in SKINS {

@@ -35,7 +35,7 @@ pub(crate) unsafe fn clear_mod_ids<const COUNT: usize>(dst: Ptr) {
 #[path = "filesystem/lookup.rs"]
 mod lookup;
 mod search;
-pub(crate) use search::{find_file_path_3, find_file_paths, locate};
+pub(crate) use search::{SiblingFiles, find_file_path_3, find_file_paths, locate};
 mod mounts;
 pub(crate) use mounts::{mounts, write_dir};
 mod priority;

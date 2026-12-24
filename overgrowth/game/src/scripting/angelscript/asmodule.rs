@@ -25,7 +25,7 @@
 #[rustfmt::skip]
 #[path = "bindings/asmodule.rs"]
 mod ffi;
-mod bytecode;
+pub(crate) mod bytecode;
 mod lookups;
 mod saved;
 pub(crate) mod variables;
@@ -632,9 +632,10 @@ pub(crate) unsafe extern "C" fn as_module_compile_script(this: Ptr, path: Ptr) -
                 );
             }
             let hash = *script_file.add(SCRIPT_FILE_HASH).cast::<u64>();
-            let wave = bytecode::key(this, path, hash);
-            let bytecode_loaded = wave.as_ref().is_some_and(|key| bytecode::cached(this, key))
-                || bytecode::legacy(this, buf, hash);
+            let movement = bytecode::key(this, path, hash);
+            let bytecode_loaded = movement.as_ref().is_some_and(|key| {
+                bytecode::cached(this, key, script_file.add(SCRIPT_FILE_CONTENTS))
+            }) || bytecode::legacy(this, buf, hash);
             if bytecode_loaded {
                 retry = false;
             }
@@ -829,8 +830,10 @@ pub(crate) unsafe extern "C" fn as_module_compile_script(this: Ptr, path: Ptr) -
                     // Compile successful!
                     retry = false;
                 }
-                if !retry && let Some(key) = wave {
-                    bytecode::remember(this, key);
+                if r >= 0
+                    && let Some(key) = movement
+                {
+                    bytecode::remember(this, key, script);
                 }
             }
             ffi::path_assign_2(this.add(AS_MODULE_SCRIPT_PATH), path);

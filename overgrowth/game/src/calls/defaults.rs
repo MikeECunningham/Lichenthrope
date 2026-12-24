@@ -703,45 +703,6 @@ pub(crate) unsafe extern "C" fn model_line_check_no_backface_default1(
 }
 
 #[inline]
-pub(crate) unsafe extern "C" fn morph_target_load_default1(
-    this: Ptr,
-    base_model_name: Ptr,
-    base_model_id: i32,
-    name: Ptr,
-    parts: i32,
-) {
-    unsafe {
-        crate::objects::riggedobject::morph_target_load(
-            this,
-            base_model_name,
-            base_model_id,
-            name,
-            parts,
-            false,
-        )
-    }
-}
-
-#[inline]
-pub(crate) unsafe extern "C" fn morph_target_load_default2(
-    this: Ptr,
-    base_model_name: Ptr,
-    base_model_id: i32,
-    name: Ptr,
-) {
-    unsafe {
-        crate::objects::riggedobject::morph_target_load(
-            this,
-            base_model_name,
-            base_model_id,
-            name,
-            1,
-            false,
-        )
-    }
-}
-
-#[inline]
 pub(crate) unsafe extern "C" fn movement_object_apply_network_character_default1(
     this: Ptr,
     path: Ptr,

@@ -205,20 +205,17 @@ pub(crate) unsafe extern "C" fn image_sampler_load(this: Ptr, path: Ptr, _load_f
                     .c_string(abs_path)
                     .newline();
             }
-            let Some(image) =
-                crate::images::raster::rgba(crate::images::raster::filename(abs_path))
-            else {
+            let file = crate::images::raster::filename(abs_path);
+            let pixels = this.add(IMAGE_SAMPLER_PIXELS);
+            let Some((width, height)) = crate::images::raster::sample_into(file, |count| {
+                ffi::vector_resize(pixels, count as u64);
+                view::elements::<4>(pixels).write_slice::<[u8; 4]>()
+            }) else {
                 *this.add(IMAGE_SAMPLER_SUB_ERROR).cast::<i32>() = 1;
                 return 7;
             };
-            *this.add(IMAGE_SAMPLER_WIDTH).cast::<i32>() = image.width;
-            *this.add(IMAGE_SAMPLER_HEIGHT).cast::<i32>() = image.height;
-            let pixels = this.add(IMAGE_SAMPLER_PIXELS);
-            ffi::vector_resize(pixels, (image.pixels.len() / 4) as u64);
-            view::elements::<4>(pixels)
-                .write_slice::<[u8; 4]>()
-                .copy_from_slice(image.pixels.as_chunks::<4>().0);
-            drop(image);
+            this.add(IMAGE_SAMPLER_WIDTH).cast::<i32>().write(width);
+            this.add(IMAGE_SAMPLER_HEIGHT).cast::<i32>().write(height);
             let write_path_storage = std::pin::pin!(Storage::<2048>::new(None));
             let write_path = write_path_storage.zeroed();
             {
@@ -289,40 +286,27 @@ pub(crate) unsafe extern "C" fn image_sampler_read_cache_file(
         let _file_closer = file_closer_storage.create(|dst| {
             ffi::init_scoped_file_closer(dst, file);
         });
-        let mut version: u8 = 0u8;
-        ffi::fread((&raw mut version).cast::<u8>(), 1u64, 1i32 as u64, file);
-        if (version as i32) != 2i32 {
+        let mut header = [0; 11];
+        if ffi::fread(header.as_mut_ptr(), 1, header.len() as u64, file) != header.len() as u64 {
             return false;
         }
-        let mut file_checksum: u16 = 0u16;
-        ffi::fread(
-            (&raw mut file_checksum).cast::<u8>(),
-            2u64,
-            1i32 as u64,
-            file,
-        );
-        if ((checksum as i32) != 0i32) && ((checksum as i32) != (file_checksum as i32)) {
+        let saved = u16::from_ne_bytes([header[1], header[2]]);
+        let width = i32::from_ne_bytes(header[3..7].try_into().unwrap());
+        let height = i32::from_ne_bytes(header[7..11].try_into().unwrap());
+        if header[0] != 2 || (checksum != 0 && checksum != saved) || width <= 0 || height <= 0 {
             return false;
         }
-        ffi::fread(this.add(IMAGE_SAMPLER_WIDTH), 4u64, 1i32 as u64, file);
-        ffi::fread(this.add(IMAGE_SAMPLER_HEIGHT), 4u64, 1i32 as u64, file);
-        if (*this.add(IMAGE_SAMPLER_WIDTH).cast::<i32>() <= 0i32)
-            || (*this.add(IMAGE_SAMPLER_HEIGHT).cast::<i32>() <= 0i32)
-        {
+        let count = width as u64 * height as u64;
+        if count > 8192 * 8192 {
             return false;
         }
-        ffi::vector_resize(
-            this.add(IMAGE_SAMPLER_PIXELS),
-            (*this.add(IMAGE_SAMPLER_WIDTH).cast::<i32>())
-                .wrapping_mul(*this.add(IMAGE_SAMPLER_HEIGHT).cast::<i32>()) as u64,
-        );
-        ffi::fread(
-            view::elements::<4>(this.add(IMAGE_SAMPLER_PIXELS)).get(0i32 as u64),
-            (4u64.wrapping_mul(*this.add(IMAGE_SAMPLER_WIDTH).cast::<i32>() as u64))
-                .wrapping_mul(*this.add(IMAGE_SAMPLER_HEIGHT).cast::<i32>() as u64),
-            1i32 as u64,
-            file,
-        );
+        let pixels = this.add(IMAGE_SAMPLER_PIXELS);
+        ffi::vector_resize(pixels, count);
+        if ffi::fread(view::elements::<4>(pixels).first, 4, count, file) != count {
+            return false;
+        }
+        this.add(IMAGE_SAMPLER_WIDTH).cast::<i32>().write(width);
+        this.add(IMAGE_SAMPLER_HEIGHT).cast::<i32>().write(height);
         true
     }
 }

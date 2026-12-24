@@ -154,7 +154,6 @@ pub(super) const normal_iterator_next_2: unsafe fn(crate::Ptr,crate::Ptr,i32) = 
 pub(super) use crate::view::iter::copy as init_normal_iterator;
 pub(super) use crate::view::iter::assign as normal_iterator_assign;
 
-crate::view::vector::bind!(crate::view::records::assets::CONTEXTS, vector_clear, clear(object: Ptr));
 crate::view::vector::bind!(crate::view::records::assets::CONTEXTS, vector_push_back, push(object: Ptr, a0: Ptr));
 crate::view::vector::construct!(crate::view::records::PAIR_WORDS, vector_emplace_back(object: Ptr, a0: Ptr, a1: Ptr), |dst| {
         std::ptr::copy_nonoverlapping(a0, dst, 8);

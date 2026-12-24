@@ -27,7 +27,7 @@ pub(crate) use scene::DrawScene;
 use std::cell::RefCell;
 const FRAMES: usize = 4;
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub(crate) struct Surface {
     pub texture: u32,
     pub alpha_tested: bool,
@@ -251,7 +251,10 @@ impl Extract<'_> {
             return;
         }
         let s = &mut self.0;
-        if let Some(m) = unsafe { Model::borrow(model, false) } {
+        if s.scene.repeat(model as usize, surface, transforms, detail) {
+            return;
+        }
+        if let Some(m) = unsafe { Model::borrow(model, None) } {
             s.scene
                 .meshes(&s.ctx, &s.passes, &m, surface, transforms, detail);
         }
@@ -265,17 +268,24 @@ impl Extract<'_> {
         deform: bool,
     ) {
         let s = &mut self.0;
-        if let Some(m) = unsafe { Model::borrow(model, false) } {
+        if let Some(m) = unsafe { Model::borrow(model, None) } {
             s.scene
                 .plant(&s.ctx, &s.passes, owner as usize, &m, surface, pose, deform);
         }
     }
-    pub unsafe fn actor(&mut self, owner: Ptr, model: Ptr, bones: &[[f32; 16]], texture: u32) {
+    pub unsafe fn actor(
+        &mut self,
+        owner: Ptr,
+        model: Ptr,
+        pose: &[[f32; 3]],
+        bones: &[[f32; 16]],
+        texture: u32,
+    ) {
         if bones.is_empty() {
             return;
         }
         let s = &mut self.0;
-        if let Some(m) = unsafe { Model::borrow(model, true) } {
+        if let Some(m) = unsafe { Model::borrow(model, Some(pose)) } {
             s.scene
                 .actor(&s.ctx, &s.passes, owner as usize, &m, bones, texture);
         }

@@ -2,9 +2,14 @@
 //! Reinserting bodies in world order changes tree traversal, the next
 //! cleanup candidate and eventually solver ordering. Use a preorder stream
 //! with scene-relative leaf IDs. No native allocation order enters a record.
-use crate::physics::checkpoint::{Archive, Result};
+use crate::physics::checkpoint::{Archive, Result, Terrain};
 use crate::physics::dbvt::{Axis, Node, Volume, stages::Proxy};
-use std::{collections::BTreeMap, mem::MaybeUninit, ptr};
+use bevy_platform::collections::HashMap;
+use std::{
+    mem::MaybeUninit,
+    ptr,
+    sync::{Arc, Mutex, Weak},
+};
 
 type Item = *mut Proxy;
 type Link = *mut Node;
@@ -23,11 +28,10 @@ const ZERO: Axis = Axis {
 const EMPTY: Volume = Volume { lo: ZERO, hi: ZERO };
 
 fn bounds(arc: &mut impl Archive, mut v: Volume) -> Result<Volume> {
-    for axis in [&mut v.lo, &mut v.hi] {
-        for x in &mut axis.v {
-            *x = f32::from_bits(arc.word(x.to_bits())?)
-        }
-    }
+    // One bounded copy per box. Never copy the two SIMD padding lanes.
+    let mut words = [v.lo.v, v.hi.v].map(|axis| axis.map(f32::to_le_bytes));
+    arc.data(words.as_flattened_mut().as_flattened_mut())?;
+    [v.lo.v, v.hi.v] = words.map(|axis| axis.map(f32::from_le_bytes));
     Ok(v)
 }
 struct Record {
@@ -59,7 +63,7 @@ unsafe fn collect(tree: &Tree) -> Vec<Link> {
 fn tree_nodes(n: usize) -> usize {
     (n * 2).saturating_sub(1)
 }
-fn read_index(ids: &BTreeMap<usize, u32>, addr: Item) -> Result<u32> {
+fn read_index(ids: &HashMap<usize, u32>, addr: Item) -> Result<u32> {
     ids.get(&(addr as usize))
         .copied()
         .ok_or("unknown broadphase leaf")
@@ -67,18 +71,23 @@ fn read_index(ids: &BTreeMap<usize, u32>, addr: Item) -> Result<u32> {
 unsafe fn image(
     arc: &mut impl Archive,
     tree: Tree,
-    nodes: &[Link],
-    ids: &BTreeMap<usize, u32>,
+    ids: &HashMap<usize, u32>,
     used: &mut [bool],
 ) -> Result<TreeImage> {
     let leaves = arc.size(tree.leaves as usize, used.len())?;
     let path = arc.word(tree.path)?;
-    let mut entries = Vec::with_capacity(tree_nodes(leaves));
-    if !arc.loading() && nodes.len() != tree_nodes(leaves) {
-        return Err("incomplete broadphase tree");
+    let mut entries = if arc.loading() {
+        Vec::with_capacity(tree_nodes(leaves))
+    } else {
+        Vec::new()
+    };
+    // Rebalancing changes preorder even if none of the bodies moved.
+    // Stream in left-first order. Only a restore needs a full node pool.
+    let mut pending = Vec::new();
+    if !arc.loading() && !tree.root.is_null() {
+        pending.push(tree.root);
     }
     let mut slots = usize::from(leaves != 0);
-    let mut stored = nodes.iter();
     for _ in 0..tree_nodes(leaves) {
         if slots == 0 {
             return Err("excess broadphase branches");
@@ -87,12 +96,14 @@ unsafe fn image(
         let (volume, leaf) = if arc.loading() {
             (EMPTY, NONE)
         } else {
-            let node = unsafe { &**stored.next().ok_or("missing broadphase node")? };
+            let node = pending.pop().ok_or("missing broadphase node")?;
+            let node = unsafe { node.as_ref() }.ok_or("null broadphase node")?;
             (
                 node.bounds,
                 if node.child[1].is_null() {
                     read_index(ids, node.child[0].cast())?
                 } else {
+                    pending.extend([node.child[1], node.child[0]]);
                     NONE
                 },
             )
@@ -107,9 +118,11 @@ unsafe fn image(
                 return Err("duplicate broadphase leaf");
             }
         }
-        entries.push(Record { volume, leaf });
+        if arc.loading() {
+            entries.push(Record { volume, leaf });
+        }
     }
-    if slots != 0 {
+    if slots != 0 || !pending.is_empty() {
         return Err("missing broadphase branches");
     }
     Ok(TreeImage {
@@ -154,15 +167,54 @@ struct Identity {
     mask: i32,
     bounds: Volume,
 }
+
+// Rebalancing a large tree can move nearly every node without changing
+// the static proxy array or the order of its age queue. Retain the reverse
+// lookup already built by the visitor. Only the current scene can use it.
+// The weak observer keeps no world or historical checkpoint alive.
+pub(in super::super) struct FixedOrder {
+    ids: HashMap<usize, u32>,
+    start: Option<usize>,
+}
+static WATCH: Mutex<Weak<FixedOrder>> = Mutex::new(Weak::new());
+
+impl FixedOrder {
+    fn watch(self) -> Arc<Self> {
+        let active = Arc::new(self);
+        *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&active);
+        active
+    }
+
+    pub(in super::super) fn prefix(&self) -> Option<usize> {
+        let active = WATCH.lock().unwrap_or_else(|e| e.into_inner());
+        self.start.filter(|_| ptr::eq(active.as_ptr(), self))
+    }
+}
+
+// Waking or erasing any watched proxy invalidates its original bounds,
+// ID and queue position. Sleeping actors only prepend to that queue and
+// cannot affect the relative order of the watched prefix.
+pub(super) fn forget_order(proxy: Option<Item>) {
+    let mut active = WATCH.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = proxy
+        && let Some(order) = active.upgrade()
+        && !order.ids.contains_key(&p.addr())
+    {
+        return;
+    }
+    *active = Weak::new();
+}
+
 unsafe fn visit(
     arc: &mut impl Archive,
     trees: &mut [Tree; 2],
     heads: &mut [Item; 3],
     items: &[Item],
-) -> Result<()> {
+) -> Result<FixedOrder> {
     let n = items.len();
     arc.matches(n as u32)?;
-    let ids: BTreeMap<_, _> = items
+    // Lookups only. Proxy ordinals follow the saved world array.
+    let ids: HashMap<_, _> = items
         .iter()
         .enumerate()
         .map(|(i, &p)| (p as usize, i as u32))
@@ -170,15 +222,22 @@ unsafe fn visit(
     if ids.len() != n || ids.contains_key(&0) {
         return Err("stale broadphase proxy");
     }
-    let mut proxies = Vec::with_capacity(n);
+    let mut proxies = if arc.loading() {
+        Vec::with_capacity(n)
+    } else {
+        Vec::new()
+    };
     for &p in items {
         let item = unsafe { &*p };
-        proxies.push(Identity {
+        let saved = Identity {
             uid: arc.word(item.uid as u32)? as i32,
             group: arc.word(item.group as u32)? as i32,
             mask: arc.word(item.mask as u32)? as i32,
             bounds: bounds(arc, item.bounds)?,
-        });
+        };
+        if arc.loading() {
+            proxies.push(saved);
+        }
     }
     let mut queues: [Vec<usize>; 3] = Default::default();
     let mut staged = vec![false; n];
@@ -208,18 +267,18 @@ unsafe fn visit(
     if staged.contains(&false) {
         return Err("incomplete broadphase stages");
     }
-    let mut left = unsafe { collect(&trees[0]) };
-    let mut right = unsafe { collect(&trees[1]) };
     let mut used = vec![false; n];
-    let moving = unsafe { image(arc, trees[0], &left, &ids, &mut used)? };
-    let fixed = unsafe { image(arc, trees[1], &right, &ids, &mut used)? };
+    let moving = unsafe { image(arc, trees[0], &ids, &mut used)? };
+    let start = arc.position();
+    let fixed = unsafe { image(arc, trees[1], &ids, &mut used)? };
     if used.contains(&false) || fixed.leaves as usize != queues[2].len() {
         return Err("inconsistent broadphase trees");
     }
     if !arc.loading() {
-        return Ok(());
+        return Ok(FixedOrder { ids, start });
     }
-    left.append(&mut right);
+    let mut left = unsafe { collect(&trees[0]) };
+    left.extend(unsafe { collect(&trees[1]) });
     let need = moving.entries.len() + fixed.entries.len();
     let borrowed = left.len();
     while left.len() < need {
@@ -262,7 +321,7 @@ unsafe fn visit(
             bullet_memory::release(p.cast())
         }
     }
-    Ok(())
+    Ok(FixedOrder { ids, start })
 }
 
 // Bullet 2.89 checkpoint adaptation. See ../BULLET-LICENSE.txt.
@@ -493,7 +552,7 @@ unsafe fn restore_pairs(
     arc: &mut impl Archive,
     dispatcher: Raw,
     cache: Raw,
-    proxies: &[Item],
+    objects: &Array<*mut State>,
     pairs: *mut Array<Pair>,
 ) -> Result<()> {
     unsafe {
@@ -502,16 +561,18 @@ unsafe fn restore_pairs(
             let pair = if arc.loading() {
                 let x = arc.word(0)? as usize;
                 let y = arc.word(0)? as usize;
-                if x == y || x >= proxies.len() || y >= proxies.len() {
+                if x == y || x >= objects.len as usize || y >= objects.len as usize {
                     return Err("invalid broadphase pair");
                 }
+                let first = (**objects.data.add(x)).proxy.cast();
+                let second = (**objects.data.add(y)).proxy.cast();
                 let pair = method::<extern "C" fn(Raw, Item, Item) -> *mut Pair>(cache, 2)(
-                    cache, proxies[x], proxies[y],
+                    cache, first, second,
                 );
                 if pair.is_null()
                     || (*pairs).len as usize != i + 1
-                    || (*pair).a.cast() != proxies[x]
-                    || (*pair).b.cast() != proxies[y]
+                    || (*pair).a.cast() != first
+                    || (*pair).b.cast() != second
                 {
                     return Err("broadphase pair order changed");
                 }
@@ -524,7 +585,7 @@ unsafe fn restore_pairs(
             if !arc.loading() {
                 let x = (*a).index as usize;
                 let y = (*b).index as usize;
-                if x == y || x >= proxies.len() || y >= proxies.len() {
+                if x == y || x >= objects.len as usize || y >= objects.len as usize {
                     return Err("stale broadphase pair");
                 }
                 arc.word(x as u32)?;
@@ -542,16 +603,58 @@ unsafe fn restore_pairs(
     }
 }
 
-pub(in super::super) unsafe fn checkpoint(
+// A large terrain normally occupies a contiguous prefix of the world array.
+// In that case each DBVT can use local leaf ordinals. A ragdoll entering the
+// moving tree no longer shifts a single byte of the fixed tree. Reuse the
+// full visitor (including validation and node ownership) for each half.
+unsafe fn half(
     arc: &mut impl Archive,
+    bp: &mut Broadphase,
+    fixed: bool,
+    proxies: &[Item],
+) -> Result<FixedOrder> {
+    let i = usize::from(fixed);
+    let t = &mut bp.trees[i];
+    let mut trees = [Tree {
+        root: ptr::null_mut(),
+        leaves: 0,
+        path: 0,
+    }; 2];
+    trees[i] = Tree {
+        root: t.root,
+        leaves: t.leaves,
+        path: t.path,
+    };
+    let mut heads = [ptr::null_mut(); 3];
+    let queues = if fixed { 2..3 } else { 0..2 };
+    heads[queues.clone()].copy_from_slice(&bp.roots[queues.clone()]);
+    let order = unsafe { visit(arc, &mut trees, &mut heads, proxies)? };
+    if arc.loading() {
+        t.root = trees[i].root;
+        t.leaves = trees[i].leaves;
+        t.path = trees[i].path;
+        bp.roots[queues.clone()].copy_from_slice(&heads[queues]);
+    }
+    Ok(order)
+}
+
+pub(in super::super) unsafe fn checkpoint<A: Archive>(
+    arc: &mut A,
     world: *mut collision_world::World,
-) -> Result<()> {
+    terrain: Terrain<A>,
+) -> Result<Option<Arc<FixedOrder>>> {
     unsafe {
         let dispatcher = (*world).dispatcher;
         let bp = (*world).broadphase.cast::<Broadphase>();
         let cache = (*bp).cache;
         let pairs = method::<extern "C" fn(Raw) -> *mut Array<Pair>>(cache, 7)(cache);
         if arc.loading() {
+            if terrain.skip() == 0 {
+                if (*bp).trees[1].leaves >= 1024 {
+                    forget_order(None);
+                }
+                super::broadphase::changing(&*bp);
+            }
             // Release in reverse order so the cache's swap removal doesn't
             // introduce an extra permutation into the manifold table.
             for n in (1..=(*pairs).len).rev() {
@@ -568,54 +671,165 @@ pub(in super::super) unsafe fn checkpoint(
             }
         }
         let bp = &mut *bp;
-        bp.prediction = f32::from_bits(arc.word(bp.prediction.to_bits())?);
-        for v in [
-            &mut bp.stage,
-            &mut bp.fixed_rate,
-            &mut bp.dynamic_rate,
-            &mut bp.cleanup_rate,
-            &mut bp.new_pairs,
-            &mut bp.fixed_left,
-        ] {
-            *v = arc.word(*v as u32)? as i32;
-        }
-        bp.calls = arc.word(bp.calls)?;
-        bp.updates = arc.word(bp.updates)?;
-        bp.ratio = f32::from_bits(arc.word(bp.ratio.to_bits())?);
-        for v in [&mut bp.pid, &mut bp.cursor, &mut bp.uid] {
-            *v = arc.word(*v as u32)? as i32;
-        }
-        let mut flags = [u8::from(bp.deferred), u8::from(bp.dirty)];
-        arc.data(&mut flags)?;
-        if flags.iter().any(|&x| x > 1) || !(0..2).contains(&bp.stage) {
-            return Err("invalid broadphase stage");
-        }
-        bp.deferred = flags[0] != 0;
-        bp.dirty = flags[1] != 0;
-
-        let mut trees = bp.trees.each_ref().map(|t| Tree {
-            root: t.root,
-            leaves: t.leaves,
-            path: t.path,
-        });
+        counters(arc, bp)?;
         let objects = &(*world).objects;
-        let proxies: Vec<Item> = (0..objects.len as usize)
-            .map(|i| (**objects.data.add(i)).proxy.cast())
-            .collect();
-        visit(arc, &mut trees, &mut bp.roots, &proxies)?;
-        if arc.loading() {
-            for (t, saved) in bp.trees.iter_mut().zip(trees) {
-                t.root = saved.root;
-                t.leaves = saved.leaves;
-                t.path = saved.path;
+        let n = objects.len as usize;
+        let proxies = |range: std::ops::Range<usize>| -> Vec<Item> {
+            range
+                .map(|i| (**objects.data.add(i)).proxy.cast())
+                .collect()
+        };
+        // The owner already checked the array length and stored order.
+        if terrain.count() > n {
+            return Err("invalid fixed tree size");
+        }
+        let keep = terrain.skip() != 0;
+        let mut order = None;
+        match terrain {
+            Terrain::Combined => {
+                let mut trees = bp.trees.each_ref().map(|t| Tree {
+                    root: t.root,
+                    leaves: t.leaves,
+                    path: t.path,
+                });
+                visit(arc, &mut trees, &mut bp.roots, &proxies(0..n))?;
+                if arc.loading() {
+                    for (t, saved) in bp.trees.iter_mut().zip(trees) {
+                        t.root = saved.root;
+                        t.leaves = saved.leaves;
+                        t.path = saved.path;
+                    }
+                }
+            }
+            Terrain::Separate(k, fixed) => {
+                order = Some(half(fixed, bp, true, &proxies(0..k))?.watch());
+                half(arc, bp, false, &proxies(k..n))?;
+            }
+            Terrain::Reused(k) => {
+                half(arc, bp, false, &proxies(k..n))?;
+            }
+            Terrain::Rebalanced(saved, fixed) => {
+                let previous = saved.order.as_ref().ok_or("missing fixed order")?;
+                let k = previous.ids.len();
+                let t = &bp.trees[1];
+                if fixed.loading()
+                    || previous.prefix().is_none()
+                    || fixed.position() != previous.start
+                    || t.leaves as usize != k
+                    || k > n
+                {
+                    return Err("invalid fixed tree prefix");
+                }
+                // Emit exactly the same preorder and duplicate checks as the
+                // full visitor. The tree path also affects future balancing.
+                let tree = Tree {
+                    root: t.root,
+                    leaves: t.leaves,
+                    path: t.path,
+                };
+                image(fixed, tree, &previous.ids, &mut vec![false; k])?;
+                half(arc, bp, false, &proxies(k..n))?;
+                order = Some(previous.clone());
             }
         }
-        restore_pairs(arc, dispatcher, cache, &proxies, pairs)
+        if arc.loading() && !keep {
+            super::broadphase::changing(bp);
+        }
+        restore_pairs(arc, dispatcher, cache, objects, pairs)?;
+        Ok(order)
     }
 }
 
-#[test]
-fn point_history_ignores_pointer_and_unused_vector_lanes() {
+/// Every proxy is in exactly one of the two trees. Checking the short
+/// active suffix and both counts proves the rest of the list is fixed.
+/// Sleeping actors, edited/interleaved arrays and small maps can always
+/// use the ordinary combined representation.
+pub(in super::super) unsafe fn fixed_revision(
+    world: &collision_world::World,
+    count: usize,
+) -> Option<u64> {
+    unsafe {
+        let bp = world.broadphase.cast::<Broadphase>().as_ref()?;
+        let list = &world.objects;
+        if !(1024..=1 << 20).contains(&count)
+            || list.len < count as i32
+            || list.len > list.cap
+            || list.len > 1 << 20
+            || list.data.is_null()
+            || bp.trees[1].leaves != count as i32
+            || bp.trees[0].leaves != list.len - count as i32
+        {
+            return None;
+        }
+        for i in count..list.len as usize {
+            let body = (*list.data.add(i)).as_ref()?;
+            if !(0..2).contains(&body.proxy.cast::<Proxy>().as_ref()?.stage) {
+                return None;
+            }
+        }
+        Some(super::broadphase::revision())
+    }
+}
+
+pub(in super::super) fn counters(arc: &mut impl Archive, bp: &mut Broadphase) -> Result<()> {
+    bp.prediction = f32::from_bits(arc.word(bp.prediction.to_bits())?);
+    for v in [
+        &mut bp.stage,
+        &mut bp.fixed_rate,
+        &mut bp.dynamic_rate,
+        &mut bp.cleanup_rate,
+        &mut bp.new_pairs,
+        &mut bp.fixed_left,
+    ] {
+        *v = arc.word(*v as u32)? as i32;
+    }
+    bp.calls = arc.word(bp.calls)?;
+    bp.updates = arc.word(bp.updates)?;
+    bp.ratio = f32::from_bits(arc.word(bp.ratio.to_bits())?);
+    for v in [&mut bp.pid, &mut bp.cursor, &mut bp.uid] {
+        *v = arc.word(*v as u32)? as i32;
+    }
+    let mut flags = [u8::from(bp.deferred), u8::from(bp.dirty)];
+    arc.data(&mut flags)?;
+    if flags.iter().any(|&x| x > 1) || !(0..2).contains(&bp.stage) {
+        return Err("invalid broadphase stage");
+    }
+    bp.deferred = flags[0] != 0;
+    bp.dirty = flags[1] != 0;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sleeping_visitor_does_not_retire_the_order_but_a_moved_tree_does() {
+        let mut keys = [0u8; 2];
+        let [tree, visitor] = keys
+            .each_mut()
+            .map(|cell| ptr::from_mut(cell).cast::<Proxy>());
+        let order = || {
+            FixedOrder {
+                ids: HashMap::from([(tree.addr(), 0)]),
+                start: Some(503),
+            }
+            .watch()
+        };
+        let saved = order();
+        forget_order(Some(visitor));
+        assert_eq!(saved.prefix(), Some(503));
+        forget_order(Some(tree));
+        assert_eq!(saved.prefix(), None);
+        let next = order();
+        assert_eq!(next.prefix(), Some(503));
+        let another = order();
+        assert_eq!(next.prefix(), None);
+        forget_order(None);
+        assert_eq!(another.prefix(), None);
+    }
+
     #[derive(Default)]
     struct Recording(Vec<u8>);
     impl Archive for Recording {
@@ -633,23 +847,72 @@ fn point_history_ignores_pointer_and_unused_vector_lanes() {
         }
     }
 
-    fn record(fill: u8) -> Vec<u8> {
-        let mut storage = MaybeUninit::<Point>::zeroed();
-        let p = storage.as_mut_ptr().cast::<u8>();
-        let mut arc = Recording::default();
-        unsafe {
-            for off in [12, 28, 44, 60, 76, 184, 200, 204] {
-                p.add(off).write_bytes(fill, 4)
-            }
-            p.add(116).write_bytes(fill, 12);
-            p.add(132).write(53);
-            point(&mut arc, p.cast()).unwrap()
+    #[test]
+    fn tree_stream_uses_leaf_ordinals_and_exact_left_first_bounds() {
+        let mut keys = [0u8, 0u8];
+        let [a, b] = keys.each_mut().map(|p| ptr::from_mut(p).cast::<Node>());
+        let ids = HashMap::from([(a.addr(), 0), (b.addr(), 1)]);
+        let node = |x: f32, child| Node {
+            bounds: Volume {
+                lo: Axis {
+                    v: [x, -0., 1.],
+                    padding: MaybeUninit::uninit(),
+                },
+                hi: Axis {
+                    v: [4., 5., 6.],
+                    padding: MaybeUninit::uninit(),
+                },
+            },
+            parent: ptr::null_mut(),
+            child,
+        };
+        let mut left = node(2., [b, ptr::null_mut()]);
+        let mut right = node(3., [a, ptr::null_mut()]);
+        let mut root = node(1., [&raw mut left, &raw mut right]);
+        let tree = Tree {
+            root: &raw mut root,
+            leaves: 2,
+            path: 17,
+        };
+        let mut out = Recording::default();
+        // Leaf keys are opaque. Only the three nodes are read.
+        unsafe { image(&mut out, tree, &ids, &mut [false; 2]) }.unwrap();
+        let mut expected = vec![2, 17];
+        for (x, id) in [(1., NONE), (2., 1), (3., 0)] {
+            expected.extend([x, -0., 1., 4., 5., 6.].map(f32::to_bits));
+            expected.push(id);
         }
-        arc.0
+        assert_eq!(
+            out.0,
+            expected
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect::<Vec<_>>()
+        );
+        let wrong = Tree { leaves: 1, ..tree };
+        assert!(unsafe { image(&mut out, wrong, &ids, &mut [false; 2]) }.is_err());
     }
-    let sample = record(43);
-    assert_eq!(record(171), sample);
-    assert_eq!(sample.len(), 192);
-    assert_eq!(sample[120], 53);
-    assert_eq!(sample.iter().filter(|&&v| v != 0).count(), 1);
+
+    #[test]
+    fn point_history_ignores_pointer_and_unused_vector_lanes() {
+        fn record(fill: u8) -> Vec<u8> {
+            let mut storage = MaybeUninit::<Point>::zeroed();
+            let p = storage.as_mut_ptr().cast::<u8>();
+            let mut arc = Recording::default();
+            unsafe {
+                for off in [12, 28, 44, 60, 76, 184, 200, 204] {
+                    p.add(off).write_bytes(fill, 4)
+                }
+                p.add(116).write_bytes(fill, 12);
+                p.add(132).write(53);
+                point(&mut arc, p.cast()).unwrap()
+            }
+            arc.0
+        }
+        let sample = record(43);
+        assert_eq!(record(171), sample);
+        assert_eq!(sample.len(), 192);
+        assert_eq!(sample[120], 53);
+        assert_eq!(sample.iter().filter(|&&v| v != 0).count(), 1);
+    }
 }

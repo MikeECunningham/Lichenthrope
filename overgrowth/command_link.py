@@ -136,7 +136,8 @@ def desync_test(directory, clients, ticks, timeout, policy):
           f"under {policy} policy and preserved their previous recordings")
 
 
-def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=None, match=None, bots=2, seats=(1, 1), shop=None, save=False, guest_client=None, rollback=None, mod_input=False, pause=False, installed=(), guest_root=None, fault=None, watchdog=1):
+def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=None, match=None, bots=2, seats=(1, 1), shop=None, save=False, guest_client=None, rollback=None, mod_input=False, pause=False, installed=(), guest_root=None, fault=None, watchdog=1, level=None):
+    level = level or ("Data/Levels/Project60/4_red_hills.xml" if match else LEVEL)
     # Each additional local process also renders the full match. A guest
     # with prediction off may wait for the slowest renderer on every tick.
     # Scale the wall clock watchdog, never the simulated span or checks.
@@ -202,7 +203,7 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
             flags.extend(["--seed", 157, "--command-delay", delay, "--command-peers", len(seats)-1])
         clients.append(instance.Instance(role,index=65+i,mods=mods,keys={"jobs": str((4*i)%7),
                                   "game_difficulty":"0.3" if i else "0.8",
-                                  "auto_ledge_grab":"true" if i else "false"},level="Data/Levels/Project60/4_red_hills.xml" if match else LEVEL,
+                                  "auto_ledge_grab":"true" if i else "false"}, level=level,
                                          extra_args=shlex.join(map(str, flags))))
     host = clients[0]
     try:
@@ -465,6 +466,7 @@ if __name__ == "__main__":
     parser.add_argument("--shop", choices=["shared", "individual", "downed"],
                         help="test live Survival purchases or both humans down at battery end")
     parser.add_argument("--bots", type=int, default=2)
+    parser.add_argument("--level", help="Run the match on this level, including a seeded Data/Levels/_gen path")
     parser.add_argument("--prediction", type=int, nargs="+", metavar="WINDOW")
     parser.add_argument("--seats", type=int, nargs="+", default=[1,1],
                         help="local seats on host and each guest, e.g. --seats 1 2 1")
@@ -488,6 +490,8 @@ if __name__ == "__main__":
             parser.error("Use --rollback-check START:DEPTH[:INTERVAL] with depth 1-24 and a positive interval")
         if int(fields[0]) + 1 >= args.ticks:
             parser.error("The rollback check needs at least one more tick after its starting frame")
+    if args.level and not args.match:
+        parser.error("Use --level with --match")
     if args.pause and (not args.hardware or not args.match or args.ticks<1500):
         parser.error("Use --pause with --match, --hardware and at least 1500 ticks")
     if args.mod_input and (args.hardware or not args.match or args.ticks<1200):
@@ -514,4 +518,4 @@ if __name__ == "__main__":
     print(f"Test directory {out}",flush=True)
     link_test(out,args.ticks,args.delay,args.hardware,args.jitter,args.prediction,args.match,args.bots,args.seats,args.shop,args.save,args.guest_client,args.rollback_check,args.mod_input,args.pause,
               tuple(p.resolve(strict=True) for p in args.mod), guest_root=args.guest_root, fault=args.fault,
-              watchdog=args.watchdog)
+              watchdog=args.watchdog, level=args.level)

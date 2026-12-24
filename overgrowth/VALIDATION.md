@@ -66,6 +66,78 @@ On the same machine, a paused 960 × 540 Slaver Landing scene with the Vulkan sh
 
 To compare an earlier Lichenthrope client, supply its executable to the frame comparison tool with `--baseline`. The tool alternates which build runs first and writes per-run measurements to `timing.json`. Keep the GPU idle and use the same display, map, scripts and renderer for both builds.
 
+### Generated maps and simulation costs
+
+Run these inside the same loopback-only test environment. Both clients must understand the recording format and have the same game data mounted.
+
+```sh
+python3 -B overgrowth/frame_comparison.py --baseline /path/to/old-client --generated land2
+LICH_TEST_CLIENT=/path/to/current-windows-launcher python3 -B overgrowth/frame_comparison.py --baseline /path/to/old-windows-launcher --generated land6 --survival 2 --renderer d3d12 --width 1920 --height 1001
+python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client /path/to/match.lct
+python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --no-checkpoints /path/to/match.lct
+python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --checkpoint-every 120 --seek 1407 /path/to/match.lct
+python3 -B overgrowth/match_replay.py --scenery
+python3 -B overgrowth/match_replay.py wave-queue
+python3 -B overgrowth/spawn_comparison.py --render --passes 2
+python3 -B overgrowth/spawn_comparison.py --passes 2
+python3 -B overgrowth/match_replay.py --declarations "/path/to/Overgrowth/Data/Levels/fight_test.xml"
+python3 -B overgrowth/command_link.py --match deathmatch --level Data/Levels/_gen/v1_l2_6d1ab810007ca7d1_0caec69531721352.xml --bots 6 --ticks 2220 --delay 5 --prediction 0 8 --mod-input --save --jitter --rollback-check 403:8:219 --watchdog 2
+```
+
+`--generated` accepts `arena`, `field`, `land`, or `land0` through `land8`. The first run prints the full level path with the seed and map fingerprint. The other runs use that same recipe and camera. Pass the full path to repeat a particular map.
+
+For generated maps, `timing.json` also lists the seconds from lobby start to level readiness under `loads`. Measure this separately from frame time. Map generation, collision setup and navigation can be expensive even on a map that renders quickly. The frame samples start after the shader warmup and use the same fixed view for every launch.
+
+Use `--survival N` to add N allied bots on a generated landscape. The DirectX test takes two launchers that run the Windows clients from their own package directories and translate Linux paths to the Windows test prefix. Use `--renderer d3d11` for DirectX 11. The comparison rejects renderer fallback, reported DirectX errors and runs that fall behind real time. Measurements under Proton include translation overhead and do not predict native Windows frame rates.
+
+The tick comparison runs without rendering and verifies every recorded tick, including warmup. It reports mean and percentile costs in microseconds for the whole tick and each stage in `timing.json`. Supply several recordings to compare different modes. Leave the CPU idle during measurements.
+
+The default tick comparison includes the client's usual checkpoint work, every 1,200 ticks in current builds. Use `--no-checkpoints` to isolate simulation. This moves the first checkpoint beyond the recording and rejects any run with a capture or a published index.
+
+For a recording longer than 1,407 ticks, the `--checkpoint-every 120 --seek 1407` comparison measures one checkpoint per second. It reports first and subsequent capture costs separately, measures the finished on-disk index, then opens it in a fresh process. It requires a restore at tick 1,320 and verifies playback to the end.
+
+The scenery regression runs a test mod on Rolling Woods. It moves and animates props the generator marked as fixed, changes collision membership, checks two restores against fresh captures and rolls back across the edits. For an authoring check, `LICH_TRACE_CHECKPOINT_TIME=1` reports how many placement and collider pages the map supplied at load time.
+
+The declaration test builds temporary variants from the installed test level. It checks individual overrides, missing and malformed declarations, and a fully declared scene with and without a trigger. Each variant must restore from disk in another process with a different worker count.
+
+The command link test uses the same terrain with six bots and two local processes. The guest can predict up to eight ticks under simulated jitter. The test checks the confirmed command histories byte for byte, replays the host save and verifies the complete recording with forced corrections. Replace the level path with another generated recipe to test that map.
+
+For separate correctness checks, set `LICH_CHECK_PLACEMENTS=1` during playback to compare incremental scenery and cached physics against a full capture and verify the full tick checksum, or `LICH_CHECK_CULLING=1` during rendering to compare visibility with the scalar path. The comparison tools turn these extra checks off while timing. In the checkpoint measurements, `stationary_hits` counts full fixed-tree reuse and `tree_updates` counts captures that rewrote the tree while reusing the fixed body and proxy tables.
+
+### Spawn and draw diagnostics
+
+The wave queue test orders 12 fighters with weapons, loads a mod controller
+and creates three unannounced wolves in one tick. It checks the order count,
+spacing, initialization and the contents of regenerated body caches after
+deliberate damage in a private test directory. Replay repeats the fight from
+different checkpoints and worker counts.
+
+The spawn comparison records this scenario once and verifies the tape in
+opposite orders with four combinations of preparation options. With
+`--render` each displayed frame advances one simulation tick. The headless
+run lets simulation outrun the preparation workers. Both report whole-tick
+costs in microseconds, including any synchronous fallback. `loading_us`
+measures just the loading-screen preparation stage. Compare that cost
+separately from the countdown and deployment peaks. Set
+`LICH_TRACE_SPAWN=1` to inspect cache hits in a normal game.
+
+Set `LICH_TRACE_BATCHES=60` to sample mesh submissions every 60 frames
+across all local views. Each pass reports groups, draws, instances,
+single-instance draws, largest batch and total indices. The `reused`
+field counts visible props whose color pass reused the depth pass list.
+The `packed` field counts props that also reused the uploaded transforms,
+tints and detail scales. The streams are valid for one camera in one frame.
+A different shader layout or batch limit can force a fresh upload.
+Count each pass separately. A depth draw and a color draw can refer to
+the same prop.
+
+`LICH_CHECK_CULLING=1` compares each prepared list and material boundary
+with a fresh scalar traversal and verifies reused uploads against a fresh
+packing of the same objects. Set `LICH_DISABLE_INSTANCE_REUSE=1` to measure
+the extra copy while keeping the visibility cache enabled. Overdone uses
+the same switches with the `OGMP_` prefix.
+Leave checks and tracing off when measuring frame time.
+
 ### Comparing the safety and Bevy changes with 0.1.1
 
 These are mean wall-clock milliseconds per frame on an RTX 4070. The camera stayed fixed in each scene. Both clients used Vulkan at 1920 × 1080 with three workers, an uncapped frame rate and ray tracing off. Each build ran twice, once first and once second. Warm-up frames were excluded.

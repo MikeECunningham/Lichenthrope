@@ -34,6 +34,7 @@ impl Programs {
             flags,
             stages,
             handle: UNLOADED,
+            failed: false,
             interface: Interface::default(),
         });
         slot
@@ -59,12 +60,14 @@ pub(crate) struct Program {
     pub flags: u32,
     pub stages: [i32; 5],
     pub handle: u32,
+    pub failed: bool,
     pub interface: Interface,
 }
 
 impl Program {
     pub fn reset(&mut self) {
         self.handle = UNLOADED;
+        self.failed = false;
         self.interface = Interface::default();
     }
 }
@@ -320,7 +323,9 @@ mod tests {
         assert_eq!(program.flags, 2);
         assert_eq!(program.interface.attributes[b"pos".as_slice()], 13);
         assert_eq!(program.interface.indices[b"pos".as_slice()], 9);
+        program.failed = true;
         program.reset();
+        assert!(!program.failed);
         assert_eq!(program.handle, UNLOADED);
         let i = &mut program.interface;
         assert_eq!(i.samplers[5], -1);

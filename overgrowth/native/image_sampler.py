@@ -2,7 +2,7 @@
 from hashlib import sha256
 
 SOURCE = "Source/Asset/Asset/image_sampler.cpp"
-_UPSTREAM = "f4d2b8ed86613a9182dc43012e9aa76f77b009d6e7f2fecaeb6fe6295c1f2dd8"
+_UPSTREAM = "8b15f9201dd7c35a68721f36d887b58aaf62cb58dd5acfb2be9e43decf89ebe3"
 
 
 def patch(source: str) -> str:

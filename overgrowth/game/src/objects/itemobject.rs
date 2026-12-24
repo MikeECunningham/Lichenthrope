@@ -185,7 +185,7 @@ const ITEM_OBJECT_TEXTURES: usize = 1152;
 const OBJECT_FILE_SHADER_NAME: usize = 184;
 const OBJECT_FILE_COLOR_MAP: usize = 88;
 const OBJECT_FILE_NORMAL_MAP: usize = 120;
-const OBJECT_FILE_SHARPNESS_MAP: usize = 248;
+pub(crate) const OBJECT_FILE_SHARPNESS_MAP: usize = 248;
 const ITEM_OBJECT_SHADER: usize = 3752;
 const ITEM_OBJECT_BLOOD_SURFACE_TRANSFORMED_VERTEX_GETTER_ITEM_OBJECT: usize = 8;
 const K_THROWN: u32 = 1u32;
@@ -197,6 +197,7 @@ const CF_NO_CONTACT_RESPONSE: u32 = 4u32;
 const K_ALL: u32 = 7u32;
 const K_SAFE: u32 = 0u32;
 const CAN_SCALE: u32 = 4u32;
+const K_DRAW_DEPTH_ONLY: u32 = 1;
 const K_FULL_DRAW: u32 = 4u32;
 const EDF_FILE_PATH: u32 = 9u32;
 const K_LIGHT_WEIGHT: u32 = 0u32;
@@ -1137,13 +1138,10 @@ pub(crate) unsafe extern "C" fn draw_item_model(
             ],
             ffi::vbo_container_id(model.add(MODEL_VBO_FACES)),
         );
-        ffi::graphics_draw_elements(
-            graphics,
-            4i32 as u32,
-            view::elements::<4>(model.add(MODEL_FACES)).len() as u32,
-            5125i32 as u32,
-            NULL,
-        );
+        use crate::graphics::frame_timers::batches::{self, Pass};
+        let count = view::elements::<4>(model.add(MODEL_FACES)).len() as u32;
+        batches::submit(Pass::Item, true, 1, count);
+        ffi::graphics_draw_elements(graphics, 4, count, 5125, NULL);
         ffi::graphics_end_vertex_layout(graphics);
     }
 }
@@ -1198,18 +1196,9 @@ pub(crate) unsafe extern "C" fn item_object_pre_draw_frame(this: Ptr, _curr_game
             );
         }
         *this.add(ITEM_OBJECT_SHADOW_GROUP_ID).cast::<i32>() = 1i32.wrapping_neg();
-        ffi::blood_surface_pre_draw_frame(
+        crate::graphics::bloodsurface::prepare_item_mask(
             this.add(ITEM_OBJECT_BLOOD_SURFACE),
-            (ffi::textures_get_width(
-                ffi::textures_instance(),
-                this.add(ITEM_OBJECT_BATCH).add(DRAW_BATCH_TEXTURE_REF),
-            ))
-            .wrapping_div(4i32),
-            (ffi::textures_get_height(
-                ffi::textures_instance(),
-                this.add(ITEM_OBJECT_BATCH).add(DRAW_BATCH_TEXTURE_REF),
-            ))
-            .wrapping_div(4i32),
+            this.add(ITEM_OBJECT_BATCH).add(DRAW_BATCH_TEXTURE_REF),
         );
         let avg_pos_storage = std::pin::pin!(Storage::<12>::new(None));
         let avg_pos = avg_pos_storage.create(|dst| {
@@ -1258,10 +1247,7 @@ pub(crate) unsafe extern "C" fn item_object_pre_draw_frame(this: Ptr, _curr_game
             *this.add(ITEM_OBJECT_SUN_RAY_CLEAR).cast::<f32>() = ffi::mix(
                 *this.add(ITEM_OBJECT_NEW_CLEAR).cast::<f32>(),
                 *this.add(ITEM_OBJECT_SUN_RAY_CLEAR).cast::<f32>(),
-                crate::math::scalar::power(
-                    0.95_f32,
-                    crate::internal::timer::GAME.updates(),
-                ),
+                crate::math::scalar::power(0.95_f32, crate::internal::timer::GAME.updates()),
             );
         } else {
             *this.add(ITEM_OBJECT_SUN_RAY_CLEAR).cast::<f32>() =
@@ -2904,6 +2890,100 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
         );
         let textures: Ptr = ffi::textures_instance();
         let online: Ptr = ffi::online_instance();
+        // Overgrowth Online: a client draws loose items where the host streams them, and
+        // held or stuck ones where their character puts the body (no stream for those:
+        // they were drawn where they lay before, out of sight)
+        if ((!ffi::online_is_client(online) || ffi::item_object_is_held(this))
+            || (ffi::item_object_stuck_in_whom(this) != 1i32.wrapping_neg()))
+            || !(*this.add(ITEM_OBJECT_HAVE_NETWORK_ITEM_FRAME).cast::<bool>())
+        {
+            {
+                let tmp_33 = std::pin::pin!(Storage::<64>::new(None));
+                ffi::mat4_assign(
+                    this.add(ITEM_OBJECT_TRANSFORM),
+                    tmp_33.create(|dst| {
+                        ffi::bullet_object_get_interp_rotation_x(
+                            dst,
+                            *this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>(),
+                            *this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>(),
+                            (*this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>())
+                                .wrapping_sub(*this.add(ITEM_OBJECT_INTERP_COUNT).cast::<i32>()),
+                        );
+                    }),
+                );
+            }
+            let pos_storage = std::pin::pin!(Storage::<12>::new(None));
+            let pos = pos_storage.create(|dst| {
+                ffi::bullet_object_get_interp_position_x(
+                    *this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>(),
+                    *this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>(),
+                    (*this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>())
+                        .wrapping_sub(*this.add(ITEM_OBJECT_INTERP_COUNT).cast::<i32>()),
+                )
+                .store(dst);
+            });
+            {
+                let tmp_34 = std::pin::pin!(Storage::<12>::new(None));
+                let tmp_35 = std::pin::pin!(Storage::<12>::new(None));
+                ffi::mat4_set_translation_part(
+                    this.add(ITEM_OBJECT_TRANSFORM),
+                    tmp_35.create(|dst| {
+                        view::Components::<3>::load(pos)
+                            .sub(view::Components::<3>::load(tmp_34.create(|dst| {
+                                ffi::mat4_star(
+                                    this.add(ITEM_OBJECT_TRANSFORM),
+                                    this.add(ITEM_OBJECT_DISPLAY_PHYS_OFFSET),
+                                )
+                                .store(dst);
+                            })))
+                            .store(dst);
+                    }),
+                );
+            }
+        }
+        // Advance pose history even if this camera skips the draw. A
+        // second view or the next temporal frame can still use this pose.
+        let temporal_motion = type_value == K_FULL_DRAW && ffi::temporal_in_scene();
+        if temporal_motion {
+            // Overgrowth Online (TAA): where it was drawn last frame (where it is now, if it
+            // wasn't drawn then)
+            let frame: u64 = ffi::temporal_frame();
+            if *this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>() != frame {
+                *this.add(ITEM_OBJECT_TAA_HAVE_PREV).cast::<bool>() =
+                    (*this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>()
+                        != 18446744073709551615u64)
+                        && ((*this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>())
+                            .wrapping_add(1i32 as u64)
+                            == frame);
+                ffi::mat4_assign(
+                    this.add(ITEM_OBJECT_TAA_TRANSFORMS),
+                    this.add(ITEM_OBJECT_TAA_TRANSFORMS).wrapping_add(64),
+                );
+                ffi::mat4_assign(
+                    this.add(ITEM_OBJECT_TAA_TRANSFORMS).wrapping_add(64),
+                    this.add(ITEM_OBJECT_TRANSFORM),
+                );
+                *this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>() = frame;
+            }
+        }
+        if matches!(type_value, K_FULL_DRAW | K_DRAW_DEPTH_ONLY) {
+            use crate::graphics::{model, transform};
+            static DISABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+                std::env::var_os("LICH_DISABLE_ITEM_CULLING").is_some()
+            });
+            if !*DISABLED
+                && transform::outside_item(
+                    &*proj_view_matrix.cast::<transform::M>(),
+                    &*this.add(ITEM_OBJECT_TRANSFORM).cast::<transform::M>(),
+                    *model
+                        .add(model::MODEL_BOUNDING_SPHERE_ORIGIN)
+                        .cast::<transform::V>(),
+                    *model.add(model::MODEL_BOUNDING_SPHERE_RADIUS).cast::<f32>(),
+                )
+            {
+                return;
+            }
+        }
         {
             let tmp = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_texture_ref)));
             ffi::texture_ref_assign(
@@ -2943,9 +3023,6 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
                 c_text(c"envobject #ITEM"),
             );
         }
-        // (Overgrowth Online TAA: the scene's full draw also writes the motion)
-        let temporal_motion: bool =
-            ((type_value as i32) == (K_FULL_DRAW as i32)) && ffi::temporal_in_scene();
         {
             let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::format_string_3(
@@ -2955,10 +3032,7 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
                 *shader_str.cast::<Ptr>(),
                 if temporal_motion {
                     view::characters(tmp_2.create(|dst| {
-                        ffi::temporal_motion_suffix(
-                            dst,
-                            shader_options.ptr(),
-                        );
+                        ffi::temporal_motion_suffix(dst, shader_options.ptr());
                     }))
                     .first
                 } else {
@@ -2967,9 +3041,7 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
             );
         }
         ffi::std_swap(shader_str, shader_str.wrapping_add(8));
-        if crate::globals::SIMPLE_SHADOWS.get()
-            || !(crate::globals::LEVEL_SHADOWS.get())
-        {
+        if crate::globals::SIMPLE_SHADOWS.get() || !(crate::globals::LEVEL_SHADOWS.get()) {
             ffi::texture_ref_assign(
                 this.add(ITEM_OBJECT_BATCH)
                     .add(DRAW_BATCH_TEXTURE_REF)
@@ -3092,9 +3164,7 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
                     i = i.wrapping_add(1i32);
                 }
             }
-            if crate::globals::SIMPLE_SHADOWS.get()
-                || !(crate::globals::LEVEL_SHADOWS.get())
-            {
+            if crate::globals::SIMPLE_SHADOWS.get() || !(crate::globals::LEVEL_SHADOWS.get()) {
                 {
                     let tmp_11 = std::pin::pin!(Storage::<64>::new(None));
                     ffi::mat4_assign(
@@ -3214,7 +3284,8 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
                     shaders,
                     c"reflection_capture_num",
                     view::elements::<64>(
-                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
+                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                            .add(SCENE_GRAPH_REF_CAP_MATRIX),
                     )
                     .len() as i32,
                 );
@@ -3229,7 +3300,8 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
                     ffi::shaders_set_uniform_mat4_array(
                         shaders,
                         c"reflection_capture_matrix",
-                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_REF_CAP_MATRIX),
+                        (*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>())
+                            .add(SCENE_GRAPH_REF_CAP_MATRIX),
                     );
                 }
                 {
@@ -3333,57 +3405,6 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
                 );
             }
         }
-        // Overgrowth Online: a client draws loose items where the host streams them, and
-        // held or stuck ones where their character puts the body (no stream for those:
-        // they were drawn where they lay before, out of sight)
-        if ((!ffi::online_is_client(online) || ffi::item_object_is_held(this))
-            || (ffi::item_object_stuck_in_whom(this) != 1i32.wrapping_neg()))
-            || !(*this.add(ITEM_OBJECT_HAVE_NETWORK_ITEM_FRAME).cast::<bool>())
-        {
-            {
-                let tmp_33 = std::pin::pin!(Storage::<64>::new(None));
-                ffi::mat4_assign(
-                    this.add(ITEM_OBJECT_TRANSFORM),
-                    tmp_33.create(|dst| {
-                        ffi::bullet_object_get_interp_rotation_x(
-                            dst,
-                            *this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>(),
-                            *this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>(),
-                            (*this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>())
-                                .wrapping_sub(*this.add(ITEM_OBJECT_INTERP_COUNT).cast::<i32>()),
-                        );
-                    }),
-                );
-            }
-            let pos_storage = std::pin::pin!(Storage::<12>::new(None));
-            let pos = pos_storage.create(|dst| {
-                ffi::bullet_object_get_interp_position_x(
-                    *this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>(),
-                    *this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>(),
-                    (*this.add(ITEM_OBJECT_INTERP_PERIOD).cast::<i32>())
-                        .wrapping_sub(*this.add(ITEM_OBJECT_INTERP_COUNT).cast::<i32>()),
-                )
-                .store(dst);
-            });
-            {
-                let tmp_34 = std::pin::pin!(Storage::<12>::new(None));
-                let tmp_35 = std::pin::pin!(Storage::<12>::new(None));
-                ffi::mat4_set_translation_part(
-                    this.add(ITEM_OBJECT_TRANSFORM),
-                    tmp_35.create(|dst| {
-                        view::Components::<3>::load(pos)
-                            .sub(view::Components::<3>::load(tmp_34.create(|dst| {
-                                ffi::mat4_star(
-                                    this.add(ITEM_OBJECT_TRANSFORM),
-                                    this.add(ITEM_OBJECT_DISPLAY_PHYS_OFFSET),
-                                )
-                                .store(dst);
-                            })))
-                            .store(dst);
-                    }),
-                );
-            }
-        }
         {
             ffi::shaders_set_uniform_mat4(
                 shaders,
@@ -3399,26 +3420,6 @@ pub(crate) unsafe extern "C" fn item_object_draw_item(
             );
         }
         if temporal_motion {
-            // Overgrowth Online (TAA): where it was drawn last frame (where it is now, if it
-            // wasn't drawn then)
-            let frame: u64 = ffi::temporal_frame();
-            if *this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>() != frame {
-                *this.add(ITEM_OBJECT_TAA_HAVE_PREV).cast::<bool>() =
-                    (*this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>()
-                        != 18446744073709551615u64)
-                        && ((*this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>())
-                            .wrapping_add(1i32 as u64)
-                            == frame);
-                ffi::mat4_assign(
-                    this.add(ITEM_OBJECT_TAA_TRANSFORMS),
-                    this.add(ITEM_OBJECT_TAA_TRANSFORMS).wrapping_add(64),
-                );
-                ffi::mat4_assign(
-                    this.add(ITEM_OBJECT_TAA_TRANSFORMS).wrapping_add(64),
-                    this.add(ITEM_OBJECT_TRANSFORM),
-                );
-                *this.add(ITEM_OBJECT_TAA_TRANSFORM_FRAME).cast::<u64>() = frame;
-            }
             {
                 ffi::shaders_set_uniform_mat4(
                     shaders,
@@ -3737,7 +3738,7 @@ pub(crate) unsafe extern "C" fn item_object_load(this: Ptr, item_path: Ptr) {
                 flags,
             );
         }
-        ffi::blood_surface_attach_to_model(
+        crate::graphics::bloodsurface::attach_item_model(
             this.add(ITEM_OBJECT_BLOOD_SURFACE),
             ffi::models_get_model(
                 ffi::models_instance(),

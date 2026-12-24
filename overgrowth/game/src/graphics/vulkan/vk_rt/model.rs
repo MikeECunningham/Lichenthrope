@@ -22,7 +22,7 @@ pub(super) struct Model<'a> {
 }
 impl<'a> Model<'a> {
     /// The model's vector storage must remain frozen during extraction.
-    pub unsafe fn borrow(p: Ptr, skin: bool) -> Option<Self> {
+    pub unsafe fn borrow(p: Ptr, pose: Option<&'a [[f32; 3]]>) -> Option<Self> {
         if p.is_null() {
             return None;
         }
@@ -33,18 +33,19 @@ impl<'a> Model<'a> {
         if count == 0 || faces == 0 {
             return None;
         }
-        let (ids, weights, morphs): (&[[f32; 4]], &[[f32; 4]], &[[f32; 3]]) = if skin {
-            unsafe {
-                (
-                    view::elements::<16>(p.add(248)).read_slice(),
-                    view::elements::<16>(p.add(224)).read_slice(),
-                    view::elements::<12>(p.add(296)).read_slice(),
-                )
-            }
-        } else {
-            (&[], &[], &[])
-        };
-        if skin && (ids.len() < count || weights.len() < count) {
+        let (ids, weights, morphs): (&[[f32; 4]], &[[f32; 4]], &[[f32; 3]]) =
+            if let Some(changes) = pose {
+                unsafe {
+                    (
+                        view::elements::<16>(p.add(248)).read_slice(),
+                        view::elements::<16>(p.add(224)).read_slice(),
+                        changes,
+                    )
+                }
+            } else {
+                (&[], &[], &[])
+            };
+        if pose.is_some() && (ids.len() < count || weights.len() < count) {
             return None;
         }
         Some(Self {
@@ -53,7 +54,7 @@ impl<'a> Model<'a> {
             vertices: &vertices[..count * 3],
             indices: &indices[..faces * 3],
             uv: unsafe { view::elements::<4>(p.add(128)).read_slice() },
-            aux: if skin {
+            aux: if pose.is_some() {
                 &[]
             } else {
                 unsafe { view::elements::<4>(p.add(176)).read_slice() }

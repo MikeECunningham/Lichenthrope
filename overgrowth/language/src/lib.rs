@@ -65,6 +65,7 @@ unsafe fn put_bit(base: Ptr, offset: usize, value: bool) -> bool {
 mod arithmetic;
 pub mod binary;
 pub mod binding;
+pub mod image;
 pub mod scalar;
 pub use arithmetic::{power, power_single, register_simulation_math};
 mod array;

@@ -1,7 +1,7 @@
-"""Compare release clients on the same Vulkan scene, paused and running.
+"""Compare release clients on the same scene, paused and running.
 
 The two clients run in reverse order on the second pass. Each uses its usual
-replay behavior. Vulkan validation, VSync and ray tracing are off. Each result
+replay behavior. Validation, VSync and ray tracing are off. Each result
 includes the renderer's own timings and an independent elapsed time per frame.
 Keep the GPU idle during the measurement.
 """
@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import socket
 from statistics import mean
 import tempfile
@@ -46,10 +47,41 @@ def deathmatch(context, name, settings, width, height, bots):
     return game
 
 
-def sample(bridge, game, camera, paused, windows):
+GENERATED = re.compile(r"Data/Levels/_gen/v1_(?:[af][2-8][0234][01]|l[0-8])_[0-9a-f]{16}_[0-9a-f]{16}\.xml")
+
+
+def generated_map(context, name, settings, width, height, path, survival=None):
+    game = context.instance(name, width=width, height=height,
+                            keys=dict(settings, limit_fps_in_game="false", vsync="0"))
+    _main_play(game)
+    arena = path == "@generate:arena" or path.startswith("Data/Levels/_gen/v1_a")
+    mode, campaign = ("com-wolfire-arena", "com-wolfire-arena") if arena else ("freeplay", "")
+    if survival is not None:
+        mode, campaign = "survival", ""
+    _code(game, f'LobbySetSelection("{mode}","{campaign}","{path}",false);')
+    if survival:
+        _code(game, 'LobbyAddBot();' * survival)
+    # Measure lobby launch separately from the warm, fixed-camera samples.
+    # Procedural generation, physics construction and navigation all happen
+    # before the first playable frame.
+    start = time.perf_counter()
+    _code(game, "LobbyStart();")
+    _ready(game, "Data/Levels/_gen/")
+    elapsed = time.perf_counter() - start
+    status = game.bridge.status()
+    actual = status["level"]
+    if not GENERATED.fullmatch(actual) or (not path.startswith("@") and actual != path):
+        raise RuntimeError(f"Expected {path}, loaded {actual}")
+    if survival is not None and len(status["online"]["players"]) != survival + 1:
+        raise RuntimeError("Survival started with a different roster")
+    return game, actual, elapsed
+
+
+def sample(bridge, game, camera, paused, windows, renderer="vulkan"):
     bridge.call("view", **camera, pause=paused)
-    start_frame = bridge.status()["vk_frames"]
-    bridge.wait(lambda: bridge.status()["vk_frames"] >= start_frame + 250, 120,
+    counter = "vk_frames" if renderer == "vulkan" else "dx_frames"
+    start_frame = bridge.status()[counter]
+    bridge.wait(lambda: bridge.status()[counter] >= start_frame + 250, 120,
                 what="scene and shader warmup")
     # Leave at least two complete timer windows after a change of pause state.
     time.sleep(2.25)
@@ -58,7 +90,11 @@ def sample(bridge, game, camera, paused, windows):
     metrics = render_suite._sample(game, windows)
     end = bridge.status()
     elapsed = time.perf_counter() - t0
-    frames = end["vk_frames"] - start["vk_frames"]
+    frames = end[counter] - start[counter]
+    if end["renderer"] != renderer:
+        raise RuntimeError("Renderer changed during the sample")
+    if renderer != "vulkan" and end["dx_problems"]:
+        raise RuntimeError(f"DirectX reported {end['dx_problems']} problems during launch or playback")
     simulated = end["game_time"] - start["game_time"]
     if start["paused"] != paused or end["paused"] != paused:
         raise RuntimeError("The pause state changed during the sample")
@@ -72,7 +108,7 @@ def sample(bridge, game, camera, paused, windows):
                 elapsed_ms_per_frame=1000 * elapsed / frames)
 
 
-def compare(out, level, windows, width, height, bots, baseline=None):
+def compare(out, level, windows, width, height, bots, baseline=None, renderer="vulkan", survival=None):
     instance.RUN_DIR = str(out)
     reference = baseline.resolve() if baseline else (
         Path(os.getenv("OVERDONE_BUILD", FORK / "Build")) / "OvergrowthOnline.bin.x86_64"
@@ -82,18 +118,21 @@ def compare(out, level, windows, width, height, bots, baseline=None):
         raise FileNotFoundError(f"Build both {reference} and {CLIENT} first")
     if reference.samefile(CLIENT):
         raise ValueError("Choose two distinct executable files to compare")
-    settings = dict(renderer="vulkan", vk_validation="0", test_start_paused="1",
+    settings = dict(renderer=renderer, vk_validation="0", test_start_paused="1",
                     jobs="3", frame_timers="1", multisample="1", rt_gi="0",
                     rt_ao="0", rt_shadows="0", rt_reflections="0", rt_rr="0")
-    if bots:
+    generated = level.startswith(("@generate:", "Data/Levels/_gen/"))
+    if bots or generated:
         # A kill on the idle camera owner triggers a 0.7 second slow motion
         # cut. Keep the observer alive while the actual fighters take damage.
         settings["player_invincible"] = "true"
     camera = None
     results = []
+    loads = []
     # Each engine owns an isolated window. Only Overdone needs the SDL shim.
     os.environ["LICH_TEST_HIDE_WINDOW"] = "1"
     os.environ.pop("LICH_CHECK_CULLING", None)
+    os.environ.pop("LICH_CHECK_PLACEMENTS", None)
     for run, binary in enumerate((reference, CLIENT, CLIENT, reference)):
         original = binary == reference
         name = reference_name if original else "Lichenthrope"
@@ -104,10 +143,16 @@ def compare(out, level, windows, width, height, bots, baseline=None):
             label = f"{run}-{name}"
             if bots:
                 game = deathmatch(context, label, settings, width, height, bots)
+            elif generated:
+                # A generator card rolls a new seed. Replay the first recipe
+                # by its complete filename for every subsequent run.
+                game, level, elapsed = generated_map(context, label, settings, width, height, level, survival)
+                loads.append(dict(client=name, seconds=elapsed))
+                print(name, level, f"ready in {elapsed:.3f} s", flush=True)
             else:
                 game = render_suite._scene_instance(context, label, level, settings,
                                                      width=width, height=height)
-            if renderer_at_startup(game) != "vulkan":
+            if renderer_at_startup(game) != renderer:
                 raise RuntimeError(f"{name} fell back to a different renderer")
             if camera is None:
                 if bots:
@@ -116,11 +161,15 @@ def compare(out, level, windows, width, height, bots, baseline=None):
                     radius = max(5, max(((i-x)**2 + (k-z)**2)**.5 for i, _, k in positions))
                     camera = dict(pos=[x, y + 1.5 * radius, z + radius],
                                   target=[x, y + 1, z], fov=70)
+                elif generated:
+                    x, y, z = game.bridge.me()["pos"]
+                    target = [x*.8, y+1, z*.8] if abs(x)+abs(z) > 10 else [x, y+1, z-8]
+                    camera = dict(pos=[x+1, y+3, z+2], target=target, fov=70)
                 else:
                     x, y, z = game.bridge.me()["pos"]
                     camera = dict(pos=[x + 5, y + 2.5, z + 5], target=[x, y + 1, z], fov=70)
             for phase in ("paused", "active"):
-                values = sample(game.bridge, game, camera, phase == "paused", windows)
+                values = sample(game.bridge, game, camera, phase == "paused", windows, renderer)
                 if bots:
                     values["score"] = game.bridge.status()["match_score"]
                     if not values["score"]["live"] or len(values["score"]["rows"]) != bots + 1:
@@ -130,9 +179,11 @@ def compare(out, level, windows, width, height, bots, baseline=None):
                       f"({values['elapsed_ms_per_frame']:.3f} ms from wall clock)", flush=True)
         finally:
             context.close()
-    report = dict(level=level, bots=bots, camera=camera, size=[width, height],
+    report = dict(level=level, bots=bots, survival=survival, camera=camera, size=[width, height],
                   executables={reference_name: str(reference), "Lichenthrope": str(CLIENT)},
                   settings=settings, runs=results)
+    if loads:
+        report["loads"] = loads
     (out / "timing.json").write_text(json.dumps(report, indent=2))
     for phase in ("paused", "active"):
         for name in (reference_name, "Lichenthrope"):
@@ -149,6 +200,11 @@ if __name__ == "__main__":
     selection.add_argument("--scene", choices=scenes, default="slaver_landing")
     selection.add_argument("--deathmatch", type=int, metavar="BOTS",
                            help="Run a local free-for-all on Magma Arena with this many bots")
+    selection.add_argument("--generated", metavar="MAP",
+                           help="arena, field, land, land0 through land8 or a generated level path")
+    parser.add_argument("--renderer", default="vulkan", choices=("vulkan", "d3d11", "d3d12"))
+    parser.add_argument("--survival", type=int, metavar="BOTS",
+                        help="Play Survival on --generated with this many allied bots")
     parser.add_argument("--windows", type=int, default=6, help="one-second samples per view")
     parser.add_argument("--width", type=int, default=1920)
     parser.add_argument("--height", type=int, default=1080)
@@ -159,10 +215,21 @@ if __name__ == "__main__":
         parser.error("Expected a positive sample count and dimensions")
     if args.deathmatch is not None and args.deathmatch < 1:
         parser.error("Deathmatch needs at least one opponent")
+    if args.renderer != "vulkan" and not args.baseline:
+        parser.error("Use --baseline and LICH_TEST_CLIENT to select two Windows clients")
+    if args.survival is not None and (not args.generated or not 0 <= args.survival <= 31):
+        parser.error("Use --survival with --generated and 0 to 31 bots")
     root = Path(os.environ.get("LICH_TEST_RUN_DIR", PROJECT / "target"))
     root.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(dir=root, prefix="comparison-"))
     print("Comparing clients in", directory, flush=True)
     level = ARENA_MAP if args.deathmatch else scenes[args.scene]
+    if args.generated is not None:
+        if re.fullmatch(r"arena|field|land[0-8]?", args.generated):
+            level = "@generate:" + args.generated
+        elif GENERATED.fullmatch(args.generated):
+            level = args.generated
+        else:
+            parser.error("Expected arena, field, land, land0 through land8 or a generated level path")
     compare(directory, level, args.windows, args.width, args.height, args.deathmatch or 0,
-            args.baseline)
+            args.baseline, args.renderer, args.survival)

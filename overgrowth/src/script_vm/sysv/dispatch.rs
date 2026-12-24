@@ -9,7 +9,7 @@ use crate::script_vm::descriptors::*;
 use crate::script_vm::{Fault, NULL, Ptr, Registers, Word, host::*};
 
 use crate::script_vm::registration::Cleanup;
-use lichenthrope_language::binding::Registered;
+use lichenthrope_language::binding::{Parameter, Plan, Registered, Registers as Form};
 
 struct Invocation<'a> {
     signature: Signature<'a>,
@@ -45,13 +45,10 @@ struct Method {
 
 impl<'a> Invocation<'a> {
     #[inline]
-    unsafe fn read(descriptor: Ptr, binding: &'a Registered) -> Self {
+    unsafe fn read(descriptor: Ptr, native: Ptr, plan: &'a Plan) -> Self {
         use crate::script_vm::sdk::*;
         unsafe {
-            let native = std::ptr::from_ref(binding).cast_mut().cast();
             let convention = field(native, CONVENTION);
-            let plan = binding
-                .plan(|| super::plan(descriptor, matches!(convention, GENERIC | GENERIC_METHOD)));
             let signature = Signature {
                 function: field(native, FUNCTION),
                 parameters: &plan.parameters,
@@ -218,16 +215,119 @@ impl<'a> Invocation<'a> {
     }
 }
 
-pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
+// Constructors, accessors and reference operators dominate game scripts.
+// Classify once at registration's first use. Anything involving a virtual
+// call, receiver adjustment, temporary cleanup, or a special return value
+// continues through the full ABI adapter.
+#[cold]
+unsafe fn classify(function: Ptr, native: Ptr) -> Plan {
+    use super::{CDECL, FIRST, LAST, STDCALL};
+    use crate::script_vm::sdk::*;
     unsafe {
-        // The language crate owns this registration and keeps it alive
-        // throughout the call. Temporary callbacks do not have script IDs.
+        let convention = field(native, CONVENTION);
+        let mut plan = super::plan(function, matches!(convention, GENERIC | GENERIC_METHOD));
+        if plan.object_result
+            || plan.stack_result
+            || !matches!(convention, CDECL | STDCALL | FIRST | LAST | METHOD)
+            || field::<usize>(native, FUNCTION) == 0
+            || field::<bool>(native, MEMORY)
+            || field::<bool>(native, FLOAT_RESULT)
+            || array(native, CLEANUP).1 != 0
+            || !field::<Ptr>(native, AUXILIARY).is_null()
+            || field::<i32>(native, ADJUST) != 0
+            || field::<i32>(native, MEMBER) != 0
+            || field::<bool>(native, INDIRECT)
+        {
+            return plan;
+        }
+        use Parameter::{Wide, Word};
+        plan.registers = match (convention, &*plan.parameters) {
+            (CDECL | STDCALL, []) => Form::Empty,
+            (CDECL | STDCALL, [Word]) => Form::Word,
+            (CDECL | STDCALL, [Wide]) => Form::Wide,
+            (CDECL | STDCALL, [Wide, Wide]) => Form::TwoWide,
+            (_, []) => Form::Receiver,
+            (LAST, [Wide]) => Form::WideReceiver,
+            (LAST, [Word]) => Form::WordReceiver,
+            (FIRST | METHOD, [Wide]) => Form::ReceiverWide,
+            (FIRST | METHOD, [Word]) => Form::ReceiverWord,
+            _ => Form::Full,
+        };
+        plan
+    }
+}
+
+#[inline]
+pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
+    use crate::script_vm::sdk::*;
+    unsafe {
+        // The registered plan contains no addresses. Resolve both the
+        // function and its native entry in the current engine on every call.
         let function = lich_as_function(ctx, id);
-        let binding = crate::script_vm::sdk::field::<*const Registered>(
-            function,
-            crate::script_vm::sdk::NATIVE,
-        );
-        let descriptor = Invocation::read(function, &*binding);
+        let native: Ptr = field(function, NATIVE);
+        let plan = (*native.cast::<Registered>()).plan(|| classify(function, native));
+        if plan.registers == Form::Full {
+            return full(ctx, function, native, plan);
+        }
+        let s = lich_as_slots(ctx);
+        let slot = &raw mut (*s.regs).value;
+        let mut stack = Stack((*s.regs).stack);
+        let (first, second, hidden) = match plan.registers {
+            Form::Full => unreachable!(),
+            Form::Empty => (0, 0, 0),
+            Form::Word => (u64::from(stack.read::<u32>()), 0, 0),
+            Form::Wide => (stack.read(), 0, 0),
+            Form::TwoWide => (stack.read(), stack.read(), 0),
+            form => {
+                let receiver = stack.read::<Ptr>();
+                if receiver.is_null() {
+                    lich_as_exception(ctx, Fault::Null);
+                    return Call {
+                        popped: 0,
+                        width: 0,
+                        slot,
+                    };
+                }
+                let arg = match form {
+                    Form::ReceiverWide | Form::WideReceiver => stack.read(),
+                    Form::ReceiverWord | Form::WordReceiver => u64::from(stack.read::<u32>()),
+                    _ => 0,
+                };
+                if matches!(form, Form::WordReceiver | Form::WideReceiver) {
+                    (arg, receiver as u64, 2)
+                } else {
+                    (receiver as u64, arg, 2)
+                }
+            }
+        };
+        let popped = field::<i32>(native, PARAM_SIZE) + hidden;
+        let width = plan.narrow_width;
+        let low_word = field::<i32>(native, RETURN_WORDS) == 1;
+        let address = field(native, FUNCTION);
+        (*s.regs).object_type = field(function, RESULT + INFO);
+        *s.calling = function;
+        let mut value = 0;
+        crate::script_vm::protect::invoke(Some(ctx), || {
+            value = super::lich_call_integer(first, second, address);
+        });
+        *s.calling = NULL;
+        if low_word {
+            slot.cast::<u32>().write(value as u32);
+        } else {
+            slot.write(value);
+        }
+        Call {
+            popped,
+            width,
+            slot,
+        }
+    }
+}
+
+#[inline(never)]
+unsafe fn full(ctx: Ptr, function: Ptr, native: Ptr, plan: &Plan) -> Call {
+    unsafe {
+        let descriptor = Invocation::read(function, native, plan);
         let s = lich_as_slots(ctx);
         let mut outcome = Call {
             popped: 0,

@@ -8,6 +8,7 @@ use super::{
 };
 use crate::AssetPath;
 use std::ffi::CStr;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Origin {
@@ -109,6 +110,75 @@ fn readable(path: &mut [u8], kind: u32, query: Query) -> bool {
             ffi::case_correct(path.as_mut_ptr());
         }
         ffi::check_file_access(path.as_mut_ptr())
+    }
+}
+
+/// One synchronous set of related files, e.g. the facial expressions for a
+/// character. Exclude missing parent directories for this batch only. Mods
+/// can replace individual siblings, so always probe the filename in order.
+#[derive(Default)]
+pub(crate) struct SiblingFiles {
+    table: Option<Arc<mounts::Mounts>>,
+    parent: Vec<u8>,
+    candidates: Vec<(Origin, Vec<u8>)>,
+}
+
+impl SiblingFiles {
+    fn prepare(&mut self, table: Arc<mounts::Mounts>, parent: &[u8], scratch: &mut [u8]) {
+        use lichenthrope_storage::OsStrExt;
+        if self.parent == parent && self.table.as_ref().is_some_and(|t| Arc::ptr_eq(t, &table)) {
+            return;
+        }
+        self.parent.clear();
+        self.parent.extend_from_slice(parent);
+        self.candidates.clear();
+        roots(&table, b"", K_MOD_PATHS | K_DATA_PATHS, |origin, root| {
+            if let Some(path) = join(scratch, root, parent) {
+                // SAFETY: join returned a mutable, NUL-terminated path.
+                unsafe { ffi::case_correct(path.as_mut_ptr()) };
+                let dir = std::ffi::OsStr::from_bytes(&path[..path.len() - 1]);
+                if !matches!(std::fs::exists(dir), Ok(false)) {
+                    self.candidates.push((origin, root.to_vec()));
+                }
+            }
+            false
+        });
+        self.table = Some(table);
+    }
+
+    fn probe(&self, name: &[u8], scratch: &mut [u8]) -> Option<i32> {
+        self.candidates.iter().find_map(|(origin, root)| {
+            let path = join(scratch, root, name)?;
+            readable(path, origin.kind, Query::First).then_some(origin.owner)
+        })
+    }
+
+    pub(crate) fn find(&mut self, name: &CStr, out: &mut [u8; 2048]) -> Option<i32> {
+        let bytes = name.to_bytes();
+        if let Some(end) = bytes.iter().rposition(|&b| b == b'/')
+            && end != 0
+            && !bytes.windows(6).any(|s| s == b"/_gen/")
+        {
+            self.prepare(mounts(), &bytes[..end], out);
+            if let Some(owner) = self.probe(bytes, out) {
+                return Some(owner);
+            }
+        }
+        // Use the ordinary resolver for generated assets, errors and a
+        // directory created during the batch. The winning path stays in out.
+        let mut result = None;
+        search(
+            name,
+            (K_DATA_PATHS | K_MOD_PATHS) as i32,
+            true,
+            Query::First,
+            out,
+            |origin, _| {
+                result = Some(origin.owner);
+                true
+            },
+        );
+        result
     }
 }
 
@@ -283,6 +353,47 @@ pub(crate) unsafe extern "C" fn find_file_paths(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sibling_files_keep_per_file_overrides_and_refresh_on_remount() {
+        use std::{ffi::CString, fs};
+        let root = std::env::temp_dir().join(format!(
+            "lichen-siblings-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir(&root).unwrap();
+        let path =
+            |s: &str| CString::new(root.join(s).to_str().unwrap().replace('\\', "/")).unwrap();
+        let mut table = mounts::Mounts::default();
+        table.register(K_MOD_PATHS, path("empty"), 1, c"".into());
+        table.register(K_MOD_PATHS, path("mod"), 2, c"".into());
+        table.register(K_DATA_PATHS, path("stock"), 3, c"".into());
+        for dir in ["stock/Head", "mod/Head", "empty/Body"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["stock/Head/A", "stock/Head/B", "mod/Head/B", "empty/Body/C"] {
+            fs::write(root.join(file), b"mesh").unwrap();
+        }
+        let mut table = Arc::new(table);
+        let mut files = SiblingFiles::default();
+        let mut out = [0; 2048];
+        files.prepare(table.clone(), b"Head", &mut out);
+        assert_eq!(files.candidates.len(), 2);
+        assert_eq!(files.probe(b"Head/A", &mut out), Some(3));
+        assert_eq!(files.probe(b"Head/B", &mut out), Some(2));
+        fs::remove_file(root.join("mod/Head/B")).unwrap();
+        assert_eq!(files.probe(b"Head/B", &mut out), Some(3));
+        Arc::make_mut(&mut table).register(K_MOD_PATHS, path("stock"), 5, c"".into());
+        files.prepare(table.clone(), b"Head", &mut out);
+        assert_eq!(files.probe(b"Head/A", &mut out), Some(5));
+        files.prepare(table, b"Body", &mut out);
+        assert_eq!(files.probe(b"Body/C", &mut out), Some(1));
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn exact_names_keep_their_bytes_and_space_for_a_terminator() {
         let mut buf = [0xaa; 9];

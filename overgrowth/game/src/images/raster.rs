@@ -7,7 +7,7 @@ use image::{
 };
 use std::{
     fs,
-    io::{BufWriter, Write},
+    io::{BufWriter, Read, Write},
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -72,14 +72,53 @@ fn read(path: &Path) -> Option<DynamicImage> {
         .then(|| oriented(result, FLIP.load(Ordering::Acquire)))
 }
 
-pub(crate) fn rgba(path: &Path) -> Option<Raster<u8>> {
+/// A common sharpness/footstep map is already stored bottom-up, just
+/// as the sampler needs it. Keep the general decoder for every other
+/// layout, including palettes, RLE, alternate origins and high precision.
+fn packed_bgra<'a>(
+    mut input: impl Read,
+    size: u64,
+    output: impl FnOnce(usize) -> &'a mut [[u8; 4]],
+) -> Option<(u32, u32)> {
+    let mut header = [0u8; 18];
+    input.read_exact(&mut header).ok()?;
+    if header[..3] != [0, 0, 2] || header[16..] != [32, 8] {
+        return None;
+    }
+    let w = u16::from_le_bytes([header[12], header[13]]) as u32;
+    let h = u16::from_le_bytes([header[14], header[15]]) as u32;
+    let count = w * h;
+    if count == 0 || count > 8192 * 8192 || size < 18 + u64::from(count) * 4 {
+        return None;
+    }
+    let pixels = output(count as usize);
+    input.read_exact(pixels.as_flattened_mut()).ok()?;
+    for pixel in pixels {
+        pixel.swap(0, 2);
+    }
+    Some((w, h))
+}
+
+pub(crate) fn sample_into<'a>(
+    path: &Path,
+    mut allocate: impl FnMut(usize) -> &'a mut [[u8; 4]],
+) -> Option<(i32, i32)> {
+    if FLIP.load(Ordering::Acquire)
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("tga"))
+        && let Ok(file) = fs::File::open(path)
+        && let Ok(meta) = file.metadata()
+        && let Some((w, h)) = packed_bgra(file, meta.len(), &mut allocate)
+    {
+        return Some((w as i32, h as i32));
+    }
     let image = read(path)?;
-    Some(Raster {
-        width: image.width() as i32,
-        height: image.height() as i32,
-        channels: 4,
-        pixels: samples(image),
-    })
+    let size = (image.width() as i32, image.height() as i32);
+    let bytes = samples(image);
+    let pixels = bytes.as_chunks::<4>().0;
+    allocate(pixels.len()).copy_from_slice(pixels);
+    Some(size)
 }
 
 fn elevation(image: DynamicImage) -> Raster<u16> {
@@ -246,6 +285,38 @@ pub(super) fn write(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packed_bottom_up_sampler_matches_the_general_decoder() {
+        let mut data = vec![0u8; 18];
+        data[2] = 2;
+        data[12] = 37;
+        data[14] = 3;
+        data[16] = 32;
+        data[17] = 8;
+        data.extend((0..37 * 3 * 4).map(|v| (v * 31) as u8));
+        let reference =
+            image::load_from_memory_with_format(&data, image::ImageFormat::Tga).unwrap();
+        let mut pixels = Vec::new();
+        let dimensions = packed_bgra(data.as_slice(), data.len() as u64, |n| {
+            pixels.resize(n, [0; 4]);
+            &mut pixels
+        });
+        assert_eq!(dimensions, Some((37, 3)));
+        assert_eq!(pixels.as_flattened(), samples(reference.flipv()));
+        for (k, val) in [(0, 1), (1, 1), (2, 10), (14, 0), (16, 24), (17, 40)] {
+            let mut unsupported = data.clone();
+            unsupported[k] = val;
+            assert_eq!(
+                packed_bgra(unsupported.as_slice(), u64::MAX, |_| panic!()),
+                None
+            );
+        }
+        assert_eq!(
+            packed_bgra(data.as_slice(), data.len() as u64 - 1, |_| panic!()),
+            None
+        );
+    }
     #[test]
     fn precision_and_flip() {
         let gray =

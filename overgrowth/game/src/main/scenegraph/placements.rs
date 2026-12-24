@@ -9,6 +9,11 @@ const PREFAB: u32 = 43;
 const PARENT: usize = 240;
 static MOVED: AtomicBool = AtomicBool::new(false);
 
+mod incremental;
+pub(crate) use incremental::{PlacementRows, touched};
+mod pages;
+pub use pages::SceneryCache;
+pub(crate) use pages::{collisions_changed, world_changed};
 mod mounts;
 pub(crate) use controlled as fixed_fitting;
 pub(crate) use controlled as fixed_mounts;
@@ -19,6 +24,7 @@ pub(crate) use mounts::{Drawing, preview};
 
 pub(crate) use crate::timeline::active as controlled;
 pub fn changed() {
+    incremental::invalidate();
     MOVED.store(true, Ordering::Release);
 }
 unsafe fn is_group(obj: Ptr) -> bool {
@@ -87,14 +93,18 @@ pub(super) unsafe fn link(graph: Ptr, object: Ptr, spawned: bool) {
         if (0..effects::FIRST).contains(&id)
             && (group || kind == HOTSPOT_OBJECT || kind == ENV_OBJECT)
         {
+            incremental::invalidate();
             index().insert((graph.addr(), id), spawned || kind != ENV_OBJECT);
         }
     }
 }
 pub(super) fn forget(graph: Ptr, id: i32) {
-    index().remove(&(graph.addr(), id));
+    if index().remove(&(graph.addr(), id)).is_some() {
+        incremental::invalidate();
+    }
 }
 pub(super) fn clear(graph: Ptr) {
+    incremental::reset();
     index().retain(|&(scene, _), _| scene != graph.addr());
 }
 
@@ -134,8 +144,55 @@ struct Node {
     kind: u32,
 }
 
+#[derive(Default)]
+struct Walk {
+    nodes: Vec<Node>,
+    by_id: Vec<usize>,
+}
+
 thread_local! {
-    static NODES: std::cell::Cell<Vec<Node>> = const { std::cell::Cell::new(Vec::new()) };
+    static WALK: std::cell::Cell<Walk> = std::cell::Cell::default();
+}
+
+impl Walk {
+    // Most levels number objects consecutively. Groups can refer to scenery
+    // already in the index. Skip those duplicates in linear time, without
+    // assuming a mod's largest ID is a reasonable allocation size.
+    fn index(&mut self) -> bool {
+        let max = self.nodes.iter().map(|n| n.id).max().unwrap_or(-1);
+        if max as usize >= self.nodes.len().saturating_mul(3) {
+            return false;
+        }
+        self.by_id.clear();
+        self.by_id.resize(max as usize + 1, usize::MAX);
+        for (i, node) in self.nodes.iter().enumerate() {
+            let Some(slot) = self.by_id.get_mut(node.id as usize) else {
+                return false;
+            };
+            if *slot != usize::MAX && self.nodes[*slot].object != node.object {
+                return false;
+            }
+            *slot = i;
+        }
+        true
+    }
+
+    fn ordered(&mut self, mut read: impl FnMut(Node)) {
+        if self.nodes.len() >= 32 && self.index() {
+            for &index in &self.by_id {
+                if index != usize::MAX {
+                    read(self.nodes[index]);
+                }
+            }
+        } else {
+            self.nodes.sort_unstable_by_key(|n| n.id);
+            self.nodes.dedup_by_key(|n| n.id);
+            for &node in &self.nodes {
+                read(node);
+            }
+        }
+        self.nodes.clear();
+    }
 }
 
 impl Node {
@@ -197,11 +254,16 @@ impl Node {
     }
 }
 
-unsafe fn visit(scene: Ptr, include_scenery: bool, mut read: impl FnMut(Node)) {
+unsafe fn visit(scene: Ptr, include_scenery: bool, read: impl FnMut(Node)) {
+    unsafe { gather(scene, include_scenery, |walk| walk.ordered(read)) }
+}
+
+unsafe fn gather(scene: Ptr, include_scenery: bool, consume: impl FnOnce(&mut Walk)) {
     if !controlled() {
         return;
     }
-    let mut nodes = NODES.take();
+    let mut walk = WALK.take();
+    let nodes = &mut walk.nodes;
     unsafe {
         for (&(_, id), &legacy) in index().range((scene.addr(), 0)..=(scene.addr(), effects::FIRST))
         {
@@ -232,49 +294,37 @@ unsafe fn visit(scene: Ptr, include_scenery: bool, mut read: impl FnMut(Node)) {
             }
         }
     }
-    nodes.sort_unstable_by_key(|n| n.id);
-    nodes.dedup_by_key(|n| n.id);
-    for &n in &nodes {
-        read(n);
-    }
-    nodes.clear();
-    NODES.set(nodes);
+    consume(&mut walk);
+    WALK.set(walk);
 }
 
-pub(crate) unsafe fn observe(scene: Ptr, out: &mut Vec<u32>) {
-    out.clear();
-    if !controlled() {
-        return;
-    }
-    out.push(0);
-    unsafe {
-        let scenery = controlled();
-        let updates = fixed_updates();
-        visit(scene, scenery, |node| {
-            let p = node.placement();
-            out[0] += 1;
+impl Node {
+    /// Emit the canonical row, both for full walks and isolated updates.
+    unsafe fn append(self, out: &mut Vec<u32>) {
+        unsafe {
+            let p = self.placement();
             out.extend([
-                node.id as u32,
+                self.id as u32,
                 p.kind,
-                (p.enabled as u32) | (u32::from(scenery && p.colliding) << 1),
+                (p.enabled as u32) | (u32::from(p.colliding) << 1),
                 p.update_children as u32,
                 p.update_parent as u32,
             ]);
             let count = out.len();
             out.push(0);
             out.extend(p.world);
-            if updates && p.kind == ENV_OBJECT {
+            if p.kind == ENV_OBJECT {
                 out.push(u32::from(p.motion.is_some()));
                 if let Some(motion) = p.motion {
                     out.extend(motion.words());
                 }
             }
-            for (_, child) in node.children() {
+            for (_, child) in self.children() {
                 out[count] += 1;
                 out.push(child.id as u32);
                 out.extend(child.value);
             }
-        });
+        }
     }
 }
 
@@ -315,7 +365,13 @@ impl Layout {
             return Ok(());
         }
         let current = unsafe { Self::capture(scene) };
-        if *self == current {
+        unsafe { self.apply(scene, &current) }
+    }
+
+    // Both sides may omit identical groups of unparented scenery. Never
+    // omit a hierarchy, which can invalidate a child outside its own page.
+    unsafe fn apply(&self, scene: Ptr, current: &Self) -> Result<(), &'static str> {
+        if self == current {
             return Ok(());
         }
         if self.0.len() != current.0.len() {
@@ -342,15 +398,35 @@ impl Layout {
                 return Err("invalid scene transform");
             }
         }
+        // Spring motion can change on every speculative tick. Rewinding a
+        // bush must refresh its page and checksum, but its unchanged rigid
+        // collider does not invalidate the entire map's physics snapshot.
+        let flat = self.0.values().all(|v| v.kind == ENV_OBJECT);
+        if !flat {
+            incremental::invalidate();
+        }
         unsafe {
             // Apply moves before resetting group flags, since moving a
             // child can invalidate its parent.
             for (&id, want) in &self.0 {
+                let actual = &current.0[&id];
+                if flat && want == actual {
+                    continue;
+                }
                 let obj = object(scene, id);
                 if obj.is_null() {
                     return Err("retired scene placement");
                 }
-                if want.enabled != current.0[&id].enabled {
+                if flat {
+                    touched(obj);
+                    if want.enabled != actual.enabled
+                        || want.world != actual.world
+                        || want.colliding != actual.colliding
+                    {
+                        collisions_changed();
+                    }
+                }
+                if want.enabled != actual.enabled {
                     // Group::SetEnabled fans out to all descendants. Each
                     // has a separately saved state and may override its parent.
                     if matches!(want.kind, GROUP | PREFAB) {
@@ -359,7 +435,7 @@ impl Layout {
                         group::enable_placement(obj, want.enabled);
                     }
                 }
-                let moved = want.world != current.0[&id].world;
+                let moved = want.world != actual.world;
                 if moved {
                     crate::objects::object::restore_placement(obj, want.world);
                 }
@@ -377,7 +453,7 @@ impl Layout {
                         object: obj,
                         kind: want.kind,
                     };
-                    if want.motion != current.0[&id].motion
+                    if want.motion != actual.motion
                         && let Some(motion) = &want.motion
                     {
                         motion.restore(obj)?;
@@ -426,5 +502,25 @@ impl Layout {
             }
         }
         Ok(())
+    }
+}
+
+#[test]
+fn placement_order_is_stable_for_dense_sparse_and_reused_ids() {
+    let mut walk = Walk::default();
+    for extra in [5, 12, i32::MAX, -2, 0] {
+        let mut expected: Vec<_> = (0..80).rev().chain(16..64).chain([extra]).collect();
+        walk.nodes.extend(expected.iter().map(|&id| Node {
+            id,
+            object: std::ptr::null_mut(),
+            kind: ENV_OBJECT,
+        }));
+        let mut actual = Vec::new();
+        walk.ordered(|node| actual.push(node.id));
+        expected.sort_unstable();
+        expected.dedup();
+        assert_eq!(actual, expected);
+        assert!(walk.nodes.is_empty());
+        assert!(walk.by_id.len() <= 80);
     }
 }

@@ -234,49 +234,36 @@ pub(crate) unsafe extern "C" fn collapse_tex_positions(tex: Ptr, edge: Ptr, pos:
 
 // GetNumTexCoords
 pub(crate) unsafe extern "C" fn get_num_tex_coords(edge: Ptr, which: i32) -> i32 {
+    // Most vertices have a single UV. Avoid allocating a tree on every
+    // visit, without limiting the number of seams on an imported mesh.
+    let mut local = [0; 4];
+    let mut count = 0;
+    let mut overflow = std::collections::BTreeSet::new();
+    let (offset, direction) = if which == 0 {
+        (HALF_EDGE_TEX, HALF_EDGE_PREV)
+    } else {
+        (HALF_EDGE_TEX + 4, HALF_EDGE_NEXT)
+    };
     unsafe {
-        let tex_ids_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
-        let tex_ids = tex_ids_storage.create(|dst| {
-            ffi::init_set(dst);
-        });
-        let mut spin_edge: Ptr = edge;
-        if which == 0i32 {
-            'cycle_1: loop {
-                {
-                    let tmp = std::pin::pin!(Storage::<16>::new(None));
-                    tmp.create(|dst| {
-                        ffi::set_insert(dst, tex_ids, spin_edge.add(HALF_EDGE_TEX));
-                    });
-                }
-                spin_edge = *spin_edge.add(HALF_EDGE_PREV).cast::<Ptr>();
-                if (*spin_edge.add(HALF_EDGE_TWIN).cast::<Ptr>()).is_null() {
-                    break 'cycle_1;
-                }
-                spin_edge = *spin_edge.add(HALF_EDGE_TWIN).cast::<Ptr>();
-                if spin_edge == edge {
-                    break 'cycle_1;
+        let mut spin = edge;
+        loop {
+            let id = spin.add(offset).cast::<i32>().read();
+            if !local[..count].contains(&id) {
+                if count < local.len() {
+                    local[count] = id;
+                    count += 1;
+                } else {
+                    overflow.insert(id);
                 }
             }
-        } else {
-            'cycle_2: loop {
-                {
-                    let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
-                    tmp_2.create(|dst| {
-                        ffi::set_insert(dst, tex_ids, spin_edge.add(HALF_EDGE_TEX).wrapping_add(4));
-                    });
-                }
-                spin_edge = *spin_edge.add(HALF_EDGE_NEXT).cast::<Ptr>();
-                if (*spin_edge.add(HALF_EDGE_TWIN).cast::<Ptr>()).is_null() {
-                    break 'cycle_2;
-                }
-                spin_edge = *spin_edge.add(HALF_EDGE_TWIN).cast::<Ptr>();
-                if spin_edge == edge {
-                    break 'cycle_2;
-                }
+            let next = spin.add(direction).cast::<Ptr>().read();
+            spin = next.add(HALF_EDGE_TWIN).cast::<Ptr>().read();
+            if spin.is_null() || spin == edge {
+                break;
             }
         }
-        ffi::set_size(tex_ids) as i32
     }
+    (count + overflow.len()) as i32
 }
 
 // CollapseParentRecord

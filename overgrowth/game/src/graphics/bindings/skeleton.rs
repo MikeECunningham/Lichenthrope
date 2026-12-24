@@ -155,7 +155,7 @@ pub(super) use crate::physics::body::set_angular_max as bt_generic6_dof_constrai
 pub(super) use crate::view::shared::destroy as drop_shared_ptr;
 pub(super) use crate::physics::shapes::own as init_shared_ptr;
 pub(super) use crate::physics::shapes::body_default as bullet_world_create_rigid_body;
-pub(super) use crate::calls::defaults::bullet_world_init_default1 as bullet_world_init;
+pub(super) use crate::physics::bulletworld::init_rig_queries as bullet_world_init;
 pub(super) use crate::calls::defaults::bullet_world_create_convex_object_default1 as bullet_world_create_convex_object;
 pub(super) const init_pair: unsafe fn(Ptr, Ptr, Ptr) = crate::view::pair::create::<u32, u32>;
 pub(super) const sherwood_v3_table_begin: unsafe fn(Ptr, Ptr) = crate::view::flat::begin::<48>;

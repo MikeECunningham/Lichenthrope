@@ -18,6 +18,7 @@
 //! Altered Rust port of RecastMeshDetail.cpp. Keep the exact order of
 //! sampling, triangulation and coordinate conversion used by the game.
 use super::{Compact, DIRECTIONS, Grid, V, dot, mesh::Mesh, sub};
+use glam::Vec4;
 use std::collections::VecDeque;
 
 type Triangle = [usize; 3];
@@ -49,6 +50,67 @@ fn circle(a: V, b: V, c: V) -> (V, f32) {
     let z = (u * (-c[0]) + v * b[0]) / (2. * cross);
     ([x + a[0], a[1], z + a[2]], (x * x + z * z).sqrt())
 }
+// Each sample is tested against the same triangulation. Pack four faces
+// per group and share the edge products across samples until retriangulation.
+// Keep both the barycentric arithmetic and the tolerance of Recast's test.
+struct Faces {
+    a: [Vec4; 3],
+    m: [Vec4; 3],
+    n: [Vec4; 3],
+    mm: Vec4,
+    mn: Vec4,
+    nn: Vec4,
+    inv: Vec4,
+}
+
+impl Faces {
+    fn pack(vertices: &[V], faces: &[Triangle]) -> Self {
+        // Repeating a face in the short final group cannot change a minimum.
+        let corner = |i: usize| -> [Vec4; 3] {
+            std::array::from_fn(|axis| {
+                Vec4::from_array(std::array::from_fn(|lane| {
+                    vertices[faces.get(lane).unwrap_or(&faces[0])[i]][axis]
+                }))
+            })
+        };
+        let a = corner(0);
+        let b = corner(1);
+        let c = corner(2);
+        let m: [_; 3] = std::array::from_fn(|i| c[i] - a[i]);
+        let n: [_; 3] = std::array::from_fn(|i| b[i] - a[i]);
+        let mm = m[0] * m[0] + m[2] * m[2];
+        let mn = m[0] * n[0] + m[2] * n[2];
+        let nn = n[0] * n[0] + n[2] * n[2];
+        let inv = Vec4::ONE / (mm * nn - mn * mn);
+        Self {
+            a,
+            m,
+            n,
+            mm,
+            mn,
+            nn,
+            inv,
+        }
+    }
+
+    fn error(&self, p: V) -> f32 {
+        let x = Vec4::splat(p[0]) - self.a[0];
+        let z = Vec4::splat(p[2]) - self.a[2];
+        let mr = self.m[0] * x + self.m[2] * z;
+        let nr = self.n[0] * x + self.n[2] * z;
+        let u = (self.nn * mr - self.mn * nr) * self.inv;
+        let v = (self.mm * nr - self.mn * mr) * self.inv;
+        let inside = u.cmpge(Vec4::splat(-1e-4))
+            & v.cmpge(Vec4::splat(-1e-4))
+            & (u + v).cmple(Vec4::splat(1.0001));
+        let d = (self.a[1] + self.m[1] * u + self.n[1] * v - Vec4::splat(p[1])).abs();
+        // Match best.min(d), including NaNs on degenerate faces.
+        let max = Vec4::splat(f32::MAX);
+        Vec4::select(inside & d.cmplt(max), d, max).min_element()
+    }
+}
+
+#[cfg(test)]
 fn triangle_error(p: V, [a, b, c]: [V; 3]) -> f32 {
     let (m, n, r) = (sub(c, a), sub(b, a), sub(p, a));
     let (mm, mn, mr, nn, nr) = (
@@ -391,14 +453,22 @@ impl Patch {
                 samples.push(Some(p));
             }
         }
-        while verts.len() < MAX_VERTICES {
-            let mut worst = 0.;
+        let mut tests = Vec::new();
+        while verts.len() < MAX_VERTICES && !samples.is_empty() {
+            tests.clear();
+            tests.extend(faces.chunks(4).map(|group| Faces::pack(&verts, group)));
+            let mut worst = error.max(0.);
             let mut winner = None;
             for (i, &sample) in samples.iter().enumerate() {
                 let Some(p) = sample else { continue };
                 let mut best = f32::MAX;
-                for tri in &faces {
-                    best = best.min(triangle_error(p, tri.map(|j| verts[j])));
+                for test in &tests {
+                    best = best.min(test.error(p));
+                    // More faces can only lower this sample's error. A tie
+                    // retains the earlier sample, just as in the scalar walk.
+                    if best <= worst {
+                        break;
+                    }
                 }
                 if best < f32::MAX && best > worst {
                     worst = best;
@@ -406,9 +476,6 @@ impl Patch {
                 }
             }
             let Some((i, p)) = winner else { break };
-            if worst <= error {
-                break;
-            }
             samples[i] = None;
             verts.push(p);
             faces = delaunay(&verts, &hull);
@@ -624,5 +691,41 @@ impl Mesh {
             detail.vertices.extend(verts);
         }
         Some(detail)
+    }
+}
+
+#[test]
+fn packed_face_errors_match_scalar_including_edges_and_degenerate_faces() {
+    let verts = [
+        [0., 1., 0.],
+        [1., 2., 0.],
+        [0., 3., 1.],
+        [1., 0., 1.],
+        [0.7, 3.2, 1.9],
+        [1.001, -5., 0.002],
+        [0., -2., 0.],
+    ];
+    let faces = [[0, 6, 1], [0, 1, 2], [2, 3, 1], [4, 5, 6]];
+    for count in 1..=faces.len() {
+        let tris = &faces[..count];
+        let packed = Faces::pack(&verts, tris);
+        let check = |p| {
+            let expected = tris.iter().fold(f32::MAX, |best, tri| {
+                best.min(triangle_error(p, tri.map(|i| verts[i])))
+            });
+            assert_eq!(
+                packed.error(p).to_bits(),
+                expected.to_bits(),
+                "{count}, {p:?}"
+            );
+        };
+        for p in verts {
+            check(p);
+        }
+        for x in -3..48 {
+            for z in -3..48 {
+                check([x as f32 / 35., 0.125, z as f32 / 39.]);
+            }
+        }
     }
 }

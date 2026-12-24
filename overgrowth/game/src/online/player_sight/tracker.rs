@@ -180,6 +180,10 @@ impl Tracker {
             }
         }
 
+        // Direct sightings are ordered by (viewer, target). Reuse that
+        // viewer's recipients for the rest of its reports in this scan.
+        let mut sender = None;
+        let mut allies = Vec::new();
         self.seen.clear();
         self.direct.retain(|&(viewer, target), sight| {
             let Some(source) = viewers.get(&viewer) else {
@@ -205,8 +209,19 @@ impl Tracker {
                 .insert(target_id);
             if source.share && !stale {
                 let expiry = sight.last + world.delay(competitive, viewer, target, false);
-                for &ally in viewers.keys() {
-                    if ally == viewer || !team(viewer, ally) || team(ally, target) {
+                if sender != Some(viewer) {
+                    sender = Some(viewer);
+                    allies.clear();
+                    allies.extend(
+                        viewers
+                            .keys()
+                            .copied()
+                            .filter(|&id| id != viewer && team(viewer, id)),
+                    );
+                }
+                for &ally in &allies {
+                    // An actor can belong to more than one team.
+                    if team(ally, target) {
                         continue;
                     }
                     self.seen.entry(common(ally)).or_default().insert(target_id);
@@ -353,7 +368,8 @@ mod tests {
             id >= 0
         }
         fn same_team(&self, a: Id, b: Id) -> bool {
-            a / 10 == b / 10
+            // Actor 3 also belongs to the team of actors 10–19.
+            a / 10 == b / 10 || (a == 3 && b / 10 == 1) || (b == 3 && a / 10 == 1)
         }
         fn duration_ms(&self, _: Id, recognition: bool) -> i32 {
             if recognition { 500 } else { 2500 }
@@ -387,6 +403,31 @@ mod tests {
         assert!(!tracker.scan_due(8.01));
         assert!(tracker.scan_due(0.0));
         assert!(tracker.scan_due(0.1));
+    }
+
+    #[test]
+    fn sharing_changes_with_sender_and_filters_each_target_for_multi_team_allies() {
+        let mut tracker = Tracker::default();
+        let seats = [1, 2, 3, 11, 12].map(|actor| Seat {
+            actor,
+            all: true,
+            ..VIEWER
+        });
+        let reports = [
+            Pair {
+                viewer: 11,
+                target: 21,
+            },
+            Pair {
+                viewer: 1,
+                target: 20,
+            },
+            REPORT,
+        ];
+        tracker.scan(&WORLD, 0.0, true, &seats, &reports);
+        assert_eq!(tracker.seen[&1002], BTreeSet::from([1011, 1020]));
+        assert_eq!(tracker.seen[&1003], BTreeSet::from([1020, 1021]));
+        assert_eq!(tracker.seen[&1012], BTreeSet::from([1021]));
     }
 
     #[test]

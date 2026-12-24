@@ -31,9 +31,46 @@ pub(super) struct World {
     pub broadphase: Raw,
     pub debug: Raw,
     pub force: bool,
+    // Local to one discrete substep. Fits the tail of btCollisionWorld.
+    pub passive: i32,
 }
 const _: () = assert!(size_of::<World>() == 128 && std::mem::offset_of!(World, force) == 120);
 impl World {
+    /// Large maps add scenery before the actors. Check those bodies once
+    /// at the start of each step instead of walking them again in each of
+    /// the kinematic, bounds and two island passes. A wake, kinematic
+    /// conversion, exceptional hit fraction or pending island reset stops
+    /// the run. Bodies stay in the broadphase and keep their array indices.
+    pub(super) unsafe fn passive_prefix(&self) -> i32 {
+        if self.force || self.info.function != 1 || self.objects.len < 1024 {
+            return 0;
+        }
+        for i in 0..self.objects.len {
+            let b = unsafe { &**self.objects.data.add(i as usize) };
+            if b.flags & 3 != 1
+                || b.activation != 2
+                || b.island != -1
+                || b.companion != -2
+                || b.hit != 1.
+            {
+                return i;
+            }
+        }
+        self.objects.len
+    }
+
+    pub(super) unsafe fn check_passive(&self) {
+        static VERIFY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if self.passive > 0
+            && *VERIFY.get_or_init(|| std::env::var_os("LICH_CHECK_PLACEMENTS").is_some())
+        {
+            assert!(
+                self.passive <= unsafe { self.passive_prefix() },
+                "sleeping geometry changed during step"
+            );
+        }
+    }
+
     pub(super) unsafe fn pair_cache(p: *mut Self) -> Raw {
         unsafe {
             let bp = (*p).broadphase;
@@ -83,6 +120,7 @@ pub(super) unsafe extern "C" fn init(w: W, d: Raw, bp: Raw, _config: Raw) {
             broadphase: bp,
             debug: null_mut(),
             force: true,
+            passive: 0,
         })
     }
 }
@@ -211,6 +249,8 @@ pub(super) unsafe extern "C" fn add(w: W, b: Body, group: i32, mask: i32) {
 #[unsafe(export_name = "_ZN16btCollisionWorld21removeCollisionObjectEP17btCollisionObject")]
 pub(super) unsafe extern "C" fn remove(w: W, b: Body) {
     unsafe {
+        // Swap removal can move an active object into the sleeping run.
+        (*w).passive = 0;
         lich_bt_proxy_remove(
             w.cast(),
             &HOOKS,
@@ -271,8 +311,47 @@ extern "C" fn visit(w: Raw, i: i32) {
 #[unsafe(export_name = "_ZN16btCollisionWorld11updateAabbsEv")]
 unsafe extern "C" fn update(w: W) {
     unsafe {
-        dispatcher::lich_bt_object_bounds(w.cast(), (*w).objects.len, (*w).force, active, visit)
+        (*w).check_passive();
+        let first = if (*w).force { 0 } else { (*w).passive };
+        dispatcher::object_bounds(w.cast(), first..(*w).objects.len, (*w).force, active, visit)
     }
+}
+
+#[test]
+fn a_woken_or_modified_body_ends_the_sleeping_run_immediately() {
+    // Plain headers, null callbacks and a borrowed read-only table. The
+    // test exercises only classification, never the physics dispatcher.
+    let mut world: World = unsafe { std::mem::zeroed() };
+    let mut prop: State = unsafe { std::mem::zeroed() };
+    prop.flags = 1;
+    prop.activation = 2;
+    prop.island = -1;
+    prop.companion = -2;
+    prop.hit = 1.;
+    let mut items = vec![&raw mut prop; 2300];
+    let mut changed: State = unsafe { std::mem::zeroed() };
+    world.info.function = 1;
+    for (flags, state, island, companion, hit, expected) in [
+        (1, 2, -1, -2, 1., 2300),
+        (1, 1, -1, -2, 1., 1120),
+        (2, 2, -1, -2, 1., 1120),
+        (0, 2, -1, -2, 1., 1120),
+        (1, 2, 4, -2, 1., 1120),
+        (1, 2, -1, -1, 1., 1120),
+        (1, 2, -1, -2, 0.75, 1120),
+        (1, 2, -1, -2, 1., 2300),
+    ] {
+        changed.flags = flags;
+        changed.activation = state;
+        changed.island = island;
+        changed.companion = companion;
+        changed.hit = hit;
+        items[1120] = &raw mut changed;
+        world.objects = unsafe { Array::borrowed(items.as_mut_ptr(), items.len() as i32) };
+        assert_eq!(unsafe { world.passive_prefix() }, expected);
+    }
+    world.force = true;
+    assert_eq!(unsafe { world.passive_prefix() }, 0);
 }
 #[unsafe(export_name = "_ZN16btCollisionWorld23computeOverlappingPairsEv")]
 unsafe extern "C" fn compute(w: W) {

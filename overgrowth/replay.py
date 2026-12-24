@@ -44,11 +44,11 @@ def pin_client(output):
     os.environ["OGMP_EXE"] = str(binary)
 
 
-def drive(name, args, workers, level="", mods=None, *, timeout=180):
+def drive(name, args, workers, level="", mods=None, *, timeout=180, reuse_profile=False):
     client = instance.Instance(name, index=65, keys={"jobs": str(workers)}, level=level, mods=mods,
                                extra_args=shlex.join(map(str, args)))
     try:
-        client.start()
+        client.start(reuse_profile=reuse_profile)
         result = client.process.wait(timeout=timeout)
         errors = scenarios.script_errors(client)
         assert not errors, errors

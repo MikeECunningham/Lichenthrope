@@ -6,6 +6,7 @@ tick zero does not count as restoring a checkpoint. Run under unshare -Urn.
 import argparse
 import json
 import os
+import re
 import shutil
 from unittest.mock import patch
 import socket
@@ -16,22 +17,116 @@ from replay import FORK, PROJECT, drive, instance, motion_commands, pin_client
 
 LEVEL = "Data/Levels/Project60/4_red_hills.xml"
 MODES = ("deathmatch", "ctf", "blade", "hill", "vip", "territories",
-         "infection", "assault", "juggernaut", "survival", "arena", "script-graph", "team-switch", "squad", "focus", "escorts", "director")
+         "infection", "assault", "juggernaut", "survival", "arena", "script-graph", "team-switch", "squad", "focus", "escorts", "director", "wave-queue", "equipment-cleanup")
 
 
-def director(out):
-    """Read a mod's pending and committed balances on opposite sides of a refit."""
+def hook_mod(out, script, source=None):
     bundle = out / "session-rules"
     shutil.copytree(FORK / "test/mods/session-rules", bundle)
     scripts = bundle / "Data/Scripts"
     scripts.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(Path(__file__).parent / "tests/director_hook.as", scripts / "director_hook.as")
+    shutil.copyfile(source or Path(__file__).parent / "tests" / script, scripts / script)
     xml = bundle / "mod.xml"
-    hook = "<LevelHookFile>Data/Scripts/director_hook.as</LevelHookFile>"
+    hook = f"<LevelHookFile>Data/Scripts/{script}</LevelHookFile>"
     xml.write_text(xml.read_text().replace("</Mod>", hook + "</Mod>"))
+    return [str(bundle)]
+
+
+def declarations(out, source):
+    """Exercise the map author's opt-in using a temporary mod and a local fight_test.xml."""
+    original = source.read_text()
+    level = "Data/Levels/placements_probe.xml"
+    bundle = out / "author"
+    shutil.copytree(FORK / "test/mods/session-rules", bundle)
+    table = bundle / level
+    table.parent.mkdir(parents=True, exist_ok=True)
+    mods = [str(bundle)]
+    sizes = {}
+
+    def param(name, value):
+        kind = "int" if isinstance(value, int) else "string"
+        return f'<parameter name="{name}" type="{kind}" val="{value}" />'
+
+    # Leave the installed level alone. The hotspot exercises the case where
+    # only placements can inherit, even if all the meshes are declared.
+    for case, default, override in [
+        ("unmarked", None, None), ("disabled", 0, None), ("invalid", "1", None),
+        ("single", None, 1), ("explicit", 0, 1), ("mixed", 1, 0),
+        ("bad-object", 1, "1"), ("all", 1, None), ("pure", 1, None),
+    ]:
+        variant = original
+        if default is not None:
+            start = "<LevelScriptParameters>"
+            assert start in variant, "Expected the installed fight_test.xml"
+            variant = variant.replace(start, start + param("Replay Static Scenery", default), 1)
+        if override is not None:
+            setting = param("Replay Static", override)
+            variant, count = re.subn(r"(<EnvObject [^>]+>\s*)<parameters\s*/>",
+                                     lambda m: f"{m[1]}<parameters>{setting}</parameters>", variant, count=1)
+            assert count, "Expected a prop with empty parameters in fight_test.xml"
+        if case == "pure":
+            variant = re.sub(r"<Hotspot .*?</Hotspot>", "", variant, flags=re.S)
+        table.write_text(variant)
+        tape = out / (case + ".lct")
+        flags = ["--disable-rendering", "--checkpoint-cache", out / (case + "-cache"),
+                 "--checkpoint-every", 60]
+        log = drive(case + "-record", flags + ["--record", tape, "--ticks", 180], 1, level, mods)
+        assert "Recorded 180 ticks" in log and "Indexed 3 local checkpoints" in log, log[-1200:]
+        mounted = re.search(r"Mounted scenery (\d+) placement pages, (\d+) collider pages, (\d+) bytes", log)
+        if case in ("unmarked", "disabled", "invalid"):
+            assert not mounted, case
+        else:
+            assert mounted and int(mounted[1]) == 1 and (int(mounted[2]) > 0) == (case == "pure"), case
+            sizes[case] = int(mounted[3])
+        log = drive(case + "-play", flags + ["--verify", tape, "--seek", 105], 3, mods=mods)
+        assert "Restored tick 60." in log and "Checkpoint recovery exact" in log, log[-1200:]
+        assert "Replayed 180 ticks with matching observations" in log, log[-1200:]
+        print(f"  {case} verified from tick 60", flush=True)
+    assert sizes["single"] == sizes["explicit"] < sizes["mixed"] == sizes["bad-object"] < sizes["all"], sizes
+
+
+def scenery(out):
+    """Animate a prop while toggling collisions on distant pages in Rolling Woods."""
+    mods = hook_mod(out, "scenery_hook.as")
+    level = "Data/Levels/_gen/v1_l2_6d1ab810007ca7d1_0caec69531721352.xml"
+    tape = out / "scenery.lct"
+    flags = ["--disable-rendering", "--checkpoint-cache", out / "landscape",
+             "--checkpoint-every", 120, "--step-batch", 13]
+    log = drive("landscape-record", flags + [
+        "--match", "survival", "--players", 1, "--bots", 1, "--seed", 157,
+        "--record", tape, "--ticks", 1740], 3, level, mods)
+    for marker in ("Recorded 1740 ticks", "Indexed 14 local checkpoints", "Scenery checkpoint moved",
+                   "Mounted scenery", "Scenery checkpoint transient edit",
+                   "Scenery checkpoint animated",
+                   "Scenery checkpoint disabled", "Scenery checkpoint reinserted", "Scenery checkpoint restored"):
+        assert marker in log, (marker, log[-1200:])
+    # A prop moved and returned between checkpoints one and two. That
+    # page must stay live. Other pages can still refer to the map.
+    inherited = [int(n) for n in re.findall(r"Checkpoint capture .*? mounted=(\d+)", log)]
+    assert len(inherited) == 14 and inherited[0] > inherited[1] > 0, inherited
+    assert all(0 < new <= old for old, new in zip(inherited, inherited[1:])), inherited
+    for target, workers in ((638, 0), (909, 4), (0, 1)):
+        args = flags + ["--verify", tape]
+        if target:
+            args += ["--seek", target]
+        else:
+            # Undo speculative ticks that move, disable and recreate scenery.
+            args += ["--rollback-check", "302:13:237"]
+        result = drive(f"landscape-{workers}", args, workers, mods=mods)
+        assert "Replayed 1740 ticks with matching observations" in result, result[-1200:]
+        if target:
+            assert f"Restored tick {target // 120 * 120}." in result, result[-1200:]
+            assert "Checkpoint recovery exact" in result, result[-1200:]
+        else:
+            assert "Verified rollback restored 302 after 13 speculative ticks" in result
+        print(f"  scenery verified from tick {target} with {workers} workers", flush=True)
+
+
+def director(out):
+    """Read a mod's pending and committed balances on opposite sides of a refit."""
+    mods = hook_mod(out, "director_hook.as")
     tape = out / "director.lct"
     cache = ["--checkpoint-cache", out / "director-points", "--checkpoint-every", 200]
-    mods = [str(bundle)]
     log = drive("director-record", cache + [
         "--match", "survival", "--players", 1, "--bots", 0, "--seed", 157,
         "--record", tape, "--ticks", 1400, "--step-batch", 6], 2, LEVEL, mods)
@@ -54,6 +149,95 @@ def director(out):
         print(f"  director verified from tick {anchor} with {workers} workers")
 
 
+def equipment_cleanup(out):
+    """Cross a drop, handoff and deletion from both sides of the ownership change."""
+    mods = hook_mod(out / "cleanup", "cleanup.as", FORK / "test/equipment/cleanup.as")
+    tape = out / "cleanup.lct"
+    cache = ["--disable-rendering", "--checkpoint-cache", out / "cleanup-points",
+             "--checkpoint-every", 50, "--step-batch", 8]
+    log = drive("cleanup-record", cache + [
+        "--match", "survival", "--players", 1, "--bots", 0, "--seed", 157,
+        "--record", tape, "--ticks", 165], 2, LEVEL, mods)
+    for marker in ("Equipment original loadout", "Equipment changed hands",
+                   "Equipment survived cleanup", "Recorded 165 ticks"):
+        assert marker in log, (marker, log[-1000:])
+    for workers, anchor in ((0, 0), (3, 50), (1, 100)):
+        options = ["--seek", anchor + 1] if anchor else ["--rollback-check", "61:10:42"]
+        log = drive(f"cleanup-verify-{workers}", cache + ["--verify", tape] + options,
+                    workers, mods=mods)
+        assert "Replayed 165 ticks with matching observations" in log, log[-1400:]
+        assert "Equipment survived cleanup" in log
+        if anchor:
+            assert f"Restored tick {anchor}." in log
+        else:
+            for tick in (61, 103):
+                assert f"Verified rollback restored {tick} after 10 speculative ticks" in log
+        print(f"  equipment verified from tick {anchor} with {workers} workers", flush=True)
+
+
+def queue_mod(out):
+    mods = hook_mod(out / "queue", "wave_queue.as")
+    bundle = Path(mods[0]) / "Data"
+    (bundle / "Objects").mkdir(exist_ok=True)
+    (bundle / "Objects/queue_probe.xml").write_text(
+        '<Actor><Character>Data/Characters/rat.xml</Character>'
+        '<ControlScript>queue_probe.as</ControlScript></Actor>')
+    (bundle / "Scripts/queue_probe.as").write_text(
+        '#include "enemycontrol.as"\n'
+        'int StampProbe() { Log(info, "Wave probe initialized"); return 1; }\n'
+        'int custom_spawn_probe = StampProbe();\n')
+    return mods
+
+
+def wave_queue(out):
+    """Exercise a packed countdown, controller overrides and immediate spawns."""
+    mods = queue_mod(out)
+    tape = out / "queue.lct"
+    cache = ["--checkpoint-cache", out / "queue-points", "--checkpoint-every", 200]
+    with patch.dict(os.environ, {"LICH_TRACE_SPAWN": "1"}):
+        log = drive("queue-record", cache + [
+            "--match", "survival", "--players", 1, "--bots", 0, "--seed", 157,
+            "--record", tape, "--ticks", 950, "--step-batch", 9], 2, LEVEL, mods)
+    timing = re.search(r"Wave queue quotes 1 prepared 24 peak 1 gap (\d+)", log)
+    assert timing and int(timing[1]) >= 5, [s for s in log.splitlines() if "Wave queue" in s]
+    assert "Wave queue custom controller" in log and log.count("Wave queue immediate ") == 3
+    assert "Recorded 950 ticks" in log
+    assert "Spawn level prepared 7/7 bodies 4 items" in log
+    assert "Spawn controller cached true queue_probe.as" in log
+    assert log.count("Wave probe initialized") == 1
+    assert log.index("Wave queue quotes") < log.index("Wave probe initialized") < log.index("Wave queue custom controller")
+    # Use only this test's isolated profile. Retain valid headers on some
+    # entries to exercise a failed read after several levels of detail.
+    folder = out / "queue-record/writedir/Data/Characters"
+    originals = {p: p.read_bytes() for p in sorted(folder.glob("*.xml.lod_cache"))}
+    assert len(originals) >= 6, list(originals)
+    for i, (path, data) in enumerate(originals.items()):
+        path.write_bytes([data[:3], data[:-1], data[:6] + b"\xff" * 4 + data[10:]][i % 3])
+    repaired = drive("queue-record", ["--verify", tape, "--step-batch", 11], 2,
+                     mods=mods, reuse_profile=True)
+    assert "Replayed 950 ticks with matching observations" in repaired, repaired[-1400:]
+    for path, data in originals.items():
+        assert path.read_bytes() == data, f"Failed to recover {path.name}"
+    print(f"  recovered {len(originals)} incomplete or invalid body caches")
+    for workers, anchor in ((0, 0), (4, 200), (1, 600)):
+        args = ["--verify", tape, "--step-batch", 17]
+        if anchor:
+            args += cache + ["--seek", anchor + 11]
+        else:
+            args += ["--rollback-check", "112:13:227"]
+        # Worker timing and availability cannot change gameplay or IDs.
+        disabled = {"LICH_DISABLE_SPAWN_RESERVE": "1", "LICH_DISABLE_ACTOR_PREFETCH": "1",
+                    "LICH_DISABLE_INSTRUCTION_CACHE": "1"}
+        with patch.dict(os.environ, disabled if workers == 0 else {}):
+            result = drive(f"queue-verify-{workers}", args, workers, mods=mods)
+        assert "Replayed 950 ticks with matching observations" in result, result[-1400:]
+        if anchor:
+            assert f"Restored tick {anchor}." in result
+        else:
+            assert "Verified rollback restored 112 after 13 speculative ticks" in result
+        print(f"  wave queue verified from tick {anchor} with {workers} workers", flush=True)
+
+
 def spectator_samples(trace):
     """The following camera is local presentation, outside gameplay hashes."""
     keys = ("eye0", "eye1", "eye2", "view0", "view1", "view2")
@@ -74,11 +258,11 @@ def exercise(out, mode):
     # Leave a full checkpoint window after the final staggered spawn,
     # including runs where the initial character contact shifts the fight.
     step, ticks = (300, 6600) if single_team else (720, 1650)
-    players, bots = (1, 1) if single_team else (2, 2)
+    players, bots = (1, 3) if single_team else (2, 2)
     name, level, route = mode, LEVEL, []
     commands = out / "commands.json"
     if single_team:
-        # Keep the host near its guard. The campaign movement script runs
+        # Keep the host near its guards. The campaign movement script runs
         # far past the first attacker, leaving both party members isolated
         # and routinely ending the match before the second wave can spawn.
         moves = motion_commands()
@@ -192,9 +376,11 @@ def exercise(out, mode):
     if single_team:
         additions = [t for t in range(1, ticks) if counts[t] > counts[t - 1]]
         assert len(additions) >= 2, "scenario missed the next wave"
-        before = (additions[0] - 1) // step * step
+        # The opening wave can park a dormant actor before the first
+        # checkpoint. Bracket the subsequent population change as well.
+        before = max(1, (additions[0] - 1) // step) * step
         after = (additions[-1] // step + 1) * step
-        assert 0 < before < after < ticks - 12, (before, after, additions)
+        assert 0 < before < additions[-1] < after < ticks - 12, (before, after, additions)
         print(f"  new actors at ticks {additions}, seeking to {before} and {after}")
     print(f"{mode} recorded {ticks} ticks with up to {max(counts)} actors")
     checks = [(None, 0), (2 * step, 4)]
@@ -289,12 +475,17 @@ def endurance(out):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--endurance", action="store_true",
+    special = parser.add_mutually_exclusive_group()
+    special.add_argument("--endurance", action="store_true",
                         help="Run only the 18-minute Survival regression with the default cadence")
+    special.add_argument("--scenery", action="store_true",
+                         help="Test shared map pages, collision toggles, seeks and rollback on generated terrain")
+    special.add_argument("--declarations", type=Path, metavar="FIGHT_TEST_XML",
+                         help="Check replay declarations on temporary variants of the installed fight_test.xml")
     parser.add_argument("modes", nargs="*", help="One or more of " + ", ".join(MODES))
     args = parser.parse_args()
-    if args.endurance and args.modes:
-        parser.error("Specify --endurance or a match suite")
+    if (args.endurance or args.scenery or args.declarations) and args.modes:
+        parser.error("Specify a special test or a match suite")
     if any(m not in MODES for m in args.modes):
         parser.error("Unknown match mode")
     if {name for _, name in socket.if_nameindex()} != {"lo"}:
@@ -303,11 +494,25 @@ if __name__ == "__main__":
     pin_client(output)
     instance.RUN_DIR = str(output)
     print(f"Test directory {output}", flush=True)
+    if args.scenery or args.declarations:
+        with patch.dict(os.environ, {"LICH_CHECKPOINT_TEST": "1", "LICH_CHECK_PLACEMENTS": "1",
+                                    "LICH_TRACE_CHECKPOINT_TIME": "1"}):
+            if args.declarations:
+                declarations(output, args.declarations)
+            else:
+                scenery(output)
+        raise SystemExit(0)
     if args.endurance:
         endurance(output)
         raise SystemExit(0)
     (output / "commands.json").write_text(json.dumps(motion_commands()))
     for key in args.modes or MODES:
+        if key == "equipment-cleanup":
+            equipment_cleanup(output)
+            continue
+        if key == "wave-queue":
+            wave_queue(output)
+            continue
         with patch.dict(os.environ, {"LICH_TRACE_ACTOR": "1"} if key == "team-switch" else {}):
             if key == "director":
                 director(output)

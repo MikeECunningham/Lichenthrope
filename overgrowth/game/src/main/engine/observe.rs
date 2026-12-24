@@ -119,7 +119,7 @@ unsafe fn squad(
     motion: &ActorMotion,
     out: &mut crate::Reports,
 ) -> Option<()> {
-    use crate::script_state::{lich_ck_count, lich_ck_id, lich_ck_slot};
+    use crate::script_state::{lich_ck_count, lich_ck_slot};
     unsafe {
         if !scalars::boolean(module, vars.lobby_pvp_ai) {
             return None;
@@ -145,8 +145,7 @@ unsafe fn squad(
             return Some(());
         }
         let (ty, ptr) = field(module, vars.pvp_seen_ids)?;
-        let ints = lich_ck_id(ctx.cast(), c"array<int>".as_ptr());
-        if ints < 0 || ty != ints as u32 {
+        if Some(ty) != vars.int_array(ctx) {
             return None;
         }
         let array = ptr.cast();
@@ -172,25 +171,12 @@ unsafe fn triple(
 
 // Mods can change global types. Read a primitive only, never follow a
 // script handle or read four bytes from a single-byte boolean.
-unsafe fn field(module: Ptr, Symbol(slot): Symbol) -> Option<(u32, Ptr)> {
+unsafe fn field(module: Ptr, Symbol { slot, ty }: Symbol) -> Option<(u32, Ptr)> {
     if slot < 0 || module.is_null() {
         return None;
     }
-    unsafe {
-        let mut ty = 0i32;
-        if ffi::as_i_script_module_get_global_var(
-            module,
-            slot as u32,
-            NULL,
-            NULL,
-            (&raw mut ty).cast(),
-        ) < 0
-        {
-            return None;
-        }
-        let value = ffi::as_i_script_module_get_address_of_global_var(module, slot as u32);
-        (!value.is_null()).then_some((ty as u32, value))
-    }
+    let value = unsafe { ffi::as_i_script_module_get_address_of_global_var(module, slot as u32) };
+    (!value.is_null()).then_some((ty, value))
 }
 unsafe fn decision(module: Ptr, name: Symbol) -> u32 {
     unsafe {
@@ -239,7 +225,11 @@ unsafe fn character(ch: Ptr, rows: &mut Measurements) {
                 if let Some(intent) = action {
                     intent::collect(intent, ctx, module, &vars);
                 }
-                for (dst, name) in sample.decisions.iter_mut().zip(vars.decisions) {
+                for (dst, name) in sample
+                    .decisions
+                    .iter_mut()
+                    .zip(vars.decisions.iter().copied())
+                {
                     *dst = decision(module, name)
                 }
                 if m.id == rows.inspect {
@@ -390,10 +380,11 @@ unsafe fn world(out: &mut Vec<BodySample>, domain: i32, physics: Ptr) {
 }
 pub(super) unsafe fn sample(graph: Ptr, out: &mut Measurements) {
     if graph.is_null() {
+        out.placements.clear();
         return;
     }
     unsafe {
-        crate::main::scenegraph::placements::observe(graph, &mut out.placements);
+        out.placement_rows.observe(graph, &mut out.placements);
         let actors = objects(graph, SCENE_GRAPH_MOVEMENT_OBJECTS);
         let items = objects(graph, SCENE_GRAPH_ITEM_OBJECTS);
         out.observed.reserve(actors.len() + items.len());

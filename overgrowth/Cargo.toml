@@ -25,7 +25,9 @@ bevy_ecs = {version = "0.20.1", features = ["multi_threaded"]}
 bevy_tasks = {version = "0.20.1", features = ["multi_threaded"]}
 # Session mod state includes exact f64 encounter clocks in the replay witness.
 serde_json = { version = "1", features = ["float_roundtrip"] }
-blake3 = "1.8.7"
+blake3 = { version = "1.8.7", features = ["rayon"] }
+rayon-core = "1.13"
+radsort = "0.1.1"
 quick-xml = "0.41"
 serde = {version="1", features=["derive","rc"]}
 rmp-serde="1"

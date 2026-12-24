@@ -786,6 +786,74 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sleeping_leaf_transfer_preserves_exact_topology_and_proxy_bounds() {
+        fn tree() -> api::Dbvt {
+            let mut cell = MaybeUninit::uninit();
+            unsafe {
+                api::create(cell.as_mut_ptr());
+                cell.assume_init()
+            }
+        }
+        // Compare branch order, client identities, signed zeroes and parent
+        // links with a separate remove/insert tree. Never compare allocations.
+        unsafe fn same(left: &api::Dbvt, right: &api::Dbvt) {
+            assert_eq!(left.leaves, right.leaves);
+            let mut work = vec![(left.root, right.root)];
+            while let Some((a, b)) = work.pop() {
+                if a.is_null() || b.is_null() {
+                    assert_eq!(a, b);
+                    continue;
+                }
+                unsafe {
+                    assert_eq!(
+                        (*a).bounds.lo.v.map(f32::to_bits),
+                        (*b).bounds.lo.v.map(f32::to_bits)
+                    );
+                    assert_eq!(
+                        (*a).bounds.hi.v.map(f32::to_bits),
+                        (*b).bounds.hi.v.map(f32::to_bits)
+                    );
+                    assert_eq!((*a).child[1].is_null(), (*b).child[1].is_null());
+                    if (*a).child[1].is_null() {
+                        assert_eq!((*a).child[0], (*b).child[0]);
+                    } else {
+                        for i in 0..2 {
+                            assert_eq!((*(*a).child[i]).parent, a);
+                            work.push(((*a).child[i], (*b).child[i]));
+                        }
+                    }
+                }
+            }
+        }
+        unsafe {
+            let mut fast = [tree(), tree()];
+            let mut reference = [tree(), tree()];
+            for count in [1, 3, 97] {
+                let mut leaves = Vec::new();
+                for i in 0..count {
+                    let x = ((i * 91) % 11) as f32;
+                    let fat = cube(-1., x + 2.);
+                    let exact = cube(-0., x + 1.);
+                    let data = ptr::without_provenance_mut(i + 1);
+                    let a = api::insert(&mut fast[0], &fat, data);
+                    let b = api::insert(&mut reference[0], &fat, data);
+                    leaves.push((a, b, data, exact));
+                }
+                for (a, b, data, exact) in leaves.into_iter().rev() {
+                    api::settle(&mut fast, a, exact);
+                    api::remove(&mut reference[0], b);
+                    api::insert(&mut reference[1], &exact, data);
+                    same(&fast[0], &reference[0]);
+                    same(&fast[1], &reference[1]);
+                }
+            }
+            for tree in fast.iter_mut().chain(reference.iter_mut()) {
+                api::destroy(tree);
+            }
+        }
+    }
+
     // Allocate identical trees from opposite ends of a contiguous pool.
     // Label storage by allocation sequence so the test detects a physical
     // slot swap even when it happens to preserve the leaf visit order.

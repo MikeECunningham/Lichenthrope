@@ -149,6 +149,10 @@ impl Scene {
             let players = view::elements::<72>(owned);
             let mut seats = Vec::with_capacity(players.len() as usize);
             let mut reports = Vec::new();
+            let actors = view::elements::<8>(graph.add(SCENE_GRAPH_MOVEMENT_OBJECTS));
+            // No gameplay callbacks run during a scan. Query each in-range
+            // target's script at most once, even with many online seats.
+            let mut living = Vec::new();
             for i in 0..players.len() {
                 let state = players.get(i);
                 let id = state.add(PLAYER_STATE_OBJECT_ID).cast::<i32>().read();
@@ -194,18 +198,19 @@ impl Scene {
                 {
                     continue;
                 }
-                let actors = view::elements::<8>(graph.add(SCENE_GRAPH_MOVEMENT_OBJECTS));
+                let origin = position(viewer);
+                living.resize(actors.len() as usize, None);
                 for j in 0..actors.len() {
                     let target = actors.get(j).cast::<Ptr>().read();
                     if target.is_null()
                         || target == viewer
                         || (!all
-                            && position(target).sub(position(viewer)).length_squared()
+                            && position(target).sub(origin).length_squared()
                                 > (RANGE + 1.) * (RANGE + 1.))
                     {
                         continue;
                     }
-                    if alive(target)
+                    if *living[j as usize].get_or_insert_with(|| alive(target))
                         && !ffi::movement_object_as_on_same_team(viewer, target)
                         && (all || in_view(graph, viewer, target))
                     {

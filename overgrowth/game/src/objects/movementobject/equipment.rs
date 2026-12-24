@@ -34,6 +34,74 @@ struct Embedded {
     character: i32,
     linked: bool,
 }
+unsafe fn socket_key(reader: Ptr) -> (u32, Vec<u8>) {
+    unsafe {
+        let mode = reader
+            .add(ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_TYPE)
+            .cast::<u32>()
+            .read();
+        let reference = reader.add(ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_REF);
+        let socket = if mode == AT_ATTACHMENT && ffi::asset_ref_valid(reference) {
+            let name = view::characters(ffi::asset_ref_get_5(reference).add(ASSET_PATH));
+            if name.is_empty() {
+                vec![]
+            } else {
+                std::slice::from_raw_parts(name.first, name.len() as usize).to_vec()
+            }
+        } else {
+            vec![]
+        };
+        (mode, socket)
+    }
+}
+unsafe fn with_socket(path: &[u8], apply: impl FnOnce(Ptr)) -> Result<(), &'static str> {
+    unsafe {
+        let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        let socket = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_7)));
+        let reference = if path.is_empty() {
+            NULL
+        } else {
+            let path = std::ffi::CString::new(path).map_err(|_| "invalid attachment path")?;
+            let text =
+                name.create(|dst| ffi::init_basic_string(dst, path.as_ptr().cast_mut().cast()));
+            let r = socket.create(|dst| {
+                ffi::asset_manager_load_sync_7(
+                    dst,
+                    ffi::engine_get_asset_manager(ffi::engine_instance()),
+                    text,
+                )
+            });
+            if !ffi::asset_ref_valid(r) {
+                return Err("attachment socket no longer exists");
+            }
+            r
+        };
+        apply(reference);
+        Ok(())
+    }
+}
+fn validate_socket(mode: u32, socket: &[u8]) -> Result<(), &'static str> {
+    if mode > AT_UNSPECIFIED {
+        return Err("invalid attachment type");
+    }
+    if !socket.is_empty()
+        && (mode != AT_ATTACHMENT
+            || !socket.starts_with(b"Data/")
+            || socket.len() > 1024
+            || socket.contains(&0)
+            || socket
+                .split(|b| *b == b'/')
+                .any(|c| c == b".." || c.is_empty()))
+    {
+        return Err("invalid attachment socket");
+    }
+    Ok(())
+}
+
+mod connections;
+pub(crate) use connections::Connections;
+pub(super) use connections::remember;
+
 impl Slot {
     fn same_reader(&self, other: &Self) -> bool {
         self.item == other.item
@@ -53,21 +121,7 @@ impl Slot {
             if obj.is_null() {
                 return None;
             }
-            let mode = reader
-                .add(ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_TYPE)
-                .cast::<u32>()
-                .read();
-            let reference = reader.add(ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_REF);
-            let socket = if mode == AT_ATTACHMENT && ffi::asset_ref_valid(reference) {
-                let name = view::characters(ffi::asset_ref_get_5(reference).add(ASSET_PATH));
-                if name.is_empty() {
-                    vec![]
-                } else {
-                    std::slice::from_raw_parts(name.first, name.len() as usize).to_vec()
-                }
-            } else {
-                vec![]
-            };
+            let (mode, socket) = socket_key(reader);
             Some(Self {
                 item: ffi::object_get_id(obj),
                 mode,
@@ -123,36 +177,17 @@ impl Slot {
                 );
                 return Ok(());
             }
-            let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let socket = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_asset_ref_7)));
-            let reference = if self.socket.is_empty() {
-                NULL
-            } else {
-                let path = std::ffi::CString::new(self.socket.as_slice())
-                    .map_err(|_| "invalid attachment path")?;
-                let text =
-                    name.create(|dst| ffi::init_basic_string(dst, path.as_ptr().cast_mut().cast()));
-                let r = socket.create(|dst| {
-                    ffi::asset_manager_load_sync_7(
-                        dst,
-                        ffi::engine_get_asset_manager(ffi::engine_instance()),
-                        text,
-                    )
-                });
-                if !ffi::asset_ref_valid(r) {
-                    return Err("attachment socket no longer exists");
-                }
-                r
-            };
-            // Reestablish the local reader without emitting network actions.
-            movement_object_attach_item_to_slot_attachment_ref(
-                actor,
-                self.item,
-                self.mode,
-                self.mirrored,
-                reference,
-                true,
-            );
+            with_socket(&self.socket, |reference| {
+                // Reestablish the local reader without emitting network actions.
+                movement_object_attach_item_to_slot_attachment_ref(
+                    actor,
+                    self.item,
+                    self.mode,
+                    self.mirrored,
+                    reference,
+                    true,
+                );
+            })?;
             Ok(())
         }
     }
@@ -247,21 +282,7 @@ pub(crate) fn validate(gear: &Gear, actors: &[i32], items: &[i32]) -> Result<(),
             } else if embedded {
                 return Err("invalid attachment order");
             }
-            if slot.mode > AT_UNSPECIFIED {
-                return Err("invalid attachment type");
-            }
-            if !slot.socket.is_empty()
-                && (slot.mode != AT_ATTACHMENT
-                    || !slot.socket.starts_with(b"Data/")
-                    || slot.socket.len() > 1024
-                    || slot.socket.contains(&0)
-                    || slot
-                        .socket
-                        .split(|b| *b == b'/')
-                        .any(|c| c == b".." || c.is_empty()))
-            {
-                return Err("invalid attachment socket");
-            }
+            validate_socket(slot.mode, &slot.socket)?;
         }
     }
     Ok(())

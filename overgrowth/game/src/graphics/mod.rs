@@ -52,6 +52,7 @@ pub(crate) mod texture_passes;
 pub(crate) mod textureatlas;
 pub(crate) mod textureref;
 pub(crate) mod textures;
+pub(crate) mod topology;
 pub(crate) mod vbocontainer;
 pub(crate) mod vboringcontainer;
 pub(crate) mod vertex_layout;

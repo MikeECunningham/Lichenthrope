@@ -14,10 +14,12 @@ struct Pass {
 
 impl Pass {
     /// Engine draw routines only borrow this array for the duration of a call.
-    unsafe fn issue(&self, list: &DrawList, details: bool, color: bool) {
+    unsafe fn issue(&self, list: &mut DrawList, details: bool, color: bool) {
         unsafe {
             let _static = color.then(|| crate::graphics::frame_timers::gpu_zone(c"Static meshes"));
             let mut materials = crate::objects::envobject::instances::Pass::default();
+            materials.uploads = std::mem::take(&mut list.uploads);
+            materials.uploads.begin(list.prepass.is_some());
             for batch in list.batches() {
                 ffi::env_object_draw_instances(
                     &mut materials,
@@ -29,6 +31,7 @@ impl Pass {
                     self.kind,
                 );
             }
+            list.uploads = std::mem::take(&mut materials.uploads);
             ffi::env_object_after_draw_instances();
             drop(_static);
             if details {
@@ -134,14 +137,19 @@ pub(in crate::main::scenegraph) unsafe fn color(
             kind: K_FULL_DRAW,
         };
         let planes = crate::graphics::camera::frustum(camera);
-        let list = if ffi::nav_mesh_renderer_is_collision_mesh_visible(
+        let mut list = if ffi::nav_mesh_renderer_is_collision_mesh_visible(
             scene.add(SCENE_GRAPH_NAV_MESH_RENDERER),
         ) {
             DrawList::default()
         } else {
-            gather::visible(scene, &planes, position.cast::<[f32; 3]>().read())
+            gather::visible(
+                scene,
+                &planes,
+                position.cast::<[f32; 3]>().read(),
+                K_FULL_DRAW,
+            )
         };
-        pass.issue(&list, true, true);
+        pass.issue(&mut list, true, true);
         if crate::globals::DRAW_COLLISION.get() {
             pass.collision(graphics, &list);
         }
@@ -170,9 +178,9 @@ pub(in crate::main::scenegraph) unsafe fn depth(
         } else {
             &[]
         };
-        let list = gather::visible(scene, planes, center);
+        let mut list = gather::visible(scene, planes, center, kind);
         pass.issue(
-            &list,
+            &mut list,
             kind != K_DRAW_DEPTH_ONLY || ffi::raytrace_grass_in_prepass(),
             false,
         );

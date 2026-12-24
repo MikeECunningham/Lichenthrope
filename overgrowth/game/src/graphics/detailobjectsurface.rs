@@ -242,6 +242,7 @@ pub(crate) unsafe extern "C" fn detail_object_surface_get_tris_in_patches(
 ) {
     unsafe {
         let _p133 = crate::graphics::frame_timers::zone(c"DetailObjectSurface::GetTrisInPatches");
+        (*lifetime::window(this)).invalidate();
         {
             let tmp = std::pin::pin!(Storage::<80>::new(None));
             let _tmp_2 = std::pin::pin!(Storage::<1>::new(None));
@@ -1186,8 +1187,17 @@ pub(crate) unsafe extern "C" fn detail_object_surface_draw(
                 .cast::<u32>()
                 .read();
             let _zone = crate::graphics::frame_timers::zone(c"Issue draw calls");
+            use crate::graphics::frame_timers::batches::{self, Pass};
+            let kind = if depth_only {
+                Pass::DetailDepth
+            } else {
+                Pass::Detail
+            };
+            let mut first = true;
             layout.submit(transforms, coords, near, |block, n| {
                 crate::graphics::graphics::bind_words(0, block);
+                batches::submit(kind, first, n as usize, count);
+                first = false;
                 ffi::graphics_draw_elements_instanced(graphics, 4, count, 5125, NULL, n as u32);
             });
         }

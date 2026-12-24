@@ -850,6 +850,13 @@ pub(crate) unsafe extern "C" fn as_context_load_script(this: Ptr, path: Ptr) -> 
             );
             return false;
         }
+        finish_load(this, path)
+    }
+}
+
+// Resolution and debugger registration run only once the actor is in the scene.
+pub(crate) unsafe fn finish_load(this: Ptr, path: Ptr) -> bool {
+    unsafe {
         if (ffi::as_context_load_expected_functions(this) as i32) == (false as i32) {
             let ss_storage =
                 std::pin::pin!(Storage::<392>::new(Some(ffi::drop_basic_stringstream)));

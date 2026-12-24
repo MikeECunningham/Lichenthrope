@@ -62,6 +62,11 @@ impl Texture {
             textures::textures_pin_unit(mgr, unit, true);
         }
     }
+    pub(super) unsafe fn retain(&mut self, src: Ptr) {
+        unsafe {
+            super::textureref::texture_ref_assign((&raw mut self.0).cast(), src);
+        }
+    }
     pub(super) unsafe fn clear(&mut self) {
         if self.valid() {
             unsafe {

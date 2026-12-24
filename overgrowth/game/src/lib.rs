@@ -179,7 +179,9 @@ pub use online::session_saves::archive as session_saves;
 pub use online::session_saves::timeline;
 pub use physics::{bulletobject::resize_transform_history, resize_joint_pairs, restore_membership};
 
-pub use main::scenegraph::placements::{changed as placements_changed, scenery_colliders};
+pub use main::scenegraph::placements::{
+    SceneryCache, changed as placements_changed, scenery_colliders,
+};
 pub use main::scenegraph::removals::Removals;
 pub use main::scenegraph::roster::Roster;
 pub use main::scenegraph::script_reference::SceneReference;

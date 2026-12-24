@@ -285,7 +285,7 @@ extern "C" fn lich_prediction_anchor(scene: Handle, restore: bool) -> bool {
                 s.error = Some("No prediction anchor".into());
                 return false;
             };
-            match run.origin.restore(scene) {
+            match run.origin.restore(scene, &mut s.checkpoints.capture) {
                 Ok(()) => {
                     run.dirty = false;
                     window.corrections += 1;
@@ -299,7 +299,7 @@ extern "C" fn lich_prediction_anchor(scene: Handle, restore: bool) -> bool {
             return s.error.is_none();
         }
         let mut origin = std::mem::take(&mut window.spare);
-        if let Err(e) = origin.visit(scene) {
+        if let Err(e) = origin.visit(scene, &mut s.checkpoints.capture) {
             window.recycle(origin);
             if window.retry_interval == 0 {
                 eprintln!(

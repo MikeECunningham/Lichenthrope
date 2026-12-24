@@ -123,8 +123,20 @@ pub unsafe fn unscaled_hull_points(p: Ptr) -> (*const [f32; 4], i32) {
 }
 
 pub fn new_hull() -> Ptr {
+    unsafe { hull_from_vertices::<16>(std::ptr::null_mut(), 0) }
+}
+
+/// Build once from packed xyz or Bullet's padded vectors. Incrementally
+/// adding N points with bounds refresh does six scans after every point.
+///
+/// # Safety
+/// Each record must contain three readable floats at the specified byte
+/// stride. The constructor copies them and never reads the padding lane.
+pub unsafe fn hull_from_vertices<const STRIDE: usize>(first: Ptr, count: usize) -> Ptr {
+    const { assert!(STRIDE == 12 || STRIDE == 16) }
+    let count = i32::try_from(count).expect("too many hull vertices");
     let p = aligned::<[u8; 152]>();
-    unsafe { points::hull::init(p.cast(), std::ptr::null(), 0, 16) }
+    unsafe { points::hull::init(p.cast(), first.cast(), count, STRIDE as i32) }
     p.cast()
 }
 
@@ -206,4 +218,46 @@ pub unsafe fn attach_part(compound: Ptr, child: Ptr, position: [f32; 3], rotatio
         origin: vector(position),
     };
     unsafe { compound::add_child(&mut *compound.cast(), &pose, child.cast()) }
+}
+
+#[test]
+fn bulk_hull_preserves_points_and_bounds_at_both_strides() {
+    use crate::physics::shapes::{Transform, api, vector};
+    let mut xyz = [
+        [-0.0_f32, 3., 4.],
+        [5., -6., 2.],
+        [-0.0, 3., 4.],
+        [0.25, 3., -19.],
+        [-4., 5., 10.],
+    ];
+    let mut padded = xyz.map(|[x, y, z]| [x, y, z, f32::NAN]);
+    let pose = Transform {
+        rows: [[0.6, 0.8, 0.], [-0.8, 0.6, 0.], [0., 0., 1.]].map(vector),
+        origin: vector([-1., 2., -3.]),
+    };
+    // Each input remains valid for the whole copy. Read only the initialized
+    // xyz lanes of the output and release each owning handle exactly once.
+    unsafe {
+        let incremental = new_hull();
+        for count in 0..=xyz.len() {
+            if count > 0 {
+                add_vertex(incremental, padded[count - 1].as_mut_ptr().cast());
+            }
+            let bounds = |p: Ptr| api::aabb(p.cast(), &pose).map(|v| v.0.map(f32::to_bits));
+            for bulk in [
+                hull_from_vertices::<12>(xyz.as_mut_ptr().cast(), count),
+                hull_from_vertices::<16>(padded.as_mut_ptr().cast(), count),
+            ] {
+                let (points, len) = unscaled_hull_points(bulk);
+                assert_eq!(len as usize, count);
+                for (i, expected) in xyz[..count].iter().enumerate() {
+                    let point = points.add(i).cast::<[f32; 3]>().read();
+                    assert_eq!(point.map(f32::to_bits), expected.map(f32::to_bits));
+                }
+                assert_eq!(bounds(bulk), bounds(incremental));
+                super::delete(bulk);
+            }
+        }
+        super::delete(incremental);
+    }
 }

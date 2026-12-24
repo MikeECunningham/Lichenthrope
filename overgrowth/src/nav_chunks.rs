@@ -44,7 +44,16 @@ struct Tree {
     max_leaf: i32,
 }
 
-impl Node {
+// The temporary sort records only need the original face index. Keep
+// leaf counts in the output tree, out of both working buffers.
+#[derive(Clone, Copy)]
+struct Triangle {
+    lo: Point,
+    hi: Point,
+    index: i32,
+}
+
+impl Triangle {
     fn include(&mut self, lo: Point, hi: Point) {
         for i in 0..2 {
             if lo[i] < self.lo[i] {
@@ -67,11 +76,10 @@ impl Tree {
                     let [x, _, z] = v[id as usize];
                     [x, z]
                 });
-                let mut n = Node {
+                let mut n = Triangle {
                     lo: a,
                     hi: a,
                     index: i as i32,
-                    count: 1,
                 };
                 n.include(b, b);
                 n.include(c, c);
@@ -84,16 +92,28 @@ impl Tree {
             max_leaf: 0,
         };
         if !items.is_empty() {
-            tree.split(&mut items, faces, limit);
+            tree.split(&mut items, faces, limit, None);
         }
         tree
     }
-    fn split(&mut self, items: &mut [Node], faces: &[[i32; 3]], limit: usize) {
+    fn split(
+        &mut self,
+        items: &mut [Triangle],
+        faces: &[[i32; 3]],
+        limit: usize,
+        parent_axis: Option<usize>,
+    ) {
         let start = self.nodes.len();
-        let mut node = items[0];
+        let mut bounds = items[0];
         for item in &items[1..] {
-            node.include(item.lo, item.hi);
+            bounds.include(item.lo, item.hi);
         }
+        let mut node = Node {
+            lo: bounds.lo,
+            hi: bounds.hi,
+            index: 0,
+            count: 0,
+        };
         if items.len() <= limit {
             node.index = self.faces.len() as i32;
             node.count = items.len() as i32;
@@ -103,19 +123,19 @@ impl Tree {
             self.nodes.push(node);
             return;
         }
-        node.count = 0;
         self.nodes.push(node);
         let axis = usize::from(node.hi[1] - node.lo[1] > node.hi[0] - node.lo[0]);
-        // Preserve parent order for coplanar triangles, as in the original
-        // glibc sort. Ties include positive and negative zero.
-        items.sort_by(|a, b| {
-            a.lo[axis]
-                .partial_cmp(&b.lo[axis])
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        // A child inherits the parent's sorted order. A change of axis
+        // must preserve that order on ties, including both signs of zero.
+        if parent_axis != Some(axis) {
+            radsort::sort_by_key(items, |item| {
+                let coordinate = item.lo[axis];
+                if coordinate == 0. { 0. } else { coordinate }
+            });
+        }
         let (left, right) = items.split_at_mut(items.len() / 2);
-        self.split(left, faces, limit);
-        self.split(right, faces, limit);
+        self.split(left, faces, limit, Some(axis));
+        self.split(right, faces, limit, Some(axis));
         self.nodes[start].index = start as i32 - self.nodes.len() as i32;
     }
 }
@@ -288,6 +308,40 @@ unsafe extern "C" fn line(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn alternate_axes_preserve_ties_including_signed_zero() {
+        let mut verts = Vec::new();
+        let mut faces = Vec::new();
+        for i in 0..2048 {
+            let x = [0.0, -0.0, -10., 10.][i % 4];
+            let z = ((i * 61) % 9) as f32 - 4.;
+            verts.push([x, 0., z]);
+            faces.push([i as i32; 3]);
+        }
+        fn reference(faces: &mut [[i32; 3]], verts: &[[f32; 3]]) {
+            if faces.len() <= 8 {
+                return;
+            }
+            let width = |axis: usize| {
+                let values = faces.iter().map(|f| verts[f[0] as usize][axis]);
+                values.clone().fold(f32::NEG_INFINITY, f32::max)
+                    - values.fold(f32::INFINITY, f32::min)
+            };
+            let axis = if width(2) > width(0) { 2 } else { 0 };
+            faces.sort_by(|a, b| {
+                verts[a[0] as usize][axis]
+                    .partial_cmp(&verts[b[0] as usize][axis])
+                    .unwrap()
+            });
+            let (a, b) = faces.split_at_mut(faces.len() / 2);
+            reference(a, verts);
+            reference(b, verts);
+        }
+        let tree = Tree::build(&verts, &faces, 8);
+        reference(&mut faces, &verts);
+        assert_eq!(tree.faces, faces);
+    }
+
     #[test]
     fn shared_bounds_keep_face_order_and_close_at_edges() {
         let verts = [[0., 0., 0.], [0., 1., 1.], [1., 0., 0.]];

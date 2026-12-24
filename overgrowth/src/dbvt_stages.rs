@@ -121,17 +121,27 @@ pub(super) unsafe extern "C" fn lich_dbvt_restage(
 #[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn lich_dbvt_migrate(s: &Stages, stage: i32) -> bool {
     unsafe {
-        let mut item = *s.roots.add(stage as usize);
+        promote(s.roots, stage, |item| {
+            (s.remove)(s.world, 0, (*item).leaf);
+            let bounds = (*item).bounds;
+            (*item).leaf = (s.insert)(s.world, 1, &bounds, item);
+        })
+    }
+}
+
+// The ABI entry permits different allocators. The game's twin trees
+// share storage, but must follow the same proxy and insertion order.
+pub(super) unsafe fn promote(roots: *mut Item, stage: i32, mut transfer: impl FnMut(Item)) -> bool {
+    unsafe {
+        let mut item = *roots.add(stage as usize);
         if item.is_null() {
             return false;
         }
         while !item.is_null() {
             let next = (*item).links[1];
-            unlink(s.roots, item);
-            prepend(s.roots, item, FIXED);
-            (s.remove)(s.world, 0, (*item).leaf);
-            let bounds = (*item).bounds;
-            (*item).leaf = (s.insert)(s.world, 1, &bounds, item);
+            unlink(roots, item);
+            prepend(roots, item, FIXED);
+            transfer(item);
             (*item).stage = FIXED;
             item = next;
         }

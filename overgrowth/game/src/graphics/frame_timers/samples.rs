@@ -209,6 +209,9 @@ pub(super) struct Sampler {
     pub log_count: u8,
     pub debug: bool,
     pub enabled: bool,
+    /// Keep frame intervals and CPU submission zones on renderers such as
+    /// Direct3D 11 that do not supply a GPU timestamp clock.
+    pub cpu_only: bool,
 }
 
 fn collapse(target: &mut Vec<u8>, label: &[u8]) {
@@ -256,7 +259,12 @@ impl Sampler {
             return false;
         }
         self.slot = (self.slot + 1) % IN_FLIGHT;
-        if self.slots[self.slot].collect(device, &mut self.zones) {
+        let complete = if self.cpu_only {
+            self.window.previous.is_some()
+        } else {
+            self.slots[self.slot].collect(device, &mut self.zones)
+        };
+        if complete {
             self.window.collected += 1;
         }
         let window = self.window.advance(now);
@@ -316,7 +324,8 @@ impl Sampler {
             device.push(&self.scratch);
         }
         let zone = self.enabled.then(|| self.intern(label, literal));
-        let query = (gpu && self.enabled).then(|| self.slots[self.slot].stamp(device));
+        let query =
+            (gpu && self.enabled && !self.cpu_only).then(|| self.slots[self.slot].stamp(device));
         self.stack.push(Open {
             token,
             zone,
@@ -418,6 +427,27 @@ mod tests {
         fn pop(&mut self) {
             self.groups.pop().expect("unbalanced debug groups");
         }
+    }
+
+    #[test]
+    fn cpu_only_frames_measure_submission_without_issuing_gpu_queries() {
+        let mut state = Sampler {
+            cpu_only: true,
+            ..Default::default()
+        };
+        let mut gpu = TestGpu::default();
+        let time = Instant::now();
+        state.configure(&mut gpu, true);
+        for i in 0..=100 {
+            state.frame(&mut gpu, time + Duration::from_millis(10 * i), || 0.);
+            state.begin(&mut gpu, 1, true, b"Draw", None);
+            state.end(&mut gpu, 1);
+        }
+        assert_eq!(state.latest.metrics.frames, 100);
+        assert_eq!(state.latest.metrics.frame_ms, 10.);
+        assert_eq!(state.latest.zones[0].calls, 1.);
+        assert!(state.latest.zones[0].cpu_only);
+        assert_eq!(gpu.next, 0);
     }
 
     #[test]

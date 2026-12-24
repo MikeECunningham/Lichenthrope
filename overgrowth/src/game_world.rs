@@ -107,7 +107,7 @@ pub unsafe fn sweep(p: Ptr, shape: Ptr, start: Ptr, end: Ptr, callback: Ptr) {
 }
 
 use super::{aligned, ordinary};
-pub use crate::physics::dispatcher::configuration::new_config;
+pub use crate::physics::dispatcher::configuration::{new_config, new_query_config};
 use crate::physics::{
     bullet_world::api as discrete, dbvt::broadphase as tree, dispatcher::api as contacts,
     impulse::api as impulse,

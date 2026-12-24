@@ -35,7 +35,7 @@ const MODEL_SURFACE_WALKER_TRI_INFO: usize = 0;
 use std::{array::from_fn, collections::BTreeMap};
 type V = [f32; 3];
 type P = [f32; 2];
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 struct Info {
     adjacent: [i32; 3],
@@ -291,6 +291,24 @@ pub(crate) unsafe extern "C" fn bary_coords(
     }
 }
 
+fn connect(points: &[V], indices: &[[u32; 3]], out: &mut [Info]) {
+    use super::topology::Cache;
+    use std::sync::Mutex;
+    // Only the graph belongs to the undeformed mesh. Each actor walks it
+    // on its own deformed triangles and owns its liquid and particle state.
+    static CACHE: Mutex<Cache<2, Box<[Info]>>> = Mutex::new(Cache::new());
+    let key = [bytemuck::cast_slice(points), indices.as_flattened()];
+    if let Some(data) = CACHE.lock().unwrap().get(key) {
+        out.copy_from_slice(data);
+        return;
+    }
+    attach(points, indices, out);
+    CACHE
+        .lock()
+        .unwrap()
+        .insert(key, size_of_val(out), || Box::from(&*out));
+}
+
 pub(crate) unsafe extern "C" fn model_surface_walker_attach_to(
     this: Ptr,
     vertices: Ptr,
@@ -306,7 +324,7 @@ pub(crate) unsafe extern "C" fn model_surface_walker_attach_to(
         let target = this.add(MODEL_SURFACE_WALKER_TRI_INFO);
         // All the fields are populated by attach even for incomplete meshes.
         view::element::Ops::plain(size_of::<Info>()).resize(target, indices.len() as u64);
-        attach(
+        connect(
             points,
             indices,
             view::elements::<28>(target).write_slice::<Info>(),
@@ -376,6 +394,25 @@ mod tests {
         assert_eq!((sw.face, sw.edge, trace.face), (1, 0, 0));
         assert!((r.fraction - 0.125f32.sqrt()).abs() < 1e-6);
         assert!((sw.pos[0] - 0.5).abs() < 1e-6);
+    }
+    #[test]
+    fn reused_surface_keeps_private_ownership_and_checks_geometry() {
+        let mut points = POINTS;
+        let mut faces = [[0, 1, 2], [2, 4, 3]];
+        let mut graph = [Info::default(); 2];
+        for round in 0..4 {
+            if round == 2 {
+                points[4][0] = 2.;
+            }
+            if round == 3 {
+                faces[1][1] = 1;
+            }
+            let mut exact = [Info::default(); 2];
+            attach(&points, &faces, &mut exact);
+            connect(&points, &faces, &mut graph);
+            assert_eq!(graph, exact);
+            graph[0].adjacent.fill(-10);
+        }
     }
     #[test]
     fn ignore_nonmanifold_edges_and_zero_projection() {

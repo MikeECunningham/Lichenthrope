@@ -213,7 +213,35 @@ fn hull(points: &[Vector], scale: V, d: V, cloud_virtual: bool) -> Support {
         point: first.0,
         score: -f32::MAX,
     };
-    for p in points {
+    // A single running maximum serializes every dot product in the hull.
+    // Keep four independent runs for LLVM to vectorize. Merge by original
+    // index on equal scores, including signed zero. Bullet's first witness
+    // determines the next simplex, so a different tie break can change play.
+    let mut rest = points;
+    if points.len() >= 16 {
+        let (groups, tail) = points.as_chunks::<4>();
+        let mut scores = [-f32::MAX; 4];
+        let mut ids = [0u32; 4]; // The incoming Bullet count is a positive i32.
+        for (group, vertices) in groups.iter().enumerate() {
+            for (lane, p) in vertices.iter().enumerate() {
+                let score = dot(p.0, search);
+                if score > scores[lane] {
+                    scores[lane] = score;
+                    ids[lane] = (4 * group + lane) as u32;
+                }
+            }
+        }
+        let mut winner = 0;
+        for i in 1..4 {
+            if scores[i] > scores[winner] || (scores[i] == scores[winner] && ids[i] < ids[winner]) {
+                winner = i;
+            }
+        }
+        best.point = points[ids[winner] as usize].0;
+        best.score = scores[winner];
+        rest = tail;
+    }
+    for p in rest {
         best.consider(p.0, search);
     }
     best.point = mul(best.point, scale);
@@ -633,6 +661,43 @@ mod tests {
         let b = shape(BOX, [1., 2., 3.]);
         let hit = unsafe { b.support([-0., -1., 0.], NONVIRTUAL) };
         assert_eq!(hit.point, [1., -2., 3.]);
+    }
+
+    #[test]
+    fn packed_support_matches_scalar_witness_across_lanes_ties_and_tails() {
+        let mut points: Vec<_> = (0..=131)
+            .map(|i| vector([(i % 5) as f32 - 2., i as f32, ((71 * i) % 37) as f32]))
+            .collect();
+        points[2] = vector([9., -0., 0.]);
+        points[8] = vector([9., 0., 1.]);
+        points[14] = vector([f32::NAN; 3]);
+        points[34] = vector([10., 0., -2.]);
+        for size in 1..=points.len() {
+            for d in [X, ZERO, Y, Z, [-0.23, 0.67, 1.]] {
+                for scales in [[1.; 3], [-2., 3., 0.3]] {
+                    for cloud in [true, false] {
+                        let dir = if cloud {
+                            direction(d, 0.0001)
+                        } else {
+                            mul(d, scales)
+                        };
+                        let mut expected = Support {
+                            point: points[0].0,
+                            score: -f32::MAX,
+                        };
+                        for p in &points[..size] {
+                            expected.consider(p.0, dir);
+                        }
+                        let result = hull(&points[..size], scales, d, cloud);
+                        assert_eq!(
+                            result.point.map(f32::to_bits),
+                            mul(expected.point, scales).map(f32::to_bits)
+                        );
+                        assert_eq!(result.score.to_bits(), expected.score.to_bits());
+                    }
+                }
+            }
+        }
     }
 
     #[test]

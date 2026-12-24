@@ -1,7 +1,9 @@
 //! State at a completed tick. Save typed values, object IDs and container
 //! lengths. Native pointers and references never leave a single visit.
 mod cache;
+mod mounted;
 pub(super) mod navigation;
+mod pages;
 mod scene;
 mod timing;
 mod vm;
@@ -33,6 +35,9 @@ pub(crate) type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Clone, Default)]
 pub(crate) struct Archive {
     bytes: Vec<u8>,
+    inherited: Option<mounted::Inherited>,
+    pages: Vec<pages::Page>,
+    page_cursor: usize,
     cursor: usize,
     reading: bool,
     failure: Option<&'static str>,
@@ -55,6 +60,10 @@ impl lichenthrope_game::rules::Archive for Archive {
 }
 
 impl crate::physics::checkpoint::Archive for Archive {
+    fn position(&self) -> Option<usize> {
+        Some(self.cursor)
+    }
+
     fn loading(&self) -> bool {
         self.reading
     }
@@ -75,6 +84,7 @@ impl Archive {
         Self {
             reading: true,
             cursor: 0,
+            page_cursor: 0,
             ..self
         }
     }
@@ -149,35 +159,35 @@ impl Archive {
     // In particular, a previously restored anchor is still in read mode.
     pub(super) fn reset(&mut self) {
         self.bytes.clear();
+        self.inherited = None;
+        self.pages.clear();
+        self.page_cursor = 0;
         self.cursor = 0;
         self.reading = false;
         self.failure = None;
         self.unsupported.clear();
     }
 
-    pub(super) fn restore(&mut self, scene: Handle) -> Result<()> {
+    pub(super) fn restore(&mut self, scene: Handle, capture: &mut pages::Capture) -> Result<()> {
         self.reading = true;
         self.cursor = 0;
+        self.page_cursor = 0;
         self.failure = None;
         self.unsupported.clear();
-        crate::script_vm::reconstruct(|| self.visit(scene))
+        crate::script_vm::reconstruct(|| self.visit(scene, capture))
     }
-    pub(super) fn visit(&mut self, scene: Handle) -> Result<()> {
+    pub(super) fn visit(&mut self, scene: Handle, capture: &mut pages::Capture) -> Result<()> {
         let mut sample = timing::Sample::start();
+        if self.reading {
+            capture.base.expand(self)?;
+        }
         // Restore actor, item and decal identities before reading any
         // script handle, collision pair, equipment or attack history.
-        if self.reading {
-            let mut roster = lichenthrope_game::Roster::default();
-            self.value(&mut roster)?;
-            unsafe { roster.restore(scene.cast())? }
-        } else {
-            let mut roster = unsafe { lichenthrope_game::Roster::capture(scene.cast()) };
-            self.value(&mut roster)?;
-        }
+        unsafe { capture.roster(self, scene)? }
         // SAFETY: visits are synchronous, on the main thread at the fixed
         // tick barrier. The owning SDK containers never escape each visit.
         sample.mark("roster");
-        unsafe { scene::visit(self, scene, &mut sample)? }
+        unsafe { scene::visit(self, scene, &mut sample, capture)? }
         sample.mark("physics");
         let mut lap = lichenthrope_game::timeline::watch::origin();
         self.value(&mut lap)?;
@@ -229,13 +239,19 @@ impl Archive {
         if let Some(msg) = self.failure {
             return Err(msg);
         }
-        if self.reading && self.cursor != self.bytes.len() {
+        if self.size_in_bytes() > LIMIT || self.pages.len() > pages::MAX_PAGES {
+            return Err("checkpoint exceeds budget");
+        }
+        if self.page_cursor != self.pages.len() || (self.reading && self.cursor != self.bytes.len())
+        {
             return Err("trailing checkpoint fields");
         }
         if self.reading {
             unsafe { persistence::restore(saves)? };
+        } else {
+            capture.base.compact(self);
         }
-        sample.finish(self.reading, self.cursor);
+        sample.finish(self);
         Ok(())
     }
     /// The MessagePack representation is internal to this executable. Use
@@ -275,6 +291,7 @@ struct Visit {
 }
 #[derive(Default)]
 pub(super) struct Index {
+    pub(super) capture: pages::Capture,
     pub(super) navigation: [u8; 32],
     pub target: u64,
     interval: u64,
@@ -369,14 +386,25 @@ impl Index {
         }
         self.recent.retain(|e| e.tick != tick);
         self.recent.push_back(entry);
-        while self.recent.len() > 16
-            || self
-                .recent
-                .iter()
-                .map(|e| e.state.bytes.len())
-                .sum::<usize>()
-                > (16 << 20)
-        {
+        // Count each immutable allocation once even if all sixteen seek
+        // points share it. Home has its own lifetime, as before.
+        let mut seen = std::collections::HashSet::new();
+        let mut bytes = 0;
+        let mut retain = 0;
+        for entry in self.recent.iter().rev().take(16) {
+            let state = &entry.state;
+            bytes += state.bytes.len() + state.pages.len() * size_of::<pages::Page>();
+            for page in &state.pages {
+                if seen.insert(page.as_ptr()) {
+                    bytes += page.len();
+                }
+            }
+            if bytes > (16 << 20) {
+                break;
+            }
+            retain += 1;
+        }
+        while self.recent.len() > retain {
             self.recent.pop_front();
         }
     }
@@ -399,7 +427,7 @@ impl Index {
             while limit > frame + 1 {
                 // Leave the last command of the previous chapter in the
                 // stream. It may queue the actual level transition.
-                let Ok(Some(hop)) = store.nearest(id, limit - 1) else {
+                let Ok(Some(hop)) = store.nearest_after(id, frame, limit - 1) else {
                     break;
                 };
                 if hop.tick <= frame || hop.chapter < self.chapter {
@@ -419,6 +447,7 @@ impl Index {
             return;
         }
         self.chapter = frame;
+        self.capture = pages::Capture::default();
         self.pending = None;
         if let (Some(id), Some(entry)) = (id, self.later.take()) {
             self.route(entry, frame, id);
@@ -445,11 +474,12 @@ impl Index {
             .filter(|e| better(e.tick))
             .max_by_key(|e| e.tick);
         let mut candidate = near.cloned();
+        let floor = candidate
+            .as_ref()
+            .map_or(if at < frame { 0 } else { frame }, |c| c.tick);
         if candidate.as_ref().is_none_or(|c| c.tick < at)
             && let Some(store) = self.store.as_ref()
-            && let Ok(Some(entry)) = store.nearest(id, at)
-            && better(entry.tick)
-            && candidate.as_ref().is_none_or(|c| c.tick < entry.tick)
+            && let Ok(Some(entry)) = store.nearest_after(id, floor, at)
         {
             candidate = Some(entry);
         }
@@ -536,6 +566,7 @@ extern "C" fn lich_chapter_begin(path: &crate::host_abi::Text, level: &crate::ho
             s.frame = entry.chapter;
             lichenthrope_game::timeline::advance(s.frame);
             index.chapter = entry.chapter;
+            index.capture = pages::Capture::default();
             index.returning = false;
             return;
         }
@@ -651,7 +682,7 @@ extern "C" fn lich_checkpoint(scene: Handle) {
             // The first tick initializes scripts, input seats and cameras.
             // A mismatch in scene topology falls back to the original state.
             let mut origin = Archive::default();
-            if let Err(e) = origin.visit(scene) {
+            if let Err(e) = origin.visit(scene, &mut index.capture) {
                 eprintln!("No seek anchor: {e}");
                 return;
             }
@@ -671,16 +702,22 @@ extern "C" fn lich_checkpoint(scene: Handle) {
                 index.pending = Some(entry);
                 return;
             }
-            if let Err(e) = entry.state.restore(scene) {
+            if let Err(e) = entry.state.restore(scene, &mut index.capture) {
                 eprintln!("Skipping incompatible checkpoint: {e}");
-                if let Err(fatal) = origin.restore(scene) {
+                if let Err(fatal) = origin.restore(scene, &mut index.capture) {
                     s.error = Some(format!("Cannot recover seek anchor: {fatal}"));
                 }
                 return;
             }
             if std::env::var_os("LICH_CHECKPOINT_TEST").is_some() {
                 let mut rebuilt = Archive::default();
-                if rebuilt.visit(scene).is_ok() && rebuilt.bytes != entry.state.bytes {
+                // Inspect the restored world independently. Reusing the
+                // source pages here would mask a missed physics write.
+                if let Err(e) = rebuilt.visit(scene, &mut index.capture.inspector()) {
+                    eprintln!("Checkpoint inspection failed: {e}");
+                } else if rebuilt.pages != entry.state.pages {
+                    eprintln!("Checkpoint recovery differs in shared pages");
+                } else if rebuilt.bytes != entry.state.bytes {
                     let changes = rebuilt
                         .bytes
                         .iter()
@@ -722,14 +759,16 @@ extern "C" fn lich_checkpoint(scene: Handle) {
             }
         }
         let mut a = Archive::default();
-        if let Err(e) = a.visit(scene) {
+        if let Err(e) = a.visit(scene, &mut index.capture) {
             eprintln!("Skipping checkpoint at {}: {e}", s.frame);
             return;
         }
         if std::env::var_os("LICH_CHECKPOINT_TEST").is_some() {
             eprintln!(
                 "Checkpoint {}: {} bytes, external {:?}",
-                s.frame, a.cursor, a.unsupported
+                s.frame,
+                a.size_in_bytes(),
+                a.unsupported
             );
         }
         let offset = if let Some(w) = &s.writer {
@@ -898,6 +937,29 @@ pub(super) fn witness(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recent_seek_budget_counts_resident_pages_once() {
+        let mut index = Index::default();
+        let mut state = Archive {
+            pages: (0..144)
+                .map(|_| pages::Page::from(vec![7; 65536]))
+                .collect(),
+            ..Default::default()
+        };
+        for tick in 1..=20 {
+            state.pages[0] = pages::Page::from(vec![tick as u8; 65536]);
+            index.remember(tick * 120, tick, &Default::default(), &state);
+        }
+        assert_eq!(index.recent.len(), 16);
+        assert_eq!(index.recent[0].state.pages[0][0], 5);
+        // The same number of pages in new allocations must be charged.
+        state.pages = (0..144)
+            .map(|_| pages::Page::from(vec![7; 65536]))
+            .collect();
+        index.remember(2520, 21, &Default::default(), &state);
+        assert_eq!(index.recent.len(), 1);
+    }
+
     #[test]
     fn actor_history_round_trips_in_place_and_rejects_truncated_transitions() {
         use lichenthrope_game::combat::AttackHistory;

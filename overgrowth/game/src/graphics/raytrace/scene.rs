@@ -101,14 +101,13 @@ unsafe fn first_texture(list: Ptr) -> u32 {
 unsafe fn visible(obj: Ptr) -> bool {
     unsafe { !obj.is_null() && obj.add(OBJECT_ENABLED).cast::<bool>().read() }
 }
-unsafe fn plant_pose(obj: Ptr, s: Surface, time: f32) -> PlantPose {
+unsafe fn plant_pose(obj: Ptr, s: Surface, time: f32, plant: Ptr, active: bool) -> PlantPose {
     unsafe {
-        let plant = obj.add(ENV_OBJECT_PLANT_COMPONENT).cast::<Ptr>().read();
         let radius = obj.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>().read();
         let mut q = ffi::object_get_rotation(obj).cast::<Quaternion>().read();
         let mut shake = 0.;
         if !plant.is_null() {
-            if ffi::plant_component_is_active(plant) {
+            if active {
                 let mut bend = q;
                 ffi::plant_component_get_quaternion((&raw mut bend).cast(), plant, radius);
                 q = lich_q_product(&bend, &q, true);
@@ -155,6 +154,12 @@ impl Scene {
     ) {
         unsafe {
             let range = float("rt_plant_range").max(0.);
+            // Shadow and AO rays sample cutouts, but opaque color and tint
+            // are read only by reflections and indirect light.
+            let color = boolean("rt_reflections") || boolean("rt_gi");
+            static CHECK: std::sync::LazyLock<bool> =
+                std::sync::LazyLock::new(|| std::env::var_os("LICH_CHECK_CULLING").is_some());
+            let mut last_shader: Option<(Ptr, Shader)> = None;
             for &obj in env {
                 if !visible(obj)
                     || obj.add(OBJECT_TRANSPARENT).cast::<bool>().read()
@@ -163,19 +168,30 @@ impl Scene {
                     continue;
                 }
                 let file = ffi::asset_ref_get(obj.add(ENV_OBJECT_OFR));
-                let key = crate::text::bytes(file.add(OBJECT_FILE_SHADER_NAME));
-                let shader = match self.materials.get(key) {
-                    Some(&s) => s,
-                    None => {
-                        let s = Shader::parse(key);
-                        self.materials.insert(key.to_vec(), s);
-                        s
+                let shader = match last_shader {
+                    Some((prev, shader)) if prev == file => shader,
+                    _ => {
+                        let key = crate::text::bytes(file.add(OBJECT_FILE_SHADER_NAME));
+                        let shader = match self.materials.get(key) {
+                            Some(&s) => s,
+                            None => {
+                                let s = Shader::parse(key);
+                                self.materials.insert(key.to_vec(), s);
+                                s
+                            }
+                        };
+                        last_shader = Some((file, shader));
+                        shader
                     }
                 };
                 if shader.invisible {
                     continue;
                 }
-                let texture = first_texture(obj.add(ENV_OBJECT_TEXTURE_REF));
+                let texture = if shader.alpha || color {
+                    first_texture(obj.add(ENV_OBJECT_TEXTURE_REF))
+                } else {
+                    0
+                };
                 if shader.alpha && texture == 0 {
                     continue;
                 }
@@ -189,7 +205,7 @@ impl Scene {
                     emitter: shader.emission > 0.,
                     ..Surface::default()
                 };
-                if !shader.alpha {
+                if color && !shader.alpha {
                     surface.tint = crate::objects::envobject::env_object_get_display_tint(obj).0;
                     if !shader.metal {
                         surface.tint_mask = first_texture(obj.add(ENV_OBJECT_NORMAL_TEXTURE_REF))
@@ -216,10 +232,24 @@ impl Scene {
                     let center = obj.add(ENV_OBJECT_SPHERE_CENTER).cast::<V>().read();
                     let radius = obj.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>().read();
                     let deform = distance(eye, center) - radius < range;
-                    out.plant(obj, model, &plant_pose(obj, surface, time), surface, deform);
-                } else {
-                    out.mesh(model, &transform, surface);
+                    let plant = obj.add(ENV_OBJECT_PLANT_COMPONENT).cast::<Ptr>().read();
+                    let active = !plant.is_null() && ffi::plant_component_is_active(plant);
+                    // Close foliage gets wind deformation. A bent plant keeps
+                    // its individual pose even beyond the wind distance.
+                    if deform || active {
+                        let pose = plant_pose(obj, surface, time, plant, active);
+                        out.plant(obj, model, &pose, surface, deform);
+                        continue;
+                    }
+                    if *CHECK {
+                        assert_eq!(
+                            transform,
+                            plant_pose(obj, surface, time, plant, false).transform
+                        );
+                    }
+                    surface.double_sided = true;
                 }
+                out.mesh(model, &transform, surface);
             }
         }
     }
@@ -382,11 +412,17 @@ impl Scene {
                     }
                     let ids = rig.add(RIGGED_OBJECT_MODEL_ID).cast::<[i32; 4]>().read();
                     let lod = rig.add(RIGGED_OBJECT_LOD_LEVEL).cast::<i32>().read() as usize;
-                    let id = ids.get(lod).copied().filter(|x| *x != -1).unwrap_or(ids[0]);
+                    let lod = if lod < ids.len() && ids[lod] != -1 {
+                        lod
+                    } else {
+                        0
+                    };
+                    let id = ids[lod];
                     if id != -1 && !bones.is_empty() {
                         out.actor(
                             rig,
                             ffi::models_get_model(models, id),
+                            crate::objects::riggedobject::skin::positions(rig, lod),
                             bones,
                             asset_texture(rig.add(RIGGED_OBJECT_TEXTURE_REF)),
                         );

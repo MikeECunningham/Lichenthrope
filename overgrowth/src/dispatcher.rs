@@ -266,7 +266,17 @@ pub extern "C" fn lich_bt_object_bounds(
     active: extern "C" fn(Ptr, i32) -> i32,
     update: Visit,
 ) {
-    for i in 0..count {
+    object_bounds(w, 0..count, all, active, update)
+}
+
+pub(super) fn object_bounds(
+    w: Ptr,
+    range: std::ops::Range<i32>,
+    all: bool,
+    active: extern "C" fn(Ptr, i32) -> i32,
+    update: Visit,
+) {
+    for i in range {
         if all || active(w, i) != 0 {
             update(w, i);
         }

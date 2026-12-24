@@ -311,12 +311,25 @@ bt_class!("31btDefaultCollisionConfiguration","24btCollisionConfiguration";6,[];
 /// btDefaultCollisionConstructionInfo.
 #[cfg(feature = "game")]
 pub fn new_config() -> *mut u8 {
+    config(4096)
+}
+
+/// A private character query world handles sweeps and rays against one rig.
+/// A small free list suffices. As in the level dispatcher, exhaustion falls
+/// back to the aligned allocator and cannot cap contacts or bone count.
+#[cfg(feature = "game")]
+pub fn new_query_config() -> *mut u8 {
+    config(32)
+}
+
+#[cfg(feature = "game")]
+fn config(capacity: i32) -> *mut u8 {
     let p = crate::physics::game::ordinary::<Configuration>();
     let defaults = Construction {
         contacts: null_mut(),
         algorithms: null_mut(),
-        contact_capacity: 4096,
-        algorithm_capacity: 4096,
+        contact_capacity: capacity,
+        algorithm_capacity: capacity,
         custom: 0,
         epa: 1,
     };

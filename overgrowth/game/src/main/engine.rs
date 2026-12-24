@@ -196,6 +196,7 @@ const ENGINE_VIEW_OVERRIDE_POS: usize = 52;
 const ENGINE_VIEW_OVERRIDE_TARGET: usize = 64;
 const ENGINE_VIEW_OVERRIDE_FOV: usize = 76;
 const SCENE_GRAPH_OBJECTS: usize = 13120;
+const SCENE_GRAPH_VISIBLE_OBJECTS: usize = 13168;
 const OBJECT_PARENT: usize = 240;
 const ENGINE_ACTIVE_SCREEN_START: usize = 4584;
 const ENGINE_ACTIVE_SCREEN_END: usize = 4592;
@@ -6421,28 +6422,12 @@ impl EngineFrame {
                         );
                     }
                     EngineOp::SyncMeshes => {
-                        let range3_3: Ptr = (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
-                            .add(SCENE_GRAPH_VISIBLE_STATIC_MESHES);
-                        let begin3_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let begin3_3 = begin3_3_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(range3_3).first);
+                        let graph = this.add(ENGINE_SCENEGRAPH).cast::<Ptr>().read();
+                        let dt = crate::internal::timer::GAME.timestep.get();
+                        let client = ffi::online_is_client(ffi::online_instance());
+                        crate::main::scenegraph::tick::sync_meshes(graph, client, |mesh| {
+                            ffi::env_object_update(mesh, dt);
                         });
-                        let end3_3_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let end3_3 = end3_3_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<8>(range3_3).last);
-                        });
-                        while view::cursor(begin3_3) != view::cursor(end3_3) {
-                            {
-                                let eo: Ptr = *view::cursor(begin3_3).cast::<Ptr>();
-                                {
-                                    ffi::env_object_update(
-                                        eo,
-                                        crate::internal::timer::GAME.timestep.get(),
-                                    );
-                                }
-                            }
-                            view::advance_cursor(begin3_3, 8);
-                        }
                     }
                     EngineOp::Editor => {
                         ffi::map_editor_update(
@@ -8447,29 +8432,7 @@ unsafe fn draw_lit_scene(
                 .store(ffi::active_cameras_get().add(CAMERA_VIGNETTE_TINT));
             }
             let predraw_time: f32 = crate::internal::timer::GAME.render_time();
-            // By index: a character's PreDrawCamera script makes its blob shadows
-            // the first time (CreateObject), which can grow objects_ mid-loop (a
-            // range-for then read freed memory: a user's crash, 2026-10-19)
-            {
-                let mut i: u64 = 0i32 as u64;
-                while i < view::elements::<8>(
-                    (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS),
-                )
-                .len()
-                {
-                    {
-                        let obj: Ptr = *(view::elements::<8>(
-                            (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS),
-                        )
-                        .get(i))
-                        .cast::<Ptr>();
-                        if (*obj.add(OBJECT_PARENT).cast::<Ptr>()).is_null() {
-                            ffi::object_pre_draw_camera(obj, predraw_time);
-                        }
-                    }
-                    i = i.wrapping_add(1u64);
-                }
-            }
+            pre_draw_camera(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(), predraw_time);
         }
         if !(crate::globals::NO_DECALS.get()) {
             // Cluster the scene at its render resolution, before upscaling.
@@ -12139,28 +12102,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cascades(scenegraph: Ptr) {
             {
                 let _p4419 = crate::graphics::frame_timers::gpu_zone(c"Pre-draw camera");
                 let predraw_time: f32 = crate::internal::timer::GAME.render_time();
-                {
-                    let range2: Ptr = scenegraph.add(SCENE_GRAPH_OBJECTS);
-                    let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let begin2 = begin2_storage.create(|dst| {
-                        view::set_pointer(dst, view::elements::<8>(range2).first);
-                    });
-                    let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let end2 = end2_storage.create(|dst| {
-                        view::set_pointer(dst, view::elements::<8>(range2).last);
-                    });
-                    while view::cursor(begin2) != view::cursor(end2) {
-                        {
-                            let obj: Ptr = *view::cursor(begin2).cast::<Ptr>();
-                            {
-                                if (*obj.add(OBJECT_PARENT).cast::<Ptr>()).is_null() {
-                                    ffi::object_pre_draw_camera(obj, predraw_time);
-                                }
-                            }
-                        }
-                        view::advance_cursor(begin2, 8);
-                    }
-                }
+                pre_draw_camera(scenegraph, predraw_time);
             }
             {
                 let viewport_2: Ptr = shadow_params.add(SHADOW_CASCADE_PARAMS_VIEWPORT);
@@ -12228,23 +12170,7 @@ pub(crate) unsafe extern "C" fn update_shadow_cascades(scenegraph: Ptr) {
             {
                 let _p4452 = crate::graphics::frame_timers::gpu_zone(c"Pre-draw camera");
                 let predraw_time_2: f32 = crate::internal::timer::GAME.render_time();
-                {
-                    let mut i_9: i32 = 0i32;
-                    while (i_9 as u64)
-                        < view::elements::<8>(scenegraph.add(SCENE_GRAPH_OBJECTS)).len()
-                    {
-                        {
-                            let obj_2: Ptr =
-                                *(view::elements::<8>(scenegraph.add(SCENE_GRAPH_OBJECTS))
-                                    .get(i_9 as u64))
-                                .cast::<Ptr>();
-                            if (*obj_2.add(OBJECT_PARENT).cast::<Ptr>()).is_null() {
-                                ffi::object_pre_draw_camera(obj_2, predraw_time_2);
-                            }
-                        }
-                        i_9 = i_9.wrapping_add(1i32);
-                    }
-                }
+                pre_draw_camera(scenegraph, predraw_time_2);
             }
             {
                 let mut i_10: i32 = 0i32;
@@ -14106,6 +14032,10 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                         }
                     }
                 }
+                crate::objects::riggedobject::preload::level(
+                    *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
+                    || ffi::engine_draw_load_screen(this, true),
+                );
                 {
                     let tmp_18 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::add_loading_text(tmp_18.create(|dst| {
@@ -17212,5 +17142,21 @@ pub(crate) unsafe fn bind_primary_light(shaders: Ptr, name: &std::ffi::CStr) {
         crate::graphics::shaders::shaders_set_uniform_vec4(
             shaders, c"primary_light_color", [r, g, b, intensity].as_mut_ptr().cast(),
         );
+    }
+}
+
+// Script callbacks may create more visible objects. Re-read the vector by
+// index, including during shadow passes, rather than retaining its allocation.
+unsafe fn pre_draw_camera(graph: Ptr, time: f32) {
+    unsafe {
+        let list = graph.add(SCENE_GRAPH_VISIBLE_OBJECTS);
+        let mut i = 0;
+        while i < view::elements::<8>(list).len() {
+            let object = view::elements::<8>(list).get(i).cast::<Ptr>().read();
+            if object.add(OBJECT_PARENT).cast::<Ptr>().read().is_null() {
+                ffi::object_pre_draw_camera(object, time);
+            }
+            i += 1;
+        }
     }
 }

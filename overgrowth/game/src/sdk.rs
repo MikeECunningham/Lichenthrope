@@ -63,11 +63,6 @@ crate::view::vector::bind!(
     init_vector_v17,
     init_repeat(object: Ptr, a0: u64, a1: Ptr)
 );
-crate::view::vector::bind!(
-    crate::view::records::WORD,
-    init_vector_v19,
-    init_copy(object: Ptr, a0: Ptr)
-);
 pub(crate) use crate::view::vector::bits::init as init_vector_v21;
 crate::view::vector::bind!(
     crate::view::records::WORD,
@@ -398,8 +393,6 @@ pub(crate) use crate::view::sync::init_lock_guard;
 pub(crate) use crate::view::sync::init_mutex;
 pub(crate) use crate::view::sync::mutex_lock;
 pub(crate) use crate::view::sync::mutex_unlock;
-pub(crate) use crate::view::unique::custom as init_unique_ptr;
-pub(crate) use crate::view::unique::drop_file as drop_unique_ptr;
 
 pub(crate) const INPUT: i32 = 8;
 pub(crate) const BINARY: i32 = 4;

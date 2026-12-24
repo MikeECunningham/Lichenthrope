@@ -33,6 +33,19 @@ pub(in crate::physics) struct World {
     pub(super) rays: Array<Array<Link>>,
 }
 type W = *mut World;
+// Never serialized. Large worlds share an invalidation clock, so changing
+// another large tree can at worst cause an extra capture. No ABI fields
+// or callback pointers are reserved on Bullet objects.
+static LANDSCAPE_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[cfg(feature = "game")]
+pub(super) fn revision() -> u64 {
+    LANDSCAPE_REVISION.load(std::sync::atomic::Ordering::Acquire)
+}
+pub(super) fn changing(world: &World) {
+    if world.trees[1].leaves >= 1024 {
+        LANDSCAPE_REVISION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    }
+}
 const _: () = assert!(size_of::<World>() == 256 && std::mem::offset_of!(World, rays) == 224);
 #[unsafe(export_name = "gDbvtMargin")]
 static MARGIN: crate::physics::tuning::Float = crate::physics::tuning::Float::new(0.05);
@@ -93,6 +106,11 @@ unsafe extern "C" fn dispose(p: W) {
 #[unsafe(export_name = "_ZN16btDbvtBroadphaseD1Ev")]
 unsafe extern "C" fn destroy(p: W) {
     unsafe {
+        #[cfg(feature = "game")]
+        if (*p).trees[1].leaves >= 1024 {
+            super::checkpoint::forget_order(None);
+        }
+        changing(&*p);
         if (*p).own {
             let c = (*p).cache;
             method::<extern "C" fn(Raw)>(c, 0)(c);
@@ -129,6 +147,7 @@ unsafe extern "C" fn reset(p: W, _: Raw) {
 #[unsafe(export_name = "_ZN16btDbvtBroadphase8optimizeEv")]
 unsafe extern "C" fn optimize(p: W) {
     unsafe {
+        changing(&*p);
         for i in 0..2 {
             api::top_down(&mut (*p).trees[i], 128)
         }
@@ -217,6 +236,7 @@ unsafe extern "C" fn create(
     _: Raw,
 ) -> Item {
     unsafe {
+        // New proxies always append to the moving tree.
         let q = new_array::<Proxy>(1);
         q.write(Proxy {
             client,
@@ -236,6 +256,15 @@ unsafe extern "C" fn create(
 #[unsafe(export_name = "_ZN16btDbvtBroadphase12destroyProxyEP17btBroadphaseProxyP12btDispatcher")]
 unsafe extern "C" fn erase(p: W, q: Item, d: Raw) {
     unsafe {
+        // A cached fixed prefix cannot be reordered by removing a
+        // moving object from the suffix (Bullet uses a swap removal).
+        if (*q).stage == 2 {
+            #[cfg(feature = "game")]
+            if (*p).trees[1].leaves >= 1024 {
+                super::checkpoint::forget_order(Some(q));
+            }
+            changing(&*p);
+        }
         lich_dbvt_detach(&stages(p), q);
         let c = (*p).cache;
         method::<extern "C" fn(Raw, Item, Raw)>(c, 4)(c, q, d);
@@ -301,6 +330,11 @@ extern "C" fn wake(ctx: Raw) {
         let c = &*ctx.cast::<Update>();
         let p = c.p;
         let q = c.q;
+        #[cfg(feature = "game")]
+        if (*p).trees[1].leaves >= 1024 {
+            super::checkpoint::forget_order(Some(q));
+        }
+        changing(&*p);
         api::remove(&mut (*p).trees[1], (*q).leaf);
         (*q).leaf = api::insert(&mut (*p).trees[0], &c.next, q.cast())
     }
@@ -439,15 +473,24 @@ struct Stage {
     d: Raw,
 }
 extern "C" fn incremental(ctx: Raw, i: i32, n: i32) {
-    unsafe { api::optimize(&mut (*(*ctx.cast::<Stage>()).p).trees[i as usize], n) }
+    unsafe {
+        let p = (*ctx.cast::<Stage>()).p;
+        if i == 1 {
+            changing(&*p);
+        }
+        api::optimize(&mut (*p).trees[i as usize], n)
+    }
 }
 extern "C" fn migrate(ctx: Raw, stage: i32) -> i32 {
     unsafe {
         let p = (*ctx.cast::<Stage>()).p;
         (*p).stage = stage;
-        if !lich_dbvt_migrate(&stages(p), stage) {
+        if !promote((*p).roots.as_mut_ptr(), stage, |item| {
+            api::settle(&mut (*p).trees, (*item).leaf, (*item).bounds);
+        }) {
             return -1;
         }
+        changing(&*p);
         (*p).dirty = true;
         (*p).fixed_left = (*p).trees[1].leaves;
         (*p).fixed_left

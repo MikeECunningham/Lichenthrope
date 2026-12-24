@@ -3,6 +3,9 @@
 //! into the parallel render world, nor does any widget own a borrowed slice.
 use super::{super::*, ACTIVE, DrawList, Instance, MeshInput, POOL, changes};
 
+static VALIDATE: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var_os("LICH_CHECK_CULLING").is_some());
+
 pub(super) unsafe fn object_count(scene: Ptr) -> usize {
     unsafe { view::elements::<8>(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES)).len() as usize }
 }
@@ -44,8 +47,6 @@ pub(super) unsafe fn refresh(scene: Ptr, input: &mut MeshInput) {
         }
         // Opt-in differential check covers script callbacks, preview meshes,
         // split viewports, rewinds and item attachment lifetimes.
-        static VALIDATE: std::sync::LazyLock<bool> =
-            std::sync::LazyLock::new(|| std::env::var_os("LICH_CHECK_CULLING").is_some());
         if *VALIDATE {
             let mut expected = Vec::new();
             collect(scene, &mut expected);
@@ -120,7 +121,12 @@ unsafe fn collect(scene: Ptr, dst: &mut Vec<Instance>) {
 
 // Previews during loading and callbacks that move geometry after extraction
 // cannot consume the current viewport's pages. Re-read their current scene.
-pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]], eye: [f32; 3]) -> DrawList {
+pub(super) unsafe fn visible(
+    scene: Ptr,
+    planes: &[[f32; 4]],
+    eye: [f32; 3],
+    kind: u32,
+) -> DrawList {
     let mut list = POOL.take();
     unsafe {
         let slots =
@@ -141,20 +147,55 @@ pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]], eye: [f32; 3]) -> 
             let Some(pages) = &prepared.pages else {
                 return false;
             };
-            let mut masks = std::mem::take(&mut list.masks);
-            super::visibility::cull(pages, &mut masks, planes, |item| {
-                if !item.in_range(eye, blend) {
-                    return;
-                }
-                if let Some(&obj) = slots.get(item.slot as usize) {
-                    list.add(item.batch, obj);
-                }
+            let Some(revision) = changes::late(scene.addr(), slots.len(), &mut list.bounds.rows)
+            else {
+                return false;
+            };
+            let view = planes.try_into().ok().map(|planes| super::View {
+                planes,
+                eye,
+                blend,
+                revision,
             });
-            list.masks = masks;
+            if kind == K_FULL_DRAW && view.is_some() && list.prepass == view {
+                list.prepass = None;
+                crate::graphics::frame_timers::batches::reuse(list.instances.len());
+                return true;
+            }
+            list.clear();
+            if kind == K_DRAW_DEPTH_ONLY {
+                list.prepass = view;
+            }
+            let mut bounds = std::mem::take(&mut list.bounds);
+            bounds.cull(
+                pages,
+                planes,
+                |slot| {
+                    let obj = slots[slot];
+                    (
+                        obj.add(ENV_OBJECT_SPHERE_CENTER).cast::<[f32; 3]>().read(),
+                        obj.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>().read(),
+                    )
+                },
+                |item| {
+                    if !item.in_range(eye, blend) {
+                        return;
+                    }
+                    if let Some(&obj) = slots.get(item.slot as usize) {
+                        list.add(item.batch, obj);
+                    }
+                },
+            );
+            list.bounds = bounds;
             true
         });
         if !prepared {
-            let mut current = std::mem::take(&mut list.fallback);
+            list.clear();
+        }
+        if !prepared || *VALIDATE {
+            let mut reference = DrawList::default();
+            let output = if prepared { &mut reference } else { &mut list };
+            let mut current = std::mem::take(&mut output.fallback);
             collect(scene, &mut current);
             for item in &current {
                 let [x, y, z] = item.center;
@@ -163,10 +204,14 @@ pub(super) unsafe fn visible(scene: Ptr, planes: &[[f32; 4]], eye: [f32; 3]) -> 
                         .iter()
                         .any(|[a, b, c, d]| a * x + b * y + c * z + d <= -item.radius)
                 {
-                    list.add(item.batch, slots[item.slot as usize]);
+                    output.add(item.batch, slots[item.slot as usize]);
                 }
             }
-            list.fallback = current;
+            output.fallback = current;
+            if prepared {
+                assert_eq!(list.instances, reference.instances, "late mesh visibility");
+                assert_eq!(list.ends, reference.ends, "late material batches");
+            }
         }
     }
     list

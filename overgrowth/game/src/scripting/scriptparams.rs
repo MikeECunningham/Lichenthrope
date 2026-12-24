@@ -279,39 +279,21 @@ pub(crate) unsafe extern "C" fn script_params_register_script_type(context: Ptr)
 
 // ScriptParams::GetStringVal
 pub(crate) unsafe extern "C" fn script_params_get_string_val(this: Ptr, val: Ptr) -> Ptr {
+    unsafe { string_parameter(this, crate::text::bytes(val)) }
+}
+
+// Native callers with a known key can query the live script map without
+// constructing a script string. Keep the same validation as GetStringVal.
+pub(crate) unsafe fn string_parameter(this: Ptr, key: &[u8]) -> Ptr {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), val);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            ffi::script_param_get_string(ffi::rb_tree_const_iterator_get(iter).add(PAIR_SECOND))
+        let table = this.add(SCRIPT_PARAMS_PARAMETER_MAP);
+        if let Some(pair) = view::tree::lookup::Key::text_pair(table, key) {
+            ffi::script_param_get_string(pair.add(PAIR_SECOND))
         } else {
-            {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::display_error(
-                    c_text(c"Error"),
-                    view::characters(tmp_3.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_2.create(|dst| {
-                                ffi::std_add(dst, c_text(c"No parameter \x22"), val);
-                            }),
-                            c_text(c"\x22 of correct type."),
-                        );
-                    }))
-                    .first,
-                );
-            }
+            let mut error = b"No parameter \"".to_vec();
+            error.extend_from_slice(key);
+            error.extend_from_slice(b"\" of correct type.\0");
+            ffi::display_error(c_text(c"Error"), error.as_mut_ptr());
             ffi::global_null_str()
         }
     }
@@ -320,18 +302,9 @@ pub(crate) unsafe extern "C" fn script_params_get_string_val(this: Ptr, val: Ptr
 // ScriptParams::HasParam
 pub(crate) unsafe extern "C" fn script_params_has_param(this: Ptr, val: Ptr) -> bool {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different(
-                tmp.create(|dst| {
-                    ffi::map_find(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), val);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::map_end(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        }
+        view::tree::lookup::Key::Text
+            .pair(this.add(SCRIPT_PARAMS_PARAMETER_MAP), val)
+            .is_some()
     }
 }
 

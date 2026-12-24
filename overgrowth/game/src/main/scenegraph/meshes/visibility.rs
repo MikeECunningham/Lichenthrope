@@ -213,10 +213,113 @@ pub(super) fn cull(
         }
     }
 }
+/// A render callback may move a mesh after Bevy prepared its bounds.
+/// Keep those bounds local to this view. Copy at most one page at a time
+/// and let all untouched runs use the original SIMD and parallel paths.
+#[derive(Default)]
+pub(super) struct LateBounds {
+    pub rows: Vec<usize>,
+    scratch: MeshPage,
+    masks: Vec<Mask>,
+}
+
+impl LateBounds {
+    pub fn cull(
+        &mut self,
+        pages: &[MeshPage],
+        planes: &[[f32; 4]],
+        mut bounds: impl FnMut(usize) -> ([f32; 3], f32),
+        mut emit: impl FnMut(Instance),
+    ) {
+        let mut start = 0;
+        for rows in self.rows.chunk_by(|a, b| a / PAGE == b / PAGE) {
+            let index = rows[0] / PAGE;
+            cull(&pages[start..index], &mut self.masks, planes, &mut emit);
+            let page = &pages[index];
+            let mut updated = false;
+            for &row in rows {
+                let i = row % PAGE;
+                let item = &page.source[i];
+                let (center, radius) = bounds(item.slot as usize);
+                if item.center == center && item.radius == radius {
+                    continue;
+                }
+                if !updated {
+                    self.scratch.source.clone_from(&page.source);
+                    self.scratch.spheres.clone_from(&page.spheres);
+                    updated = true;
+                }
+                let scratch = &mut self.scratch;
+                scratch.source[i].center = center;
+                scratch.source[i].radius = radius;
+                let block = i / 4;
+                scratch.spheres[block] = Spheres::pack(
+                    &scratch.source[block * 4..scratch.source.len().min(block * 4 + 4)],
+                );
+            }
+            let live = if updated { &self.scratch } else { page };
+            live.visible(planes, &mut emit);
+            start = index + 1;
+        }
+        cull(&pages[start..], &mut self.masks, planes, emit);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn late_moves_cross_the_frustum_without_changing_extracted_pages_or_draw_order() {
+        let mut input = MeshInput {
+            objects: (0..PAGE * 4 + 2)
+                .map(|i| Instance {
+                    slot: (2 * i) as u32,
+                    center: [if i % 2 == 0 { 2. } else { -2. }, 0., 0.],
+                    radius: 0.5,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let pages: Vec<_> = (0..input.pages())
+            .map(|i| {
+                let mut page = MeshPage::default();
+                input.update(i, &mut page);
+                page
+            })
+            .collect();
+        let mut late = LateBounds {
+            rows: vec![0, 1, 2, PAGE * 2, PAGE * 4 + 1],
+            ..Default::default()
+        };
+        let originals = input.objects.clone();
+        for &row in &late.rows {
+            input.objects[row].center[0] *= -1.;
+        }
+        for source in [&input.objects, &originals] {
+            let mut actual = Vec::new();
+            late.cull(
+                &pages,
+                &[[1., 0., 0., 0.]],
+                |slot| {
+                    let item = source[slot / 2];
+                    (item.center, item.radius)
+                },
+                |v| actual.push(v),
+            );
+            assert_eq!(
+                actual,
+                source
+                    .iter()
+                    .copied()
+                    .filter(|v| v.center[0] > 0.)
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert!(pages.iter().flat_map(|page| &page.source).eq(&originals));
+    }
 
     #[test]
     fn natural_views_crossfade_crowns_and_skip_distant_pebbles() {

@@ -19,7 +19,6 @@ bind!(objects_envobject_list_pop_front, crate::online::message::ownership::REFS,
 bind!(ai_navmesh_list_push_back, crate::view::records::WIDE, (table:Ptr,src:Ptr), list_push(table,src,false,false));
 bind!(editors_save_state_list_push_back, crate::editors::save_state::CHUNKS, (table:Ptr,src:Ptr), list_push(table,src,false,false));
 bind!(graphics_bloodsurface_list_push_back, crate::view::records::geometry::WALKERS, (table:Ptr,src:Ptr), list_push(table,src,false,false));
-bind!(graphics_models_list_push_back, crate::graphics::model::life::DATA, (table:Ptr,src:Ptr), list_push(table,src,true,false));
 bind!(graphics_particles_list_push_back, crate::view::records::WIDE, (table:Ptr,src:Ptr), list_push(table,src,false,false));
 bind!(graphics_simplify_list_push_back, crate::view::records::WIDE, (table:Ptr,src:Ptr), list_push(table,src,false,false));
 bind!(graphics_textures_list_push_back, crate::view::records::WORD, (table:Ptr,src:Ptr), list_push(table,src,false,false));
@@ -46,7 +45,6 @@ bind!(physics_bulletworld_list_clear, crate::view::records::WIDE, (table:Ptr), l
 bind!(scripting_scriptfile_list_clear, crate::scripting::scriptfile::includes::RANGES, (table:Ptr), list_clear(table));
 bind!(editors_map_editor_list_erase, crate::editors::save_state::CHUNKS, (out:Ptr,table:Ptr,it:Ptr), list_erase(out,table,it));
 bind!(graphics_bloodsurface_list_erase, crate::view::records::geometry::WALKERS, (out:Ptr,table:Ptr,it:Ptr), list_erase(out,table,it));
-bind!(graphics_models_list_erase, crate::graphics::model::life::DATA, (out:Ptr,table:Ptr,it:Ptr), list_erase(out,table,it));
 bind!(main_engine_list_erase, crate::view::records::WIDE, (out:Ptr,table:Ptr,it:Ptr), list_erase(out,table,it));
 bind!(objects_itemobject_list_erase, crate::view::records::WIDE, (out:Ptr,table:Ptr,it:Ptr), list_erase(out,table,it));
 bind!(objects_movementobject_list_erase_2, crate::view::records::attachments::READERS, (out:Ptr,table:Ptr,it:Ptr), list_erase(out,table,it));
@@ -54,7 +52,6 @@ bind!(objects_riggedobject_list_erase, crate::view::records::attachments::EQUIPP
 pub(crate) unsafe fn retain_messages(queue: Ptr, keep: impl FnMut(Ptr) -> bool) {
     unsafe { crate::online::message::ownership::REFS.retain(queue, keep) }
 }
-bind!(physics_bulletworld_list_erase, crate::view::records::WIDE, (out:Ptr,table:Ptr,it:Ptr), list_erase(out,table,it));
 bind!(graphics_font_renderer_list_resize, crate::view::records::containers::BYTES, (table:Ptr,n:u64), list_resize(table,n));
 bind!(graphics_terrain_list_resize, crate::graphics::model::life::MODELS, (table:Ptr,n:u64), list_resize(table,n));
 bind!(graphics_terrain_list_resize_2, crate::view::records::WIDE, (table:Ptr,n:u64), list_resize(table,n));

@@ -168,7 +168,6 @@ const PAIR_SECOND_4: usize = 8;
 const PAIR_FIRST_2: usize = 0;
 const PAIR_SECOND_5: usize = 8;
 const SAVED_CHUNK_DESC: usize = 16;
-const SCENE_GRAPH_VISIBLE_OBJECTS: usize = 13168;
 const LIGHT_PROBE_UPDATE_ENTRY_ID: usize = 0;
 const LIGHT_PROBE_UPDATE_ENTRY_PASS: usize = 4;
 const LIGHT_PROBE_COLLECTION_TO_PROCESS: usize = 144;
@@ -9053,8 +9052,8 @@ pub(crate) unsafe extern "C" fn map_editor_add_light_probes(this: Ptr) {
                 .store(dst);
             });
             {
-                let range2: Ptr = (*this.add(MAP_EDITOR_SCENEGRAPH).cast::<Ptr>())
-                    .add(SCENE_GRAPH_VISIBLE_OBJECTS);
+                let range2: Ptr =
+                    (*this.add(MAP_EDITOR_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS);
                 let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
                 let begin2 = begin2_storage.create(|dst| {
                     view::set_pointer(dst, view::elements::<8>(range2).first);
@@ -9254,7 +9253,16 @@ pub(crate) unsafe fn add_description(
             );
             return NULL;
         }
-        let o: Ptr = ffi::create_object_from_desc(desc);
+        let ready = if !level_loading
+            && crate::editors::actors_editor::get_type_from_desc(desc) == MOVEMENT_OBJECT
+        {
+            crate::objects::movementobject::reserve::describe(scenegraph, desc)
+        } else {
+            None
+        };
+        let o = ready
+            .as_ref()
+            .map_or_else(|| ffi::create_object_from_desc(desc), |(actor, _)| *actor);
         if !o.is_null() {
             if let Some(ids) = request
                 && !ids.bind(o)

@@ -1,23 +1,31 @@
-"""Use Rust to generate and cull terrain details. C++ owns patch vectors and GL."""
+"""Adapt the CPU methods extracted by tests/detail_check.py to the Rust kernels."""
 from hashlib import sha256
 from pathlib import Path
 
 SOURCE = "Source/Graphics/detailobjectsurface.cpp"
-_UPSTREAM = "bd1aa7f19882313601ed140a20d6d7119cbdf3fea75dcca656966cd3e6fea1c8"
+_REVIEWED = {
+    "7db9bbd04313cce9127a68c91404df869e83bd617d0fb9282581682687f82e34",  # Overdone 0.42
+    "06a08f42e2b42e6b2711c838116c844182db1cbf6d29febf4a9f21a0c101cba7",  # sparse patch windows
+}
 
 
 def patch(source: str) -> str:
-    if sha256(source.encode()).hexdigest() != _UPSTREAM:
+    if sha256(source.encode()).hexdigest() not in _REVIEWED:
         raise ValueError(f"{SOURCE} changed, review detail placement before building")
-    lines = source.splitlines(keepends=True)
-
     def replace(first, last, body):
-        lines[first-1:last] = [body + "\n"] + [""] * (last-first)
+        nonlocal source
+        begin = source.index(first)
+        end = source.index(last, begin)
+        source = source[:begin] + body + "\n" + source[end:]
 
-    replace(56, 58, Path(__file__).with_suffix(".inc").read_text())
-    replace(76, 94, "    lich_detail_areas(GeometryOf(model), transform, triangle_area.data());")
-    replace(97, 203, "")
-    replace(206, 272, """    lich_detail_patches(GeometryOf(*base_model_ptr), transform, bounding_box, this,
+    # Anchor to methods. The renderer between these methods is excluded
+    # from the comparison and its size varies between builds.
+    replace("#define USE_SSE", "extern char* global_shader_suffix", Path(__file__).with_suffix(".inc").read_text())
+    replace("    vec3 verts[3];", "void DetailObjectSurface::GetTrisInPatches(",
+            "    lich_detail_areas(GeometryOf(model), transform, triangle_area.data());\n}")
+    replace('    PROFILER_ZONE(g_profiler_ctx, "DetailObjectSurface::GetTrisInPatches")',
+            "void DetailObjectSurface::LoadDetailModel(",
+            """    lich_detail_patches(GeometryOf(*base_model_ptr), transform, bounding_box, this,
         [](void* ctx, const int* tile, int i, const LichTriangle& t) {
             auto& patch = static_cast<DetailObjectSurface*>(ctx)->patches[TriInt(tile[0], tile[1], tile[2])];
             patch.tris.push_back(i);
@@ -25,24 +33,14 @@ def patch(source: str) -> str:
             patch.normals.insert(patch.normals.end(), t.normals, t.normals + 3);
             patch.tex_coords.insert(patch.tex_coords.end(), t.uv, t.uv + 3);
             patch.tex_coords2.insert(patch.tex_coords2.end(), t.uv2, t.uv2 + 3);
-        });""")
-    replace(288, 318, "")
-    replace(329, 337, """    const vec3 cam_pos = cam->GetPos();
-    const Model& model = Models::Instance()->GetModel(detail_model_id);
-    DetailView view{};
-    lich_detail_view(cam_pos, cam->GetFOV(), view_dist, model.bounding_sphere_radius, bounding_box, view);
-    const float cull_dist_squared = view.cull;
-    TriInt test_ti;""")
-    replace(342, 350, "        const int* bounds = view.bounds;")
-    replace(366, 371, """                            const int range = lich_detail_range(view, cam_pos, patch.sphere_center, patch.sphere_radius);
-                            if (range) {
-                                const int in_frustum = std::min(range, int(cam->checkSphereInFrustum(patch.sphere_center, patch.sphere_radius)));""")
-    replace(406, 413, "        if (lich_detail_expire(view, coords, (*cpi).last_used_time, cur_time)) {")
-    replace(717, 720, """    TriInt result;
+        });
+}""")
+    replace("    TriInt ti((int)ceil(pos", "void DetailObjectSurface::CalcPatchInstances(", """    TriInt result;
     lich_detail_tile(pos, result);
-    return result;""")
-    replace(725, 738, "")
-    replace(745, 851, """    const DetailSettings settings{coords, transform.GetTranslationPart(), model.bounding_sphere_origin,
+    return result;
+}""")
+    replace('    PROFILER_ZONE(g_profiler_ctx, "CalcPatchInstances")', "    patch.detail_instances.clear();", "")
+    replace("    const vec4 modelBoundingSphereOrigin =", "    patch.calculated = true;", """    const DetailSettings settings{coords, transform.GetTranslationPart(), model.bounding_sphere_origin,
         density, jitter_degrees, normal_conform, {min_scale, max_scale}, {min_embed, max_embed}, g_detail_objects_reduced};
     const DetailPatch input{{patch.tris.data(), patch.tris.size()}, {triangle_area.data(), triangle_area.size()},
         {patch.verts.data(), patch.verts.size()/3}, {patch.normals.data(), patch.normals.size()/3},
@@ -63,10 +61,10 @@ def patch(source: str) -> str:
     if (!patch.detail_instances.empty())
         lich_detail_sphere(patch.detail_instance_transforms.data(), patch.detail_instance_transforms.size(),
                            patch.sphere_center, patch.sphere_radius);""")
-    replace(946, 1032, """    std::vector<BatchVertex> bvs(detail_model.vertices.size()/3);
+    replace("    vec3 vec;\n    int bvi =", "    instance_num_faces = detail_model.faces.size();", """    std::vector<BatchVertex> bvs(detail_model.vertices.size()/3);
     std::vector<GLuint> faces = detail_model.faces;
     height = lich_detail_batch(GeometryOf(detail_model), detail_model.tangents.data(), detail_model.tangents.size()/3,
                                detail_model.bitangents.data(), detail_model.bitangents.size()/3, bvs.data());
     vboc.Fill(kVBOFloat | kVBOStatic, sizeof(BatchVertex) * bvs.size(), bvs.data());
     vboc_el.Fill(kVBOElement | kVBOStatic, sizeof(GLuint) * faces.size(), faces.data());""")
-    return "".join(lines)
+    return source

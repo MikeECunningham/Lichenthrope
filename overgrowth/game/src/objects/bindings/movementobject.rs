@@ -151,7 +151,6 @@ pub(super) use crate::objects::movementobject::movement_object_has_function;
 pub(super) use crate::objects::movementobject::movement_object_initialize_multiplayer;
 pub(super) use crate::objects::movementobject::movement_object_invalidated_item;
 pub(super) use crate::objects::movementobject::movement_object_network_vitals_supported;
-pub(super) use crate::objects::movementobject::movement_object_on_team;
 pub(super) use crate::objects::movementobject::movement_object_regenerate_nametag;
 pub(super) use crate::objects::movementobject::movement_object_register_mp_callbacks;
 pub(super) use crate::objects::movementobject::movement_object_remove_physics_shapes;

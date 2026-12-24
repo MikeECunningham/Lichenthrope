@@ -904,6 +904,7 @@ pub(crate) unsafe extern "C" fn textures_dispose_texture(this: Ptr, which: i32, 
 // Textures::Dispose
 pub(crate) unsafe extern "C" fn textures_dispose(this: Ptr) {
     unsafe {
+        super::bloodsurface::release_item_masks();
         ffi::asset_ref_clear(this.add(TEXTURES_BLANK_TEXTURE_REF));
         ffi::asset_ref_clear(this.add(TEXTURES_BLANK_NORMAL_TEXTURE_REF));
         ffi::texture_ref_clear(this.add(TEXTURES_DETAIL_COLOR_TEXTURE_REF));

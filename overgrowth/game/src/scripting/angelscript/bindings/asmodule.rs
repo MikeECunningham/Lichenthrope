@@ -94,7 +94,6 @@ pub(super) use crate::scripting::angelscript::asmodule::var_storage_get_string a
 pub(super) use crate::math::values::assign_rotation as quaternion_assign;
 pub(super) use crate::math::values::assign_matrix as mat4_assign;
 pub(super) use crate::globals::global_config;
-pub(super) use crate::services::online_instance;
 pub(super) use crate::sdk::write_short as basic_ostream_append_2;
 pub(super) use crate::sdk::write_integer as basic_ostream_append_3;
 pub(super) use crate::sdk::write_signed as basic_ostream_append_4;
@@ -164,7 +163,6 @@ pub(super) use crate::internal::printing::prompt as display_error_3;
 pub(super) use crate::internal::printing::fatal_s as fatal_error_2;
 pub(super) use crate::internal::path::requested_string as path_get_original_path_str;
 pub(super) use crate::internal::path::source as path_get_modsource;
-pub(super) use crate::online::online::online_is_survival_mode as online_is_survival_mode;
 pub(super) use crate::internal::path::full_string as path_get_full_path_str;
 pub(super) use crate::internal::path::assign as path_assign_2;
 pub(super) const strmtch: unsafe extern "C" fn(Ptr,Ptr) -> bool = crate::text::matching::<false, false>;

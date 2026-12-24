@@ -27,7 +27,7 @@
 #[rustfmt::skip]
 #[path = "bindings/models.rs"]
 mod ffi;
-use crate::{Ptr, Storage, c_text, copy_bytes, view};
+use crate::{Ptr, Storage, c_text, view};
 
 const MODEL_VERTICES: usize = 8;
 const MODEL_FACES: usize = 200;
@@ -218,12 +218,13 @@ pub(crate) unsafe extern "C" fn models_load_model(
 // Return the radius of a model
 
 // Models::LoadModelAsMorph
-pub(crate) unsafe extern "C" fn models_load_model_as_morph(
+pub(crate) unsafe fn models_load_model_as_morph(
     this: Ptr,
     rel_path: Ptr,
     base_model_id: i32,
     base_model_name: Ptr,
-) -> i32 {
+    base: &mut super::model::MorphBase,
+) -> (i32, Option<u16>) {
     unsafe {
         let index_storage = std::pin::pin!(Storage::<40>::new(Some(ffi::drop_pair)));
         let index = index_storage.create(|dst| {
@@ -244,14 +245,17 @@ pub(crate) unsafe extern "C" fn models_load_model_as_morph(
                 }),
             )
         } {
-            return *ffi::rb_tree_iterator_get_2(iter)
+            let id = *ffi::rb_tree_iterator_get_2(iter)
                 .add(PAIR_SECOND_3)
                 .cast::<i32>();
+            return (id, None);
         }
         let morph_model_id: i32 = ffi::models_add_model(this);
         let morph_model: Ptr = ffi::models_get_model(this, morph_model_id);
-        let name: Ptr = base_model_name;
-        ffi::model_load_obj_morph(morph_model, rel_path, name);
+        let source = ffi::models_get_model(this, base_model_id);
+        let checksum =
+            ffi::model_load_obj_morph(morph_model, source, rel_path, base_model_name, base);
+        crate::objects::riggedobject::expressions::remember(morph_model_id, morph_model);
         {
             let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::basic_string_assign_2(
@@ -261,196 +265,88 @@ pub(crate) unsafe extern "C" fn models_load_model_as_morph(
                 }),
             );
         }
-        ffi::model_copy_vert_collapse(
-            ffi::models_get_model(this, morph_model_id),
-            ffi::models_get_model(this, base_model_id),
-        );
         *(ffi::map_at_2(this.add(MODELS_MORPH_MAP), index)).cast::<i32>() = morph_model_id;
-        morph_model_id
+        (morph_model_id, Some(checksum))
     }
 }
 
 // Models::Dispose
 pub(crate) unsafe extern "C" fn models_dispose(this: Ptr) {
     unsafe {
+        crate::objects::riggedobject::preload::clear(std::ptr::null_mut());
+        crate::objects::riggedobject::expressions::clear();
+        crate::objects::riggedobject::skin::clear();
+        crate::view::tree_ops::clear_morphs(this.add(MODELS_MORPH_MAP));
         ffi::list_clear(this.add(MODELS_MODELS));
         ffi::map_clear(this.add(MODELS_NAME_MAP));
         ffi::map_clear_2(this.add(MODELS_ID_MAP));
     }
 }
 
-// Models::DeleteModel
+// ID entries point at the live payload in the model list. Inserts never
+// move them. Removing a character with dozens of facial expressions should
+// take time proportional to its own geometry, not the size of the map.
 pub(crate) unsafe extern "C" fn models_delete_model(this: Ptr, mut id: i32) {
     unsafe {
-        let id_iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let id_iter = id_iter_storage.create(|dst| {
-            ffi::map_find_3(dst, this.add(MODELS_ID_MAP), (&raw mut id).cast::<u8>());
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_equal(
-                id_iter,
-                tmp.create(|dst| {
-                    ffi::map_end_3(dst, this.add(MODELS_ID_MAP));
-                }),
-            )
-        } {
+        let ids = this.add(MODELS_ID_MAP);
+        let names = this.add(MODELS_NAME_MAP);
+        let mut item = std::ptr::null_mut::<u8>();
+        let mut next = std::ptr::null_mut::<u8>();
+        let it = (&raw mut item).cast();
+        let out = (&raw mut next).cast();
+        ffi::map_find_3(it, ids, (&raw mut id).cast());
+        ffi::map_end_3(out, ids);
+        if item == next {
             return;
         }
-        let data: Ptr = *ffi::rb_tree_iterator_get_3(id_iter)
+        let data = ffi::rb_tree_iterator_get_3(it)
             .add(PAIR_SECOND_4)
-            .cast::<Ptr>();
+            .cast::<Ptr>()
+            .read();
+        ffi::map_erase(out, ids, it);
+        ffi::map_find(it, names, data.add(MODEL_DATA_NAME));
+        ffi::map_end(out, names);
+        // A private copy (including one with an empty name) doesn't own
+        // the source's path entry.
+        if item != next
+            && ffi::rb_tree_iterator_get(it)
+                .add(PAIR_SECOND)
+                .cast::<i32>()
+                .read()
+                == id
         {
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-            tmp_3.create(|dst| {
-                ffi::map_erase(
-                    dst,
-                    this.add(MODELS_ID_MAP),
-                    tmp_2.create(|dst| {
-                        copy_bytes(id_iter, dst, 8);
-                    }),
-                );
-            });
+            ffi::map_erase_2(out, names, it);
         }
-        let model_iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let model_iter = model_iter_storage.create(|dst| {
-            ffi::init_list_iterator(dst);
-        });
-        {
-            {
-                let tmp_4 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::list_iterator_assign(
-                    model_iter,
-                    tmp_4.create(|dst| {
-                        ffi::list_begin(dst, this.add(MODELS_MODELS));
-                    }),
-                );
-            }
-            'cycle_1: while {
-                let tmp_5 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::std_different_3(
-                    model_iter,
-                    tmp_5.create(|dst| {
-                        ffi::list_end(dst, this.add(MODELS_MODELS));
-                    }),
-                )
-            } {
-                {
-                    let model_data: Ptr = ffi::list_iterator_star(model_iter);
-                    if model_data == data {
-                        break 'cycle_1;
-                    }
-                }
-                ffi::list_iterator_next(model_iter);
-            }
-        }
-        if {
-            let tmp_6 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_3(
-                model_iter,
-                tmp_6.create(|dst| {
-                    ffi::list_end(dst, this.add(MODELS_MODELS));
-                }),
-            )
-        } {
-            let name_iter_storage = std::pin::pin!(Storage::<8>::new(None));
-            let name_iter = name_iter_storage.create(|dst| {
-                ffi::map_find(dst, this.add(MODELS_NAME_MAP), data.add(MODEL_DATA_NAME));
-            });
-            if {
-                let tmp_7 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::std_different(
-                    name_iter,
-                    tmp_7.create(|dst| {
-                        ffi::map_end(dst, this.add(MODELS_NAME_MAP));
-                    }),
-                )
-            } {
-                {
-                    let tmp_8 = std::pin::pin!(Storage::<8>::new(None));
-                    let tmp_9 = std::pin::pin!(Storage::<8>::new(None));
-                    tmp_9.create(|dst| {
-                        ffi::map_erase_2(
-                            dst,
-                            this.add(MODELS_NAME_MAP),
-                            tmp_8.create(|dst| {
-                                copy_bytes(name_iter, dst, 8);
-                            }),
-                        );
-                    });
-                }
-            }
-            {
-                let tmp_10 = std::pin::pin!(Storage::<8>::new(None));
-                let tmp_11 = std::pin::pin!(Storage::<8>::new(None));
-                tmp_11.create(|dst| {
-                    ffi::list_erase(
-                        dst,
-                        this.add(MODELS_MODELS),
-                        tmp_10.create(|dst| {
-                            ffi::init_list_const_iterator(dst, model_iter);
-                        }),
-                    );
-                });
-            }
-        }
+        super::model::life::DATA.list_erase_member(this.add(MODELS_MODELS), data);
     }
 }
 
-// Models::AddModel
 pub(crate) unsafe extern "C" fn models_add_model(this: Ptr) -> i32 {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<736>::new(Some(ffi::drop_model_data)));
-            ffi::list_push_back(
-                this.add(MODELS_MODELS),
-                tmp.create(|dst| {
-                    ffi::init_model_data(dst);
-                }),
-            );
-        }
-        let mut the_id: i32 = {
-            let place = this.add(MODELS_NEXT_ID);
-            let previous = *place.cast::<i32>();
-            *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-            previous
-        };
-        *(ffi::map_at_3(this.add(MODELS_ID_MAP), (&raw mut the_id).cast::<u8>())).cast::<Ptr>() =
-            ffi::list_back(this.add(MODELS_MODELS));
-        the_id
+        let list = this.add(MODELS_MODELS);
+        super::model::life::DATA.list_emplace(list, |p| super::model::life::init_model_data(p));
+        let data = view::list::back(list);
+        let next = this.add(MODELS_NEXT_ID).cast::<i32>();
+        let mut id = next.read();
+        next.write(id.wrapping_add(1));
+        ffi::map_at_3(this.add(MODELS_ID_MAP), (&raw mut id).cast())
+            .cast::<Ptr>()
+            .write(data);
+        id
     }
 }
 
-// Models::GetModel
-
-// (Overgrowth Online: find, not operator[], which inserts: a lookup that only reads,
-// safe from several threads while nothing loads or frees models)
-pub(crate) unsafe extern "C" fn models_get_model(this: Ptr, mut id: i32) -> Ptr {
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            (*((ffi::rb_tree_iterator_get_3(tmp.create(|dst| {
-                ffi::map_find_3(dst, this.add(MODELS_ID_MAP), (&raw mut id).cast::<u8>());
-            })))
-            .add(PAIR_SECOND_4))
-            .cast::<Ptr>())
-            .add(MODEL_DATA_MODEL)
-        }
-    }
+pub(crate) unsafe extern "C" fn models_get_model(this: Ptr, id: i32) -> Ptr {
+    unsafe { models_get_model_data(this, id).add(MODEL_DATA_MODEL) }
 }
 
-// Models::GetModelData
+// Read-only lookup. Multiple readers may run while the registry is stable.
 pub(crate) unsafe extern "C" fn models_get_model_data(this: Ptr, mut id: i32) -> Ptr {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            *((ffi::rb_tree_iterator_get_3(tmp.create(|dst| {
-                ffi::map_find_3(dst, this.add(MODELS_ID_MAP), (&raw mut id).cast::<u8>());
-            })))
-            .add(PAIR_SECOND_4))
-            .cast::<Ptr>()
-        }
+        let row = view::tree::lookup::Key::Signed
+            .pair(this.add(MODELS_ID_MAP), (&raw mut id).cast())
+            .expect("model must be live");
+        row.add(PAIR_SECOND_4).cast::<Ptr>().read()
     }
 }
 
@@ -484,7 +380,7 @@ pub(crate) unsafe extern "C" fn instance() -> Ptr {
     unsafe extern "C" fn release(p: Ptr) {
         unsafe {
             // Morph indices outlive ordinary level disposal.
-            crate::view::tree_ops::release_morphs(p.add(MODELS_MORPH_MAP));
+            crate::view::tree_ops::clear_morphs(p.add(MODELS_MORPH_MAP));
             ffi::map_clear_2(p.add(MODELS_ID_MAP));
             ffi::map_clear(p.add(MODELS_NAME_MAP));
             ffi::list_clear(p.add(MODELS_MODELS));

@@ -18537,7 +18537,9 @@ pub(crate) unsafe extern "C" fn online_update_objects(this: Ptr, scenegraph: Ptr
             }
         }
         if ffi::online_is_hosting(this) {
-            if is_tick {
+            // No legacy state packets leave a local-only host. A later
+            // network adoption starts a fresh stream from the live world.
+            if is_tick && !online_is_local_only_session(this) {
                 {
                     let it_2_storage = std::pin::pin!(Storage::<8>::new(None));
                     let it_2 = it_2_storage.create(|dst| {

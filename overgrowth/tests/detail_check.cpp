@@ -61,6 +61,7 @@ struct Image {
     std::vector<byte4> pixels_;
 };
 struct Surface {
+    bool window_valid_ = false;
     int detail_model_id = 0;
     const Model* base_model_ptr;
     float jitter_degrees = 15, density = 1, normal_conform = 0.8f;

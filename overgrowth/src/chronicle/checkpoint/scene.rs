@@ -392,10 +392,29 @@ fn item(a: &mut Archive, physics: &mut Physics, p: Handle, dynamic: Handle) -> R
     }
 }
 
+pub(super) unsafe fn level_parameters(graph: Handle) -> Result<Handle> {
+    let s = unsafe { Scene::get(graph) };
+    if s.level.is_null() {
+        return Err("missing loaded level");
+    }
+    Ok(unsafe { LevelState::get(s.level) }.parameters)
+}
+
+pub(super) unsafe fn physics() -> Physics {
+    unsafe {
+        Physics::new(
+            lichenthrope_game::resize_transform_history,
+            lichenthrope_game::resize_joint_pairs,
+            lichenthrope_game::restore_membership,
+        )
+    }
+}
+
 pub(super) unsafe fn visit(
     a: &mut Archive,
     graph: Handle,
     sample: &mut super::timing::Sample,
+    capture: &mut super::pages::Capture,
 ) -> Result<()> {
     if graph.is_null() {
         return Err("no game scene");
@@ -439,11 +458,7 @@ pub(super) unsafe fn visit(
         sample.mark("world");
         scripts(a, &s, &level)?;
         sample.mark("scripts");
-        let mut physics = Physics::new(
-            lichenthrope_game::resize_transform_history,
-            lichenthrope_game::resize_joint_pairs,
-            lichenthrope_game::restore_membership,
-        );
+        let mut physics = physics();
         s.actors
             .pointers(|p| actor(a, &mut physics, p, s.abstract_world))?;
         s.items.pointers(|p| item(a, &mut physics, p, s.world))?;
@@ -461,9 +476,10 @@ pub(super) unsafe fn visit(
         pending::hulls(a, s.abstract_world)?;
         a.ok()?;
         sample.mark("actors");
-        physics.scenery(a, &lichenthrope_game::scenery_colliders(graph.cast()))?;
-        physics.scene(a, s.world)?;
-        physics.scene(a, s.abstract_world)
+        capture.environment(a, graph, s.world, &mut physics, sample)?;
+        capture.section(a, super::pages::QUERIES, |part, _| {
+            physics.scene(part, s.abstract_world)
+        })
     }
 }
 

@@ -24,6 +24,7 @@ struct Index {
     rows: HashMap<usize, usize>,
     marked: Vec<bool>,
     pending: Vec<usize>,
+    revision: u64,
 }
 
 impl Index {
@@ -41,6 +42,7 @@ impl Index {
         self.length = length;
         self.epoch = epoch;
         self.serial = self.serial.wrapping_add(1).max(1);
+        self.revision = self.revision.wrapping_add(1);
         self.pending.clear();
         self.rows.clear();
         self.rows.reserve(keys.size_hint().0);
@@ -56,10 +58,13 @@ impl Index {
         self.serial
     }
     fn mark(&mut self, key: usize) {
-        if let Some(&row) = self.rows.get(&key)
-            && !std::mem::replace(&mut self.marked[row], true)
-        {
-            self.pending.push(row);
+        if let Some(&row) = self.rows.get(&key) {
+            // Moving twice between extraction and color changes visibility
+            // even when the row is already on the late update list.
+            self.revision = self.revision.wrapping_add(1);
+            if !std::mem::replace(&mut self.marked[row], true) {
+                self.pending.push(row);
+            }
         }
     }
     fn apply(
@@ -103,6 +108,20 @@ pub(super) fn moved(key: usize) {
         } else {
             index.mark(key);
         }
+    })
+}
+
+// Edits made after extraction still belong to the next frame. Copy the
+// affected row numbers without draining them or holding the registry
+// through a culling task. A duplicate key or changed scene needs a full walk.
+pub(super) fn late(scene: usize, length: usize, rows: &mut Vec<usize>) -> Option<u64> {
+    INDEX.with_borrow(|i| {
+        if i.scene != scene || i.length != length || i.epoch != epoch() {
+            return None;
+        }
+        rows.clone_from(&i.pending);
+        rows.sort_unstable();
+        Some(i.revision)
     })
 }
 

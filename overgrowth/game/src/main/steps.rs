@@ -150,6 +150,7 @@ pub struct Measurements {
     pub actions: action::ActionSamples,
     pub observed: Vec<ActorSample>,
     pub placements: Vec<u32>,
+    pub(crate) placement_rows: crate::main::scenegraph::placements::PlacementRows,
     pub bodies: Vec<BodySample>,
     /// Pre-v32 histories omit equipment bodies outside the main world list.
     pub equipment: bool,
@@ -158,6 +159,14 @@ pub struct Measurements {
 }
 
 impl Measurements {
+    /// For nonempty byte ranges of this observation's placement stream.
+    /// Changes anywhere in the range advance its version. Grouped scenes
+    /// and the small-map path have no incremental version table.
+    #[cfg(target_endian = "little")]
+    pub fn placement_versions(&self) -> Option<impl Fn(std::ops::Range<usize>) -> u64 + '_> {
+        self.placement_rows.versions(self.placements.len())
+    }
+
     #[cfg(target_endian = "little")]
     pub fn placement_bytes(&self) -> &[u8] {
         bytemuck::cast_slice(&self.placements)

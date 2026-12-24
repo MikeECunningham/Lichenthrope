@@ -9,7 +9,7 @@ mod gather;
 mod issue;
 
 mod visibility;
-use visibility::{Instance, Mask, PAGE};
+use visibility::{Instance, LateBounds, PAGE};
 pub use visibility::{MeshInput, MeshPage};
 
 impl MeshInput {
@@ -46,6 +46,7 @@ pub(crate) struct Lease(Ptr);
 impl Lease {
     pub(crate) unsafe fn attach(scene: Ptr, pages: Arc<Vec<MeshPage>>) -> Self {
         let count = unsafe { gather::object_count(scene) };
+        POOL.with_borrow_mut(DrawList::clear);
         ACTIVE.with_borrow_mut(|current| {
             current.pages = Some(pages);
             current.count = count;
@@ -57,6 +58,7 @@ impl Lease {
 }
 impl Drop for Lease {
     fn drop(&mut self) {
+        POOL.with_borrow_mut(DrawList::clear);
         ACTIVE.with_borrow_mut(|current| {
             if current.scene == self.0 || current.scene.is_null() {
                 current.scene = std::ptr::null_mut();
@@ -68,21 +70,36 @@ impl Drop for Lease {
 
 pub(crate) fn invalidate() {
     changes::invalidate();
+    POOL.with_borrow_mut(DrawList::clear);
     ACTIVE.with_borrow_mut(|current| current.scene = std::ptr::null_mut());
 }
 
 pub(crate) fn moved(object: Ptr) {
+    // An attached view can patch the affected rows. Structural changes
+    // still invalidate the lease and force a complete extraction.
     changes::moved(object.addr());
-    ACTIVE.with_borrow_mut(|current| current.scene = std::ptr::null_mut());
+}
+
+/// A prepass can lend the ordered list to the color pass of the same
+/// render lease. Matching layouts can also keep the prepass's frame-local
+/// instance bindings. Any rebuild discards both together.
+#[derive(Clone, Copy, PartialEq)]
+struct View {
+    planes: [[f32; 4]; 6],
+    eye: [f32; 3],
+    blend: bool,
+    revision: u64,
 }
 
 #[derive(Default)]
 struct DrawList {
+    prepass: Option<View>,
+    uploads: crate::objects::envobject::instances::Uploads,
     instances: Vec<Ptr>,
     ends: Vec<usize>,
     last: Option<u32>,
     fallback: Vec<Instance>,
-    masks: Vec<Mask>,
+    bounds: LateBounds,
 }
 
 impl DrawList {
@@ -107,10 +124,17 @@ impl DrawList {
                 (!batch.is_empty()).then_some(batch)
             })
     }
-    fn recycle(mut self) {
+    fn clear(&mut self) {
+        self.prepass = None;
+        self.uploads.clear();
         self.instances.clear();
         self.ends.clear();
         self.last = None;
+    }
+    fn recycle(mut self) {
+        if self.prepass.is_none() {
+            self.clear();
+        }
         POOL.with_borrow_mut(|p| *p = self)
     }
 }

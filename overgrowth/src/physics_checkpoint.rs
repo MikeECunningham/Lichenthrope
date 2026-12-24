@@ -1,7 +1,8 @@
 // Altered Rust port of Bullet 2.89 state handling. See ../BULLET-LICENSE.txt.
 //! Physics at a complete tick. Body and constraint numbers are assigned in
 //! actor, skeleton and item order. Restore activation and solver order before
-//! rebuilding contact pairs. Addresses exist only during this traversal.
+//! rebuilding contact pairs. Addresses are local lookup keys only. A cached
+//! key is never dereferenced and never enters the archive.
 use super::{
     bullet_abi::Raw,
     bullet_array::{Array, method},
@@ -19,6 +20,11 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 /// known-size initialized spans. The owner of the checkpoint controls the
 /// byte budget, storage and error reporting.
 pub trait Archive {
+    /// Byte offset for reusing a verified table prefix. A visitor without
+    /// contiguous storage can always take the full serialization path.
+    fn position(&self) -> Option<usize> {
+        None
+    }
     fn loading(&self) -> bool;
     fn data(&mut self, bytes: &mut [u8]) -> Result<()>;
 
@@ -47,7 +53,10 @@ pub trait Archive {
         Ok(size)
     }
 }
-use std::{collections::BTreeMap, ptr};
+// These tables only map local body addresses to ordinals. The saved
+// sequence always comes from the scene and the physics arrays themselves.
+use bevy_platform::collections::{HashMap, hash_map::Entry};
+use std::{ptr, sync::Arc};
 
 pub(super) trait Field {
     fn field(&mut self, arc: &mut impl Archive) -> Result<()>;
@@ -135,48 +144,134 @@ impl Field for Transform {
 pub struct Physics {
     bodies: Ids,
     joints: Ids,
+    order: Option<Arc<dbvt::checkpoint::FixedOrder>>,
     resize: unsafe fn(Raw, usize),
     resize_pairs: unsafe fn(Raw, usize),
     set_link: unsafe fn(Raw, Raw, bool),
 }
 
+// Only look addresses up. Neither iteration order nor the allocator is
+// part of the checkpoint. The deterministic traversal assigns dense IDs.
 #[derive(Default)]
-struct Ids(BTreeMap<usize, u32>);
+struct Ids {
+    local: HashMap<usize, u32>,
+    // The contiguous run between actors and other physics bodies. Keep its
+    // indices relative so a new actor doesn't invalidate every tree and rock.
+    scenery: Option<Scenery>,
+    base: u32,
+}
+
+#[derive(Clone)]
+pub struct Scenery(Arc<HashMap<usize, u32>>);
+
 impl Ids {
+    fn len(&self) -> usize {
+        self.local.len() + self.scenery.as_ref().map_or(0, |v| v.0.len())
+    }
+    fn get(&self, address: usize) -> Option<u32> {
+        self.scenery
+            .as_ref()
+            .and_then(|v| v.0.get(&address))
+            .map(|i| self.base + i)
+            .or_else(|| self.local.get(&address).copied())
+    }
+    fn attach(&mut self, ids: Scenery) -> Result<()> {
+        if self.scenery.is_some() || self.local.keys().any(|k| ids.0.contains_key(k)) {
+            return Err("duplicate scenery body");
+        }
+        self.base = self.local.len() as u32;
+        self.scenery = Some(ids);
+        Ok(())
+    }
     fn register<T>(&mut self, ptr: *mut T) -> bool {
-        let next = self.0.len() as u32;
-        if let std::collections::btree_map::Entry::Vacant(v) = self.0.entry(ptr.addr()) {
-            v.insert(next);
-            true
-        } else {
-            false
+        self.intern(ptr).1
+    }
+    fn intern<T>(&mut self, ptr: *mut T) -> (u32, bool) {
+        if let Some(id) = self.scenery.as_ref().and_then(|v| v.0.get(&ptr.addr())) {
+            return (self.base + id, false);
+        }
+        let next = self.len() as u32;
+        match self.local.entry(ptr.addr()) {
+            Entry::Vacant(v) => (*v.insert(next), true),
+            Entry::Occupied(v) => (*v.get(), false),
         }
     }
     // Do not partially overwrite an array if the saved permutation is bad.
     // Distinct ordinal keys are required, including for the live input.
     fn ordered<T, U: Copy>(
-        &self,
+        &mut self,
         arc: &mut impl Archive,
         items: &mut [U],
-        mut key: impl FnMut(U) -> *mut T,
+        key: impl FnMut(U) -> *mut T,
     ) -> Result<()> {
-        let mut available = BTreeMap::new();
-        let mut order = Vec::with_capacity(items.len());
-        for &item in items.iter() {
-            let id = self
-                .0
-                .get(&key(item).addr())
-                .copied()
-                .ok_or("unknown object in physics order")?;
-            if available.insert(id, item).is_some() {
+        self.permutation(items, key, false, arc.loading(), |_, id| arc.word(id))
+    }
+
+    fn permutation<T, U: Copy>(
+        &mut self,
+        items: &mut [U],
+        mut key: impl FnMut(U) -> *mut T,
+        register: bool,
+        loading: bool,
+        mut ordinal: impl FnMut(usize, u32) -> Result<u32>,
+    ) -> Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        // A handful of moving bodies can follow tens of thousands of
+        // scenery IDs. Avoid clearing a map-sized array for each small
+        // permutation. Only look up keys, never iterate them to emit IDs.
+        let sparse = self.scenery.is_some() && items.len() < self.len() / 16;
+        let mut available = vec![u32::MAX; if sparse { 0 } else { self.len() }];
+        let mut active = HashMap::with_capacity(if sparse { items.len() } else { 0 });
+        let mut order = Vec::new();
+        if loading {
+            order.reserve(items.len());
+        }
+        for (i, &item) in items.iter().enumerate() {
+            // Register a new body and emit its ordinal in the same pass.
+            // Existing scenery then needs only one lookup per permutation.
+            let p = key(item);
+            if p.is_null() {
+                return Err("null physics entry");
+            }
+            let id = if register {
+                self.intern(p).0
+            } else {
+                self.get(p.addr())
+                    .ok_or("unknown object in physics order")?
+            };
+            let slot = if sparse {
+                active.entry(id).or_insert(u32::MAX)
+            } else {
+                if id as usize == available.len() {
+                    available.push(u32::MAX);
+                }
+                &mut available[id as usize]
+            };
+            if std::mem::replace(slot, i as u32) != u32::MAX {
                 return Err("duplicate object in physics order");
             }
-            order.push(arc.word(id)?);
+            let saved = ordinal(i, id)?;
+            if loading {
+                order.push(saved);
+            }
         }
-        if arc.loading() {
+        if loading {
             let result = order
                 .into_iter()
-                .map(|id| available.remove(&id).ok_or("duplicate in physics order"))
+                .map(|id| {
+                    let slot = if sparse {
+                        active.get_mut(&id)
+                    } else {
+                        available.get_mut(id as usize)
+                    }
+                    .ok_or("unknown physics ordinal")?;
+                    items
+                        .get(std::mem::replace(slot, u32::MAX) as usize)
+                        .copied()
+                        .ok_or("duplicate in physics order")
+                })
                 .collect::<Result<Vec<_>>>()?;
             items.copy_from_slice(&result);
         }
@@ -188,7 +283,24 @@ impl Ids {
         list: &mut Array<*mut T>,
         new_bodies: bool,
     ) -> Result<()> {
-        if list.len < 0 || list.len > list.cap || list.len > 1 << 20 {
+        unsafe { self.array_parts(arc, list, new_bodies, &mut Terrain::Combined) }
+    }
+
+    // On a cold restore the current list can be interleaved, even if the
+    // recorded one had a fixed prefix. Validate the entire permutation
+    // before changing the list. On a hot restore only the tail can differ.
+    unsafe fn array_parts<T, A: Archive>(
+        &mut self,
+        arc: &mut A,
+        list: &mut Array<*mut T>,
+        new_bodies: bool,
+        terrain: &mut Terrain<A>,
+    ) -> Result<()> {
+        if list.len < 0
+            || list.len > list.cap
+            || list.len > 1 << 20
+            || terrain.count() > list.len as usize
+        {
             return Err("invalid physics table size");
         }
         arc.matches(list.len as u32)?;
@@ -199,17 +311,17 @@ impl Ids {
             return Err("unallocated physics table");
         }
         let values = unsafe { std::slice::from_raw_parts_mut(list.data, list.len as usize) };
-        for &p in values.iter() {
-            if p.is_null() {
-                return Err("null physics entry");
-            }
-            if new_bodies {
-                self.register(p);
-            } else if !self.0.contains_key(&p.addr()) {
-                return Err("unregistered physics joint");
-            }
-        }
-        self.ordered(arc, values, |p| p)
+        let values = &mut values[terrain.skip()..];
+        self.permutation(
+            values,
+            |p| p,
+            new_bodies,
+            arc.loading(),
+            |i, id| match terrain {
+                Terrain::Separate(n, fixed) if i < *n => fixed.word(id),
+                _ => arc.word(id),
+            },
+        )
     }
 }
 
@@ -329,6 +441,9 @@ struct Object {
     flags: i16,
     _owner: std::mem::MaybeUninit<[u8; 25]>,
     keep: bool,
+    // Derived from the live world lists. Link/unlink maintains this locally,
+    // including when restoring a previously detached ragdoll.
+    membership: u8,
 }
 #[repr(C)]
 struct World {
@@ -358,6 +473,7 @@ const _: () = {
     assert!(offset_of!(World, transient) == 216 && offset_of!(World, attached) == 240);
     assert!(offset_of!(Object, body) == 152 && offset_of!(Object, center) == 188);
     assert!(offset_of!(Object, group) == 200 && offset_of!(Object, keep) == 229);
+    assert!(offset_of!(Object, membership) == 230);
 };
 impl List {
     // std::list in the host ABI has a circular sentinel and a node count.
@@ -426,7 +542,12 @@ impl Physics {
         }
     }
 
-    unsafe fn world(&mut self, arc: &mut impl Archive, world: *mut World) -> Result<()> {
+    unsafe fn world<A: Archive>(
+        &mut self,
+        arc: &mut A,
+        world: *mut World,
+        mut terrain: Terrain<A>,
+    ) -> Result<()> {
         unsafe {
             arc.matches(u32::from(!world.is_null()))?;
             let Some(world) = world.as_mut() else {
@@ -455,21 +576,33 @@ impl Physics {
             // A prop disabled on a speculative tick may have been reinserted
             // at the end of the list. First recover the list permutation,
             // then the separate world-array permutation used by the BVH.
-            let nodes = world.fixed.nodes()?;
-            arc.matches(nodes.len() as u32)?;
-            let mut values = Vec::with_capacity(nodes.len());
-            for &node in &nodes {
-                let obj = (*node).value;
-                self.bodies.register((*obj).body);
-                values.push(obj);
+            if terrain.count() != 0 && terrain.count() != world.fixed.len {
+                return Err("fixed physics table changed");
             }
-            self.bodies.ordered(arc, &mut values, |p| (*p).body)?;
-            if arc.loading() {
-                for (node, value) in nodes.into_iter().zip(values) {
-                    (*node).value = value;
+            let fixed = match &mut terrain {
+                Terrain::Combined => Some(&mut *arc),
+                Terrain::Separate(_, part) => Some(&mut **part),
+                Terrain::Reused(_) | Terrain::Rebalanced(_, _) => None,
+            };
+            if let Some(fixed) = fixed {
+                let nodes = world.fixed.nodes()?;
+                fixed.matches(nodes.len() as u32)?;
+                let mut values: Vec<_> = nodes.iter().map(|&node| (*node).value).collect();
+                self.bodies.permutation(
+                    &mut values,
+                    |p| (*p).body,
+                    true,
+                    fixed.loading(),
+                    |_, id| fixed.word(id),
+                )?;
+                if fixed.loading() {
+                    for (node, value) in nodes.into_iter().zip(values) {
+                        (*node).value = value;
+                    }
                 }
             }
-            self.bodies.array(arc, &mut d.scene.objects, true)?;
+            self.bodies
+                .array_parts(arc, &mut d.scene.objects, true, &mut terrain)?;
             self.bodies.array(arc, &mut d.dynamic, true)?;
             // The game can add point holds or six-DOF pins in the middle of
             // a level. Rebuild them before matching the solver permutation.
@@ -479,17 +612,17 @@ impl Physics {
             // before this permutation can be replayed. Its current position
             // in the array is not an identity across different histories.
             self.joints.array(arc, &mut d.joints, false)?;
-            for i in 0..d.scene.objects.len {
-                let body = *d.scene.objects.data.add(i as usize);
-                if arc.loading() {
-                    (*body).index = i
+            if arc.loading() {
+                for i in terrain.skip()..d.scene.objects.len as usize {
+                    (**d.scene.objects.data.add(i)).index = i as i32;
                 }
             }
             fields!(arc, d, local, fixed);
             if arc.loading() {
                 method::<extern "C" fn(Raw)>(simulation.cast(), 2)(simulation.cast());
             }
-            dbvt::checkpoint::checkpoint(arc, simulation.cast())
+            self.order = dbvt::checkpoint::checkpoint(arc, simulation.cast(), terrain)?;
+            Ok(())
         }
     }
 }
@@ -506,6 +639,7 @@ impl Physics {
         Self {
             bodies: Ids::default(),
             joints: Ids::default(),
+            order: None,
             resize,
             resize_pairs,
             set_link,
@@ -529,23 +663,45 @@ impl Physics {
     /// scene ID. Register in ID order, before visiting either game world.
     pub unsafe fn scenery(&mut self, arc: &mut impl Archive, objects: &[(u32, Raw)]) -> Result<()> {
         arc.matches(objects.len() as u32)?;
+        let mut ids = HashMap::with_capacity(objects.len());
         for &(id, ptr) in objects {
             arc.matches(id)?;
             let obj = unsafe { ptr.cast::<Object>().as_ref() }.ok_or("missing scenery collider")?;
-            if obj.body.is_null() || !self.bodies.register(obj.body) {
+            if obj.body.is_null() || ids.insert(obj.body.addr(), ids.len() as u32).is_some() {
                 return Err("missing or duplicate scenery body");
             }
             let co = unsafe { &mut (*obj.body).co };
             unsafe { scenery_pose(arc, &mut co.world, co.shape)? };
         }
-        Ok(())
+        self.bodies.attach(Scenery(Arc::new(ids)))
+    }
+
+    pub fn scenery_ids(&self) -> Option<Scenery> {
+        self.bodies.scenery.clone()
+    }
+
+    pub fn reuse_scenery(&mut self, ids: Scenery) -> Result<()> {
+        self.bodies.attach(ids)
     }
 
     /// # Safety
     /// Pass a live BulletWorld, or null. The simulation must be
     /// quiescent and every referenced allocation must survive the visit.
     pub unsafe fn scene(&mut self, arc: &mut impl Archive, obj: Raw) -> Result<()> {
-        unsafe { self.world(arc, obj.cast()) }
+        unsafe { self.world(arc, obj.cast(), Terrain::Combined) }
+    }
+
+    /// Visit the map, keeping its fixed tree separate from active physics.
+    /// # Safety
+    /// Same requirements as [Self::scene]. A reused prefix requires
+    /// [Self::compatible] and [Self::reuse] at the same tick barrier.
+    pub unsafe fn landscape<A: Archive>(
+        &mut self,
+        arc: &mut A,
+        obj: Raw,
+        terrain: Terrain<A>,
+    ) -> Result<()> {
+        unsafe { self.world(arc, obj.cast(), terrain) }
     }
     /// # Safety
     /// Pass a live BulletObject and its owning BulletWorld, or null. The simulation must be
@@ -572,6 +728,124 @@ impl Physics {
 
 #[path = "physics_runtime.rs"]
 mod runtime;
+
+/// For a large landscape the fixed tree can be addressed independently.
+/// The moving tree, constraints, contacts and clocks always travel live.
+pub enum Terrain<'a, A> {
+    Combined,
+    Separate(usize, &'a mut A),
+    Reused(usize),
+    Rebalanced(&'a FixedWorld, &'a mut A),
+}
+
+impl<A> Terrain<'_, A> {
+    pub(super) fn count(&self) -> usize {
+        match *self {
+            Self::Combined => 0,
+            Self::Separate(n, _) | Self::Reused(n) => n,
+            Self::Rebalanced(previous, _) => previous.stamp.fixed,
+        }
+    }
+    pub(super) fn skip(&self) -> usize {
+        match self {
+            Self::Reused(_) | Self::Rebalanced(_, _) => self.count(),
+            _ => 0,
+        }
+    }
+}
+
+/// Only an in-process acceleration record. The addresses are opaque keys
+/// in a reverse lookup table and never become archive data or pointers.
+#[derive(Copy, Clone, PartialEq, Eq)]
+pub struct Stationary {
+    world: usize,
+    scene_revision: u64,
+    tree_revision: u64,
+    prefix: usize,
+    fixed: usize,
+}
+
+impl Stationary {
+    pub fn count(self) -> usize {
+        self.fixed
+    }
+}
+
+pub struct FixedWorld {
+    stamp: Stationary,
+    ids: HashMap<usize, u32>,
+    pub(super) order: Option<Arc<dbvt::checkpoint::FixedOrder>>,
+}
+
+impl Physics {
+    /// # Safety
+    /// The caller holds the world at a tick barrier from the start of this
+    /// visit through capture. Only registered static scenery may be skipped.
+    pub unsafe fn stationary(&self, world: Raw, scene_revision: u64) -> Option<Stationary> {
+        unsafe {
+            let w = world.cast::<World>().as_mut()?;
+            let d = w.simulation.as_ref()?;
+            let tree_revision = dbvt::checkpoint::fixed_revision(&d.scene, w.fixed.len)?;
+            // A ragdoll uses the actor's already numbered bodies. Refuse
+            // reuse for unregistered dynamic props, whose ordinal could
+            // otherwise alter every following static body ID.
+            for node in w.dynamic.nodes().ok()? {
+                self.bodies.get((*(*node).value).body.addr())?;
+            }
+            for i in w.fixed.len..d.scene.objects.len as usize {
+                self.bodies.get((*d.scene.objects.data.add(i)).addr())?;
+            }
+            Some(Stationary {
+                world: world.addr(),
+                scene_revision,
+                tree_revision,
+                // Also queried just after a cold restore, once the map and
+                // other fixed objects have already registered their IDs.
+                prefix: if self.bodies.scenery.is_some() {
+                    self.bodies.base as usize
+                } else {
+                    self.bodies.len()
+                },
+                fixed: w.fixed.len,
+            })
+        }
+    }
+
+    /// Only the non-scenery ordinals are specific to this visit. The large
+    /// table stays shared even when a weapon or joint enters the simulation.
+    pub fn freeze(&self, stamp: Stationary) -> FixedWorld {
+        FixedWorld {
+            stamp,
+            ids: self.bodies.local.clone(),
+            order: self.order.clone(),
+        }
+    }
+
+    pub fn compatible(&self, stamp: Stationary, previous: &FixedWorld) -> bool {
+        // Actors and rig bodies are numbered before the map. A change to
+        // their IDs can change every following saved body permutation.
+        stamp == previous.stamp
+            && self
+                .bodies
+                .local
+                .iter()
+                .all(|(ptr, n)| previous.ids.get(ptr) == Some(n))
+    }
+
+    pub fn reuse(&mut self, previous: &FixedWorld) {
+        self.bodies.local.clone_from(&previous.ids);
+    }
+
+    /// Body membership, array order and static proxies can all survive
+    /// tree balancing. Only the tree's exact traversal then needs a rewrite.
+    pub fn unchanged_prefix(&self, mut stamp: Stationary, previous: &FixedWorld) -> Option<usize> {
+        stamp.tree_revision = previous.stamp.tree_revision;
+        if !self.compatible(stamp, previous) {
+            return None;
+        }
+        previous.order.as_ref()?.prefix()
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -603,6 +877,83 @@ mod tests {
         unsafe fn field(&mut self, _: Raw, _: usize) -> Result<()> {
             panic!("unexpected native storage")
         }
+    }
+
+    #[test]
+    fn scenery_ids_rebase_when_the_actor_roster_changes() {
+        let mut cells = [1, 2, 3, 4];
+        let [a, b, rock, item] = cells.each_mut().map(ptr::from_mut);
+        let scenery = Scenery(Arc::new(HashMap::from([(rock.addr(), 0)])));
+        for roster in [&[a][..], &[b, a], &[]] {
+            let mut bodies = Ids::default();
+            for actor in roster {
+                assert!(bodies.register(*actor));
+            }
+            bodies.attach(scenery.clone()).unwrap();
+            assert!(!bodies.register(rock));
+            assert!(bodies.register(item));
+            assert_eq!(bodies.get(rock.addr()), Some(roster.len() as u32));
+            assert_eq!(bodies.get(item.addr()), Some(roster.len() as u32 + 1));
+            assert_eq!(bodies.len(), roster.len() + 2);
+        }
+        let mut ids = Ids::default();
+        assert!(ids.register(rock));
+        assert!(ids.attach(scenery).is_err());
+    }
+
+    #[test]
+    fn reuse_requires_the_same_body_ordinals_and_both_revisions() {
+        let visit = || Physics {
+            bodies: Ids::default(),
+            joints: Ids::default(),
+            order: None,
+            resize: |_, _| unreachable!(),
+            resize_pairs: |_, _| unreachable!(),
+            set_link: |_, _, _| unreachable!(),
+        };
+        let mut cells = [1, 2, 3, 4];
+        let [a, b, rock, item] = cells.each_mut().map(ptr::from_mut);
+        let stamp = Stationary {
+            world: 1,
+            scene_revision: 9,
+            tree_revision: 3,
+            prefix: 2,
+            fixed: 1,
+        };
+        let mut old = visit();
+        for body in [a, b, rock] {
+            assert!(old.bodies.register(body));
+        }
+        let frozen = old.freeze(stamp);
+        let mut changed = visit();
+        changed.bodies.register(b);
+        changed.bodies.register(a);
+        assert!(!changed.compatible(stamp, &frozen));
+        let mut live = visit();
+        live.bodies.register(a);
+        live.bodies.register(b);
+        assert!(!live.compatible(
+            Stationary {
+                scene_revision: 10,
+                ..stamp
+            },
+            &frozen
+        ));
+        assert!(!live.compatible(
+            Stationary {
+                tree_revision: 4,
+                ..stamp
+            },
+            &frozen
+        ));
+        assert!(live.compatible(stamp, &frozen));
+        live.reuse(&frozen);
+        assert!(!live.bodies.register(rock));
+        assert!(live.bodies.register(item));
+        assert_eq!(live.bodies.get(item.addr()), Some(3));
+        assert_eq!(live.bodies.get(rock.addr()), Some(2));
+        assert_eq!(old.bodies.get(item.addr()), None);
+        assert_eq!(frozen.ids.len(), 3);
     }
 
     #[test]

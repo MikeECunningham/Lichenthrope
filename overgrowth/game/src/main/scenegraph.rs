@@ -223,7 +223,6 @@ const SDL_ASSERTION_BREAK: u32 = 1u32;
 const TERRAIN_TYPE: u32 = 11u32;
 const INFO: u32 = 4u32;
 const ERROR: u32 = 16u32;
-const LIGHT_PROBE_OBJECT: u32 = 36u32;
 const DYNAMIC_LIGHT_OBJECT: u32 = 37u32;
 const ENV_OBJECT: u32 = 20u32;
 const MOVEMENT_OBJECT: u32 = 21u32;
@@ -947,6 +946,33 @@ pub(crate) unsafe extern "C" fn scene_graph_add_object(this: Ptr, new_object: Pt
     }
 }
 
+// Static meshes use the material batches for both colour and depth. Only
+// meshes with detail layers have work in the per-object camera callback.
+// Keep relative order, including groups and script-created shadow objects.
+unsafe fn link_draw_row(scene: Ptr, mut object: Ptr) {
+    unsafe {
+        if ffi::object_get_type(object) != ENV_OBJECT
+            || crate::objects::envobject::has_detail_object_surfaces(object)
+        {
+            ffi::vector_push_back(
+                scene.add(SCENE_GRAPH_VISIBLE_OBJECTS),
+                (&raw mut object).cast(),
+            );
+        }
+    }
+}
+
+/// A layer can be added to an already linked prop by reloading its asset.
+pub(crate) unsafe fn refresh_draw_rows(scene: Ptr) {
+    unsafe {
+        view::records::WIDE.clear(scene.add(SCENE_GRAPH_VISIBLE_OBJECTS));
+        let objects = view::elements::<8>(scene.add(SCENE_GRAPH_OBJECTS));
+        for i in 0..objects.len() {
+            link_draw_row(scene, objects.get(i).cast::<Ptr>().read());
+        }
+    }
+}
+
 // SceneGraph::LinkObject
 pub(crate) unsafe extern "C" fn scene_graph_link_object(this: Ptr, mut new_object: Ptr) {
     unsafe {
@@ -993,51 +1019,42 @@ pub(crate) unsafe extern "C" fn scene_graph_link_object(this: Ptr, mut new_objec
                 (&raw mut new_object).cast::<u8>(),
             );
         }
-        if ((ffi::object_get_type(new_object) as i32) != (LIGHT_PROBE_OBJECT as i32))
-            || ((ffi::object_get_type(new_object) as i32) != (DYNAMIC_LIGHT_OBJECT as i32))
-        {
-            ffi::vector_push_back(
-                this.add(SCENE_GRAPH_VISIBLE_OBJECTS),
+        link_draw_row(this, new_object);
+        if (ffi::object_get_type(new_object) as i32) == (ENV_OBJECT as i32) {
+            meshes::invalidate();
+            ffi::vector_push_back_2(
+                this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES),
                 (&raw mut new_object).cast::<u8>(),
             );
-            if (ffi::object_get_type(new_object) as i32) == (ENV_OBJECT as i32) {
-                meshes::invalidate();
-                ffi::vector_push_back_2(
-                    this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES),
-                    (&raw mut new_object).cast::<u8>(),
-                );
-                let env_object_light_bounds_storage = std::pin::pin!(Storage::<20>::new(None));
-                let env_object_light_bounds = env_object_light_bounds_storage.create(|dst| {
-                    {
-                        zero_bytes(dst, 20);
-                        {
-                            zero_bytes(dst.add(SHADOW_CACHE_OBJECT_LIGHT_BOUNDS_MIN_BOUNDS), 8);
-                            *dst.add(SHADOW_CACHE_OBJECT_LIGHT_BOUNDS_MIN_BOUNDS)
-                                .add(0)
-                                .cast::<f32>() = 0i32 as f32;
-                        };
-                    };
-                });
-                ffi::vector_push_back_3(
-                    this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES_SHADOW_CACHE_BOUNDS),
-                    env_object_light_bounds,
-                );
+            let env_object_light_bounds_storage = std::pin::pin!(Storage::<20>::new(None));
+            let env_object_light_bounds = env_object_light_bounds_storage.create(|dst| {
                 {
-                    // A large forest can contain more than 65,536 props.
-                    let mut index = (view::elements::<8>(
-                        this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES),
-                    )
+                    zero_bytes(dst, 20);
+                    {
+                        zero_bytes(dst.add(SHADOW_CACHE_OBJECT_LIGHT_BOUNDS_MIN_BOUNDS), 8);
+                        *dst.add(SHADOW_CACHE_OBJECT_LIGHT_BOUNDS_MIN_BOUNDS)
+                            .add(0)
+                            .cast::<f32>() = 0i32 as f32;
+                    };
+                };
+            });
+            ffi::vector_push_back_3(
+                this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES_SHADOW_CACHE_BOUNDS),
+                env_object_light_bounds,
+            );
+            {
+                // A large forest can contain more than 65,536 props.
+                let mut index = (view::elements::<8>(this.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES))
                     .len()
-                        - 1) as u32;
-                    view::records::WORD.push(
-                        this.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES),
-                        (&raw mut index).cast(),
-                    );
-                }
-                *this
-                    .add(SCENE_GRAPH_VISIBLE_OBJECTS_NEED_SORT)
-                    .cast::<bool>() = true;
+                    - 1) as u32;
+                view::records::WORD.push(
+                    this.add(SCENE_GRAPH_VISIBLE_STATIC_MESH_INDICES),
+                    (&raw mut index).cast(),
+                );
             }
+            *this
+                .add(SCENE_GRAPH_VISIBLE_OBJECTS_NEED_SORT)
+                .cast::<bool>() = true;
         }
         'choice_3: {
             match ffi::object_get_type(new_object) as i32 {
@@ -3415,6 +3432,8 @@ pub(crate) unsafe extern "C" fn scene_graph_unlink_update_object(this: Ptr, obj:
 
 // SceneGraph::Dispose
 pub(crate) unsafe extern "C" fn scene_graph_dispose(this: Ptr) {
+    crate::objects::riggedobject::preload::clear(this);
+    crate::objects::movementobject::reserve::clear(this);
     // Level scripts can access their actors during dispose_level. Close
     // the level before both the roster and the actors' own scripts go away.
     unsafe { ffi::level_dispose(*this.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()) };

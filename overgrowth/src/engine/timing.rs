@@ -57,10 +57,14 @@ impl Sample {
             let [inputs, scene, scripts, retire, observe, reduce, commit] =
                 marks.costs.map(|ns| ns / 1000);
             let us = marks.costs.iter().sum::<u64>() / 1000;
-            eprintln!(
-                "Simulation {} {} {us} us inputs={inputs} scene={scene} scripts={scripts} retire={retire} observe={observe} reduce={reduce} commit={commit}",
+            // The benchmark combines stdout and stderr. Submit the entire
+            // sample together so worker diagnostics can't split the numbers.
+            use std::io::Write;
+            let line = format!(
+                "Simulation {} {} {us} us inputs={inputs} scene={scene} scripts={scripts} retire={retire} observe={observe} reduce={reduce} commit={commit}\n",
                 marks.kind, marks.frame
             );
+            let _ = std::io::stderr().write_all(line.as_bytes());
         }
     }
 }

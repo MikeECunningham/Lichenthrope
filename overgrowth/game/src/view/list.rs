@@ -56,6 +56,23 @@ pub(crate) unsafe extern "C" fn front(list: Ptr) -> Ptr {
 pub(crate) unsafe extern "C" fn back(list: Ptr) -> Ptr {
     unsafe { prev(list).add(HEADER) }
 }
+
+/// Erase a single pointer from a list of pointers without visiting the suffix.
+/// The caller owns the header and the pointed-to objects.
+pub(crate) unsafe fn unlink_pointer(list: Ptr, value: Ptr) -> bool {
+    unsafe {
+        let mut at = next(list);
+        while at != list {
+            if next(at.add(HEADER)) == value {
+                super::records::WIDE.unlink_node(list, at);
+                return true;
+            }
+            at = next(at);
+        }
+        false
+    }
+}
+
 pub(crate) unsafe extern "C" fn splice(list: Ptr, it: Ptr, from: Ptr) {
     unsafe {
         if list == from || empty(from) {
@@ -166,6 +183,13 @@ impl Ops {
             }
         }
     }
+    /// The payload must be a live member at its original address in this list.
+    pub(crate) unsafe fn list_erase_member(&self, list: Ptr, payload: Ptr) {
+        unsafe {
+            self.unlink_node(list, payload.sub(HEADER));
+        }
+    }
+
     pub(crate) unsafe fn list_push(&self, list: Ptr, source: Ptr, moving: bool, front: bool) {
         unsafe {
             let at = if front { next(list) } else { list };

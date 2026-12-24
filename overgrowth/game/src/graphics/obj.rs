@@ -2,7 +2,7 @@
 //! A quad ABCD becomes ABC, DAC. That winding, the first three corners and
 //! the order of the two triangles affect tangents, skinning and contact IDs.
 //! Normal and UV streams use the face layout inferred by the first pass.
-use std::io::{self, BufRead, Read};
+use std::io::{self, BufRead};
 
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Stats {
@@ -20,15 +20,54 @@ fn records(
     mut input: impl BufRead,
     mut visit: impl FnMut(&[u8], &[u8]) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut line = Vec::with_capacity(255);
-    loop {
-        line.clear();
-        if input.by_ref().take(255).read_until(b'\n', &mut line)? == 0 {
-            return Ok(());
-        }
+    const LIMIT: usize = 255;
+    let mut process = |line: &[u8]| {
         if let Some(i) = line.iter().position(|&c| c == b' ') {
             visit(&line[..i], &line[i + 1..])?;
         }
+        Ok(())
+    };
+    // Borrow complete records directly. Only a record split across two
+    // BufRead windows needs a copy, and its length is bounded by fgets.
+    let mut tail = [0; LIMIT];
+    let mut used = 0;
+    loop {
+        let buf = match input.fill_buf() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            other => other?,
+        };
+        if buf.is_empty() {
+            return process(&tail[..used]);
+        }
+        let mut start = 0;
+        for newline in memchr::memchr_iter(b'\n', buf).chain(std::iter::once(buf.len())) {
+            let end = (newline + 1).min(buf.len());
+            let mut part = &buf[start..end];
+            start = end;
+            if used != 0 {
+                let n = part.len().min(LIMIT - used);
+                tail[used..used + n].copy_from_slice(&part[..n]);
+                used += n;
+                part = &part[n..];
+                if used == LIMIT || newline < buf.len() {
+                    process(&tail[..used])?;
+                    used = 0;
+                }
+            }
+            while part.len() >= LIMIT {
+                process(&part[..LIMIT])?;
+                part = &part[LIMIT..];
+            }
+            if !part.is_empty() {
+                if newline < buf.len() {
+                    process(part)?;
+                } else {
+                    tail[..part.len()].copy_from_slice(part);
+                    used = part.len();
+                }
+            }
+        }
+        input.consume(start);
     }
 }
 
@@ -237,6 +276,34 @@ pub(super) fn read(
 mod tests {
     use super::*;
     use std::io::BufReader;
+
+    #[test]
+    fn record_boundaries_match_fgets_even_when_a_long_line_spans_buffers() {
+        let mut file = b"o start\nv 1 2 3\n\n".to_vec();
+        for n in [1, 2, 254, 255, 256, 509, 510, 512, 2048] {
+            file.extend_from_slice(b"# ");
+            file.extend(std::iter::repeat_n(0xff, n));
+            file.extend_from_slice(b" f 1/2/3\r\nvt 0.5 0.5\n");
+        }
+        file.extend_from_slice(b"v 8 9 10");
+        let expected = file
+            .split_inclusive(|&c| c == b'\n')
+            .flat_map(|line| line.chunks(255))
+            .filter_map(|row| {
+                let i = row.iter().position(|&c| c == b' ')?;
+                Some((row[..i].to_vec(), row[i + 1..].to_vec()))
+            })
+            .collect::<Vec<_>>();
+        for size in [1, 2, 7, 254, 255, 256, 8192, file.len()] {
+            let mut result = Vec::new();
+            records(BufReader::with_capacity(size, &file[..]), |tag, row| {
+                result.push((tag.to_vec(), row.to_vec()));
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(result, expected, "capacity {size}");
+        }
+    }
 
     #[test]
     fn corners_and_attributes_remain_in_authored_order() {

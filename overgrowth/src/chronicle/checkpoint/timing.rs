@@ -35,12 +35,21 @@ impl Sample {
         }
     }
 
-    pub(super) fn finish(mut self, reading: bool, size: usize) {
+    pub(super) fn finish(mut self, archive: &super::Archive) {
         self.mark("rules");
         if let Some(t) = self.0 {
-            let operation = if reading { "restore" } else { "capture" };
+            let operation = if archive.reading {
+                "restore"
+            } else {
+                "capture"
+            };
+            let size = archive.size_in_bytes();
+            let (mounted, ranges) = archive.inherited.as_ref().map_or((0, 0), |r| r.counts());
             let time = (t.previous - t.start).as_micros();
-            eprintln!("Checkpoint {operation} {size} bytes {time} us{}", t.parts);
+            eprintln!(
+                "Checkpoint {operation} {size} bytes {time} us{} mounted={mounted} ranges={ranges}",
+                t.parts
+            );
         }
     }
 }

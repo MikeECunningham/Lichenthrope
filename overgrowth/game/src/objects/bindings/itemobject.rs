@@ -75,9 +75,6 @@ pub(super) use crate::graphics::model::model_create_vbo as model_create_vbo;
 pub(super) use crate::graphics::graphics::graphics_draw_elements as graphics_draw_elements;
 pub(super) use crate::graphics::graphics::graphics_end_vertex_layout as graphics_end_vertex_layout;
 pub(super) use crate::objects::itemobject::item_object_draw_item as item_object_draw_item;
-pub(super) use crate::graphics::textures::textures_get_width as textures_get_width;
-pub(super) use crate::graphics::textures::textures_get_height as textures_get_height;
-pub(super) use crate::graphics::bloodsurface::blood_surface_pre_draw_frame as blood_surface_pre_draw_frame;
 pub(super) use crate::objects::itemobjectscriptreader::item_object_script_reader_invalidate as item_object_script_reader_invalidate;
 pub(super) use crate::physics::bulletobject::bullet_object_set_position as bullet_object_set_position;
 pub(super) use crate::physics::bulletobject::bullet_object_set_rotation_and_vel as bullet_object_set_rotation_and_vel;
@@ -129,7 +126,6 @@ pub(super) use crate::physics::bulletworld::bullet_world_remove_joint as bullet_
 pub(super) use crate::game::entity_description::entity_description_field_read_string as entity_description_field_read_string;
 pub(super) use crate::objects::itemobject::item_object_load as item_object_load;
 pub(super) use crate::asset::asset::item::item_get_obj_path as item_get_obj_path;
-pub(super) use crate::graphics::bloodsurface::blood_surface_attach_to_model as blood_surface_attach_to_model;
 pub(super) use crate::graphics::textures::textures_set_wrap as textures_set_wrap;
 pub(super) use crate::graphics::model::model_load_aux_from_image as model_load_aux_from_image;
 pub(super) use crate::objects::itemobject::item_object_item_ref as item_object_item_ref;

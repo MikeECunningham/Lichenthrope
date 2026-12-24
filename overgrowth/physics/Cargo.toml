@@ -10,9 +10,10 @@ path = "lib.rs"
 
 [features]
 default = ["game"]
-game = []
+game = ["dep:bevy_platform"]
 
 [dependencies]
+bevy_platform = { version = "0.20.1", optional = true }
 bevy_tasks = { version = "0.20.1", features = ["multi_threaded"] }
 lichenthrope-storage = { path = "../storage" }
 libm = { version = "=0.2.16", default-features = false, features = ["force-soft-floats"] }

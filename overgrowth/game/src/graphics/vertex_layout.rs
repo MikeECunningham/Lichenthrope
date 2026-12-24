@@ -128,7 +128,9 @@ pub(crate) unsafe fn begin(
             });
         if explicit_renderer() {
             let mut data = VertexInput::default();
-            for (_, attr, loc, src) in inputs {
+            let mut active = 0u32;
+            for (i, attr, loc, src) in inputs {
+                active |= 1 << i;
                 data.push(
                     attr.attribute(loc),
                     src.buffer,
@@ -136,7 +138,12 @@ pub(crate) unsafe fn begin(
                     src.stride.into(),
                 );
             }
-            data.bind(element, format.divisors.iter().copied());
+            data.bind(
+                element,
+                format.divisors.iter().copied(),
+                active,
+                &mut vao.vertex_hash,
+            );
             INDEXED.set(element != 0);
             vk_draw::vk_draw_set_vertex_input(data);
             return;

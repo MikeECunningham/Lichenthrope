@@ -1941,6 +1941,7 @@ pub(crate) unsafe extern "C" fn object_set_translation_rotation_fast(
             changed_something = true;
         }
         if changed_something {
+            crate::main::scenegraph::placements::touched(this);
             ffi::object_update_transform(this);
         }
     }

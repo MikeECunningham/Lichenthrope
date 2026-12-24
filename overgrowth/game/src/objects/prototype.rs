@@ -4,13 +4,13 @@
 //! Each type supplies its own member setup and reverse-order cleanup.
 
 macro_rules! scene_class {
-    ($id:literal, $size:literal, $kind:literal; $($index:literal => $method:expr),* $(,)?) => {
+    ($id:literal, $size:expr, $kind:literal; $($index:literal => $method:expr),* $(,)?) => {
         $crate::objects::prototype::scene_class!(
             $id, $size, $kind, "6Object", $crate::objects::object::lifetime, 76, 76;
             $($index => $method),*
         );
     };
-    ($id:literal, $size:literal, $kind:literal,
+    ($id:literal, $size:expr, $kind:literal,
      $parent:literal, $module:path, $inherited:literal, $count:literal;
      $($index:literal => $method:expr),* $(,)?) => {
         use $module as parent;
@@ -56,7 +56,7 @@ macro_rules! scene_class {
 pub(super) use scene_class;
 
 macro_rules! default_object {
-    ($id:literal, $size:literal, $kind:literal; $($index:literal => $method:expr),* $(,)?) => {
+    ($id:literal, $size:expr, $kind:literal; $($index:literal => $method:expr),* $(,)?) => {
         $crate::objects::prototype::scene_class!($id, $size, $kind; $($index => $method),*);
         $crate::objects::prototype::constructor!();
     }

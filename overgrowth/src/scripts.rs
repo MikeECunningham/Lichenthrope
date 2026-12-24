@@ -15,7 +15,7 @@ struct Group {
 
 const GROUPS: &[Group] = include!("scripts/groups.rs");
 const SURVIVAL: Group = include!("scripts/survival.rs");
-const SURVIVAL_DIGEST: &str = "bc377426f1c74079ec9e23fd9cc176e1f730e7b3c7ddd38d062bc79b14864d3a";
+const SURVIVAL_DIGEST: &str = "ec385e78427228040e0c2ec8de3b4f1cda730ef24f22394f80116119c0c7fb1e";
 
 // Compare the source *before* applying any edits. Custom versions and
 // differently formatted overrides must retain their original behavior.

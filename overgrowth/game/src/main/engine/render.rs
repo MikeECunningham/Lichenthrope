@@ -418,7 +418,7 @@ impl RenderFrame {
                 if graph.is_null() {
                     break;
                 }
-                let objects = view::elements::<8>(graph.add(SCENE_GRAPH_OBJECTS));
+                let objects = view::elements::<8>(graph.add(SCENE_GRAPH_VISIBLE_OBJECTS));
                 if i >= objects.len() {
                     break;
                 }
@@ -497,8 +497,8 @@ impl RenderFrame {
                     ffi::init_vector_16(dst);
                 });
                 {
-                    let range2: Ptr =
-                        (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS);
+                    let range2: Ptr = (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
+                        .add(SCENE_GRAPH_VISIBLE_OBJECTS);
                     let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
                     let begin2 = begin2_storage.create(|dst| {
                         view::set_pointer(dst, view::elements::<8>(range2).first);
@@ -570,8 +570,8 @@ impl RenderFrame {
                         .add(SCENE_GRAPH_REF_CAP_MATRIX_INVERSE),
                 );
                 {
-                    let range2_2: Ptr =
-                        (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS);
+                    let range2_2: Ptr = (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
+                        .add(SCENE_GRAPH_VISIBLE_OBJECTS);
                     let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
                     let begin2_2 = begin2_2_storage.create(|dst| {
                         view::set_pointer(dst, view::elements::<8>(range2_2).first);
@@ -1397,8 +1397,8 @@ impl RenderFrame {
                         c"Update reflection capture objects",
                     );
                     {
-                        let range3_2: Ptr =
-                            (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_OBJECTS);
+                        let range3_2: Ptr = (*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>())
+                            .add(SCENE_GRAPH_VISIBLE_OBJECTS);
                         let begin3_2_storage = std::pin::pin!(Storage::<8>::new(None));
                         let begin3_2 = begin3_2_storage.create(|dst| {
                             view::set_pointer(dst, view::elements::<8>(range3_2).first);

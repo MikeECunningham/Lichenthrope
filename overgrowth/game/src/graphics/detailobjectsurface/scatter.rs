@@ -26,6 +26,42 @@ thread_local! {
     static SCRATCH: std::cell::Cell<Visible> = std::cell::Cell::default();
 }
 
+/// Vegetation occupies a thin surface in a 3D search box. Keep the occupied
+/// coordinates in scatter order. Patch storage and visibility remain live.
+#[derive(Default)]
+pub(super) struct Window {
+    bounds: Option<[i32; 6]>,
+    cells: Vec<[i32; 3]>,
+}
+
+impl Window {
+    pub(super) fn invalidate(&mut self) {
+        self.bounds = None;
+    }
+
+    fn visit(&mut self, bounds: [i32; 6], mut visit: impl FnMut([i32; 3]) -> bool) {
+        if self.bounds == Some(bounds) {
+            for &cell in &self.cells {
+                visit(cell);
+            }
+            return;
+        }
+        self.cells.clear();
+        let [x0, x1, y0, y1, z0, z1] = bounds;
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                for z in z0..=z1 {
+                    let cell = [x, y, z];
+                    if visit(cell) {
+                        self.cells.push(cell);
+                    }
+                }
+            }
+        }
+        self.bounds = Some(bounds);
+    }
+}
+
 /// Native arrays are immutable until the batch joins. Empty vectors can
 /// have null storage. The three vertex streams are packed by triangle.
 unsafe fn values<'a, T>(owner: Ptr) -> &'a [T] {
@@ -145,23 +181,20 @@ pub(super) unsafe fn draw(
 ) {
     let mut visible = SCRATCH.take();
     unsafe {
-        let [x0, x1, y0, y1, z0, z1] = view.add(DETAIL_VIEW_BOUNDS).cast::<[i32; 6]>().read();
+        let bounds = view.add(DETAIL_VIEW_BOUNDS).cast::<[i32; 6]>().read();
         let dirty = crate::globals::DETAIL_OBJECTS_REDUCED_DIRTY.get();
         let table = surface.add(DETAIL_OBJECT_SURFACE_PATCHES);
-        for x in x0..=x1 {
-            for y in y0..=y1 {
-                for z in z0..=z1 {
-                    let cell = [x, y, z];
-                    if let Some(pair) = Kind::patch(table, cell) {
-                        let patch = pair.add(PAIR_SECOND);
-                        if dirty || !patch.add(DO_PATCH_CALCULATED).cast::<bool>().read() {
-                            visible.missing.push((cell, patch));
-                        }
-                        visible.patches.push(patch);
-                    }
-                }
+        (*lifetime::window(surface)).visit(bounds, |cell| {
+            let Some(pair) = Kind::patch(table, cell) else {
+                return false;
+            };
+            let patch = pair.add(PAIR_SECOND);
+            if dirty || !patch.add(DO_PATCH_CALCULATED).cast::<bool>().read() {
+                visible.missing.push((cell, patch));
             }
-        }
+            visible.patches.push(patch);
+            true
+        });
         build(surface, transform, model, &visible.missing);
         let instances = surface.add(DETAIL_OBJECT_SURFACE_DRAW_DETAIL_INSTANCES);
         let transforms = surface.add(DETAIL_OBJECT_SURFACE_DRAW_DETAIL_INSTANCE_TRANSFORMS);
@@ -210,4 +243,32 @@ pub(super) unsafe fn draw(
     visible.patches.clear();
     visible.missing.clear();
     SCRATCH.set(visible);
+}
+
+#[test]
+fn sparse_window_preserves_order_across_movement_and_reattachment() {
+    let mut window = Window::default();
+    let bounds = [-2, 2, -1, 1, 0, 8];
+    let mut probes = 0;
+    let mut expected = Vec::new();
+    window.visit(bounds, |cell| {
+        probes += 1;
+        let inside = cell[1] == cell[0] + cell[2];
+        if inside {
+            expected.push(cell);
+        }
+        inside
+    });
+    assert_eq!(probes, 135);
+    let mut hits = Vec::new();
+    window.visit(bounds, |cell| {
+        hits.push(cell);
+        true
+    });
+    assert_eq!(hits, expected);
+    window.invalidate();
+    window.visit(bounds, |_| false);
+    window.visit(bounds, |_| panic!("empty window"));
+    window.visit([1, 1, 2, 2, 3, 3], |_| true);
+    assert_eq!(window.cells, [[1, 2, 3]]);
 }

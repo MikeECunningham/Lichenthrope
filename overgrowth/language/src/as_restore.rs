@@ -1799,6 +1799,76 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_string_constants(this: Ptr
     }
 }
 
+// This index lives only while binding the functions of a single module. The
+// same instruction stream can resolve to different functions in other VMs.
+#[derive(Default)]
+struct FunctionIndex {
+    heads: Vec<u32>,
+    next: Vec<u32>,
+}
+
+impl FunctionIndex {
+    fn candidates(
+        &mut self,
+        len: u32,
+        name: u32,
+        mut key: impl FnMut(u32) -> Option<u32>,
+    ) -> impl Iterator<Item = u32> + '_ {
+        if self.heads.len() != len as usize {
+            self.heads.resize(len as usize, len);
+            self.heads.fill(len);
+            self.next.resize(len as usize, len);
+            // Preserve first-match order even for overloads and hash collisions.
+            for i in (0..len).rev() {
+                if let Some(hash) = key(i) {
+                    let head = &mut self.heads[(hash % len) as usize];
+                    self.next[i as usize] = std::mem::replace(head, i);
+                }
+            }
+        }
+        let mut i = if len == 0 {
+            len
+        } else {
+            self.heads[(name % len) as usize]
+        };
+        std::iter::from_fn(move || {
+            let next = *self.next.get(i as usize)?;
+            Some(std::mem::replace(&mut i, next))
+        })
+    }
+}
+
+unsafe fn function_name_hash(function: Ptr) -> u32 {
+    // asCString owns these bytes for the duration of this lookup. No name
+    // pointers or borrowed strings are retained in the index.
+    let bytes = unsafe {
+        let name = function.add(AS_C_SCRIPT_FUNCTION_NAME);
+        std::slice::from_raw_parts(
+            as_string::address_const(name).cast::<u8>(),
+            as_string::length(name) as usize,
+        )
+    };
+    bytes.iter().fold(2166136261, |h, &b| {
+        (h ^ u32::from(b)).wrapping_mul(16777619)
+    })
+}
+
+#[test]
+fn module_lookup_preserves_order_and_handles_resize() {
+    let mut index = FunctionIndex::default();
+    let mut find = |names: &[Option<u32>], hash| {
+        index
+            .candidates(names.len() as u32, hash, |i| names[i as usize])
+            .collect::<Vec<_>>()
+    };
+    assert!(find(&[], 0).is_empty());
+    let names = [Some(2), Some(7), None, Some(2), Some(8)];
+    assert_eq!(find(&names, 2), [0, 1, 3]);
+    assert_eq!(find(&names, 8), [4]);
+    assert_eq!(find(&names[..3], 2), [0]);
+    assert!(find(&[], 0).is_empty());
+}
+
 // asCReader::ReadUsedFunctions
 #[unsafe(export_name = "_ZN9asCReader17ReadUsedFunctionsEv")]
 pub(crate) unsafe extern "C" fn as_c_reader_read_used_functions(this: Ptr) {
@@ -1817,6 +1887,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_functions(this: Ptr) {
             8u64.wrapping_mul(count as u64),
         );
         {
+            let mut index = FunctionIndex::default();
             let mut n: u32 = (0i32 as u32);
             while (n < array::get_length(this.add(AS_C_READER_USED_FUNCTIONS))) {
                 {
@@ -1942,41 +2013,36 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_functions(this: Ptr) {
                                         }
                                     }
                                 } else {
-                                    // TODO: optimize: Global functions should be searched for in module->globalFunctions
-                                    // TODO: optimize: funcdefs should be searched for in module->funcDefs
-                                    // TODO: optimize: object methods should be searched for directly in the object type
-                                    {
-                                        let mut i_3: u32 = (0i32 as u32);
-                                        'cycle_4: while (i_3
-                                            < array::get_length(
-                                                (*this.add(AS_C_READER_MODULE).cast::<Ptr>())
-                                                    .add(AS_C_MODULE_SCRIPT_FUNCTIONS),
-                                            ))
+                                    let functions = (*this.add(AS_C_READER_MODULE).cast::<Ptr>())
+                                        .add(AS_C_MODULE_SCRIPT_FUNCTIONS);
+                                    let at = |i| {
+                                        array::Array::<Ptr>::at(functions, i).cast::<Ptr>().read()
+                                    };
+                                    for i in index.candidates(
+                                        array::get_length(functions),
+                                        function_name_hash(func),
+                                        |i| {
+                                            let f = at(i);
+                                            (!f.is_null()).then(|| function_name_hash(f))
+                                        },
+                                    ) {
+                                        let f = at(i);
+                                        if *func.add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE).cast::<Ptr>()
+                                            != *f.add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE).cast::<Ptr>()
+                                            || *func.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>()
+                                                != *f.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>()
+                                            || *func.add(AS_C_SCRIPT_FUNCTION_NAME_SPACE).cast::<Ptr>()
+                                                != *f.add(AS_C_SCRIPT_FUNCTION_NAME_SPACE).cast::<Ptr>()
+                                            || !as_scriptfunction::as_c_script_function_is_signature_equal(func, f)
                                         {
-                                            'body_4: {
-                                                let mut f_3: Ptr = *(array::Array::<Ptr>::at(
-                                                    (*this.add(AS_C_READER_MODULE).cast::<Ptr>())
-                                                        .add(AS_C_MODULE_SCRIPT_FUNCTIONS),
-                                                    i_3,
-                                                ))
-                                                .cast::<Ptr>();
-                                                if ((((*func.add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE).cast::<Ptr>()
-                                                    != *f_3.add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE).cast::<Ptr>())
-                                                    || (*func.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>() != *f_3.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>()))
-                                                    || (*func.add(AS_C_SCRIPT_FUNCTION_NAME_SPACE).cast::<Ptr>() != *f_3.add(AS_C_SCRIPT_FUNCTION_NAME_SPACE).cast::<Ptr>()))
-                                                    || !super::as_scriptfunction::as_c_script_function_is_signature_equal(func, f_3))
-                                                {
-                                                    break 'body_4;
-                                                }
-                                                *(array::Array::<Ptr>::at(
-                                                    this.add(AS_C_READER_USED_FUNCTIONS),
-                                                    n,
-                                                ))
-                                                .cast::<Ptr>() = f_3;
-                                                break 'cycle_4;
-                                            }
-                                            i_3 = i_3.wrapping_add(1u32);
+                                            continue;
                                         }
+                                        *array::Array::<Ptr>::at(
+                                            this.add(AS_C_READER_USED_FUNCTIONS),
+                                            n,
+                                        )
+                                        .cast::<Ptr>() = f;
+                                        break;
                                     }
                                 }
                             }
@@ -5083,63 +5149,70 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_type_info(this: Ptr) -> Ptr {
 #[unsafe(export_name = "_ZN9asCReader12ReadByteCodeEP17asCScriptFunction")]
 pub(crate) unsafe extern "C" fn as_c_reader_read_byte_code(this: Ptr, mut func: Ptr) {
     unsafe {
-        // Read number of instructions
-        let mut total: u32 = 0u32;
-        let mut num_instructions: u32 = 0u32;
-        total = {
-            num_instructions = self::as_c_reader_read_encoded_u_int(this);
-            num_instructions
-        };
-        // Reserve some space for the instructions
-        array::Array::<u32>::allocate_no_construct(
-            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-            num_instructions,
-            false,
-        );
-        let mut pos: u32 = (0i32 as u32);
-        while (num_instructions != 0u32) {
-            let mut b: u8 = 0u8;
-            self::as_c_reader_read_data(this, (&raw mut b).cast::<u8>(), (1i32 as u32));
-            // Allocate the space for the instruction
-            let mut len: u32 = (forms::layout(b as usize).words as u32);
-            let mut new_size: u32 = (array::get_length(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-            ))
-            .wrapping_add(len);
-            if (array::get_capacity(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-            ) < new_size)
-            {
-                // Determine the average size of the loaded instructions and re-estimate the final size
-                let mut size: u32 = ((((new_size as f32)
-                    / (total.wrapping_sub(num_instructions) as f32))
-                    * (total as f32)) as u32)
-                    .wrapping_add(1i32 as u32);
-                array::Array::<u32>::allocate_no_construct(
-                    (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                        .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-                    size,
-                    true,
+        let bytecode = func
+            .add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA)
+            .cast::<Ptr>()
+            .read()
+            .add(SCRIPT_FUNCTION_DATA_BYTE_CODE);
+        let stream = this.add(AS_C_READER_STREAM).cast::<Ptr>().read();
+        let bytes = this.add(AS_C_READER_BYTES_READ).cast::<u32>();
+        let start = bytes.read();
+        let error = this.add(AS_C_READER_ERROR).cast::<bool>();
+        if let Some((consumed, ok)) = crate::image::reuse(stream, |words| {
+            if !array::Array::<u32>::set_length_no_construct(bytecode, words.len() as u32) {
+                return false;
+            }
+            if !words.is_empty() {
+                std::ptr::copy_nonoverlapping(
+                    words.as_ptr(),
+                    array::address_of(bytecode).cast::<u32>(),
+                    words.len(),
                 );
             }
-            if (!(array::Array::<u32>::set_length_no_construct(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-                new_size,
-            ))) {
-                // Out of memory
-                *this.add(AS_C_READER_ERROR).cast::<bool>() = true;
+            true
+        }) {
+            bytes.write(start.wrapping_add(consumed));
+            if !ok {
+                error.write(true);
+            }
+            return;
+        }
+
+        // Read the instruction stream before relocation. Only successful
+        // in-memory loads publish these words to other instances of this image.
+        let total = self::as_c_reader_read_encoded_u_int(this);
+        let mut num_instructions = total;
+        array::Array::<u32>::allocate_no_construct(bytecode, total, false);
+        let mut pos = 0u32;
+        while num_instructions != 0 {
+            let mut b = 0u8;
+            self::as_c_reader_read_data(this, &raw mut b, 1);
+            let len = forms::layout(b as usize).words as u32;
+            let Some(new_size) = pos.checked_add(len) else {
+                error.write(true);
+                return;
+            };
+            if len == 0 || error.read() {
+                error.write(true);
                 return;
             }
-            let mut bc: Ptr = (array::address_of(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-            ))
-            .wrapping_offset((pos as isize) * 4);
-            pos = pos.wrapping_add(len);
+            if array::get_capacity(bytecode) < new_size {
+                // Include the current instruction. It may be the first and
+                // only one, and may occupy several words.
+                let used = u64::from(total - num_instructions + 1);
+                let estimate = (u64::from(new_size) * u64::from(total) / used + 1)
+                    .min(u64::from(u32::MAX)) as u32;
+                array::Array::<u32>::allocate_no_construct(bytecode, estimate, true);
+            }
+            if !array::Array::<u32>::set_length_no_construct(bytecode, new_size) {
+                error.write(true);
+                return;
+            }
+            let mut bc = array::address_of(bytecode).add(pos as usize * 4);
+            // Some opcodes use only one byte of a word. Initialize all
+            // padding before treating the result as a slice of u32.
+            std::ptr::write_bytes(bc, 0, len as usize * 4);
+            pos = new_size;
             'choice_2: {
                 match (forms::layout(b as usize).form as i32) {
                     key if key == (AS_BCTYPE_NO_ARG as i32) => {
@@ -5388,12 +5461,14 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_byte_code(this: Ptr, mut func: 
             }
             num_instructions = num_instructions.wrapping_sub(1u32);
         }
-        // Correct the final size in case we over-estimated it
-        array::Array::<u32>::set_length_no_construct(
-            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-            pos,
-        );
+        if !error.read() {
+            let code = if pos == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(array::address_of(bytecode).cast::<u32>(), pos as usize)
+            };
+            crate::image::remember(stream, bytes.read().wrapping_sub(start), code);
+        }
     }
 }
 
@@ -5592,68 +5667,41 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_object_props(this: Ptr) {
     }
 }
 
-// asCReader::FindObjectPropOffset
-#[unsafe(export_name = "_ZN9asCReader20FindObjectPropOffsetEt")]
-pub(crate) unsafe extern "C" fn as_c_reader_find_object_prop_offset(
-    this: Ptr,
-    mut index: u16,
-) -> i16 {
+// A composite member emits two offsets in the same function. The second
+// belongs to this translation, even if two VMs are reading the same code.
+unsafe fn object_offset(reader: Ptr, pending: &mut Option<i16>, index: u16) -> i16 {
     unsafe {
-        static ONCE_LAST_COMPOSITE_PROP: OnceValue<8> = OnceValue::new(None);
-        let last_composite_prop = ONCE_LAST_COMPOSITE_PROP.get(|dst| {
-            *dst.cast::<Ptr>() = null_mut::<u8>();
-        });
-        if (!(*last_composite_prop.cast::<Ptr>()).is_null()) {
-            if ((index as i32) != 0i32) {
-                self::as_c_reader_error(this, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
-                return (0i32 as i16);
+        let table = reader.add(AS_C_READER_USED_OBJECT_PROPERTIES);
+        if let Some(byte_offset) = pending.take() {
+            if index == 0 {
+                return byte_offset;
             }
-            let mut offset: i16 = (*((*last_composite_prop.cast::<Ptr>())
-                .add(AS_C_OBJECT_PROPERTY_BYTE_OFFSET))
-            .cast::<i32>() as i16);
-            *last_composite_prop.cast::<Ptr>() = null_mut::<u8>();
-            return offset;
+        } else if u32::from(index) < array::get_length(table) {
+            let property = super::array::raw_at::<16>(table, u32::from(index))
+                .add(S_OBJ_PROP_PROP)
+                .cast::<Ptr>()
+                .read();
+            let byte_offset = property
+                .add(AS_C_OBJECT_PROPERTY_BYTE_OFFSET)
+                .cast::<i32>()
+                .read() as i16;
+            let composite = property
+                .add(AS_C_OBJECT_PROPERTY_COMPOSITE_OFFSET)
+                .cast::<i32>()
+                .read();
+            if composite != 0
+                || property
+                    .add(AS_C_OBJECT_PROPERTY_IS_COMPOSITE_INDIRECT)
+                    .cast::<bool>()
+                    .read()
+            {
+                *pending = Some(byte_offset);
+                return composite as i16;
+            }
+            return byte_offset;
         }
-        if ((index as u32) >= array::get_length(this.add(AS_C_READER_USED_OBJECT_PROPERTIES))) {
-            self::as_c_reader_error(this, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
-            return (0i32 as i16);
-        }
-        if ((*((*((super::array::raw_at::<16>(
-            this.add(AS_C_READER_USED_OBJECT_PROPERTIES),
-            (index as u32),
-        ))
-        .add(S_OBJ_PROP_PROP))
-        .cast::<Ptr>())
-        .add(AS_C_OBJECT_PROPERTY_COMPOSITE_OFFSET))
-        .cast::<i32>()
-            != 0i32)
-            || *((*((super::array::raw_at::<16>(
-                this.add(AS_C_READER_USED_OBJECT_PROPERTIES),
-                (index as u32),
-            ))
-            .add(S_OBJ_PROP_PROP))
-            .cast::<Ptr>())
-            .add(AS_C_OBJECT_PROPERTY_IS_COMPOSITE_INDIRECT))
-            .cast::<bool>())
-        {
-            *last_composite_prop.cast::<Ptr>() = *((super::array::raw_at::<16>(
-                this.add(AS_C_READER_USED_OBJECT_PROPERTIES),
-                (index as u32),
-            ))
-            .add(S_OBJ_PROP_PROP))
-            .cast::<Ptr>();
-            return (*((*last_composite_prop.cast::<Ptr>())
-                .add(AS_C_OBJECT_PROPERTY_COMPOSITE_OFFSET))
-            .cast::<i32>() as i16);
-        }
-        (*((*((super::array::raw_at::<16>(
-            this.add(AS_C_READER_USED_OBJECT_PROPERTIES),
-            (index as u32),
-        ))
-        .add(S_OBJ_PROP_PROP))
-        .cast::<Ptr>())
-        .add(AS_C_OBJECT_PROPERTY_BYTE_OFFSET))
-        .cast::<i32>() as i16)
+        self::as_c_reader_error(reader, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
+        0
     }
 }
 
@@ -5673,9 +5721,60 @@ pub(crate) unsafe extern "C" fn as_c_reader_find_function(this: Ptr, mut idx: i3
     }
 }
 
+// Bytecode stores jumps, debug locations and variable lifetimes as
+// instruction indices. Map each to its word position once per function.
+// The last position represents the end of the stream.
+struct ProgramPositions {
+    words: Vec<u32>,
+    gets: Vec<u32>,
+}
+
+impl ProgramPositions {
+    fn scan(code: &[u32]) -> Option<Self> {
+        let len = u32::try_from(code.len()).ok()?;
+        let mut words = Vec::with_capacity(code.len() + 1);
+        let mut gets = Vec::new();
+        let mut pos = 0;
+        while pos < len {
+            let op = code[pos as usize] & 0xff;
+            let width = forms::layout(op as usize).words as u32;
+            if width == 0 || width > len - pos {
+                return None;
+            }
+            if matches!(
+                op,
+                AS_BC_GETREF | AS_BC_GETOBJ | AS_BC_GETOBJREF | AS_BC_CHK_NULL_S
+            ) {
+                gets.push(pos);
+            }
+            words.push(pos);
+            pos += width;
+        }
+        words.push(len);
+        Some(Self { words, gets })
+    }
+
+    fn starts(&self) -> &[u32] {
+        &self.words[..self.words.len() - 1]
+    }
+
+    fn jump(&self, index: usize, offset: i32) -> Option<u32> {
+        let next = index.checked_add(1)?;
+        let dest = next.checked_add_signed(offset as isize)?;
+        Some(self.words.get(dest)?.wrapping_sub(*self.words.get(next)?))
+    }
+}
+
+unsafe fn invalid_code(this: Ptr) {
+    unsafe {
+        as_c_reader_error(this, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
+    }
+}
+
 // asCReader::TranslateFunction
 #[unsafe(export_name = "_ZN9asCReader17TranslateFunctionEP17asCScriptFunction")]
 pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut func: Ptr) {
+    let mut composite = None;
     unsafe {
         // Skip this if the function is part of an pre-existing shared object
         if (super::map::Map::<Ptr, bool>::find(
@@ -5686,480 +5785,358 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
             return;
         }
 
-        // Pre-compute the size of each instruction in order to translate jump offsets
-        let mut n: u32 = 0u32;
-        let mut bc: Ptr = array::address_of(
-            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-        );
-        let mut bc_length: u32 = array::get_length(
-            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-        );
-        let mut bc_sizes_storage =
-            std::pin::pin!(Storage::<32>::new(Some(array::Array::<u32>::destroy)));
-        let bc_sizes = bc_sizes_storage.create(|dst| {
-            array::Array::<u32>::reserve(dst, bc_length);
-        });
-        let mut instruction_nbr_to_pos_storage =
-            std::pin::pin!(Storage::<32>::new(Some(array::Array::<u32>::destroy)));
-        let instruction_nbr_to_pos = instruction_nbr_to_pos_storage.create(|dst| {
-            array::Array::<u32>::reserve(dst, bc_length);
-        });
-        {
-            n = (0i32 as u32);
-            while (n < bc_length) {
-                let mut c: i32 = (*(array_element::<4>(bc, n as isize)).cast::<u8>() as i32);
-                let mut size: u32 = (forms::layout(c as usize).words as u32);
-                if (size == (0i32 as u32)) {
-                    self::as_c_reader_error(this, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
-                    return;
-                }
-                array::Array::<u32>::push_last(bc_sizes, (&raw mut size).cast::<u8>());
-                array::Array::<u32>::push_last(instruction_nbr_to_pos, (&raw mut n).cast::<u8>());
-                n = n.wrapping_add(size);
-            }
+        let data = func
+            .add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA)
+            .cast::<Ptr>()
+            .read();
+        let code = data.add(SCRIPT_FUNCTION_DATA_BYTE_CODE);
+        let mut bc = array::address_of(code);
+        let len = array::get_length(code) as usize;
+        // Borrow only for the scan. Translation mutates this private copy.
+        if len == 0 {
+            return invalid_code(this);
         }
-        let mut bc_num: u32 = (0i32 as u32);
-        {
-            n = (0i32 as u32);
-            while (n < bc_length) {
-                {
-                    let mut c_2: i32 = (*(array_element::<4>(bc, n as isize)).cast::<u8>() as i32);
-                    if (((c_2 == (AS_BC_REFCPY as i32)) || (c_2 == (AS_BC_REF_CPY_V as i32)))
-                        || (c_2 == (AS_BC_OBJTYPE as i32)))
-                    {
-                        // Translate the index to the true object type
-                        let mut ot: Ptr =
+        let Some(positions) = ProgramPositions::scan(std::slice::from_raw_parts(bc.cast(), len))
+        else {
+            return invalid_code(this);
+        };
+        for (bc_num, &n) in positions.starts().iter().enumerate() {
+            let mut c_2: i32 = (*(array_element::<4>(bc, n as isize)).cast::<u8>() as i32);
+            if (((c_2 == (AS_BC_REFCPY as i32)) || (c_2 == (AS_BC_REF_CPY_V as i32)))
+                || (c_2 == (AS_BC_OBJTYPE as i32)))
+            {
+                // Translate the index to the true object type
+                let mut ot: Ptr = array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
+                let idx = ot.cast::<u64>().read_unaligned() as i32;
+                let ty = self::as_c_reader_find_type(this, idx);
+                ot.cast::<Ptr>()
+                    .write_unaligned(super::as_typeinfo::cast_to_object_type(ty));
+            } else {
+                if ((c_2 == (AS_BC_TYPEID as i32)) || (c_2 == (AS_BC_CAST as i32))) {
+                    // Translate the index to the type id
+                    let mut tid: Ptr = array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
+                    *tid.cast::<i32>() = self::as_c_reader_find_type_id(this, *tid.cast::<i32>());
+                } else {
+                    if ((c_2 == (AS_BC_ADD_SI as i32)) || (c_2 == (AS_BC_LOAD_THIS_R as i32))) {
+                        // Translate the index to the type id
+                        let mut tid_2: Ptr =
                             array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
-                        let idx = ot.cast::<u64>().read_unaligned() as i32;
-                        let ty = self::as_c_reader_find_type(this, idx);
-                        ot.cast::<Ptr>()
-                            .write_unaligned(super::as_typeinfo::cast_to_object_type(ty));
+                        *tid_2.cast::<i32>() =
+                            self::as_c_reader_find_type_id(this, *tid_2.cast::<i32>());
+                        // Translate the prop index into the property offset
+                        *((array_element::<4>(bc, n as isize))
+                            .wrapping_offset((1i32 as isize) * 2))
+                        .cast::<i16>() = object_offset(
+                            this,
+                            &mut composite,
+                            (*((array_element::<4>(bc, n as isize))
+                                .wrapping_offset((1i32 as isize) * 2))
+                            .cast::<i16>() as u16),
+                        );
                     } else {
-                        if ((c_2 == (AS_BC_TYPEID as i32)) || (c_2 == (AS_BC_CAST as i32))) {
+                        if ((c_2 == (AS_BC_LOAD_R_OBJ_R as i32))
+                            || (c_2 == (AS_BC_LOAD_V_OBJ_R as i32)))
+                        {
                             // Translate the index to the type id
-                            let mut tid: Ptr =
-                                array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
-                            *tid.cast::<i32>() =
-                                self::as_c_reader_find_type_id(this, *tid.cast::<i32>());
-                        } else {
-                            if ((c_2 == (AS_BC_ADD_SI as i32))
-                                || (c_2 == (AS_BC_LOAD_THIS_R as i32)))
-                            {
-                                // Translate the index to the type id
-                                let mut tid_2: Ptr =
-                                    array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
-                                *tid_2.cast::<i32>() =
-                                    self::as_c_reader_find_type_id(this, *tid_2.cast::<i32>());
-                                // Translate the prop index into the property offset
-                                *((array_element::<4>(bc, n as isize))
-                                    .wrapping_offset((1i32 as isize) * 2))
-                                .cast::<i16>() = self::as_c_reader_find_object_prop_offset(
-                                    this,
-                                    (*((array_element::<4>(bc, n as isize))
-                                        .wrapping_offset((1i32 as isize) * 2))
-                                    .cast::<i16>() as u16),
-                                );
-                            } else {
-                                if ((c_2 == (AS_BC_LOAD_R_OBJ_R as i32))
-                                    || (c_2 == (AS_BC_LOAD_V_OBJ_R as i32)))
-                                {
-                                    // Translate the index to the type id
-                                    let mut tid_3: Ptr = array_element::<4>(
-                                        bc,
-                                        n.wrapping_add(2i32 as u32) as isize,
-                                    );
-                                    *tid_3.cast::<i32>() =
-                                        self::as_c_reader_find_type_id(this, *tid_3.cast::<i32>());
-                                    let mut ot_2: Ptr =
+                            let mut tid_3: Ptr =
+                                array_element::<4>(bc, n.wrapping_add(2i32 as u32) as isize);
+                            *tid_3.cast::<i32>() =
+                                self::as_c_reader_find_type_id(this, *tid_3.cast::<i32>());
+                            let mut ot_2: Ptr =
                                         super::as_scriptengine::as_c_script_engine_get_object_type_from_type_id(
                                             *this.add(AS_C_READER_ENGINE).cast::<Ptr>(),
                                             *tid_3.cast::<i32>(),
                                         );
-                                    if (!ot_2.is_null()
-                                        && ((*ot_2.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>()
-                                            & AS_OBJ_LIST_PATTERN)
-                                            != 0u32))
-                                    {
-                                        // List patterns have a different way of adjusting the offsets
-                                        let mut list_adj: Ptr = *(array::Array::<Ptr>::at(
-                                            this.add(AS_C_READER_LIST_ADJUSTERS),
-                                            (array::get_length(
-                                                this.add(AS_C_READER_LIST_ADJUSTERS),
-                                            ))
-                                            .wrapping_sub(1i32 as u32),
-                                        ))
-                                        .cast::<Ptr>();
-                                        *((array_element::<4>(bc, n as isize))
-                                            .wrapping_offset((2i32 as isize) * 2))
-                                        .cast::<i16>() = (self::s_list_adjuster_adjust_offset(
-                                            list_adj,
-                                            (*((array_element::<4>(bc, n as isize))
-                                                .wrapping_offset((2i32 as isize) * 2))
-                                            .cast::<i16>()
-                                                as i32),
-                                        )
-                                            as i16);
-                                    } else {
-                                        // Translate the prop index into the property offset
-                                        *((array_element::<4>(bc, n as isize))
-                                            .wrapping_offset((2i32 as isize) * 2))
-                                        .cast::<i16>() = self::as_c_reader_find_object_prop_offset(
-                                            this,
-                                            (*((array_element::<4>(bc, n as isize))
-                                                .wrapping_offset((2i32 as isize) * 2))
-                                            .cast::<i16>()
-                                                as u16),
-                                        );
-                                    }
+                            if (!ot_2.is_null()
+                                && ((*ot_2.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>()
+                                    & AS_OBJ_LIST_PATTERN)
+                                    != 0u32))
+                            {
+                                // List patterns have a different way of adjusting the offsets
+                                let mut list_adj: Ptr = *(array::Array::<Ptr>::at(
+                                    this.add(AS_C_READER_LIST_ADJUSTERS),
+                                    (array::get_length(this.add(AS_C_READER_LIST_ADJUSTERS)))
+                                        .wrapping_sub(1i32 as u32),
+                                ))
+                                .cast::<Ptr>();
+                                *((array_element::<4>(bc, n as isize))
+                                    .wrapping_offset((2i32 as isize) * 2))
+                                .cast::<i16>() = (self::s_list_adjuster_adjust_offset(
+                                    list_adj,
+                                    (*((array_element::<4>(bc, n as isize))
+                                        .wrapping_offset((2i32 as isize) * 2))
+                                    .cast::<i16>() as i32),
+                                ) as i16);
+                            } else {
+                                // Translate the prop index into the property offset
+                                *((array_element::<4>(bc, n as isize))
+                                    .wrapping_offset((2i32 as isize) * 2))
+                                .cast::<i16>() = object_offset(
+                                    this,
+                                    &mut composite,
+                                    (*((array_element::<4>(bc, n as isize))
+                                        .wrapping_offset((2i32 as isize) * 2))
+                                    .cast::<i16>() as u16),
+                                );
+                            }
+                        } else {
+                            if (c_2 == (AS_BC_COPY as i32)) {
+                                // Translate the index to the type id
+                                let mut tid_4: Ptr =
+                                    array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
+                                *tid_4.cast::<i32>() =
+                                    self::as_c_reader_find_type_id(this, *tid_4.cast::<i32>());
+                                // COPY is used to copy POD types that don't have the opAssign method. It is
+                                // also used to copy references to scoped types during variable initializations.
+                                // Update the number of dwords to copy as it may be different on the target platform
+                                if ((*tid_4.cast::<i32>() & (AS_TYPEID_OBJHANDLE as i32)) != 0i32) {
+                                    *((array_element::<4>(bc, n as isize))
+                                        .wrapping_offset((1i32 as isize) * 2))
+                                    .cast::<i16>() = (2i32 as i16);
                                 } else {
-                                    if (c_2 == (AS_BC_COPY as i32)) {
-                                        // Translate the index to the type id
-                                        let mut tid_4: Ptr = array_element::<4>(
-                                            bc,
-                                            n.wrapping_add(1i32 as u32) as isize,
-                                        );
-                                        *tid_4.cast::<i32>() = self::as_c_reader_find_type_id(
-                                            this,
-                                            *tid_4.cast::<i32>(),
-                                        );
-                                        // COPY is used to copy POD types that don't have the opAssign method. It is
-                                        // also used to copy references to scoped types during variable initializations.
-                                        // Update the number of dwords to copy as it may be different on the target platform
-                                        if ((*tid_4.cast::<i32>() & (AS_TYPEID_OBJHANDLE as i32))
-                                            != 0i32)
-                                        {
-                                            *((array_element::<4>(bc, n as isize))
-                                                .wrapping_offset((1i32 as isize) * 2))
-                                            .cast::<i16>() = (2i32 as i16);
-                                        } else {
-                                            let mut dt_storage =
-                                                std::pin::pin!(Storage::<24>::new(Some(
-                                                    super::as_datatype::destroy
-                                                )));
-                                            let dt = dt_storage.create(|dst| {
+                                    let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(
+                                        super::as_datatype::destroy
+                                    )));
+                                    let dt = dt_storage.create(|dst| {
                                                 super::as_scriptengine::as_c_script_engine_get_data_type_from_type_id(
                                                     dst,
                                                     *this.add(AS_C_READER_ENGINE).cast::<Ptr>(),
                                                     *tid_4.cast::<i32>(),);
                                             });
-                                            if (!super::as_datatype::as_c_data_type_is_valid(dt)) {
-                                                self::as_c_reader_error(this, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
-                                            } else {
-                                                *((array_element::<4>(bc, n as isize))
+                                    if (!super::as_datatype::as_c_data_type_is_valid(dt)) {
+                                        self::as_c_reader_error(this, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
+                                    } else {
+                                        *((array_element::<4>(bc, n as isize))
                                                     .wrapping_offset((1i32 as isize) * 2))
                                                 .cast::<i16>() =
                                                     (super::as_datatype::as_c_data_type_get_size_in_memory_d_words(
                                                         dt,
                                                     )
                                                         as i16);
-                                            }
-                                        }
-                                    } else {
-                                        if (c_2 == (AS_BC_RET as i32)) {
-                                            // Determine the correct amount of DWORDs to pop
-                                            let mut dw: u16 = (super::as_scriptfunction::as_c_script_function_get_space_needed_for_arguments(func) as u16);
-                                            if super::as_scriptfunction::as_c_script_function_does_return_on_stack(func)
+                                    }
+                                }
+                            } else {
+                                if (c_2 == (AS_BC_RET as i32)) {
+                                    // Determine the correct amount of DWORDs to pop
+                                    let mut dw: u16 = (super::as_scriptfunction::as_c_script_function_get_space_needed_for_arguments(func) as u16);
+                                    if super::as_scriptfunction::as_c_script_function_does_return_on_stack(func)
                                             {
                                                 dw = ((dw as i32).wrapping_add(2i32) as u16);
                                             }
-                                            if (!(*func
-                                                .add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE)
-                                                .cast::<Ptr>())
-                                            .is_null())
-                                            {
-                                                dw = ((dw as i32).wrapping_add(2i32) as u16);
-                                            }
-                                            *((array_element::<4>(bc, n as isize))
-                                                .wrapping_offset((1i32 as isize) * 2))
-                                            .cast::<u16>() = dw;
+                                    if (!(*func
+                                        .add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE)
+                                        .cast::<Ptr>())
+                                    .is_null())
+                                    {
+                                        dw = ((dw as i32).wrapping_add(2i32) as u16);
+                                    }
+                                    *((array_element::<4>(bc, n as isize))
+                                        .wrapping_offset((1i32 as isize) * 2))
+                                    .cast::<u16>() = dw;
+                                } else {
+                                    if ((((c_2 == (AS_BC_CALL as i32))
+                                        || (c_2 == (AS_BC_CALLINTF as i32)))
+                                        || (c_2 == (AS_BC_CALLSYS as i32)))
+                                        || (c_2 == (AS_BC_THISCALL1 as i32)))
+                                    {
+                                        // Translate the index to the func id
+                                        let mut fid: Ptr = array_element::<4>(
+                                            bc,
+                                            n.wrapping_add(1i32 as u32) as isize,
+                                        );
+                                        let mut f: Ptr = self::as_c_reader_find_function(
+                                            this,
+                                            *fid.cast::<i32>(),
+                                        );
+                                        if (!f.is_null()) {
+                                            *fid.cast::<i32>() =
+                                                *f.add(AS_C_SCRIPT_FUNCTION_ID).cast::<i32>();
                                         } else {
-                                            if ((((c_2 == (AS_BC_CALL as i32))
-                                                || (c_2 == (AS_BC_CALLINTF as i32)))
-                                                || (c_2 == (AS_BC_CALLSYS as i32)))
-                                                || (c_2 == (AS_BC_THISCALL1 as i32)))
-                                            {
-                                                // Translate the index to the func id
-                                                let mut fid: Ptr = array_element::<4>(
-                                                    bc,
-                                                    n.wrapping_add(1i32 as u32) as isize,
-                                                );
-                                                let mut f: Ptr = self::as_c_reader_find_function(
-                                                    this,
-                                                    *fid.cast::<i32>(),
-                                                );
-                                                if (!f.is_null()) {
-                                                    *fid.cast::<i32>() = *f
-                                                        .add(AS_C_SCRIPT_FUNCTION_ID)
-                                                        .cast::<i32>();
-                                                } else {
-                                                    self::as_c_reader_error(
+                                            self::as_c_reader_error(
                                                         this,
                                                         c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
                                                     );
-                                                    return;
-                                                }
-                                            } else {
-                                                if (c_2 == (AS_BC_FUNC_PTR as i32)) {
-                                                    // Translate the index to the func pointer
-                                                    let mut fid_2: Ptr = array_element::<4>(
-                                                        bc,
-                                                        n.wrapping_add(1i32 as u32) as isize,
-                                                    );
-                                                    let idx =
-                                                        fid_2.cast::<u64>().read_unaligned() as i32;
-                                                    fid_2.cast::<Ptr>().write_unaligned(
-                                                        self::as_c_reader_find_function(this, idx),
-                                                    );
-                                                } else {
-                                                    if (c_2 == (AS_BC_ALLOC as i32)) {
-                                                        // Translate the index to the true object type
-                                                        let mut arg: Ptr = array_element::<4>(
-                                                            bc,
-                                                            n.wrapping_add(1i32 as u32) as isize,
+                                            return;
+                                        }
+                                    } else {
+                                        if (c_2 == (AS_BC_FUNC_PTR as i32)) {
+                                            // Translate the index to the func pointer
+                                            let mut fid_2: Ptr = array_element::<4>(
+                                                bc,
+                                                n.wrapping_add(1i32 as u32) as isize,
+                                            );
+                                            let idx = fid_2.cast::<u64>().read_unaligned() as i32;
+                                            fid_2.cast::<Ptr>().write_unaligned(
+                                                self::as_c_reader_find_function(this, idx),
+                                            );
+                                        } else {
+                                            if (c_2 == (AS_BC_ALLOC as i32)) {
+                                                // Translate the index to the true object type
+                                                let mut arg: Ptr = array_element::<4>(
+                                                    bc,
+                                                    n.wrapping_add(1i32 as u32) as isize,
+                                                );
+                                                let idx = arg.cast::<u64>().read_unaligned() as i32;
+                                                let ty = self::as_c_reader_find_type(this, idx);
+                                                arg.cast::<Ptr>().write_unaligned(
+                                                    super::as_typeinfo::cast_to_object_type(ty),
+                                                );
+                                                // The constructor function id must be translated, unless it is zero
+                                                let mut fid_3: Ptr = array_element::<4>(
+                                                    bc,
+                                                    (n.wrapping_add(1i32 as u32))
+                                                        .wrapping_add(2i32 as u32)
+                                                        as isize,
+                                                );
+                                                if (*fid_3.cast::<i32>() != 0i32) {
+                                                    // Subtract 1 from the id, as it was incremented during the writing
+                                                    let mut f_2: Ptr =
+                                                        self::as_c_reader_find_function(
+                                                            this,
+                                                            (*fid_3.cast::<i32>())
+                                                                .wrapping_sub(1i32),
                                                         );
-                                                        let idx = arg.cast::<u64>().read_unaligned()
-                                                            as i32;
-                                                        let ty =
-                                                            self::as_c_reader_find_type(this, idx);
-                                                        arg.cast::<Ptr>().write_unaligned(
-                                                            super::as_typeinfo::cast_to_object_type(
-                                                                ty,
-                                                            ),
-                                                        );
-                                                        // The constructor function id must be translated, unless it is zero
-                                                        let mut fid_3: Ptr = array_element::<4>(
-                                                            bc,
-                                                            (n.wrapping_add(1i32 as u32))
-                                                                .wrapping_add(2i32 as u32)
-                                                                as isize,
-                                                        );
-                                                        if (*fid_3.cast::<i32>() != 0i32) {
-                                                            // Subtract 1 from the id, as it was incremented during the writing
-                                                            let mut f_2: Ptr =
-                                                                self::as_c_reader_find_function(
-                                                                    this,
-                                                                    (*fid_3.cast::<i32>())
-                                                                        .wrapping_sub(1i32),
-                                                                );
-                                                            if (!f_2.is_null()) {
-                                                                *fid_3.cast::<i32>() = *f_2
-                                                                    .add(AS_C_SCRIPT_FUNCTION_ID)
-                                                                    .cast::<i32>();
-                                                            } else {
-                                                                self::as_c_reader_error(
+                                                    if (!f_2.is_null()) {
+                                                        *fid_3.cast::<i32>() = *f_2
+                                                            .add(AS_C_SCRIPT_FUNCTION_ID)
+                                                            .cast::<i32>();
+                                                    } else {
+                                                        self::as_c_reader_error(
                                                                     this,
                                                                     c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
                                                                 );
-                                                                return;
-                                                            }
-                                                        }
-                                                    } else {
-                                                        if (c_2 == (AS_BC_STR as i32)) {
-                                                            self::as_c_reader_error(
+                                                        return;
+                                                    }
+                                                }
+                                            } else {
+                                                if (c_2 == (AS_BC_STR as i32)) {
+                                                    self::as_c_reader_error(
                                                                 this,
                                                                 c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
                                                             );
-                                                            return;
-                                                        } else {
-                                                            if (c_2 == (AS_BC_CALLBND as i32)) {
-                                                                // Translate the function id
-                                                                let mut fid_4: Ptr =
-                                                                    array_element::<4>(
-                                                                        bc,
-                                                                        n.wrapping_add(1i32 as u32)
-                                                                            as isize,
-                                                                    );
-                                                                if (*fid_4.cast::<u32>()
-                                                                    < array::get_length((*this.add(AS_C_READER_MODULE).cast::<Ptr>()).add(AS_C_MODULE_BIND_INFORMATIONS)))
-                                                                {
-                                                                    let mut bi: Ptr = *(array::Array::<Ptr>::at(
+                                                    return;
+                                                } else {
+                                                    if (c_2 == (AS_BC_CALLBND as i32)) {
+                                                        // Translate the function id
+                                                        let mut fid_4: Ptr = array_element::<4>(
+                                                            bc,
+                                                            n.wrapping_add(1i32 as u32) as isize,
+                                                        );
+                                                        if (*fid_4.cast::<u32>()
+                                                            < array::get_length(
+                                                                (*this
+                                                                    .add(AS_C_READER_MODULE)
+                                                                    .cast::<Ptr>())
+                                                                .add(AS_C_MODULE_BIND_INFORMATIONS),
+                                                            ))
+                                                        {
+                                                            let mut bi: Ptr = *(array::Array::<Ptr>::at(
                                                                         (*this.add(AS_C_READER_MODULE).cast::<Ptr>()).add(AS_C_MODULE_BIND_INFORMATIONS),
                                                                         *fid_4.cast::<u32>(),
                                                                     ))
                                                                     .cast::<Ptr>();
-                                                                    if (!bi.is_null()) {
-                                                                        *fid_4.cast::<u32>() = (*((*bi.add(S_BIND_INFO_IMPORTED_FUNCTION_SIGNATURE).cast::<Ptr>())
+                                                            if (!bi.is_null()) {
+                                                                *fid_4.cast::<u32>() = (*((*bi.add(S_BIND_INFO_IMPORTED_FUNCTION_SIGNATURE).cast::<Ptr>())
                                                                             .add(AS_C_SCRIPT_FUNCTION_ID))
                                                                         .cast::<i32>()
                                                                             as u32);
-                                                                    } else {
-                                                                        self::as_c_reader_error(
+                                                            } else {
+                                                                self::as_c_reader_error(
                                                                             this,
                                                                             c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
                                                                         );
-                                                                        return;
-                                                                    }
-                                                                } else {
-                                                                    self::as_c_reader_error(
+                                                                return;
+                                                            }
+                                                        } else {
+                                                            self::as_c_reader_error(
                                                                         this,
                                                                         c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
                                                                     );
-                                                                    return;
-                                                                }
+                                                            return;
+                                                        }
+                                                    } else {
+                                                        if ((((((((c_2 == (AS_BC_PGA as i32))
+                                                            || (c_2
+                                                                == (AS_BC_PSH_G_PTR as i32)))
+                                                            || (c_2 == (AS_BC_LDG as i32)))
+                                                            || (c_2 == (AS_BC_PSH_G4 as i32)))
+                                                            || (c_2
+                                                                == (AS_BC_LD_G_RD_R4 as i32)))
+                                                            || (c_2 == (AS_BC_CPY_GTO_V4 as i32)))
+                                                            || (c_2 == (AS_BC_CPY_VTO_G4 as i32)))
+                                                            || (c_2 == (AS_BC_SET_G4 as i32)))
+                                                        {
+                                                            // Translate the index to pointer
+                                                            let mut index: Ptr = array_element::<4>(
+                                                                bc,
+                                                                n.wrapping_add((1i32 as u32))
+                                                                    as isize,
+                                                            );
+                                                            let encoded = index
+                                                                .cast::<u64>()
+                                                                .read_unaligned()
+                                                                as u32;
+                                                            let table = if encoded & 1 != 0 {
+                                                                this.add(AS_C_READER_USED_GLOBAL_PROPERTIES)
                                                             } else {
-                                                                if ((((((((c_2
-                                                                    == (AS_BC_PGA as i32))
-                                                                    || (c_2
-                                                                        == (AS_BC_PSH_G_PTR
-                                                                            as i32)))
-                                                                    || (c_2
-                                                                        == (AS_BC_LDG as i32)))
-                                                                    || (c_2
-                                                                        == (AS_BC_PSH_G4
-                                                                            as i32)))
-                                                                    || (c_2
-                                                                        == (AS_BC_LD_G_RD_R4
-                                                                            as i32)))
-                                                                    || (c_2
-                                                                        == (AS_BC_CPY_GTO_V4
-                                                                            as i32)))
-                                                                    || (c_2
-                                                                        == (AS_BC_CPY_VTO_G4
-                                                                            as i32)))
-                                                                    || (c_2
-                                                                        == (AS_BC_SET_G4 as i32)))
-                                                                {
-                                                                    // Translate the index to pointer
-                                                                    let mut index: Ptr =
-                                                                        array_element::<4>(
-                                                                            bc,
-                                                                            n.wrapping_add(
-                                                                                (1i32 as u32),
-                                                                            )
-                                                                                as isize,
-                                                                        );
-                                                                    let encoded = index
-                                                                        .cast::<u64>()
-                                                                        .read_unaligned()
-                                                                        as u32;
-                                                                    let table = if encoded & 1 != 0
-                                                                    {
-                                                                        this.add(AS_C_READER_USED_GLOBAL_PROPERTIES)
-                                                                    } else {
-                                                                        this.add(AS_C_READER_USED_STRING_CONSTANTS)
-                                                                    };
-                                                                    let entry = encoded >> 1;
-                                                                    if entry
-                                                                        >= array::get_length(table)
-                                                                    {
-                                                                        self::as_c_reader_error(
+                                                                this.add(AS_C_READER_USED_STRING_CONSTANTS)
+                                                            };
+                                                            let entry = encoded >> 1;
+                                                            if entry >= array::get_length(table) {
+                                                                self::as_c_reader_error(
                                                                             this,
                                                                             c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"),
                                                                         );
-                                                                        return;
-                                                                    }
-                                                                    let resolved =
-                                                                        *array::Array::<Ptr>::at(
-                                                                            table, entry,
-                                                                        )
-                                                                        .cast::<Ptr>();
-                                                                    index
-                                                                        .cast::<Ptr>()
-                                                                        .write_unaligned(resolved);
-                                                                } else {
-                                                                    if (((((((((c_2
-                                                                        == (AS_BC_JMP
-                                                                            as i32))
-                                                                        || (c_2
-                                                                            == (AS_BC_JZ
-                                                                                as i32)))
-                                                                        || (c_2
-                                                                            == (AS_BC_JNZ
-                                                                                as i32)))
-                                                                        || (c_2
-                                                                            == (AS_BC_J_LOW_Z
-                                                                                as i32)))
-                                                                        || (c_2
-                                                                            == (AS_BC_J_LOW_NZ
-                                                                                as i32)))
-                                                                        || (c_2
-                                                                            == (AS_BC_JS
-                                                                                as i32)))
-                                                                        || (c_2
-                                                                            == (AS_BC_JNS
-                                                                                as i32)))
-                                                                        || (c_2
-                                                                            == (AS_BC_JP as i32)))
-                                                                        || (c_2
-                                                                            == (AS_BC_JNP as i32)))
-                                                                    {
-                                                                        // Get the offset
-                                                                        let mut offset: i32 =
-                                                                            (*(array_element::<4>(
-                                                                                bc,
-                                                                                n.wrapping_add(
-                                                                                    (1i32 as u32),
-                                                                                )
-                                                                                    as isize,
-                                                                            ))
-                                                                            .cast::<u32>()
-                                                                                as i32);
-                                                                        // Count the instruction sizes to the destination instruction
-                                                                        let mut size_2: i32 = 0i32;
-                                                                        if (offset >= 0i32) {
-                                                                            {
-                                                                                let mut num: u32 = bc_num.wrapping_add(1i32 as u32);
-                                                                                while ({
-                                                                                    let previous =
-                                                                                        offset;
-                                                                                    offset = offset.wrapping_sub(1i32);
-                                                                                    previous
-                                                                                } > 0i32)
-                                                                                {
-                                                                                    {
-                                                                                        size_2 = ((size_2 as u32)
-                                                                                            .wrapping_add(*array::Array::<u32>::at(bc_sizes, num).cast::<u32>())
-                                                                                            as i32);
-                                                                                    }
-                                                                                    num = num.wrapping_add(1u32);
-                                                                                }
-                                                                            }
-                                                                        } else {
-                                                                            {
-                                                                                let mut num_2: u32 =
-                                                                                    bc_num;
-                                                                                while ({
-                                                                                    let previous =
-                                                                                        offset;
-                                                                                    offset = offset.wrapping_add(1i32);
-                                                                                    previous
-                                                                                } < 0i32)
-                                                                                {
-                                                                                    {
-                                                                                        size_2 = ((size_2 as u32)
-                                                                                            .wrapping_sub(*array::Array::<u32>::at(bc_sizes, num_2).cast::<u32>())
-                                                                                            as i32);
-                                                                                    }
-                                                                                    num_2 = num_2.wrapping_sub(1u32);
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                        // The size is dword offset
-                                                                        *(array_element::<4>(
-                                                                            bc,
-                                                                            n.wrapping_add(
-                                                                                (1i32 as u32),
-                                                                            )
-                                                                                as isize,
-                                                                        ))
-                                                                        .cast::<u32>() =
-                                                                            (size_2 as u32);
-                                                                    } else {
-                                                                        if (c_2
-                                                                            == (AS_BC_ALLOC_MEM
-                                                                                as i32))
-                                                                        {
-                                                                            // The adjuster also needs to know the list type so it can know the type of the elements
-                                                                            let mut ot_3: Ptr =
+                                                                return;
+                                                            }
+                                                            let resolved =
+                                                                *array::Array::<Ptr>::at(
+                                                                    table, entry,
+                                                                )
+                                                                .cast::<Ptr>();
+                                                            index
+                                                                .cast::<Ptr>()
+                                                                .write_unaligned(resolved);
+                                                        } else {
+                                                            if (((((((((c_2
+                                                                == (AS_BC_JMP as i32))
+                                                                || (c_2
+                                                                    == (AS_BC_JZ as i32)))
+                                                                || (c_2
+                                                                    == (AS_BC_JNZ as i32)))
+                                                                || (c_2
+                                                                    == (AS_BC_J_LOW_Z as i32)))
+                                                                || (c_2
+                                                                    == (AS_BC_J_LOW_NZ as i32)))
+                                                                || (c_2 == (AS_BC_JS as i32)))
+                                                                || (c_2 == (AS_BC_JNS as i32)))
+                                                                || (c_2 == (AS_BC_JP as i32)))
+                                                                || (c_2 == (AS_BC_JNP as i32)))
+                                                            {
+                                                                let operand = bc
+                                                                    .cast::<u32>()
+                                                                    .add(n as usize + 1);
+                                                                let Some(delta) = positions.jump(
+                                                                    bc_num,
+                                                                    operand.read() as i32,
+                                                                ) else {
+                                                                    return invalid_code(this);
+                                                                };
+                                                                operand.write(delta);
+                                                            } else {
+                                                                if (c_2 == (AS_BC_ALLOC_MEM as i32))
+                                                                {
+                                                                    // The adjuster also needs to know the list type so it can know the type of the elements
+                                                                    let mut ot_3: Ptr =
                                                                                 super::as_typeinfo::cast_to_object_type(super::as_scriptfunction::as_c_script_function_get_type_info_of_local_var(
                                                                                     func,
                                                                                     *((array_element::<4>(bc, n as isize)).wrapping_offset((1i32 as isize) * 2)).cast::<i16>(),
                                                                                 ));
-                                                                            {
-                                                                                let mut tmp = std::pin::pin!(Storage::<8>::new(None));
-                                                                                array::Array::<Ptr>::push_last(
+                                                                    {
+                                                                        let mut tmp = std::pin::pin!(
+                                                                            Storage::<8>::new(None)
+                                                                        );
+                                                                        array::Array::<Ptr>::push_last(
                                                                                     this.add(AS_C_READER_LIST_ADJUSTERS),
                                                                                     tmp.put({
                                                                                         let placement = as_memory::allocate(
@@ -6169,23 +6146,28 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                                                                                         placement
                                                                                     }),
                                                                                 );
-                                                                            }
-                                                                        } else {
-                                                                            if (c_2
-                                                                                == (AS_BC_FREE
-                                                                                    as i32))
-                                                                            {
-                                                                                // Translate the index to the true object type
-                                                                                let mut pot: Ptr = array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize);
-                                                                                let idx = pot
-                                                                                    .cast::<u64>()
-                                                                                    .read_unaligned(
-                                                                                    )
-                                                                                    as i32;
-                                                                                let ty = self::as_c_reader_find_type(this, idx);
-                                                                                let ot_4 = super::as_typeinfo::cast_to_object_type(ty);
-                                                                                pot.cast::<Ptr>().write_unaligned(ot_4);
-                                                                                if (!ot_4.is_null()
+                                                                    }
+                                                                } else {
+                                                                    if (c_2 == (AS_BC_FREE as i32))
+                                                                    {
+                                                                        // Translate the index to the true object type
+                                                                        let mut pot: Ptr =
+                                                                            array_element::<4>(
+                                                                                bc,
+                                                                                n.wrapping_add(
+                                                                                    1i32 as u32,
+                                                                                )
+                                                                                    as isize,
+                                                                            );
+                                                                        let idx = pot
+                                                                            .cast::<u64>()
+                                                                            .read_unaligned()
+                                                                            as i32;
+                                                                        let ty = self::as_c_reader_find_type(this, idx);
+                                                                        let ot_4 = super::as_typeinfo::cast_to_object_type(ty);
+                                                                        pot.cast::<Ptr>()
+                                                                            .write_unaligned(ot_4);
+                                                                        if (!ot_4.is_null()
                                                                                     && ((*ot_4.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() & AS_OBJ_LIST_PATTERN) != 0u32))
                                                                                 {
                                                                                     if (array::get_length(this.add(AS_C_READER_LIST_ADJUSTERS)) == (0i32 as u32)) {
@@ -6203,28 +6185,31 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                                                                                         );
                                                                                     }
                                                                                 }
-                                                                            } else {
-                                                                                if (c_2 == (AS_BC_SET_LIST_SIZE as i32)) {
-                                                                                    // Adjust the offset in the list where the size is informed
-                                                                                    let mut list_adj_2: Ptr = *(array::Array::<Ptr>::at(
+                                                                    } else {
+                                                                        if (c_2
+                                                                            == (AS_BC_SET_LIST_SIZE
+                                                                                as i32))
+                                                                        {
+                                                                            // Adjust the offset in the list where the size is informed
+                                                                            let mut list_adj_2: Ptr = *(array::Array::<Ptr>::at(
                                                                                         this.add(AS_C_READER_LIST_ADJUSTERS),
                                                                                         (array::get_length(this.add(AS_C_READER_LIST_ADJUSTERS))).wrapping_sub(1i32 as u32),
                                                                                     ))
                                                                                     .cast::<Ptr>();
-                                                                                    *(array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize)).cast::<u32>() =
+                                                                            *(array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize)).cast::<u32>() =
                                                                                         (self::s_list_adjuster_adjust_offset(
                                                                                             list_adj_2,
                                                                                             (*(array_element::<4>(bc, n.wrapping_add(1i32 as u32) as isize)).cast::<u32>()
                                                                                                 as i32),
                                                                                         )
                                                                                             as u32);
-                                                                                    // Inform the list adjuster how many values will be repeated
-                                                                                    self::s_list_adjuster_set_repeat_count(
+                                                                            // Inform the list adjuster how many values will be repeated
+                                                                            self::s_list_adjuster_set_repeat_count(
                                                                                         list_adj_2,
                                                                                         *(array_element::<4>(bc, n.wrapping_add(2i32 as u32) as isize)).cast::<u32>(),
                                                                                     );
-                                                                                } else {
-                                                                                    if (c_2 == (AS_BC_PSH_LIST_ELMNT as i32)) {
+                                                                        } else {
+                                                                            if (c_2 == (AS_BC_PSH_LIST_ELMNT as i32)) {
                                                                                         // Adjust the offset in the list where the size is informed
                                                                                         let mut list_adj_3: Ptr = *(array::Array::<Ptr>::at(
                                                                                             this.add(AS_C_READER_LIST_ADJUSTERS),
@@ -6273,8 +6258,6 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                                                                                             );
                                                                                         }
                                                                                     }
-                                                                                }
-                                                                            }
                                                                         }
                                                                     }
                                                                 }
@@ -6289,309 +6272,138 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
                             }
                         }
                     }
-                    n = n.wrapping_add(forms::layout(c_2 as usize).words as u32);
                 }
-                bc_num = bc_num.wrapping_add(1u32);
             }
         }
-        // Calculate the stack adjustments
+        // Global addresses and call signatures are now local to this VM.
         self::as_c_reader_calculate_adjustment_by_pos(this, func);
-        // Adjust all variable positions in the bytecode
-        bc = array::address_of(
-            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-        );
-        {
-            n = (0i32 as u32);
-            while (n < bc_length) {
-                let mut c_3: i32 = (*(array_element::<4>(bc, n as isize)).cast::<u8>() as i32);
-                'choice_6: {
-                    match (forms::layout(c_3 as usize).form as i32) {
-                        key if key == (AS_BCTYPE_W_W_ARG as i32)
-                            || key == (AS_BCTYPE_R_W_DW_ARG as i32)
-                            || key == (AS_BCTYPE_W_W_QW_ARG as i32)
-                            || key == (AS_BCTYPE_R_W_ARG as i32)
-                            || key == (AS_BCTYPE_W_W_DW_ARG as i32)
-                            || key == (AS_BCTYPE_W_W_W_ARG as i32)
-                            || key == (AS_BCTYPE_R_W_QW_ARG as i32)
-                            || key == (AS_BCTYPE_R_W_W_DW_ARG as i32)
-                            || key == (AS_BCTYPE_R_W_DW_DW_ARG as i32) =>
-                        {
-                            *((array_element::<4>(bc, n as isize))
-                                .wrapping_offset((1i32 as isize) * 2))
-                            .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
-                                this,
-                                (*((array_element::<4>(bc, n as isize))
-                                    .wrapping_offset((1i32 as isize) * 2))
-                                .cast::<i16>() as i32),
-                            ) as i16);
-                        }
-                        key if key == (AS_BCTYPE_W_W_R_W_ARG as i32)
-                            || key == (AS_BCTYPE_W_W_R_W_DW_ARG as i32)
-                            || key == (AS_BCTYPE_R_W_R_W_ARG as i32) =>
-                        {
-                            *((array_element::<4>(bc, n as isize))
-                                .wrapping_offset((1i32 as isize) * 2))
-                            .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
-                                this,
-                                (*((array_element::<4>(bc, n as isize))
-                                    .wrapping_offset((1i32 as isize) * 2))
-                                .cast::<i16>() as i32),
-                            ) as i16);
-                            *((array_element::<4>(bc, n as isize))
-                                .wrapping_offset((2i32 as isize) * 2))
-                            .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
-                                this,
-                                (*((array_element::<4>(bc, n as isize))
-                                    .wrapping_offset((2i32 as isize) * 2))
-                                .cast::<i16>() as i32),
-                            ) as i16);
-                        }
-                        key if key == (AS_BCTYPE_W_W_R_W_R_W_ARG as i32) => {
-                            *((array_element::<4>(bc, n as isize))
-                                .wrapping_offset((1i32 as isize) * 2))
-                            .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
-                                this,
-                                (*((array_element::<4>(bc, n as isize))
-                                    .wrapping_offset((1i32 as isize) * 2))
-                                .cast::<i16>() as i32),
-                            ) as i16);
-                            *((array_element::<4>(bc, n as isize))
-                                .wrapping_offset((2i32 as isize) * 2))
-                            .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
-                                this,
-                                (*((array_element::<4>(bc, n as isize))
-                                    .wrapping_offset((2i32 as isize) * 2))
-                                .cast::<i16>() as i32),
-                            ) as i16);
-                            *((array_element::<4>(bc, n as isize))
-                                .wrapping_offset((3i32 as isize) * 2))
-                            .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
-                                this,
-                                (*((array_element::<4>(bc, n as isize))
-                                    .wrapping_offset((3i32 as isize) * 2))
-                                .cast::<i16>() as i32),
-                            ) as i16);
-                        }
-                        _ => {}
-                    }
-                }
-                n = n.wrapping_add(forms::layout(c_3 as usize).words as u32);
-            }
-        }
-        // Adjust the space needed for local variables
-        *((*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-            .add(SCRIPT_FUNCTION_DATA_VARIABLE_SPACE))
-        .cast::<u32>() = (self::as_c_reader_adjust_stack_position(
-            this,
-            (*((*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_VARIABLE_SPACE))
-            .cast::<u32>() as i32),
-        ) as u32);
-        // Adjust the variable information. This will be used during the adjustment below
-        {
-            n = (0i32 as u32);
-            while (n < array::get_length(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_VARIABLES),
-            )) {
-                {
-                    *((*(array::Array::<Ptr>::at(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_VARIABLES),
-                        n,
-                    ))
-                    .cast::<Ptr>())
-                    .add(AS_S_SCRIPT_VARIABLE_DECLARED_AT_PROGRAM_POS))
-                    .cast::<u32>() = *(array::Array::<u32>::at(
-                        instruction_nbr_to_pos,
-                        *((*(array::Array::<Ptr>::at(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_VARIABLES),
-                            n,
-                        ))
-                        .cast::<Ptr>())
-                        .add(AS_S_SCRIPT_VARIABLE_DECLARED_AT_PROGRAM_POS))
-                        .cast::<u32>(),
-                    ))
-                    .cast::<u32>();
-                    *((*(array::Array::<Ptr>::at(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_VARIABLES),
-                        n,
-                    ))
-                    .cast::<Ptr>())
-                    .add(AS_S_SCRIPT_VARIABLE_STACK_OFFSET))
-                    .cast::<i32>() = self::as_c_reader_adjust_stack_position(
-                        this,
-                        *((*(array::Array::<Ptr>::at(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_VARIABLES),
-                            n,
-                        ))
-                        .cast::<Ptr>())
-                        .add(AS_S_SCRIPT_VARIABLE_STACK_OFFSET))
-                        .cast::<i32>(),
-                    );
-                }
-                n = n.wrapping_add(1u32);
-            }
-        }
-        // objVariablePos
-        {
-            n = (0i32 as u32);
-            while (n < array::get_length(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_POS),
-            )) {
-                {
-                    *(array::Array::<i32>::at(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_POS),
-                        n,
-                    ))
-                    .cast::<i32>() = self::as_c_reader_adjust_stack_position(
-                        this,
-                        *(array::Array::<i32>::at(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_POS),
-                            n,
-                        ))
-                        .cast::<i32>(),
-                    );
-                }
-                n = n.wrapping_add(1u32);
-            }
-        }
-        // Adjust the get offsets. This must be done in the second iteration because
-        // it relies on the function ids and variable position already being correct in the
-        // bytecodes that come after the GET instructions.
-        // TODO: optimize: Instead of doing a full extra loop. We can push the GET instructions
-        // on a stack, and then when a call instruction is found update all of them.
-        // This will also make the AdjustGetOffset() function quicker as it can
-        // receive the called function directly instead of having to search for it.
-        bc = array::address_of(
-            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-        );
-        {
-            n = (0i32 as u32);
-            while (n < bc_length) {
-                let mut c_4: i32 = (*(array_element::<4>(bc, n as isize)).cast::<u8>() as i32);
-                if ((((c_4 == (AS_BC_GETREF as i32)) || (c_4 == (AS_BC_GETOBJ as i32)))
-                    || (c_4 == (AS_BC_GETOBJREF as i32)))
-                    || (c_4 == (AS_BC_CHK_NULL_S as i32)))
-                {
-                    *((array_element::<4>(bc, n as isize)).wrapping_offset((1i32 as isize) * 2))
-                        .cast::<u16>() = (self::as_c_reader_adjust_get_offset(
-                        this,
-                        (*((array_element::<4>(bc, n as isize))
+        bc = array::address_of(code);
+        for &n in positions.starts() {
+            let mut c_3: i32 = (*(array_element::<4>(bc, n as isize)).cast::<u8>() as i32);
+            'choice_6: {
+                match (forms::layout(c_3 as usize).form as i32) {
+                    key if key == (AS_BCTYPE_W_W_ARG as i32)
+                        || key == (AS_BCTYPE_R_W_DW_ARG as i32)
+                        || key == (AS_BCTYPE_W_W_QW_ARG as i32)
+                        || key == (AS_BCTYPE_R_W_ARG as i32)
+                        || key == (AS_BCTYPE_W_W_DW_ARG as i32)
+                        || key == (AS_BCTYPE_W_W_W_ARG as i32)
+                        || key == (AS_BCTYPE_R_W_QW_ARG as i32)
+                        || key == (AS_BCTYPE_R_W_W_DW_ARG as i32)
+                        || key == (AS_BCTYPE_R_W_DW_DW_ARG as i32) =>
+                    {
+                        *((array_element::<4>(bc, n as isize))
                             .wrapping_offset((1i32 as isize) * 2))
-                        .cast::<u16>() as i32),
-                        func,
-                        n,
-                    ) as u16);
+                        .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
+                            this,
+                            (*((array_element::<4>(bc, n as isize))
+                                .wrapping_offset((1i32 as isize) * 2))
+                            .cast::<i16>() as i32),
+                        ) as i16);
+                    }
+                    key if key == (AS_BCTYPE_W_W_R_W_ARG as i32)
+                        || key == (AS_BCTYPE_W_W_R_W_DW_ARG as i32)
+                        || key == (AS_BCTYPE_R_W_R_W_ARG as i32) =>
+                    {
+                        *((array_element::<4>(bc, n as isize))
+                            .wrapping_offset((1i32 as isize) * 2))
+                        .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
+                            this,
+                            (*((array_element::<4>(bc, n as isize))
+                                .wrapping_offset((1i32 as isize) * 2))
+                            .cast::<i16>() as i32),
+                        ) as i16);
+                        *((array_element::<4>(bc, n as isize))
+                            .wrapping_offset((2i32 as isize) * 2))
+                        .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
+                            this,
+                            (*((array_element::<4>(bc, n as isize))
+                                .wrapping_offset((2i32 as isize) * 2))
+                            .cast::<i16>() as i32),
+                        ) as i16);
+                    }
+                    key if key == (AS_BCTYPE_W_W_R_W_R_W_ARG as i32) => {
+                        *((array_element::<4>(bc, n as isize))
+                            .wrapping_offset((1i32 as isize) * 2))
+                        .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
+                            this,
+                            (*((array_element::<4>(bc, n as isize))
+                                .wrapping_offset((1i32 as isize) * 2))
+                            .cast::<i16>() as i32),
+                        ) as i16);
+                        *((array_element::<4>(bc, n as isize))
+                            .wrapping_offset((2i32 as isize) * 2))
+                        .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
+                            this,
+                            (*((array_element::<4>(bc, n as isize))
+                                .wrapping_offset((2i32 as isize) * 2))
+                            .cast::<i16>() as i32),
+                        ) as i16);
+                        *((array_element::<4>(bc, n as isize))
+                            .wrapping_offset((3i32 as isize) * 2))
+                        .cast::<i16>() = (self::as_c_reader_adjust_stack_position(
+                            this,
+                            (*((array_element::<4>(bc, n as isize))
+                                .wrapping_offset((3i32 as isize) * 2))
+                            .cast::<i16>() as i32),
+                        ) as i16);
+                    }
+                    _ => {}
                 }
-                n = n.wrapping_add(forms::layout(c_4 as usize).words as u32);
             }
         }
-        {
-            n = (0i32 as u32);
-            while (n < array::get_length(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_INFO),
-            )) {
-                {
-                    // The program position must be adjusted as it is stored in number of instructions
-                    *((super::array::raw_at::<12>(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_INFO),
-                        n,
-                    ))
-                    .add(AS_S_OBJECT_VARIABLE_INFO_PROGRAM_POS))
-                    .cast::<u32>() = *(array::Array::<u32>::at(
-                        instruction_nbr_to_pos,
-                        *((super::array::raw_at::<12>(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_INFO),
-                            n,
-                        ))
-                        .add(AS_S_OBJECT_VARIABLE_INFO_PROGRAM_POS))
-                        .cast::<u32>(),
-                    ))
-                    .cast::<u32>();
-                    *((super::array::raw_at::<12>(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_INFO),
-                        n,
-                    ))
-                    .add(AS_S_OBJECT_VARIABLE_INFO_VARIABLE_OFFSET))
-                    .cast::<i32>() = self::as_c_reader_adjust_stack_position(
-                        this,
-                        *((super::array::raw_at::<12>(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_INFO),
-                            n,
-                        ))
-                        .add(AS_S_OBJECT_VARIABLE_INFO_VARIABLE_OFFSET))
-                        .cast::<i32>(),
-                    );
-                }
-                n = n.wrapping_add(1u32);
+        let space = data.add(SCRIPT_FUNCTION_DATA_VARIABLE_SPACE).cast::<i32>();
+        space.write(as_c_reader_adjust_stack_position(this, space.read()));
+        let adjust_position = |at: Ptr| {
+            let at = at.cast::<u32>();
+            if let Some(&pos) = positions.words.get(at.read() as usize) {
+                at.write(pos);
+                true
+            } else {
+                false
             }
-        }
-        // The program position (every even number) needs to be adjusted
-        // for the line numbers to be in number of dwords instead of number of instructions
-        {
-            n = (0i32 as u32);
-            while (n < array::get_length(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_LINE_NUMBERS),
-            )) {
-                {
-                    *(array::Array::<i32>::at(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_LINE_NUMBERS),
-                        n,
-                    ))
-                    .cast::<i32>() = (*(array::Array::<u32>::at(
-                        instruction_nbr_to_pos,
-                        (*(array::Array::<i32>::at(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_LINE_NUMBERS),
-                            n,
-                        ))
-                        .cast::<i32>() as u32),
-                    ))
-                    .cast::<u32>() as i32);
-                }
-                n = n.wrapping_add(2i32 as u32);
+        };
+        let adjust_stack = |at: Ptr| {
+            let at = at.cast::<i32>();
+            at.write(as_c_reader_adjust_stack_position(this, at.read()));
+        };
+        let vars = data.add(SCRIPT_FUNCTION_DATA_VARIABLES);
+        for i in 0..array::get_length(vars) {
+            let var = array::Array::<Ptr>::at(vars, i).cast::<Ptr>().read();
+            if !adjust_position(var.add(AS_S_SCRIPT_VARIABLE_DECLARED_AT_PROGRAM_POS)) {
+                return invalid_code(this);
             }
+            adjust_stack(var.add(AS_S_SCRIPT_VARIABLE_STACK_OFFSET));
         }
-        {
-            n = (0i32 as u32);
-            while (n < array::get_length(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_SECTION_IDXS),
-            )) {
-                {
-                    *(array::Array::<i32>::at(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_SECTION_IDXS),
-                        n,
-                    ))
-                    .cast::<i32>() = (*(array::Array::<u32>::at(
-                        instruction_nbr_to_pos,
-                        (*(array::Array::<i32>::at(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_SECTION_IDXS),
-                            n,
-                        ))
-                        .cast::<i32>() as u32),
-                    ))
-                    .cast::<u32>() as i32);
+        let objects = data.add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_POS);
+        for i in 0..array::get_length(objects) {
+            adjust_stack(array::Array::<i32>::at(objects, i));
+        }
+        // GET operands depend on calls and stack positions that follow them.
+        // Revisit just those operands, in the original instruction order.
+        for &pos in &positions.gets {
+            let operand = bc.cast::<u32>().add(pos as usize).cast::<u16>().add(1);
+            operand.write(
+                as_c_reader_adjust_get_offset(this, operand.read() as i32, func, pos) as u16,
+            );
+        }
+        let info = data.add(SCRIPT_FUNCTION_DATA_OBJ_VARIABLE_INFO);
+        for i in 0..array::get_length(info) {
+            let object = array::raw_at::<12>(info, i);
+            if !adjust_position(object.add(AS_S_OBJECT_VARIABLE_INFO_PROGRAM_POS)) {
+                return invalid_code(this);
+            }
+            adjust_stack(object.add(AS_S_OBJECT_VARIABLE_INFO_VARIABLE_OFFSET));
+        }
+        for offset in [
+            SCRIPT_FUNCTION_DATA_LINE_NUMBERS,
+            SCRIPT_FUNCTION_DATA_SECTION_IDXS,
+        ] {
+            let entries = data.add(offset);
+            for i in (0..array::get_length(entries)).step_by(2) {
+                if !adjust_position(array::Array::<i32>::at(entries, i)) {
+                    return invalid_code(this);
                 }
-                n = n.wrapping_add(2i32 as u32);
             }
         }
         self::as_c_reader_calculate_stack_needed(this, func);
@@ -6981,201 +6793,193 @@ pub(crate) unsafe extern "C" fn s_list_adjuster_set_next_type(this: Ptr, mut typ
 
 // asCReader::CalculateStackNeeded
 #[unsafe(export_name = "_ZN9asCReader20CalculateStackNeededEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_reader_calculate_stack_needed(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe extern "C" fn as_c_reader_calculate_stack_needed(this: Ptr, func: Ptr) {
     unsafe {
-        let mut largest_stack_used: i32 = 0i32;
-        // Clear the known stack size for each bytecode
-        let mut stack_size_storage =
-            std::pin::pin!(Storage::<32>::new(Some(array::Array::<i32>::destroy)));
-        let stack_size = stack_size_storage.create(|dst| {
-            array::init(dst);
-        });
-        array::Array::<i32>::set_length(
-            stack_size,
-            array::get_length(
-                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                    .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-            ),
-        );
-        super::records::fill(
-            array::Array::<i32>::at(stack_size, (0i32 as u32)),
-            1i32.wrapping_neg(),
-            (array::get_length(stack_size).wrapping_mul(4i32 as u32) as u64),
-        );
-        // Add the first instruction to the list of unchecked code
-        // paths and set the stack size at that instruction to variableSpace
-        let mut paths_storage =
-            std::pin::pin!(Storage::<32>::new(Some(array::Array::<u32>::destroy)));
-        let paths = paths_storage.create(|dst| {
-            array::init(dst);
-        });
-        {
-            let mut tmp = std::pin::pin!(Storage::<4>::new(None));
-            array::Array::<u32>::push_last(paths, tmp.put(0i32 as u32));
+        let data = func
+            .add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA)
+            .cast::<Ptr>()
+            .read();
+        let code = data.add(SCRIPT_FUNCTION_DATA_BYTE_CODE);
+        let n = array::get_length(code) as usize;
+        if n == 0 {
+            this.add(AS_C_READER_ERROR).cast::<bool>().write(true);
+            return;
         }
-        *(array::Array::<i32>::at(stack_size, (0i32 as u32))).cast::<i32>() =
-            (*((*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                .add(SCRIPT_FUNCTION_DATA_VARIABLE_SPACE))
-            .cast::<u32>() as i32);
-        // Go through each of the code paths
-        {
-            let mut p: u32 = (0i32 as u32);
-            while (p < array::get_length(paths)) {
-                'body_1: {
-                    let mut pos: u32 = *array::Array::<u32>::at(paths, p).cast::<u32>();
-                    let mut curr_stack_size: i32 =
-                        *array::Array::<i32>::at(stack_size, pos).cast::<i32>();
-                    let mut bc: u8 = *(array::Array::<u32>::at(
-                        (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                            .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-                        pos,
-                    ))
-                    .cast::<u8>();
-                    if ((bc as i32) == (AS_BC_RET as i32)) {
-                        break 'body_1;
-                    }
-                    // Determine the change in stack size for this instruction
-                    let mut stack_inc: i32 = forms::layout(bc as usize).stack_delta;
-                    if (stack_inc == 65535i32) {
-                        // Determine the true delta from the instruction arguments
-                        if ((((((((bc as i32) == (AS_BC_CALL as i32))
-                            || ((bc as i32) == (AS_BC_CALLSYS as i32)))
-                            || ((bc as i32) == (AS_BC_THISCALL1 as i32)))
-                            || ((bc as i32) == (AS_BC_CALLBND as i32)))
-                            || ((bc as i32) == (AS_BC_ALLOC as i32)))
-                            || ((bc as i32) == (AS_BC_CALLINTF as i32)))
-                            || ((bc as i32) == (AS_BC_CALL_PTR as i32)))
-                        {
-                            let mut called: Ptr =
-                                self::as_c_reader_get_called_function(this, func, pos);
-                            if (!called.is_null()) {
-                                stack_inc =
-                                    super::as_scriptfunction::as_c_script_function_get_space_needed_for_arguments(
-                                        called,
-                                    )
-                                    .wrapping_neg();
-                                if (!(*called.add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE).cast::<Ptr>())
-                                    .is_null())
-                                {
-                                    stack_inc = stack_inc.wrapping_sub(2i32);
-                                }
-                                if super::as_scriptfunction::as_c_script_function_does_return_on_stack(called) {
-                                    stack_inc = stack_inc.wrapping_sub(2i32);
-                                }
-                            } else {
-                                stack_inc = 2i32.wrapping_neg();
-                            }
-                        }
-                    }
-                    curr_stack_size = curr_stack_size.wrapping_add(stack_inc);
-
-                    if (curr_stack_size > largest_stack_used) {
-                        largest_stack_used = curr_stack_size;
-                    }
-                    if ((bc as i32) == (AS_BC_JMP as i32)) {
-                        // Find the label that we should jump to
-                        let mut offset: i32 = *((array::Array::<u32>::at(
-                            (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-                            pos,
-                        ))
-                        .wrapping_offset((1i32 as isize) * 4))
-                        .cast::<i32>();
-                        pos = pos.wrapping_add(2i32.wrapping_add(offset) as u32);
-                        // Add the destination as a new path
-                        if (*array::Array::<i32>::at(stack_size, pos).cast::<i32>()
-                            == 1i32.wrapping_neg())
-                        {
-                            *array::Array::<i32>::at(stack_size, pos).cast::<i32>() =
-                                curr_stack_size;
-                            array::Array::<u32>::push_last(paths, (&raw mut pos).cast::<u8>());
-                        }
-                        break 'body_1;
-                    } else {
-                        if (((((((((bc as i32) == (AS_BC_JZ as i32))
-                            || ((bc as i32) == (AS_BC_JNZ as i32)))
-                            || ((bc as i32) == (AS_BC_J_LOW_Z as i32)))
-                            || ((bc as i32) == (AS_BC_J_LOW_NZ as i32)))
-                            || ((bc as i32) == (AS_BC_JS as i32)))
-                            || ((bc as i32) == (AS_BC_JNS as i32)))
-                            || ((bc as i32) == (AS_BC_JP as i32)))
-                            || ((bc as i32) == (AS_BC_JNP as i32)))
-                        {
-                            // Find the label that is being jumped to
-                            let mut offset_2: i32 = *((array::Array::<u32>::at(
-                                (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                    .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-                                pos,
-                            ))
-                            .wrapping_offset((1i32 as isize) * 4))
-                            .cast::<i32>();
-                            // Add both paths to the code paths
-                            pos = pos.wrapping_add(2i32 as u32);
-                            if (*array::Array::<i32>::at(stack_size, pos).cast::<i32>()
-                                == 1i32.wrapping_neg())
-                            {
-                                *array::Array::<i32>::at(stack_size, pos).cast::<i32>() =
-                                    curr_stack_size;
-                                array::Array::<u32>::push_last(paths, (&raw mut pos).cast::<u8>());
-                            }
-                            pos = pos.wrapping_add(offset_2 as u32);
-                            if (*array::Array::<i32>::at(stack_size, pos).cast::<i32>()
-                                == 1i32.wrapping_neg())
-                            {
-                                *array::Array::<i32>::at(stack_size, pos).cast::<i32>() =
-                                    curr_stack_size;
-                                array::Array::<u32>::push_last(paths, (&raw mut pos).cast::<u8>());
-                            }
-                            break 'body_1;
-                        } else {
-                            if ((bc as i32) == (AS_BC_JMPP as i32)) {
-                                pos = pos.wrapping_add(1u32);
-                                // Add all subsequent JMP instructions to the path
-                                while ((*(array::Array::<u32>::at(
-                                    (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-                                        .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-                                    pos,
-                                ))
-                                .cast::<u8>() as i32)
-                                    == (AS_BC_JMP as i32))
-                                {
-                                    if (*array::Array::<i32>::at(stack_size, pos).cast::<i32>()
-                                        == 1i32.wrapping_neg())
-                                    {
-                                        *array::Array::<i32>::at(stack_size, pos).cast::<i32>() =
-                                            curr_stack_size;
-                                        array::Array::<u32>::push_last(
-                                            paths,
-                                            (&raw mut pos).cast::<u8>(),
-                                        );
-                                    }
-                                    pos = pos.wrapping_add(2i32 as u32);
-                                }
-                                break 'body_1;
-                            } else {
-                                // Add next instruction to the paths
-                                pos = pos.wrapping_add(forms::layout(bc as usize).words as u32);
-                                if (*array::Array::<i32>::at(stack_size, pos).cast::<i32>()
-                                    == 1i32.wrapping_neg())
-                                {
-                                    *array::Array::<i32>::at(stack_size, pos).cast::<i32>() =
-                                        curr_stack_size;
-                                    array::Array::<u32>::push_last(
-                                        paths,
-                                        (&raw mut pos).cast::<u8>(),
-                                    );
-                                }
-                                break 'body_1;
-                            }
-                        }
-                    }
-                }
-                p = p.wrapping_add(1u32);
+        // ReadByteCode initializes the entire buffer. Linking has finished and
+        // GetCalledFunction only reads it while resolving call signatures.
+        let words = std::slice::from_raw_parts(array::address_of(code).cast::<u32>(), n);
+        let initial = data
+            .add(SCRIPT_FUNCTION_DATA_VARIABLE_SPACE)
+            .cast::<i32>()
+            .read();
+        let depth = stack_depth(words, initial, |pos| {
+            let called = as_c_reader_get_called_function(this, func, pos as u32);
+            if called.is_null() {
+                // An object allocation without a constructor.
+                return -2;
             }
+            let method = !called
+                .add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE)
+                .cast::<Ptr>()
+                .read()
+                .is_null();
+            let result = as_scriptfunction::as_c_script_function_does_return_on_stack(called);
+            let args =
+                as_scriptfunction::as_c_script_function_get_space_needed_for_arguments(called);
+            -args - 2 * (i32::from(method) + i32::from(result))
+        });
+        if let Some(needed) = depth {
+            data.add(SCRIPT_FUNCTION_DATA_STACK_NEEDED)
+                .cast::<i32>()
+                .write(needed);
+        } else {
+            this.add(AS_C_READER_ERROR).cast::<bool>().write(true);
         }
-        *((*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
-            .add(SCRIPT_FUNCTION_DATA_STACK_NEEDED))
-        .cast::<i32>() = largest_stack_used;
+    }
+}
+
+// Traverse straight-line instructions in place. Queue only branches. The
+// compiler requires the same stack depth at a join regardless of the incoming
+// edge. Arguments, object pointers and return storage still depend on this VM.
+fn stack_depth(words: &[u32], initial: i32, mut call: impl FnMut(usize) -> i32) -> Option<i32> {
+    let mut seen = vec![false; words.len()];
+    let mut pending = Vec::new();
+    let mut largest = 0;
+    let mut pos = 0;
+    let mut depth = initial;
+    loop {
+        while !std::mem::replace(seen.get_mut(pos)?, true) {
+            let op = u32::from(words[pos].to_ne_bytes()[0]);
+            if op == AS_BC_RET {
+                break;
+            }
+            let info = forms::layout(op as usize);
+            let after = pos + info.words as usize;
+            if info.words == 0 || after > words.len() {
+                return None;
+            }
+            depth = depth.checked_add(if info.stack_delta == 65535 {
+                call(pos)
+            } else {
+                info.stack_delta
+            })?;
+            largest = largest.max(depth);
+            match op {
+                AS_BC_JMPP => {
+                    // Switch table. Each entry is itself a JMP instruction.
+                    let mut entry = after;
+                    while let Some(&word) = words.get(entry) {
+                        if u32::from(word.to_ne_bytes()[0]) != AS_BC_JMP {
+                            break;
+                        }
+                        pending.push((entry, depth));
+                        entry += 2;
+                    }
+                    break;
+                }
+                AS_BC_JMP | AS_BC_JZ | AS_BC_JNZ | AS_BC_J_LOW_Z | AS_BC_J_LOW_NZ | AS_BC_JS
+                | AS_BC_JNS | AS_BC_JP | AS_BC_JNP => {
+                    let target = after.checked_add_signed(words[pos + 1] as i32 as isize)?;
+                    if op == AS_BC_JMP {
+                        pos = target;
+                        continue;
+                    }
+                    pending.push((target, depth));
+                }
+                _ => {}
+            }
+            pos = after;
+        }
+        let Some(next) = pending.pop() else {
+            return Some(largest);
+        };
+        (pos, depth) = next;
+    }
+}
+
+#[cfg(test)]
+mod stack_tests {
+    use super::*;
+
+    const PUSH: u32 = 3; // PshV4
+    const PUSH_PTR: u32 = 59; // PshRPtr
+
+    #[test]
+    fn word_positions_handle_branch_edges_and_delayed_operands() {
+        let code = [
+            AS_BC_JZ,
+            1,
+            PUSH,
+            AS_BC_GETREF,
+            AS_BC_JMP,
+            (-4i32) as u32,
+            AS_BC_RET,
+        ];
+        let index = ProgramPositions::scan(&code).unwrap();
+        assert_eq!(index.starts(), &[0, 2, 3, 4, 6]);
+        assert_eq!(index.gets, [3]);
+        assert_eq!(index.jump(0, 0), Some(0));
+        assert_eq!(index.jump(0, 1), Some(1));
+        assert_eq!(index.jump(0, 4), Some(5));
+        assert_eq!(index.jump(3, -4), Some((-6i32) as u32));
+        for bad in [i32::MIN, -5, 2, i32::MAX] {
+            assert_eq!(index.jump(3, bad), None);
+        }
+        assert!(ProgramPositions::scan(&[AS_BC_JMP]).is_none());
+        assert!(ProgramPositions::scan(&[255]).is_none());
+    }
+
+    #[test]
+    fn depth_traverses_loops_joins_calls_and_switch_tables() {
+        // First path loops through a call, second has a higher peak.
+        let code = [
+            AS_BC_JZ,
+            5,
+            PUSH,
+            AS_BC_CALL,
+            0,
+            AS_BC_JMP,
+            (-7i32) as u32,
+            PUSH_PTR,
+            AS_BC_RET,
+        ];
+        assert_eq!(
+            stack_depth(&code, 3, |pos| {
+                assert_eq!(pos, 3);
+                -1
+            }),
+            Some(5)
+        );
+        let switch = [
+            AS_BC_JMPP, AS_BC_JMP, 2, AS_BC_JMP, 2, PUSH, AS_BC_RET, PUSH_PTR, PUSH, AS_BC_RET,
+        ];
+        assert_eq!(stack_depth(&switch, 0, |_| unreachable!()), Some(3));
+        // Both paths reach the same call, which only needs resolving once.
+        let join = [
+            AS_BC_JZ, 3, PUSH, AS_BC_JMP, 1, PUSH, AS_BC_CALL, 0, AS_BC_RET,
+        ];
+        let mut calls = 0;
+        assert_eq!(
+            stack_depth(&join, 0, |_| {
+                calls += 1;
+                -1
+            }),
+            Some(1)
+        );
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn depth_checks_instructions_and_all_destinations() {
+        for bad in [
+            &[][..],
+            &[AS_BC_CALL],
+            &[AS_BC_JMP, 40],
+            &[AS_BC_JZ, (-4i32) as u32, AS_BC_RET],
+            &[PUSH],
+        ] {
+            assert_eq!(stack_depth(bad, 0, |_| unreachable!()), None);
+        }
     }
 }
 
@@ -7648,11 +7452,10 @@ pub(crate) unsafe extern "C" fn as_c_reader_adjust_get_offset(
         let mut stack_delta: i32 = 0i32;
         {
             let mut n: u32 = program_pos;
-            'cycle_1: while (array::get_length(
+            'cycle_1: while n < array::get_length(
                 (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
                     .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),
-            ) != 0u32)
-            {
+            ) {
                 let mut bc: u8 = *(array::Array::<u32>::at(
                     (*func.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>())
                         .add(SCRIPT_FUNCTION_DATA_BYTE_CODE),

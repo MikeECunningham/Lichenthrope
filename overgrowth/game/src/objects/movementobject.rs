@@ -33,6 +33,7 @@ mod ffi;
 const CULL_RADIUS: f32 = 2.0;
 #[path = "movementobject/pose.rs"]
 mod pose;
+pub(crate) mod reserve;
 #[path = "movementobject/step.rs"]
 mod step;
 #[path = "movementobject/vitals.rs"]
@@ -357,8 +358,8 @@ const ENTITY_DESCRIPTION_FIELDS: usize = 24;
 const ENTITY_DESCRIPTION_FIELD_TYPE: usize = 0;
 const MOVEMENT_OBJECT_ACTOR_FILE_REF: usize = 1352;
 const MOVEMENT_OBJECT_ACTOR_SCRIPT_PATH: usize = 2248;
-const ACTOR_FILE_SCRIPT: usize = 56;
-const ACTOR_FILE_CHARACTER: usize = 88;
+pub(super) const ACTOR_FILE_SCRIPT: usize = 56;
+pub(super) const ACTOR_FILE_CHARACTER: usize = 88;
 const ENTITY_DESCRIPTION_FIELD_DATA: usize = 8;
 const ITEM_OBJECT_SCRIPT_READER_OBJ: usize = 8;
 const ATTACK_HEIGHT: usize = 248;
@@ -1930,20 +1931,14 @@ pub(crate) unsafe extern "C" fn movement_object_draw_nametag(this: Ptr) {
             let color_storage = std::pin::pin!(Storage::<16>::new(None));
             let color = color_storage.create(|dst| {
                 (view::Components::<4>([
-                    ((ffi::std_cos(
-                        (crate::internal::timer::GAME.time.get() * 2_f32)
-                            + 0.0f32,
-                    ) * 0.5f32)
+                    ((ffi::std_cos((crate::internal::timer::GAME.time.get() * 2_f32) + 0.0f32)
+                        * 0.5f32)
                         + 0.5f32),
-                    ((ffi::std_cos(
-                        (crate::internal::timer::GAME.time.get() * 2_f32)
-                            + 2.0f32,
-                    ) * 0.5f32)
+                    ((ffi::std_cos((crate::internal::timer::GAME.time.get() * 2_f32) + 2.0f32)
+                        * 0.5f32)
                         + 0.5f32),
-                    ((ffi::std_cos(
-                        (crate::internal::timer::GAME.time.get() * 2_f32)
-                            + 4.0f32,
-                    ) * 0.5f32)
+                    ((ffi::std_cos((crate::internal::timer::GAME.time.get() * 2_f32) + 4.0f32)
+                        * 0.5f32)
                         + 0.5f32),
                     (opacity * 0.8_f32),
                 ]))
@@ -2319,8 +2314,7 @@ pub(crate) unsafe extern "C" fn movement_object_pre_draw_camera(
                                 ffi::camera_get_pos(cam).store(dst);
                             })))
                             .length_squared()
-                            <= (CULL_RADIUS
-                                * CULL_RADIUS)
+                            <= (CULL_RADIUS * CULL_RADIUS)
                     } {
                         occluded = false;
                     }
@@ -2994,8 +2988,7 @@ pub(crate) unsafe extern "C" fn movement_object_draw(this: Ptr) {
                                 ffi::camera_get_pos(cam).store(dst);
                             })))
                             .length_squared()
-                            <= (CULL_RADIUS
-                                * CULL_RADIUS)
+                            <= (CULL_RADIUS * CULL_RADIUS)
                     } {
                         occluded = false;
                     } else {
@@ -5006,8 +4999,12 @@ pub(crate) unsafe extern "C" fn movement_object_reset(this: Ptr) {
         }
         *this.add(MOVEMENT_OBJECT_NO_GRAB).cast::<i32>() = 0i32;
         ffi::as_context_reset_globals(ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)));
-        if let Some(rank) = bot_rank { crate::insane::install(this, b"aio_bot_rank", rank); }
-        if let Some(value) = drills { crate::insane::install(this, b"aio_drills", value); }
+        if let Some(rank) = bot_rank {
+            crate::insane::install(this, b"aio_bot_rank", rank);
+        }
+        if let Some(value) = drills {
+            crate::insane::install(this, b"aio_drills", value);
+        }
         if bot_difficulty >= 0.0f32 {
             {
                 let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -5264,67 +5261,28 @@ pub(crate) unsafe extern "C" fn movement_object_reset(this: Ptr) {
 
 // MovementObject::ASOnSameTeam
 pub(crate) unsafe extern "C" fn movement_object_as_on_same_team(this: Ptr, other: Ptr) -> bool {
+    if other.is_null() {
+        crate::logging::Line::new(ERROR, b"__", b"movement.cpp", 2751)
+            .bytes(b"Received null pointer to movement object")
+            .newline();
+        return false;
+    }
     unsafe {
-        if !other.is_null() {
-            {
-                let range2: Ptr = ffi::movement_object_teams(this);
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let team: Ptr = view::cursor(begin2);
-                        {
-                            if ffi::movement_object_on_team(other, team) {
-                                return true;
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin2, 32);
-                }
-            }
-        } else {
-            {
-                crate::logging::Line::new(ERROR, b"__", b"movement.cpp", 2751)
-                    .bytes(b"Received null pointer to movement object")
-                    .newline();
-            }
+        let first = view::elements::<32>(ffi::movement_object_teams(this));
+        if first.len() == 0 {
+            return false;
         }
-        false
+        let second = view::elements::<32>(ffi::movement_object_teams(other));
+        (0..first.len())
+            .any(|i| (0..second.len()).any(|j| ffi::std_equal(first.get(i), second.get(j))))
     }
 }
 
 // MovementObject::OnTeam
 pub(crate) unsafe extern "C" fn movement_object_on_team(this: Ptr, other_team: Ptr) -> bool {
     unsafe {
-        {
-            let range1: Ptr = ffi::movement_object_teams(this);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<32>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<32>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let team: Ptr = view::cursor(begin1);
-                    {
-                        if ffi::std_equal(team, other_team) {
-                            return true;
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 32);
-            }
-        }
-        false
+        let teams = view::elements::<32>(ffi::movement_object_teams(this));
+        (0..teams.len()).any(|i| ffi::std_equal(teams.get(i), other_team))
     }
 }
 
@@ -5334,13 +5292,8 @@ pub(crate) unsafe extern "C" fn movement_object_on_team(this: Ptr, other_team: P
 // nothing, so the empty start is right)
 pub(crate) unsafe extern "C" fn movement_object_teams(this: Ptr) -> Ptr {
     unsafe {
-        let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let source: Ptr = ffi::script_params_get_string_val(
-            this.add(OBJECT_SP),
-            tmp.create(|dst| {
-                ffi::init_basic_string(dst, c_text(c"Teams"));
-            }),
-        );
+        let source =
+            crate::scripting::scriptparams::string_parameter(this.add(OBJECT_SP), b"Teams");
         if ffi::std_different_4(source, this.add(MOVEMENT_OBJECT_TEAMS_SOURCE)) {
             ffi::basic_string_assign_2(this.add(MOVEMENT_OBJECT_TEAMS_SOURCE), source);
             ffi::vector_clear_3(this.add(MOVEMENT_OBJECT_TEAMS));
@@ -12751,9 +12704,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_ear_impl(
             }
         } else {
             let which: i32 = if right { 1i32 } else { 0i32 };
-            if *ffi::c_script_array_wrapper_at_5(ear_rotation_time, which).cast::<f32>()
-                < time
-            {
+            if *ffi::c_script_array_wrapper_at_5(ear_rotation_time, which).cast::<f32>() < time {
                 *ffi::c_script_array_wrapper_at_5(target_ear_rotation, which).cast::<f32>() =
                     crate::random::pose_range(-0.4_f32, 0.8_f32);
                 *ffi::c_script_array_wrapper_at_5(ear_rotation_time, which).cast::<f32>() =
@@ -13104,11 +13055,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_ear_impl(
                     ffi::star(
                         dst,
                         tmp_26.create(|dst| {
-                            ffi::star(
-                                dst,
-                                this_mo.add(MOVEMENT_OBJECT_VELOCITY),
-                                time_step,
-                            );
+                            ffi::star(dst, this_mo.add(MOVEMENT_OBJECT_VELOCITY), time_step);
                         }),
                         num_frames as f32,
                     );
@@ -13915,9 +13862,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_draw_tail_impl(
                                     v[0],
                                     v[1],
                                     v[2],
-                                    ((ffi::std_sin(time)
-                                        + ffi::std_sin(time * 1.3_f32))
-                                        * 0.2_f32),
+                                    ((ffi::std_sin(time) + ffi::std_sin(time * 1.3_f32)) * 0.2_f32),
                                 ])
                             })
                             .store(dst);
@@ -16775,8 +16720,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_c_update_eye_look_impl(
                 }))
                 .store(eye_offset);
             }
-            *eye_offset_time.cast::<f32>() =
-                time + crate::random::pose_range(0.2_f32, 1.0f32);
+            *eye_offset_time.cast::<f32>() = time + crate::random::pose_range(0.2_f32, 1.0f32);
         }
         {
             let tmp_63 = std::pin::pin!(Storage::<12>::new(None));
@@ -17425,52 +17369,10 @@ pub(crate) unsafe extern "C" fn movement_object_receive_message(this: Ptr, msg: 
     }
 }
 
-// MovementObject::Initialize
-pub(crate) unsafe extern "C" fn movement_object_initialize(this: Ptr) -> bool {
+// Register the script's host API without running any user code. A reserve
+// context has its own final actor address but no ID or world membership.
+unsafe fn bind_actor_script(this: Ptr) {
     unsafe {
-        loop {
-            {
-                'cycle_2: while !(*this.add(OBJECT_UPDATE_LIST_ENTRY).cast::<i32>()
-                    == 1i32.wrapping_neg())
-                {
-                    'body_2: {
-                        static ONCE_SDL_ASSERT_DATA: OnceValue<48> = OnceValue::new(None);
-                        let sdl_assert_data = ONCE_SDL_ASSERT_DATA.get(|dst| {
-                            {
-                                zero_bytes(dst, 48);
-                                *dst.add(SDL_ASSERT_DATA_ALWAYS_IGNORE).cast::<i32>() = 0i32;
-                                *dst.add(SDL_ASSERT_DATA_TRIGGER_COUNT).cast::<u32>() = 0i32 as u32;
-                                *dst.add(SDL_ASSERT_DATA_CONDITION).cast::<Ptr>() =
-                                    c_text(c"update_list_entry == -1");
-                                *dst.add(SDL_ASSERT_DATA_FILENAME).cast::<Ptr>() = NULL;
-                                *dst.add(SDL_ASSERT_DATA_LINENUM).cast::<i32>() = 0i32;
-                                *dst.add(SDL_ASSERT_DATA_FUNCTION).cast::<Ptr>() = NULL;
-                                *dst.add(SDL_ASSERT_DATA_NEXT).cast::<Ptr>() = NULL;
-                            };
-                        });
-                        let sdl_assert_state: u32 = ffi::sdl_report_assertion(
-                            sdl_assert_data,
-                            c_text(c"Initialize"),
-                            c_text(c"overgrowth/game/movement.cpp"),
-                            5160i32,
-                        );
-                        if (sdl_assert_state as i32) == (SDL_ASSERTION_RETRY as i32) {
-                            break 'body_2;
-                        } else {
-                            if (sdl_assert_state as i32) == (SDL_ASSERTION_BREAK as i32) {
-                                ffi::builtin_debugtrap();
-                            }
-                        }
-                        break 'cycle_2;
-                    }
-                }
-            }
-            if !false {
-                break;
-            }
-        }
-        *this.add(OBJECT_UPDATE_LIST_ENTRY).cast::<i32>() =
-            ffi::scene_graph_link_update_object(*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>(), this);
         let as_data_storage = std::pin::pin!(Storage::<16>::new(None));
         let as_data = as_data_storage.create(|dst| {
             ffi::init_as_data(dst);
@@ -18550,6 +18452,55 @@ pub(crate) unsafe extern "C" fn movement_object_initialize(this: Ptr) -> bool {
                 }),
             );
         }
+    }
+}
+
+// MovementObject::Initialize
+pub(crate) unsafe extern "C" fn movement_object_initialize(this: Ptr) -> bool {
+    unsafe {
+        loop {
+            {
+                'cycle_2: while !(*this.add(OBJECT_UPDATE_LIST_ENTRY).cast::<i32>()
+                    == 1i32.wrapping_neg())
+                {
+                    'body_2: {
+                        static ONCE_SDL_ASSERT_DATA: OnceValue<48> = OnceValue::new(None);
+                        let sdl_assert_data = ONCE_SDL_ASSERT_DATA.get(|dst| {
+                            {
+                                zero_bytes(dst, 48);
+                                *dst.add(SDL_ASSERT_DATA_ALWAYS_IGNORE).cast::<i32>() = 0i32;
+                                *dst.add(SDL_ASSERT_DATA_TRIGGER_COUNT).cast::<u32>() = 0i32 as u32;
+                                *dst.add(SDL_ASSERT_DATA_CONDITION).cast::<Ptr>() =
+                                    c_text(c"update_list_entry == -1");
+                                *dst.add(SDL_ASSERT_DATA_FILENAME).cast::<Ptr>() = NULL;
+                                *dst.add(SDL_ASSERT_DATA_LINENUM).cast::<i32>() = 0i32;
+                                *dst.add(SDL_ASSERT_DATA_FUNCTION).cast::<Ptr>() = NULL;
+                                *dst.add(SDL_ASSERT_DATA_NEXT).cast::<Ptr>() = NULL;
+                            };
+                        });
+                        let sdl_assert_state: u32 = ffi::sdl_report_assertion(
+                            sdl_assert_data,
+                            c_text(c"Initialize"),
+                            c_text(c"overgrowth/game/movement.cpp"),
+                            5160i32,
+                        );
+                        if (sdl_assert_state as i32) == (SDL_ASSERTION_RETRY as i32) {
+                            break 'body_2;
+                        } else {
+                            if (sdl_assert_state as i32) == (SDL_ASSERTION_BREAK as i32) {
+                                ffi::builtin_debugtrap();
+                            }
+                        }
+                        break 'cycle_2;
+                    }
+                }
+            }
+            if !false {
+                break;
+            }
+        }
+        *this.add(OBJECT_UPDATE_LIST_ENTRY).cast::<i32>() =
+            ffi::scene_graph_link_update_object(*this.add(OBJECT_SCENEGRAPH).cast::<Ptr>(), this);
         {
             let tmp_95 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::basic_string_assign_3(
@@ -18581,12 +18532,13 @@ pub(crate) unsafe extern "C" fn movement_object_initialize(this: Ptr) -> bool {
                 );
             })
         };
-        while (ffi::as_context_load_script(
-            ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
-            script_path,
-        ) as i32)
-            == (false as i32)
-        {}
+        if !reserve::activate(this, script_path) {
+            bind_actor_script(this);
+            while !ffi::as_context_load_script(
+                ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)),
+                script_path,
+            ) {}
+        }
         {
             let _p5335 = crate::graphics::frame_timers::zone(c"Calling script Init()");
             let args_storage = std::pin::pin!(Storage::<144>::new(Some(ffi::drop_as_arglist)));
@@ -18963,35 +18915,11 @@ pub(crate) unsafe extern "C" fn movement_object_attach_item_to_slot_editor(
                     }
                 }
             }
-            ffi::list_resize(
-                this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS),
-                (ffi::list_size_2(this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS)))
-                    .wrapping_add(1i32 as u64),
-            );
-            let item_connection: Ptr = ffi::list_back(this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS));
-            ffi::item_object_script_reader_attach_to_item_object(
-                item_connection,
-                ffi::scene_graph_get_object_from_id(
-                    *this.add(OBJECT_SCENEGRAPH).cast::<Ptr>(),
-                    which,
-                ),
-            );
-            *item_connection
-                .add(ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_TYPE)
-                .cast::<u32>() = type_value;
-            *item_connection
-                .add(ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_MIRROR)
-                .cast::<bool>() = mirrored;
-            ffi::asset_ref_assign(
-                item_connection.add(ITEM_OBJECT_SCRIPT_READER_ATTACHMENT_REF),
-                attachment_ref,
-            );
-            ffi::item_object_script_reader_set_invalidate_callback(
-                item_connection,
-                crate::objects::movementobject::movement_object_invalidated_item_callback
-                    as *const () as Ptr,
-                this,
-            );
+            // The attachment callback above can delete or replace the item.
+            let graph = this.add(OBJECT_SCENEGRAPH).cast::<Ptr>().read();
+            if ffi::scene_graph_get_object_from_id(graph, which) == object {
+                equipment::remember(this, object, type_value, mirrored, attachment_ref);
+            }
         } else {
             {
                 crate::logging::Line::new(ERROR, b"__", b"movement.cpp", 5469)
@@ -20011,7 +19939,8 @@ pub(crate) unsafe extern "C" fn movement_object_change_control_script(this: Ptr,
                 if !(ffi::unique_ptr_get_2(this.add(MOVEMENT_OBJECT_AS_CONTEXT))).is_null() {
                     // Optional teardown for handles private to the outgoing controller.
                     let context = ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT));
-                    let before_swap = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                    let before_swap =
+                        std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     crate::scripting::angelscript::ascontext::as_context_call_script_function_2(
                         context,
                         before_swap.create(|dst| {
@@ -20504,7 +20433,11 @@ pub(crate) unsafe extern "C" fn movement_object_check_attack_history(
     str_value: Ptr,
 ) -> f32 {
     unsafe {
-        if (*this.add(MOVEMENT_OBJECT_ATTACK_HISTORY).cast::<AttackHistory>()).empty() {
+        if (*this
+            .add(MOVEMENT_OBJECT_ATTACK_HISTORY)
+            .cast::<AttackHistory>())
+        .empty()
+        {
             return 0.5;
         }
         attack_memory(this, str_value, false)
@@ -20514,7 +20447,9 @@ pub(crate) unsafe extern "C" fn movement_object_check_attack_history(
 // MovementObject::ClearAttackHistory
 pub(crate) unsafe extern "C" fn movement_object_clear_attack_history(this: Ptr) {
     unsafe {
-        *this.add(MOVEMENT_OBJECT_ATTACK_HISTORY).cast::<AttackHistory>() = AttackHistory::default();
+        *this
+            .add(MOVEMENT_OBJECT_ATTACK_HISTORY)
+            .cast::<AttackHistory>() = AttackHistory::default();
     }
 }
 
@@ -21508,10 +21443,30 @@ pub(crate) unsafe extern "C" fn destroy_movement_object_movement_object(this: Pt
     crate::main::perception::retire(this.addr());
     unsafe {
         ffi::movement_object_remove_physics_shapes(this);
-        while !(ffi::list_empty(this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS))) {
-            let obj: Ptr = *((ffi::list_front(this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS)))
-                .add(ITEM_OBJECT_SCRIPT_READER_OBJ))
-            .cast::<Ptr>();
+        let list = this.add(MOVEMENT_OBJECT_ITEM_CONNECTIONS);
+        while !ffi::list_empty(list) {
+            let obj = ffi::list_front(list)
+                .add(ITEM_OBJECT_SCRIPT_READER_OBJ)
+                .cast::<Ptr>()
+                .read();
+            let graph = this.add(OBJECT_SCENEGRAPH).cast::<Ptr>().read();
+            let in_play = !graph.is_null() && {
+                let editor = graph.add(SCENE_GRAPH_MAP_EDITOR).cast::<Ptr>().read();
+                !editor.is_null() && editor.add(MAP_EDITOR_STATE).cast::<u32>().read() == K_IN_GAME
+            };
+            // Original equipment can be on the floor or on another rig.
+            // Discard the passive connection before disconnecting a live
+            // slot so cleanup cannot reset the weapon to its map position.
+            if in_play || obj.is_null() {
+                view::records::attachments::READERS.list_pop(list);
+                let id = ffi::object_get_id(this);
+                if obj.is_null()
+                    || (ffi::item_object_held_by_whom(obj) != id
+                        && crate::objects::itemobject::item_object_stuck_in_whom(obj) != id)
+                {
+                    continue;
+                }
+            }
             ffi::movement_object_disconnect(this, obj);
             ffi::item_object_activate_physics(obj);
         }
@@ -21546,7 +21501,9 @@ unsafe fn attack_memory(actor: Ptr, path: Ptr, add: bool) -> f32 {
             ffi::attack_script_getter_mirror(getter),
         );
         let now = crate::internal::timer::GAME.time.get();
-        let memory = actor.add(MOVEMENT_OBJECT_ATTACK_HISTORY).cast::<AttackHistory>();
+        let memory = actor
+            .add(MOVEMENT_OBJECT_ATTACK_HISTORY)
+            .cast::<AttackHistory>();
         if add {
             (*memory).add(now, action);
             0.

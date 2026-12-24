@@ -249,6 +249,7 @@ namespace { namespace check_BULLET_OBJECT_COLLISION_GROUP { using lc_type=Bullet
 namespace { namespace check_BODY_SETTINGS_MASK { using lc_type=BodySettings; static_assert(__builtin_offsetof(lc_type, mask)==18, "Check BODY_SETTINGS_MASK offset"); } }
 namespace { namespace check_BULLET_OBJECT_COLLISION_FLAGS { using lc_type=BulletObject; static_assert(__builtin_offsetof(lc_type, collision_flags)==202, "Check BULLET_OBJECT_COLLISION_FLAGS offset"); } }
 namespace { namespace check_BULLET_OBJECT_LINKED { using lc_type=BulletObject; static_assert(__builtin_offsetof(lc_type, linked)==228, "Check BULLET_OBJECT_LINKED offset"); } }
+namespace { namespace check_BULLET_OBJECT_MEMBERSHIP { using lc_type=BulletObject; static_assert(__builtin_offsetof(lc_type, membership)==230, "Check BULLET_OBJECT_MEMBERSHIP offset"); } }
 namespace { namespace check_BONE_CAPSULE_POINTS { using lc_type=BoneCapsule; static_assert(__builtin_offsetof(lc_type, points)==76, "Check BONE_CAPSULE_POINTS offset"); } }
 namespace { namespace check_BONE_CAPSULE_RADII { using lc_type=BoneCapsule; static_assert(__builtin_offsetof(lc_type, radii)==108, "Check BONE_CAPSULE_RADII offset"); } }
 namespace { namespace check_BONE_CAPSULE_CENTER { using lc_type=BoneCapsule; static_assert(__builtin_offsetof(lc_type, center)==64, "Check BONE_CAPSULE_CENTER offset"); } }

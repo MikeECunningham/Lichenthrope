@@ -7484,6 +7484,22 @@ pub(crate) unsafe extern "C" fn set_survival_staged(object: Ptr, staged: bool) {
     }
 }
 
+unsafe extern "C" fn preload_actor_assets(path: Ptr) {
+    crate::objects::riggedobject::preload::hint(
+        script_scene(),
+        unsafe { crate::text::bytes(path) },
+        false,
+    );
+}
+
+unsafe extern "C" fn preload_item_assets(path: Ptr) {
+    crate::objects::riggedobject::preload::hint(
+        script_scene(),
+        unsafe { crate::text::bytes(path) },
+        true,
+    );
+}
+
 // AS_PrepareSurvivalObject
 pub(crate) unsafe extern "C" fn as_prepare_survival_object(path: Ptr, parking: Ptr) -> i32 {
     unsafe {
@@ -15109,6 +15125,16 @@ pub(crate) unsafe extern "C" fn attach_online(context: Ptr) {
         HostCall::Cdecl(self::as_freeze_survival_enemy as *const ()).function(
             context,
             c"void Online_FreezeSurvivalEnemy(int avatar, bool allow_weapons = true)",
+            None,
+        );
+        HostCall::Cdecl(self::preload_actor_assets as *const ()).function(
+            context,
+            c"void PreloadActorAssets(const string &in path)",
+            None,
+        );
+        HostCall::Cdecl(self::preload_item_assets as *const ()).function(
+            context,
+            c"void PreloadItemAssets(const string &in path)",
             None,
         );
         HostCall::Cdecl(self::as_prepare_survival_object as *const ()).function(

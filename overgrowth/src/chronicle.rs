@@ -20,6 +20,8 @@ pub(crate) mod orders;
 pub(crate) mod reduce;
 mod resume;
 pub(crate) mod rollback;
+#[cfg(target_endian = "little")]
+mod scenery;
 mod stall;
 mod tape;
 mod viewer;
@@ -183,11 +185,18 @@ fn digest_actors(rows: &Measurements, hash: &mut blake3::Hasher) {
         }
     }
 }
+enum PlacementPass<'a> {
+    #[cfg(target_endian = "little")]
+    Cached(&'a mut scenery::Cache, Option<&'a rayon_core::ThreadPool>),
+    Parallel(&'a rayon_core::ThreadPool),
+}
+
 fn finish_digest(
     hash: &mut blake3::Hasher,
     rows: &Measurements,
     prefix: &[u8],
     rules: &[u8],
+    mut scenery: Option<PlacementPass<'_>>,
 ) -> Digest {
     if !prefix.is_empty() || !rules.is_empty() || !rows.placements.is_empty() {
         // World placements precede the rule stream. Hash the
@@ -197,7 +206,25 @@ fn finish_digest(
         hash.update(b"Lichenthrope rules v1");
         hash.update(&(length as u64).to_le_bytes());
         #[cfg(target_endian = "little")]
-        hash.update(rows.placement_bytes());
+        {
+            let bytes = rows.placement_bytes();
+            if let Some(PlacementPass::Cached(state, pool)) = &mut scenery
+                && let Some(version) = rows.placement_versions()
+                && let Some(sum) = state.finish(hash, bytes, prefix, rules, *pool, version)
+            {
+                return sum.as_bytes()[..16].try_into().unwrap();
+            }
+            if let Some(
+                PlacementPass::Parallel(workers) | PlacementPass::Cached(_, Some(workers)),
+            ) = scenery
+            {
+                workers.install(|| {
+                    hash.update_rayon(bytes);
+                });
+            } else {
+                hash.update(bytes);
+            }
+        }
         #[cfg(target_endian = "big")]
         for word in &rows.placements {
             hash.update(&word.to_le_bytes());
@@ -785,6 +812,10 @@ pub fn settle(run: impl FnOnce()) {
         // barrier the actual scene and any replacement recording are live.
         if s.streaming() {
             // SAFETY: exclusive main-thread barrier after world loading.
+            if let Err(e) = unsafe { s.checkpoints.capture.mount() } {
+                s.checkpoints.capture = Default::default();
+                eprintln!("Using full checkpoint pages for this map: {e}");
+            }
             match unsafe { checkpoint::navigation::fingerprint() } {
                 Ok(id) => s.checkpoints.navigation = id,
                 Err(reason) => {

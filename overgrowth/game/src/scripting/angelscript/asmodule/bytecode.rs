@@ -1,9 +1,12 @@
 // Copyright 2022 Wolfire Games LLC. Modified by Overgrowth Online (crxhvrd).
 // SPDX-License-Identifier: Apache-2.0
-//! Survival may create many movement VMs for one wave. Share only the
+//! A roster or wave may create many movement VMs together. Share only the
 //! immutable compiler output. Each load has a private reader and initializes
 //! a fresh set of globals, even when another load is still in progress.
 use super::*;
+use lichenthrope_language::image::Image;
+#[path = "preload.rs"]
+pub(crate) mod preload;
 use std::{
     collections::VecDeque,
     ffi::CStr,
@@ -19,7 +22,8 @@ pub(super) struct Key {
 }
 struct Entry {
     key: Key,
-    data: Arc<[u8]>,
+    source: Box<[u8]>,
+    data: Arc<Image>,
 }
 #[derive(Default)]
 struct Cache(VecDeque<Entry>);
@@ -27,8 +31,13 @@ impl Cache {
     const fn new() -> Self {
         Self(VecDeque::new())
     }
-    fn read(&self, k: &Key) -> Option<Arc<[u8]>> {
-        self.0.iter().find(|e| e.key == *k).map(|e| e.data.clone())
+    fn read(&self, k: &Key, source: &[u8]) -> Option<Arc<Image>> {
+        // Check the actual expanded script as well as the legacy file hash.
+        // A mod can edit only an include, even while the level is running.
+        self.0
+            .iter()
+            .find(|e| e.key == *k && &*e.source == source)
+            .map(|e| e.data.clone())
     }
     fn store(&mut self, entry: Entry) {
         self.0.retain(|e| e.key.path != entry.key.path);
@@ -38,7 +47,7 @@ impl Cache {
         self.0.push_back(entry);
     }
 }
-static WAVES: Mutex<Cache> = Mutex::new(Cache::new());
+static MOVEMENT: Mutex<Cache> = Mutex::new(Cache::new());
 
 // The VM borrows this stream for one synchronous call. The first word is
 // the asIBinaryStream interface. Only Read and Write can be called by the
@@ -51,7 +60,7 @@ struct Methods {
 }
 static CALLS: Methods = Methods { read, write };
 enum Source {
-    Cached(Arc<[u8]>),
+    Cached(Arc<Image>),
     Legacy(Ptr),
     Output(Vec<u8>),
 }
@@ -59,7 +68,6 @@ enum Source {
 struct Stream {
     table: &'static Methods,
     source: Source,
-    offset: usize,
     valid: bool,
 }
 impl Stream {
@@ -67,7 +75,6 @@ impl Stream {
         Self {
             table: &CALLS,
             source,
-            offset: 0,
             valid: true,
         }
     }
@@ -114,27 +121,16 @@ unsafe extern "C" fn read(raw: Ptr, dst: Ptr, count: u32) -> i32 {
                     s.fail()
                 }
             }
-            Source::Cached(bytes) => {
-                let Some(end) = s.offset.checked_add(n) else {
-                    return s.fail();
-                };
-                let Some(span) = bytes.get(s.offset..end) else {
-                    return s.fail();
-                };
-                std::ptr::copy_nonoverlapping(span.as_ptr(), dst, n);
-                s.offset = end;
-                0
-            }
-            Source::Output(_) => s.fail(),
+            Source::Cached(_) | Source::Output(_) => s.fail(),
         }
     }
 }
 
 pub(super) unsafe fn key(module: Ptr, path: Ptr, hash: u64) -> Option<Key> {
     unsafe {
-        if !ffi::online_is_survival_mode(ffi::online_instance())
-            || std::env::var_os("LICH_DISABLE_WAVE_CACHE").is_some()
-        {
+        // Keep the original diagnostic switch for cross-checking a fresh
+        // compilation against a cache hit in any game mode.
+        if std::env::var_os("LICH_DISABLE_WAVE_CACHE").is_some() {
             return None;
         }
         let script = *module.add(AS_MODULE_MODULE).cast::<Ptr>();
@@ -151,11 +147,30 @@ pub(super) unsafe fn key(module: Ptr, path: Ptr, hash: u64) -> Option<Key> {
     }
 }
 
+unsafe fn read_image(script: Ptr, image: &Image) -> bool {
+    let cache = std::env::var_os("LICH_DISABLE_INSTRUCTION_CACHE").is_none();
+    let ok = image.load(cache, |reader| unsafe {
+        ffi::as_i_script_module_load_byte_code(script, reader)
+    });
+    if std::env::var_os("LICH_TRACE_WAVE_CACHE").is_some() {
+        eprintln!(
+            "Wave bytecode decoded functions {}",
+            image.decoded_functions()
+        );
+    }
+    ok
+}
+
 unsafe fn load(module: Ptr, source: Source) -> bool {
     unsafe {
         let script = *module.add(AS_MODULE_MODULE).cast::<Ptr>();
-        let mut stream = Stream::new(source);
-        if ffi::as_i_script_module_load_byte_code(script, stream.ptr()) >= 0 && stream.valid {
+        let ok = if let Source::Cached(image) = source {
+            read_image(script, &image)
+        } else {
+            let mut stream = Stream::new(source);
+            ffi::as_i_script_module_load_byte_code(script, stream.ptr()) >= 0 && stream.valid
+        };
+        if ok {
             return true;
         }
         // A read failure can leave partially registered functions and globals.
@@ -166,10 +181,13 @@ unsafe fn load(module: Ptr, source: Source) -> bool {
         false
     }
 }
-pub(super) unsafe fn cached(module: Ptr, key: &Key) -> bool {
+pub(super) unsafe fn cached(module: Ptr, key: &Key, source: Ptr) -> bool {
     // Leave the lock before entering user code, including global initializers
     // which can instantiate another character using the same module.
-    let bytes = WAVES.lock().unwrap_or_else(|e| e.into_inner()).read(key);
+    let bytes = MOVEMENT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .read(key, unsafe { crate::text::bytes(source) });
     let status = if let Some(data) = bytes {
         if unsafe { load(module, Source::Cached(data)) } {
             "hit"
@@ -189,8 +207,14 @@ pub(super) unsafe fn cached(module: Ptr, key: &Key) -> bool {
     }
     status == "hit"
 }
-pub(super) unsafe fn remember(module: Ptr, key: Key) {
+pub(super) unsafe fn remember(module: Ptr, key: Key, script: Ptr) {
     unsafe {
+        // The compiler was passed this private copy. No borrowed script or
+        // VM storage is retained after the module finishes compiling.
+        let source = crate::text::bytes(script);
+        if source.len() > LIMIT {
+            return;
+        }
         let mut stream = Stream::new(Source::Output(Vec::new()));
         let script = *module.add(AS_MODULE_MODULE).cast::<Ptr>();
         if ffi::as_i_script_module_save_byte_code(script, stream.ptr()) < 0 || !stream.valid {
@@ -202,9 +226,13 @@ pub(super) unsafe fn remember(module: Ptr, key: Key) {
         if !bytes.is_empty() {
             let entry = Entry {
                 key,
-                data: bytes.into(),
+                source: source.into(),
+                data: Arc::new(Image::new(bytes)),
             };
-            WAVES.lock().unwrap_or_else(|e| e.into_inner()).store(entry);
+            MOVEMENT
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .store(entry);
         }
     }
 }
@@ -215,7 +243,7 @@ fn compatible(header: &[u8; HEADER], build: &[u8], hash: u64) -> bool {
         && header[516..] == hash.to_ne_bytes()
         && header[4..516].split(|&c| c == 0).next() == Some(build)
 }
-/// The Linux build only reads existing disk caches. The wave cache never
+/// The Linux build only reads existing disk caches. The movement cache never
 /// writes bytecode to the user’s data directory.
 pub(super) unsafe fn legacy(module: Ptr, path: Ptr, hash: u64) -> bool {
     unsafe {
@@ -248,43 +276,37 @@ mod tests {
     #[test]
     fn in_flight_readers_survive_eviction_and_source_changes() {
         let mut cache = Cache::new();
-        let mut data: Arc<[u8]> = Arc::from([1, 2, 3, 4]);
+        let mut data = Arc::new(Image::new(vec![1, 2, 3, 4]));
         cache.store(Entry {
             key: id(0),
+            source: b"source".as_slice().into(),
             data: data.clone(),
         });
-        let old = cache.read(&id(0)).unwrap();
-        data = Arc::from([8, 7]);
+        assert!(
+            cache
+                .read(&id(0), b"different include, same hash")
+                .is_none()
+        );
+        let old = cache.read(&id(0), b"source").unwrap();
+        data = Arc::new(Image::new(vec![8, 7]));
         cache.store(Entry {
             key: id(256),
+            source: b"source".as_slice().into(),
             data: data.clone(),
         });
-        assert!(cache.read(&id(0)).is_none());
+        assert!(cache.read(&id(0), b"source").is_none());
         assert_eq!(cache.0.len(), 1);
         for i in 1..=4 {
             cache.store(Entry {
                 key: id(i),
+                source: b"source".as_slice().into(),
                 data: data.clone(),
             });
         }
-        assert!(cache.read(&id(256)).is_none());
+        assert!(cache.read(&id(256), b"source").is_none());
         assert_eq!(cache.0.len(), 4);
-        assert_eq!(&*old, &[1, 2, 3, 4]);
-        std::thread::scope(|scope| {
-            for n in 1..=4 {
-                let old = old.clone();
-                scope.spawn(move || unsafe {
-                    let mut input = Stream::new(Source::Cached(old));
-                    let mut prefix = [0u8; 4];
-                    let p = input.ptr();
-                    assert_eq!((input.table.read)(p, prefix.as_mut_ptr(), n), 0);
-                    assert_eq!(prefix[n as usize - 1], n as u8);
-                    assert_eq!(read(p, prefix.as_mut_ptr(), 5 - n), -1);
-                    assert!(!input.valid);
-                    assert_eq!(input.offset, n as usize);
-                });
-            }
-        });
+        assert_eq!(Arc::strong_count(&old), 1);
+        assert!(!Arc::ptr_eq(&old, &data));
     }
     #[test]
     fn encoder_limit_and_partial_disk_header() {

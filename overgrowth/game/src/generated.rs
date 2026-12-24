@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 include!(concat!(env!("OUT_DIR"), "/generator.rs"));
 
-pub(crate) use generator::simplify;
+pub(crate) use generator::{fixed_scenery, simplify};
 
 // Match the upstream scenery cutoffs. Objects without their own draw
 // distances fade when their projected radius is about five pixels.

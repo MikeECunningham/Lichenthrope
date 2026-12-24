@@ -5,6 +5,21 @@
 use super::*;
 use ash::vk;
 
+/// All varying dynamic state except vertex bindings, which still go out
+/// with each draw because their offsets and strides often change.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct Dynamic {
+    viewport: [i32; 4],
+    scissor: vk::Rect2D,
+    line_width: f32,
+    cull: bool,
+    topology: vk::PrimitiveTopology,
+    depth_test: bool,
+    depth_write: bool,
+    depth_compare: vk::CompareOp,
+    polygon_offset: bool,
+}
+
 pub(crate) struct State {
     pub blend: bool,
     pub blend_src: u32,
@@ -157,35 +172,46 @@ impl Draw {
                 None
             };
             backend::record_draw(|dev, push, cmd, wide_lines| {
-                if pass::change_pipeline(pipeline) {
-                    dev.cmd_bind_pipeline(cmd, GRAPHICS, pipeline);
-                }
-                dev.cmd_set_viewport(cmd, 0, &[viewport]);
-                dev.cmd_set_scissor(cmd, 0, &[rect]);
-                dev.cmd_set_line_width(
-                    cmd,
-                    if wide_lines {
+                let dynamic = Dynamic {
+                    viewport: state.viewport,
+                    scissor: rect,
+                    line_width: if wide_lines {
                         state.line_width.max(1.)
                     } else {
                         1.
                     },
-                );
-                dev.cmd_set_depth_bias(cmd, 0., 0., 0.);
-                dev.cmd_set_cull_mode(
-                    cmd,
-                    if state.cull {
-                        vk::CullModeFlags::BACK
-                    } else {
-                        vk::CullModeFlags::NONE
-                    },
-                );
-                dev.cmd_set_front_face(cmd, vk::FrontFace::CLOCKWISE);
-                dev.cmd_set_primitive_topology(cmd, topology);
-                dev.cmd_set_depth_test_enable(cmd, state.depth_test && depth);
-                dev.cmd_set_depth_write_enable(cmd, writes && depth && !read_only);
-                dev.cmd_set_depth_compare_op(cmd, compare);
-                dev.cmd_set_depth_bias_enable(cmd, state.polygon_offset);
-                dev.cmd_set_primitive_restart_enable(cmd, false);
+                    cull: state.cull,
+                    topology,
+                    depth_test: state.depth_test && depth,
+                    depth_write: writes && depth && !read_only,
+                    depth_compare: compare,
+                    polygon_offset: state.polygon_offset,
+                };
+                let (bind, configure) = pass::changes(pipeline, dynamic);
+                if bind {
+                    dev.cmd_bind_pipeline(cmd, GRAPHICS, pipeline);
+                }
+                if configure {
+                    dev.cmd_set_viewport(cmd, 0, &[viewport]);
+                    dev.cmd_set_scissor(cmd, 0, &[rect]);
+                    dev.cmd_set_line_width(cmd, dynamic.line_width);
+                    dev.cmd_set_depth_bias(cmd, 0., 0., 0.);
+                    dev.cmd_set_cull_mode(
+                        cmd,
+                        if dynamic.cull {
+                            vk::CullModeFlags::BACK
+                        } else {
+                            vk::CullModeFlags::NONE
+                        },
+                    );
+                    dev.cmd_set_front_face(cmd, vk::FrontFace::CLOCKWISE);
+                    dev.cmd_set_primitive_topology(cmd, dynamic.topology);
+                    dev.cmd_set_depth_test_enable(cmd, dynamic.depth_test);
+                    dev.cmd_set_depth_write_enable(cmd, dynamic.depth_write);
+                    dev.cmd_set_depth_compare_op(cmd, dynamic.depth_compare);
+                    dev.cmd_set_depth_bias_enable(cmd, dynamic.polygon_offset);
+                    dev.cmd_set_primitive_restart_enable(cmd, false);
+                }
                 dev.cmd_bind_vertex_buffers2(
                     cmd,
                     0,
@@ -239,6 +265,26 @@ pub(crate) unsafe fn vk_draw_draw(state: State, draw: Draw) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pipeline_and_dynamic_changes_are_independent_within_one_pass() {
+        use ash::vk::Handle;
+        let a = vk::Pipeline::from_raw(1);
+        let b = vk::Pipeline::from_raw(2);
+        let draw = Dynamic::default();
+        let write = Dynamic {
+            depth_write: true,
+            ..draw
+        };
+        pass::reset();
+        assert_eq!(pass::changes(a, draw), (true, true));
+        assert_eq!(pass::changes(a, draw), (false, false));
+        assert_eq!(pass::changes(b, draw), (true, false));
+        assert_eq!(pass::changes(b, write), (false, true));
+        pass::reset();
+        assert_eq!(pass::changes(b, write), (true, true));
+        pass::reset();
+    }
+
     #[test]
     fn read_only_pass_survives_until_a_write_without_sampling() {
         for write in [false, true] {

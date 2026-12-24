@@ -40,7 +40,7 @@ pub(crate) struct Observation {
 impl Observation {
     pub(crate) fn buffer(&mut self) -> &mut Measurements {
         self.rows.observed.clear();
-        self.rows.placements.clear();
+        // PlacementRows reuses unchanged scenery in the previous tick’s buffer.
         self.rows.bodies.clear();
         self.rows.fields.clear();
         with(|s| {
@@ -158,6 +158,45 @@ impl Rules {
 #[derive(Resource, Default)]
 pub(crate) struct ActorDigest(blake3::Hasher);
 
+#[derive(Default)]
+pub(crate) struct SceneryWorkers {
+    #[cfg(target_endian = "little")]
+    cache: super::scenery::Cache,
+    workers: Option<rayon_core::ThreadPool>,
+    requested: usize,
+}
+
+impl SceneryWorkers {
+    // The checksum runs at the end of the tick, after the scene jobs join.
+    // Avoid Rayon's machine-wide default pool and leave small maps serial.
+    fn prepare(&mut self, rows: &Measurements) -> Option<super::PlacementPass<'_>> {
+        if cfg!(target_endian = "big") || size_of_val(rows.placements.as_slice()) < 1024 * 1024 {
+            return None;
+        }
+        let count = lichenthrope_game::job::workers().clamp(0, 3) as usize;
+        if self.requested != count {
+            self.requested = count;
+            self.workers = if count >= 2 {
+                rayon_core::ThreadPoolBuilder::new()
+                    .num_threads(count)
+                    .thread_name(|i| format!("Scenery checksum {i}"))
+                    .build()
+                    .ok()
+            } else {
+                None
+            };
+        }
+        #[cfg(target_endian = "little")]
+        if rows.placement_versions().is_some() {
+            return Some(super::PlacementPass::Cached(
+                &mut self.cache,
+                self.workers.as_ref(),
+            ));
+        }
+        self.workers.as_ref().map(super::PlacementPass::Parallel)
+    }
+}
+
 pub(crate) fn actors(mut read: ResMut<Observation>, mut prefix: ResMut<ActorDigest>) {
     // Split the fields once outside Bevy's change-detection wrapper.
     let sample = &mut *read;
@@ -209,8 +248,34 @@ pub(crate) fn checksum(
     mut prefix: ResMut<ActorDigest>,
     rules: Res<Rules>,
     mut sum: ResMut<Heartbeat>,
+    mut pool: Local<SceneryWorkers>,
 ) {
-    sum.0 = finish_digest(&mut prefix.0, &read.rows, &read.game, &rules.0);
+    static VERIFY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let reference = (!read.rows.placements.is_empty()
+        && *VERIFY.get_or_init(|| std::env::var_os("LICH_CHECK_PLACEMENTS").is_some()))
+    .then(|| {
+        finish_digest(
+            &mut prefix.0.clone(),
+            &read.rows,
+            &read.game,
+            &rules.0,
+            None,
+        )
+    });
+    sum.0 = finish_digest(
+        &mut prefix.0,
+        &read.rows,
+        &read.game,
+        &rules.0,
+        pool.prepare(&read.rows),
+    );
+    if let Some(reference) = reference {
+        assert_eq!(
+            sum.0, reference,
+            "scenery checksum differs at tick {}",
+            read.frame
+        );
+    }
 }
 pub(crate) fn trace(read: Res<Observation>, rules: Res<Rules>, mut result: ResMut<Trace>) {
     if read.trace {
@@ -267,8 +332,31 @@ mod tests {
     fn digest(rows: &Measurements, game: &[u8]) -> Digest {
         let mut hash = blake3::Hasher::new();
         digest_actors(rows, &mut hash);
-        finish_digest(&mut hash, rows, &[], game)
+        finish_digest(&mut hash, rows, &[], game, None)
     }
+    #[test]
+    fn parallel_placement_checksum_matches_serial_with_actor_and_rule_data() {
+        let mut rows = Measurements::default();
+        rows.placements.extend(0..1_100_013);
+        let workers = rayon_core::ThreadPoolBuilder::new()
+            .num_threads(3)
+            .build()
+            .unwrap();
+        let mut hash = blake3::Hasher::new();
+        hash.update(b"recorded inputs");
+        let reference = finish_digest(&mut hash.clone(), &rows, b"state", b"rules", None);
+        assert_eq!(
+            finish_digest(
+                &mut hash,
+                &rows,
+                b"state",
+                b"rules",
+                Some(super::super::PlacementPass::Parallel(&workers))
+            ),
+            reference
+        );
+    }
+
     #[test]
     fn splitting_rule_capture_is_invisible_across_block_and_chunk_boundaries() {
         let mut rows = Measurements::default();
@@ -281,7 +369,10 @@ mod tests {
             for n in [0, 1, 63, 64, 65, 1023, 1024, 1025, 2048, size] {
                 let (left, right) = data.split_at(n.min(size));
                 digest_actors(&rows, &mut hasher);
-                assert_eq!(finish_digest(&mut hasher, &rows, left, right), expected);
+                assert_eq!(
+                    finish_digest(&mut hasher, &rows, left, right, None),
+                    expected
+                );
             }
             rows.bodies
                 .push(std::array::from_fn(|i| i as u32 + size as u32));

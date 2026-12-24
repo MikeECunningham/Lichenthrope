@@ -12,12 +12,20 @@ use crate::{
     },
 };
 
-const BYTES: usize = 1424;
+// Only these two functions allocate or release a detail surface. Keep its
+// Rust-owned window after the translated fields, aligned like the allocation.
+const WINDOW: usize = 1424;
+const BYTES: usize = WINDOW + size_of::<scatter::Window>();
+const _: () = assert!(WINDOW.is_multiple_of(align_of::<scatter::Window>()));
+
+pub(super) fn window(p: Ptr) -> *mut scatter::Window {
+    p.wrapping_add(WINDOW).cast()
+}
 
 pub(crate) unsafe fn new_detail_object_surface() -> Ptr {
     unsafe {
         let p = allocations::new_scalar::<BYTES>();
-        p.write_bytes(0, BYTES);
+        window(p).write(scatter::Window::default());
         initialize_batch_model_batch_model(p.add(DETAIL_OBJECT_SURFACE_BM));
         sync::object_file::init(p.add(DETAIL_OBJECT_SURFACE_OFR));
         Kind::Patch.new_cache(p.add(DETAIL_OBJECT_SURFACE_PATCHES));
@@ -35,6 +43,7 @@ pub(crate) unsafe fn delete_detail_object_surface(p: Ptr) {
         return;
     }
     unsafe {
+        window(p).drop_in_place();
         Kind::Timed.release_cache(p.add(DETAIL_OBJECT_SURFACE_CALCULATED_PATCHES));
         assetref::release(p.add(DETAIL_OBJECT_SURFACE_WEIGHT_MAP));
         assetref::release(p.add(DETAIL_OBJECT_SURFACE_BASE_NORMAL_REF));

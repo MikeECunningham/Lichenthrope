@@ -384,6 +384,7 @@ extern "C" fn read_body(ctx: Raw, i: i32) -> Body {
         let b = match r.pass {
             Pass::SaveKinematic | Pass::SynchronizeAll => {
                 let objects = &(*r.w).scene.objects;
+                let i = i + (*r.w).scene.passive;
                 if i >= objects.len {
                     null_mut()
                 } else {
@@ -445,7 +446,9 @@ extern "C" fn body_op(ctx: Raw, x: Raw, dt: f32) {
 unsafe fn run(w: W, pass: Pass, dt: f32) {
     unsafe {
         let n = match pass {
-            Pass::SaveKinematic | Pass::SynchronizeAll => (*w).scene.objects.len,
+            Pass::SaveKinematic | Pass::SynchronizeAll => {
+                (*w).scene.objects.len - (*w).scene.passive
+            }
             _ => (*w).dynamic.len,
         };
         let mut r = Range {
@@ -459,6 +462,17 @@ unsafe fn run(w: W, pass: Pass, dt: f32) {
 #[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld18saveKinematicStateEf")]
 unsafe extern "C" fn save_kinematic(w: W, dt: f32) {
     unsafe { run(w, Pass::SaveKinematic, dt) }
+}
+// This is the start of a real physics step. Standalone kinematic saves,
+// debug queries and worlds with tick callbacks retain the complete walk.
+extern "C" fn begin_step(ctx: Raw, dt: f32) {
+    unsafe {
+        let w = ctx.cast::<Discrete>();
+        if (*w).before.is_none() && (*w).after.is_none() && (*w).actions.len == 0 {
+            (*w).scene.passive = (*w).scene.passive_prefix();
+        }
+        timed::<42>(ctx, dt)
+    }
 }
 #[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld10setGravityERK9btVector3")]
 unsafe extern "C" fn set_gravity(w: W, g: &Vector) {
@@ -611,6 +625,7 @@ extern "C" fn link(ctx: Raw, joint: bool, i: i32) -> IslandLink {
 #[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld26calculateSimulationIslandsEv")]
 unsafe extern "C" fn islands(w: W) {
     unsafe {
+        (*w).scene.check_passive();
         let p = (*w).groups;
         let ctx = p.cast();
         method::<extern "C" fn(Raw, W, Raw)>(ctx, 2)(ctx, w, (*w).scene.dispatcher);
@@ -625,7 +640,8 @@ unsafe extern "C" fn islands(w: W) {
                 link,
             )
         }
-        method::<extern "C" fn(Raw, W)>(ctx, 3)(ctx, w)
+        method::<extern "C" fn(Raw, W)>(ctx, 3)(ctx, w);
+        (*w).scene.passive = 0;
     }
 }
 extern "C" fn tags(j: Raw) -> Tags {
@@ -689,14 +705,14 @@ unsafe extern "C" fn step(w: W, dt: f32, maximum: i32, fixed: f32) -> i32 {
     let _fp = Floating::canonical();
     static HOOKS: WorldHooks = WorldHooks {
         configure,
-        save_kinematics: timed::<42>,
+        save_kinematics: begin_step,
         apply_gravity: untimed::<45>,
         substep: timed::<40>,
         synchronize: untimed::<21>,
         clear: untimed::<31>,
     };
     unsafe {
-        lich_bt_step(
+        let result = lich_bt_step(
             w.cast(),
             &HOOKS,
             (*w).local,
@@ -704,7 +720,9 @@ unsafe extern "C" fn step(w: W, dt: f32, maximum: i32, fixed: f32) -> i32 {
             maximum,
             fixed,
             (*w).latency,
-        )
+        );
+        (*w).scene.passive = 0;
+        result
     }
 }
 extern "C" fn tick_before(ctx: Raw, dt: f32) {

@@ -33,7 +33,7 @@ pub(super) struct Registry {
 }
 
 impl Registry {
-    fn len(&self) -> Result<usize> {
+    pub(super) fn len(&self) -> Result<usize> {
         let bytes = self.end.addr().wrapping_sub(self.data.addr());
         if self.end.addr() > self.capacity.addr()
             || bytes > LIMIT * size_of::<Entry>()
@@ -363,6 +363,49 @@ mod tests {
     }
 
     #[test]
+    fn split_world_reorders_an_interleaved_restore_and_protects_a_reused_prefix() {
+        let mut cells = [1, 2, 3, 4];
+        let [a, b, c, d] = cells.each_mut().map(from_mut);
+        let mut ids = Ids::default();
+        for p in [a, b, c, d] {
+            assert!(ids.register(p));
+        }
+        let mut props = [0; 256];
+        let scenery = props
+            .iter_mut()
+            .enumerate()
+            .map(|(i, p)| (from_mut(p).addr(), i as u32))
+            .collect();
+        ids.attach(Scenery(Arc::new(scenery))).unwrap();
+        let mut values = [a, c, b, d];
+        let mut fixed = Buffer::from_words(&[1, 0]);
+        let mut live = Buffer::from_words(&[4, 3, 2]);
+        let mut array = unsafe { Array::borrowed(values.as_mut_ptr(), 4) };
+        unsafe {
+            ids.array_parts(
+                &mut live,
+                &mut array,
+                true,
+                &mut Terrain::Separate(2, &mut fixed),
+            )
+            .unwrap();
+        }
+        assert_eq!(values, [b, a, d, c]);
+        let mut live = Buffer::from_words(&[4, 2, 3]);
+        unsafe {
+            ids.array_parts(&mut live, &mut array, true, &mut Terrain::Reused(2))
+                .unwrap();
+        }
+        assert_eq!(values, [b, a, c, d]);
+        let mut bad = Buffer::from_words(&[4, 1, 2]);
+        assert!(
+            unsafe { ids.array_parts(&mut bad, &mut array, true, &mut Terrain::Reused(2)) }
+                .is_err()
+        );
+        assert_eq!(values, [b, a, c, d]);
+    }
+
+    #[test]
     fn solver_order_uses_registered_identities_and_rejects_unknown_or_duplicate_entries() {
         let (mut a, mut b, mut c) = (1u32, 2u32, 3u32);
         let (p, q, unknown) = (from_mut(&mut a), from_mut(&mut b), from_mut(&mut c));
@@ -384,7 +427,7 @@ mod tests {
             let mut array = unsafe { Array::borrowed(values.as_mut_ptr(), 2) };
             assert!(unsafe { ids.array(&mut src, &mut array, false) }.is_err());
             assert_eq!(values, original);
-            assert_eq!(ids.0.len(), 2);
+            assert_eq!(ids.len(), 2);
         }
         values = [p, q];
         let mut array = unsafe { Array::borrowed(values.as_mut_ptr(), 2) };
