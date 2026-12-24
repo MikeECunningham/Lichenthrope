@@ -2,7 +2,7 @@
 name = "overgrowth-port"
 rust-version = "1.100"
 edition = "2024"
-version = "0.1.9"
+version = "0.1.10"
 license = "Apache-2.0 AND Zlib"
 default-run = "lichenthrope-client"
 
