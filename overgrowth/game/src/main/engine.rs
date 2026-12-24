@@ -8412,6 +8412,9 @@ unsafe fn draw_lit_scene(
                         .add(GRAPHICS_RENDER_DIMS)
                         .wrapping_add(4)
                         .cast::<i32>(),
+                    *this.add(ENGINE_PAUSED).cast::<bool>()
+                        && (*this.add(ENGINE_MENU_PAUSED).cast::<bool>()
+                            || engine_has_player_menus(this)),
                 );
             }
         }

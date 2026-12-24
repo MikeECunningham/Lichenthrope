@@ -112,6 +112,7 @@ pub(super) fn prepare(
     motion_valid: bool,
     dims: &[i32; 4],
     bias: f32,
+    hold_view: bool,
     setup: &mut Setup,
 ) -> bool {
     s.in_scene = false;
@@ -132,7 +133,13 @@ pub(super) fn prepare(
     let ratio = ow / w;
     s.phases = BASE_PHASES.max((BASE_PHASES as f32 * ratio * ratio - 0.01).ceil() as i32);
     let phase = (s.frame % s.phases as u64) as i32 + 1;
-    s.jitter = [halton(phase, 2) - 0.5, halton(phase, 3) - 0.5];
+    // The projection and the resolver use the same pixel centre while
+    // a menu has paused the world. Live multiplayer menus keep sampling.
+    s.jitter = if hold_view {
+        [0.; 2]
+    } else {
+        [halton(phase, 2) - 0.5, halton(phase, 3) - 0.5]
+    };
     setup.clip_jitter = [s.jitter[0] * 2. / w, s.jitter[1] * 2. / h];
     setup.lod_bias = if width < out_width {
         let scale = w / ow;
@@ -328,7 +335,7 @@ mod tests {
 
     fn prepare(s: &mut History, dims: &[i32; 4]) -> Setup {
         let mut setup = Setup::default();
-        assert!(super::prepare(s, true, true, dims, 1., &mut setup));
+        assert!(super::prepare(s, true, true, dims, 1., false, &mut setup));
         setup
     }
 
@@ -352,6 +359,24 @@ mod tests {
         );
         commit(s, &post);
         (plan, post)
+    }
+
+    #[test]
+    fn pause_menu_centres_camera_and_resolver_until_play_resumes() {
+        let mut s = History::default();
+        draw(&mut s, TAA, &IDENTITY, true);
+        for frame in 1..=12 {
+            s.frame = frame;
+            let mut setup = Setup::default();
+            assert!(super::prepare(
+                &mut s, true, true, &DIMS, 1., true, &mut setup
+            ));
+            assert_eq!(setup.clip_jitter, [0.; 2]);
+            assert_eq!(s.jitter, [0.; 2]);
+            assert!(s.history_valid);
+        }
+        assert_ne!(prepare(&mut s, &DIMS).clip_jitter, [0.; 2]);
+        assert_ne!(s.jitter, [0.; 2]);
     }
 
     #[test]
@@ -449,6 +474,7 @@ mod tests {
             true,
             &DIMS,
             1.,
+            false,
             &mut Setup::default()
         ));
         assert!(!take(&mut s, 1, true, &mut Resolve::default()));

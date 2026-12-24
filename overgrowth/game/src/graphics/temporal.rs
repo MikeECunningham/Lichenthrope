@@ -166,6 +166,7 @@ pub(crate) unsafe fn temporal_begin_scene(
     height: i32,
     out_width: i32,
     out_height: i32,
+    hold_view: bool,
 ) -> bool {
     unsafe {
         let enabled = temporal_enabled()
@@ -184,6 +185,7 @@ pub(crate) unsafe fn temporal_begin_scene(
                 s.textures.motion.valid() && s.textures.size == [width, height],
                 &dims,
                 bias,
+                hold_view,
                 &mut setup,
             ) {
                 return false;
