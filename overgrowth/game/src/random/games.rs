@@ -103,10 +103,33 @@ pub(crate) fn rewards<T>(f: impl FnOnce(&mut Twister) -> T) -> T {
     f(STREAMS.lock().unwrap().get(super::seed(), REWARDS))
 }
 
-pub(crate) fn lobby_seed() -> i32 {
+// A match reload can reset the lobby generator to the same first draw.
+// Include the previous choice so successive returns do not alternate between
+// that draw and the duplicate guard, even under an explicit --seed.
+fn advance_lobby_seed(draw: u32, previous: i32) -> i32 {
+    let next = match u64::try_from(previous) {
+        Ok(value) => mix_seed(draw, LOBBY, value),
+        Err(_) => draw,
+    };
+    let seed = (next >> 1) as i32;
+    if seed == previous { seed ^ 1 } else { seed }
+}
+
+pub(crate) fn lobby_seed(previous: i32) -> i32 {
     let mut streams = STREAMS.lock().unwrap();
-    // uniform_int_distribution<int>() produces a nonnegative 31-bit value.
-    (lich_mt_draw(streams.get(super::seed(), LOBBY)) >> 1) as i32
+    advance_lobby_seed(lich_mt_draw(streams.get(super::seed(), LOBBY)), previous)
+}
+
+#[test]
+fn fresh_lobby_choice_survives_match_rng_reset() {
+    for draw in [0, 254149962 * 2, u32::MAX] {
+        let mut seed = advance_lobby_seed(draw, -1);
+        let mut visited = std::collections::HashSet::new();
+        for _ in 0..64 {
+            assert!(seed >= 0 && visited.insert(seed));
+            seed = advance_lobby_seed(draw, seed);
+        }
+    }
 }
 
 pub(crate) fn map_stream() -> Twister {

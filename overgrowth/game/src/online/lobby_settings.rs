@@ -193,8 +193,7 @@ pub(crate) unsafe fn change(online: Ptr, key: &[u8], value: i32, actor: u32) -> 
 
 // Online::NewLobbySeed
 pub(crate) unsafe extern "C" fn online_new_lobby_seed(previous: i32) -> i32 {
-    let seed = crate::random::games::lobby_seed();
-    if seed == previous { seed ^ 1 } else { seed }
+    crate::random::games::lobby_seed(previous)
 }
 
 pub(super) unsafe fn roll_survival_seed(online: Ptr, retry: bool) -> bool {
@@ -205,8 +204,8 @@ pub(super) unsafe fn roll_survival_seed(online: Ptr, retry: bool) -> bool {
         {
             return false;
         }
-        // Only an in-game retry consumes a recorded command. Preparing a
-        // fresh lobby must never advance the simulation's random stream.
+        // A linked retry has a recorded command. Returning to the lobby
+        // always draws from the host's separate lobby stream.
         let previous = get(online, b"survival_seed");
         let recorded = if retry {
             crate::timeline::retry::wave_seed(previous)

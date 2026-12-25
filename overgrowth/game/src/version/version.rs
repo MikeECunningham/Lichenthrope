@@ -30,7 +30,7 @@ use std::sync::OnceLock;
 
 // Overdone gameplay baseline for this port, independent of the client version.
 const FORK: &CStr = c"0.44.0";
-const REVISION: &CStr = c"353ed091bb6c2f1326f07f33ec31ac96a9d7ef45";
+const REVISION: &CStr = c"33c7f64003b6b437b447858ef9e0220f73b58791";
 const ASSETS: &CStr = c"0.41.36";
 // The existing Overdone wire protocol is independent of Command Link.
 const PROTOCOL: i32 = 22;
@@ -196,7 +196,7 @@ mod compatibility_tests {
             "0.41.",
             "0.41.36",
             "0.41.36.19",
-            "0.44.0+git.353ed091bb6c",
+            "0.44.0+git.33c7f64003b6",
         ] {
             assert!(supports(yes.as_bytes()), "{yes}");
         }
