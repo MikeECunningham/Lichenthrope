@@ -381,6 +381,23 @@ impl Interface {
             && self.state.input_text_state == key
             && (self.input.key(self.state.io.key(13) as i32).pressed
                 || self.input.key(self.state.io.key(24) as i32).pressed);
+        // The script can focus a second field immediately after a submission.
+        // egui exposes this frame's key events to both widgets. The Return
+        // that left a name field must not insert a newline in its description.
+        if enter && multiline.is_none() {
+            self.canvas.ctx.input_mut(|i| {
+                i.events.retain(|e| {
+                    !matches!(
+                        e,
+                        egui::Event::Key {
+                            key: egui::Key::Enter,
+                            pressed: true,
+                            ..
+                        }
+                    )
+                });
+            });
+        }
         if (response.lost_focus() || enter && multiline.is_none())
             && self.state.input_text_state == key
         {

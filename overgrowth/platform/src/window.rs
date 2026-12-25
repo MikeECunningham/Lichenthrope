@@ -21,7 +21,7 @@ use winit::{
     dpi::{PhysicalPosition, PhysicalSize},
     event::{DeviceEvent, DeviceId, Ime, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoop},
-    keyboard::PhysicalKey,
+    keyboard::{ModifiersState, PhysicalKey},
     monitor::{MonitorHandle, VideoModeHandle},
     platform::pump_events::EventLoopExtPumpEvents,
     window::{Fullscreen, Window, WindowId},
@@ -117,6 +117,49 @@ fn modifier(scan: u32) -> u16 {
         _ => 0,
     }
 }
+/// Winit can report that a shortcut ended without sending the matching
+/// physical release (e.g. a desktop shortcut or input method consumed it).
+/// Use its current logical state for shortcuts. Physical keys disambiguate
+/// left and right for game bindings and right Alt for composed text.
+#[derive(Default)]
+struct ModifierKeys {
+    sides: u16,
+    reported: ModifiersState,
+}
+
+impl ModifierKeys {
+    fn key(&mut self, scan: u32, down: bool) {
+        let bit = modifier(scan);
+        if down {
+            self.sides |= bit;
+        } else {
+            self.sides &= !bit;
+        }
+    }
+
+    fn changed(&mut self, state: ModifiersState) {
+        self.reported = state;
+        self.sides &= self.bits();
+    }
+
+    fn bits(&self) -> u16 {
+        let pair = |held: bool, left: u16| {
+            let known = self.sides & (left | (left << 1));
+            if !held {
+                0
+            } else if known == 0 {
+                left
+            } else {
+                known
+            }
+        };
+        pair(self.reported.shift_key(), 1)
+            | pair(self.reported.control_key(), 64)
+            | pair(self.reported.alt_key(), 256)
+            | pair(self.reported.super_key(), 1024)
+    }
+}
+
 fn hidden() -> bool {
     std::env::var("LICH_TEST_HIDE_WINDOW").as_deref() == Ok("1")
 }
@@ -146,7 +189,7 @@ pub struct Desktop {
     error: CString,
     focused: bool,
     text: bool,
-    modifiers: u16,
+    modifiers: ModifierKeys,
     mouse: Pointer,
     clipboard: Option<arboard::Clipboard>,
 }
@@ -167,7 +210,7 @@ impl Default for Desktop {
             error: CString::default(),
             focused: false,
             text: true,
-            modifiers: 0,
+            modifiers: ModifierKeys::default(),
             mouse: Pointer::default(),
             clipboard: None,
         }
@@ -294,7 +337,7 @@ impl Desktop {
         self.window = None;
         self.mouse = Pointer::default();
         self.flags = 0;
-        self.modifiers = 0;
+        self.modifiers = ModifierKeys::default();
         self.focused = false;
         self.queue.clear();
     }
@@ -492,7 +535,7 @@ impl Desktop {
         }
     }
     pub fn modifiers(&self) -> u32 {
-        self.modifiers.into()
+        self.modifiers.bits().into()
     }
     pub fn set_text(&mut self, on: bool) {
         if self.text == on {
@@ -513,7 +556,7 @@ impl Desktop {
         self.queue.push_back(e.encode());
     }
     fn characters(&mut self, s: &str) {
-        if self.text && include_text(s, self.modifiers) {
+        if self.text && include_text(s, self.modifiers.bits()) {
             event::text(s, |record| self.queue.push_back(record))
         }
     }
@@ -551,7 +594,7 @@ impl ApplicationHandler for Desktop {
             _ if self.hidden => {}
             WindowEvent::Focused(on) => {
                 if !on {
-                    self.modifiers = 0;
+                    self.modifiers = ModifierKeys::default();
                     self.mouse.reset();
                 }
                 self.focused = on;
@@ -581,6 +624,7 @@ impl ApplicationHandler for Desktop {
                     self.push(e)
                 }
             }
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers.changed(modifiers.state()),
             WindowEvent::Ime(Ime::Commit(text)) => self.characters(&text),
             WindowEvent::KeyboardInput {
                 event,
@@ -590,16 +634,12 @@ impl ApplicationHandler for Desktop {
                 let down = event.state.is_pressed();
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let scan = keys::scan(code);
-                    if down {
-                        self.modifiers |= modifier(scan)
-                    } else {
-                        self.modifiers &= !modifier(scan)
-                    }
+                    self.modifiers.key(scan, down);
                     if scan != 0 && !(is_synthetic && down) {
                         self.push(Event::Key {
                             scan,
                             symbol: keys::symbol(scan),
-                            modifiers: self.modifiers,
+                            modifiers: self.modifiers.bits(),
                             down,
                             repeat: event.repeat,
                         });
@@ -745,6 +785,29 @@ pub fn shutdown() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lost_shortcut_releases_do_not_swallow_text() {
+        let mut keys = ModifierKeys::default();
+        for (scan, state) in [(224, ModifiersState::CONTROL), (231, ModifiersState::SUPER)] {
+            keys.key(scan, true);
+            keys.changed(state);
+            assert_eq!(keys.bits(), modifier(scan));
+            assert!(!include_text("v", keys.bits()));
+            // No key-up. Only the compositor saw the release.
+            keys.changed(ModifiersState::SHIFT);
+            assert_eq!(keys.bits(), 1);
+            assert!(include_text("V", keys.bits()));
+            keys.changed(ModifiersState::empty());
+            // A replayed physical down alone must not latch shortcuts.
+            keys.key(scan, true);
+            assert!(include_text("v", keys.bits()));
+        }
+        keys.key(230, true);
+        keys.changed(ModifiersState::CONTROL | ModifiersState::ALT);
+        assert_eq!(keys.bits(), 64 | 512);
+        assert!(include_text("€", keys.bits()));
+    }
+
     #[test]
     fn independent_modifiers_and_composed_input() {
         assert_eq!(modifier(225) | modifier(228), 129);

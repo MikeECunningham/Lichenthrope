@@ -141,6 +141,48 @@ fn popup_blocks_controls_underneath() {
     assert!(ui.popups.is_empty());
 }
 #[test]
+fn return_moves_between_variant_fields_without_editing_the_description() {
+    for return_key in [13, 24] {
+        let mut ui = Interface::default();
+        let mut name = String::new();
+        let mut about = String::new();
+        ui.state.io.key_map[return_key] = 40;
+        for step in 0..6 {
+            ui.state.io.keys_down[40] = matches!(step, 2 | 4);
+            ui.state.io.text = match step {
+                1 => "Hunt",
+                3 => "Line 1",
+                5 => "Line 2",
+                _ => "",
+            }
+            .to_owned();
+            ui.new_frame(String::new);
+            ui.begin("Rules", None, 1);
+            if step == 0 {
+                ui.focus_here(0);
+            }
+            let submitted = ui.edit("##variant_name", &mut name, 63, None, 32);
+            assert_eq!(submitted, step == 2);
+            if submitted {
+                ui.focus_here(0);
+            }
+            ui.edit(
+                "##variant_description",
+                &mut about,
+                512,
+                Some(vec2(180., 64.)),
+                0,
+            );
+            ui.end();
+            ui.end_frame();
+            assert!(ui.state.io.want_text_input);
+        }
+        assert_eq!(name, "Hunt");
+        assert_eq!(about, "Line 1\nLine 2");
+    }
+}
+
+#[test]
 fn input_writes_utf8_without_cutting_a_character() {
     let mut ui = Interface::default();
     let mut name = String::new();
