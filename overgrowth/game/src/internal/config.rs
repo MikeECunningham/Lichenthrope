@@ -212,7 +212,7 @@ unsafe fn graphics<R>(read: impl FnOnce(&[rules::Setting<'_>]) -> R) -> R {
         read(&rows)
     }
 }
-unsafe fn difficulty(output: Ptr, cfg: Ptr, ledge: bool, floor: bool) -> Ptr {
+unsafe fn difficulty(cfg: Ptr, ledge: bool, floor: bool) -> &'static str {
     unsafe {
         let number = |key| with_text(key, |name| variant::float(ffi::config_at(cfg, name)));
         let flag = |key| with_text(key, |name| variant::boolean(ffi::config_at(cfg, name)));
@@ -223,9 +223,28 @@ unsafe fn difficulty(output: Ptr, cfg: Ptr, ledge: bool, floor: bool) -> Ptr {
             insane: flag(b"insane_ai"),
             ledge: !floor && ledge && flag(b"auto_ledge_grab"),
         };
-        output_text(output, d.label(ledge, floor).as_bytes())
+        d.label(ledge, floor)
     }
 }
+
+pub(crate) unsafe fn lobby_difficulty() -> &'static str {
+    unsafe { difficulty(ffi::global_config(), false, true) }
+}
+
+/// The lobby and campaign menu share a one-based selection. Derive it
+/// locally so that a saved ruleset never depends on the menu order.
+pub(crate) unsafe fn sync_lobby_difficulty() {
+    unsafe {
+        if let Some(index) = rules::preset_number(lobby_difficulty()) {
+            set(
+                ffi::global_config(),
+                b"difficulty_preset_value",
+                index.to_string().as_bytes(),
+            );
+        }
+    }
+}
+
 unsafe fn log_shadow() {
     {
         crate::logging::Line::new(INFO, b"__", b"config.rs", 149)
@@ -323,12 +342,12 @@ pub(crate) unsafe extern "C" fn config_get_difficulty_preset(
     this: Ptr,
     ledge: bool,
 ) -> Ptr {
-    unsafe { difficulty(output, this, ledge, false) }
+    unsafe { output_text(output, difficulty(this, ledge, false).as_bytes()) }
 }
 
 // Config::GetClosestDifficulty
 pub(crate) unsafe extern "C" fn config_get_closest_difficulty(output: Ptr, this: Ptr) -> Ptr {
-    unsafe { difficulty(output, this, false, true) }
+    unsafe { output_text(output, difficulty(this, false, true).as_bytes()) }
 }
 
 // Config::SetDifficultyPreset
@@ -720,7 +739,9 @@ pub(crate) unsafe extern "C" fn config_reload_static_settings(_this: Ptr) {
             );
         }
         {
-            crate::globals::NO_REFLECTION_CAPTURE.set(crate::internal::config::lookup::boolean("no_reflection_capture"));
+            crate::globals::NO_REFLECTION_CAPTURE.set(crate::internal::config::lookup::boolean(
+                "no_reflection_capture",
+            ));
         }
         {
             ffi::input_set_invert_x_mouse_look(

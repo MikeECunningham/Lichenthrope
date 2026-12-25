@@ -16,7 +16,8 @@ use super::{
     },
     lobby_migration::online_lobby_migration_busy,
     lobby_settings::{
-        online_initialize_lobby_seeds, online_mode_settings_key, online_receive_lobby_mode_settings,
+        self, REROLL_WAVES, online_initialize_lobby_seeds, online_mode_settings_key,
+        online_receive_lobby_mode_settings,
     },
     online::online_is_hosting,
     pvp_settings::{choice_index, is_mode},
@@ -24,6 +25,7 @@ use super::{
 };
 use crate::{
     Ptr, Storage,
+    internal::config,
     json::jsoncpp::{Value, reader, writer},
     services::online_instance,
     text,
@@ -150,6 +152,24 @@ fn document(json: &J) -> Option<Value> {
     Some(v)
 }
 
+/// Keep individual overrides on top of the named baseline. Older variants
+/// predate Insane and must not pick it up from the current lobby.
+fn resolve_difficulty(settings: &mut J) -> Option<bool> {
+    let fields = settings.as_object_mut()?;
+    if let Some(name) = fields.get("difficulty_preset") {
+        let name = name.as_str()?.to_owned();
+        config::rules::preset_number(&name)?;
+        config::rules::assign(name.as_bytes(), false, |key, value| {
+            if key != "campaign_mp_nightmare" {
+                fields.entry(key).or_insert_with(|| json!(value));
+            }
+        });
+    } else if fields.contains_key("game_difficulty") {
+        fields.entry("insane_ai").or_insert_with(|| json!("0"));
+    }
+    Some(fields.contains_key("game_difficulty"))
+}
+
 unsafe fn apply(mode: &str, name: &str) -> Option<()> {
     unsafe {
         let net = online_instance();
@@ -183,16 +203,20 @@ unsafe fn apply(mode: &str, name: &str) -> Option<()> {
                 tree_ops::sdk_map_at_v3(next, k).cast::<i32>().write(value)
             });
         }
-        if let Some(match_settings) = config {
+        if let Some(mut match_settings) = config {
             let mut group = Value::object();
             *group.member(mode.as_bytes()) = document(&choices)?;
             if !online_receive_lobby_mode_settings(net, (&raw mut group).cast(), true) {
                 return None;
             }
             if !is_mode(mode) {
-                let mut config = document(&match_settings)?;
-                if !pv_p_rules_restore_match_options((&raw mut config).cast()) {
+                let has_difficulty = resolve_difficulty(&mut match_settings)?;
+                let mut snapshot = document(&match_settings)?;
+                if !pv_p_rules_restore_match_options((&raw mut snapshot).cast()) {
                     return None;
+                }
+                if has_difficulty {
+                    config::sync_lobby_difficulty();
                 }
             }
         }
@@ -221,11 +245,21 @@ unsafe fn save(mode: &str, name: &str, desc: &str) -> Option<()> {
                 options[key] = json!(row.add(PAIR_SECOND).cast::<i32>().read());
             });
         }
+        if mode == "survival" {
+            options[REROLL_WAVES] = json!(lobby_settings::get(
+                online_instance(),
+                REROLL_WAVES.as_bytes()
+            ));
+        }
         if !is_mode(mode) {
             let mut value = MaybeUninit::<Value>::uninit();
             pv_p_rules_capture_match_options(value.as_mut_ptr().cast());
             options["@match"] =
                 serde_json::from_slice(&writer::encode(&value.assume_init(), false)).ok()?;
+            let preset = config::lobby_difficulty();
+            if preset != "Custom" {
+                options["@match"]["difficulty_preset"] = json!(preset);
+            }
         }
         if !library().save(mode, name, desc, options) {
             return None;
@@ -352,5 +386,37 @@ pub(crate) unsafe extern "C" fn pv_p_rules_map_parent(output: Ptr, path: Ptr) ->
     unsafe {
         let parent = library::parent(&write_path(), string(path)).unwrap_or_default();
         output_bytes(output, parent.as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_difficulty_resolves_without_personal_assists() {
+        for (name, index, insane) in [("Expert", 3, "0"), ("Insane", 4, "1")] {
+            let mut settings = json!({"difficulty_preset":name,"global_time_scale_mult":"0.95"});
+            assert_eq!(resolve_difficulty(&mut settings), Some(true));
+            assert_eq!(config::rules::preset_number(name), Some(index));
+            assert_eq!(settings["insane_ai"], insane);
+            assert_eq!(settings["global_time_scale_mult"], "0.95");
+            assert!(settings.get("auto_ledge_grab").is_none());
+        }
+    }
+
+    #[test]
+    fn old_variants_and_invalid_presets() {
+        let mut legacy = json!({"game_difficulty":"1"});
+        assert_eq!(resolve_difficulty(&mut legacy), Some(true));
+        assert_eq!(legacy["insane_ai"], "0");
+        let mut saved = json!({"game_difficulty":"1","insane_ai":"1"});
+        assert_eq!(resolve_difficulty(&mut saved), Some(true));
+        assert_eq!(saved["insane_ai"], "1");
+        assert_eq!(resolve_difficulty(&mut json!({})), Some(false));
+        assert_eq!(
+            resolve_difficulty(&mut json!({"difficulty_preset":"unknown"})),
+            None
+        );
     }
 }

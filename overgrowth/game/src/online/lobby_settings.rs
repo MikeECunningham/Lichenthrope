@@ -33,6 +33,7 @@ const SELECTED_VARIANT_NAME: usize = 0;
 const PAIR_FIRST_3: usize = 0;
 const SELECTED_VARIANT_DESCRIPTION: usize = 32;
 
+pub(super) const REROLL_WAVES: &str = "og-online-survival.randomize_retries";
 const SURVIVAL: &[u8] = b"survival";
 const ARENA: &[u8] = b"com-wolfire-arena";
 const LEGACY_FFA: &[u8] = b"og-online-deathmatch.ffa";
@@ -196,20 +197,31 @@ pub(crate) unsafe extern "C" fn online_new_lobby_seed(previous: i32) -> i32 {
     if seed == previous { seed ^ 1 } else { seed }
 }
 
-// Online::RollSurvivalRetrySeed
+pub(super) unsafe fn roll_survival_seed(online: Ptr, retry: bool) -> bool {
+    unsafe {
+        if !ffi::online_is_hosting(online)
+            || !ffi::online_is_survival_mode(online)
+            || get(online, REROLL_WAVES.as_bytes()) == 0
+        {
+            return false;
+        }
+        // Only an in-game retry consumes a recorded command. Preparing a
+        // fresh lobby must never advance the simulation's random stream.
+        let previous = get(online, b"survival_seed");
+        let recorded = if retry {
+            crate::timeline::retry::wave_seed(previous)
+        } else {
+            None
+        };
+        let seed = recorded.unwrap_or_else(|| online_new_lobby_seed(previous));
+        store::write(online, mode_key(online), b"survival_seed", seed, None);
+        true
+    }
+}
+
 pub(crate) unsafe extern "C" fn online_roll_survival_retry_seed(online: Ptr) {
     unsafe {
-        if ffi::online_is_hosting(online)
-            && ffi::online_is_survival_mode(online)
-            && get(online, b"og-online-survival.randomize_retries") != 0
-        {
-            // A linked retry is a match command. Browsing seed previews
-            // advances only the local lobby generator. Chronicle publishes
-            // the same retry candidate to every seat, including on reload.
-            let previous = get(online, b"survival_seed");
-            let seed = crate::timeline::retry::wave_seed(previous)
-                .unwrap_or_else(|| online_new_lobby_seed(previous));
-            store::write(online, mode_key(online), b"survival_seed", seed, None);
+        if roll_survival_seed(online, true) {
             ffi::online_broadcast_lobby(online);
         }
     }

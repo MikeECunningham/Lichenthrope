@@ -225,6 +225,13 @@ impl Difficulty {
         result
     }
 }
+pub(crate) fn preset_number(name: &str) -> Option<usize> {
+    DIFFICULTY
+        .iter()
+        .position(|(n, _)| *n == name)
+        .map(|i| i + 1)
+}
+
 pub(crate) fn assign(name: &[u8], ledge: bool, mut set: impl FnMut(&str, &str)) {
     // Legacy saves call Nightmare by name. It enables scaling in addition
     // to selecting the Expert settings, without adding another visible row.

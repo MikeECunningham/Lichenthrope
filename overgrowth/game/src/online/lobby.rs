@@ -7900,6 +7900,9 @@ pub(crate) unsafe extern "C" fn online_end_lobby_game(this: Ptr, mut actor: u32)
             return true;
         }
         party::finish(this);
+        if !ffi::session_saves_loading() {
+            super::lobby_settings::roll_survival_seed(this, false);
+        }
         ffi::session_saves_on_return_to_lobby();
         ffi::online_prepare_return_to_lobby(this);
         ffi::client_connection_manager_park_connections_in_lobby(
