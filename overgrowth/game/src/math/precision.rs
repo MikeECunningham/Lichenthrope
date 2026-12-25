@@ -34,6 +34,7 @@ single!(acosf, acos, acos);
 single!(asinf, asin, asin);
 single!(atanf, atan, atan);
 single!(atan2f, atan2, atan2, xcoord);
+single!(roundf, round, round);
 single!(logf, log, ln);
 single!(log10f, log10, log10);
 single!(powf, pow, powf, exponent);

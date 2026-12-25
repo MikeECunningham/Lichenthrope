@@ -21,7 +21,7 @@ fn cost((seed, tick): Key, agent: Id, item: Id, d2: f32) -> Option<i128> {
     }
     // Round to millimetres. A stable draw only breaks ties. Leave room for
     // all the draws in an assignment to sum to less than one millimetre.
-    let mm = (d2.sqrt() * 1000.).round() as i128;
+    let mm = libm::roundf(d2.sqrt() * 1000.) as i128;
     let mut h = blake3::Hasher::new();
     h.update(b"lich/floor/1");
     h.update(&seed.to_le_bytes());

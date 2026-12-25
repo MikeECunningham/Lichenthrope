@@ -272,7 +272,7 @@ impl Surface {
                 continue;
             }
             let angle = precision::atan2f(z, x);
-            let sector = (angle * (SLICES as f32 / std::f32::consts::TAU)).round() as i32;
+            let sector = precision::roundf(angle * (SLICES as f32 / std::f32::consts::TAU)) as i32;
             let slice = sector.rem_euclid(SLICES as i32) as usize;
             let error = (radial - 0.86).abs();
             if error < errors[slice] {

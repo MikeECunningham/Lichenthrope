@@ -143,7 +143,7 @@ pub(crate) extern "C" fn stealth_range_multiplier(rank: i32) -> f32 {
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_stat_price"))]
 pub extern "C" fn stat_price(rank: i32, base: f64, linear: f64, quadratic: f64) -> i32 {
     let r = f64::from(rank);
-    (base + linear * r + quadratic * r * r).round() as i32
+    libm::round(base + linear * r + quadratic * r * r) as i32
 }
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_armor_price"))]
@@ -154,9 +154,7 @@ pub extern "C" fn armor_price(region: u32, material: i32) -> i32 {
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_recruit_price"))]
 pub extern "C" fn recruit_price(bought: i32, base: f64, growth: f64) -> i32 {
-    (base * libm::pow(growth, bought.min(15) as f64))
-        .round()
-        .min(50_000_000.) as i32
+    libm::round(base * libm::pow(growth, bought.min(15) as f64)).min(50_000_000.) as i32
 }
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_reward_chance"))]
@@ -185,7 +183,7 @@ pub extern "C" fn reward(
     xp *= 1. + equipment.clamp(0., 2.5);
     xp *= libm::sqrt((durability * damage).clamp(0.35, 12.))
         * (1. + 0.20 * pressure.clamp(-0.25, 1.5));
-    xp.round()
+    libm::round(xp)
 }
 
 mod wallet;
@@ -209,14 +207,12 @@ pub extern "C" fn commit(wallet: &mut Wallet) {
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_heal_ceiling"))]
 pub extern "C" fn heal_ceiling(rounds: u32, base: f64, per_round: f64) -> i32 {
-    (base + per_round * f64::from(rounds))
-        .round()
-        .clamp(1., 50_000_000.) as i32
+    libm::round(base + per_round * f64::from(rounds)).clamp(1., 50_000_000.) as i32
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_heal_price"))]
 pub extern "C" fn heal_price(missing: f32, ongoing: bool, ceiling: i32) -> i32 {
     if missing > 0. || ongoing {
-        (f64::from(missing) * ceiling as f64).round().max(1.) as i32
+        libm::round(f64::from(missing) * ceiling as f64).max(1.) as i32
     } else {
         0
     }
@@ -288,6 +284,14 @@ unsafe extern "C" fn lich_heal_all(injuries: *mut Injury, n: usize, balance: f64
 #[cfg(test)]
 mod shop_tests {
     use super::*;
+
+    #[test]
+    fn mod_prices_respect_the_half_unit_threshold() {
+        for (price, expected) in [(0.5_f64.next_down(), 0), (0.5, 1), (0.5_f64.next_up(), 1)] {
+            assert_eq!(stat_price(0, price, 0., 0.), expected);
+            assert_eq!(recruit_price(0, price, 1.), expected);
+        }
+    }
 
     #[test]
     fn luck_and_passive_stealth_are_rank_sensitive() {

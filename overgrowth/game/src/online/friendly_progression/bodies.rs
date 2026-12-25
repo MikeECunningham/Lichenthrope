@@ -161,7 +161,7 @@ pub(super) unsafe fn cards(offer: Ptr, offers: Ptr, choices: Ptr, free: bool) {
                 k.create(|dst| write(dst, &id)),
                 l.create(|dst| write(dst, &label)),
                 d.create(|dst| write(dst, &detail)),
-                (price * catalog::RACE_PRICE[tier]).round(),
+                libm::round(price * catalog::RACE_PRICE[tier]),
                 tier as i32,
                 recipient,
                 count as i32,

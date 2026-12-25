@@ -338,8 +338,25 @@ pub(crate) extern "C" fn options(s: &Sample) -> i32 {
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Credits"))]
 pub(crate) extern "C" fn credits(s: &Sample) -> i32 {
     let party = s.rate(rates::PARTY) as f32 * extra_party(s.humans, s.bots);
-    ((s.pressure * 10. + party).round() as i32).clamp(-4, 60)
+    (libm::roundf(s.pressure * 10. + party) as i32).clamp(-4, 60)
 }
+
+#[test]
+fn budget_does_not_round_twice_below_a_half_credit() {
+    // Some Windows runtimes return 1 for the float immediately below
+    // 0.5. Even a single extra credit can change the director's draws.
+    for sign in [-1.0, 1.0] {
+        let mut sample = Sample {
+            pressure: sign * 0.05_f32.next_down(),
+            ..Sample::default()
+        };
+        assert_eq!(sample.pressure * 10., sign * 0.5_f32.next_down());
+        assert_eq!(credits(&sample), 0);
+        sample.pressure = sign * 0.05;
+        assert_eq!(credits(&sample), sign as i32);
+    }
+}
+
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Buy"))]
 pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32, prices: i32) -> i64 {
     let mut plan = 0;
