@@ -1,7 +1,7 @@
 // Copyright 2022 Wolfire Games LLC. Modified by Overgrowth Online (crxhvrd).
 // SPDX-License-Identifier: Apache-2.0
 //! Local module caches. Their pointer values and iteration order never
-//! participate in a simulation result. Lookup misses are cached, too.
+//! participate in a simulation result. Function misses are bounded.
 use super::*;
 use crate::{
     text,
@@ -123,9 +123,13 @@ pub(super) unsafe fn function(module: Ptr, declaration: Ptr) -> Ptr {
             *module.add(AS_MODULE_MODULE).cast::<Ptr>(),
             view::characters(declaration).first,
         );
-        *FUNCTIONS
-            .access(Key::Text, table, declaration)
-            .cast::<Ptr>() = function;
+        // Keep common absent hooks cheap without retaining a new string
+        // forever for each failed, dynamically named action.
+        if !function.is_null() || hash::size(table) < 256 {
+            *FUNCTIONS
+                .access(Key::Text, table, declaration)
+                .cast::<Ptr>() = function;
+        }
         function
     }
 }

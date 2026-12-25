@@ -4,7 +4,7 @@
 macro_rules! instructions {
     ($($name:ident = $code:literal,)*) => {
         #[repr(u8)]
-        #[derive(Debug,Clone,Copy,PartialEq,Eq)]
+        #[derive(Debug,Clone,Copy,PartialEq,Eq,Hash)]
         pub(super) enum Op {
             $($name = $code,)*
         }

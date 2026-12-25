@@ -8,11 +8,19 @@ publish = false
 [lib]
 doctest = false
 
+[[test]]
+name = "native-windows"
+path = "src/native_windows.rs"
+
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_dispatch_fixture)', 'cfg(lich_reference_abi)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_dispatch_fixture)', 'cfg(lich_reference_abi)', 'cfg(lich_verify_arithmetic)'] }
 
 [dependencies]
 lichenthrope-storage = { path = "../storage" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_Threading", "Win32_System_Kernel"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_Threading", "Win32_System_Kernel", "Win32_System_Diagnostics_Debug"] }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+dynasmrt = "5.1.0"
+memmap2 = "0.9.9"

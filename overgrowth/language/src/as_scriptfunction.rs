@@ -794,7 +794,8 @@ pub(crate) unsafe extern "C" fn as_c_script_function_allocate_script_function_da
             return;
         }
         *this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>() = {
-            let placement = as_memory::allocate(264u64);
+            let placement = as_memory::allocate(super::native::ALLOCATION_BYTES);
+            super::native::init(placement);
             super::operands::init_function_data(placement);
             placement
         };
@@ -856,6 +857,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_deallocate_script_function_
         );
         {
             let mut tmp_2: Ptr = *this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>();
+            super::native::dispose(tmp_2);
             super::operands::drop_function_data(
                 *this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>(),
             );

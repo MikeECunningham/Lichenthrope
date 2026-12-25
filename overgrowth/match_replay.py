@@ -13,11 +13,28 @@ import socket
 import tempfile
 from pathlib import Path
 
-from replay import FORK, PROJECT, drive, instance, motion_commands, pin_client
+from replay import FORK, PROJECT, drive as drive_client, instance, motion_commands, pin_client
 
 LEVEL = "Data/Levels/Project60/4_red_hills.xml"
 MODES = ("deathmatch", "ctf", "blade", "hill", "vip", "territories",
          "infection", "assault", "juggernaut", "survival", "arena", "script-graph", "team-switch", "squad", "focus", "escorts", "director", "wave-queue", "equipment-cleanup")
+
+
+def drive(name, args, *pos, **kwargs):
+    """Exercise one timeline through different execution tiers and worker counts."""
+    if not compare_tiers:
+        return drive_client(name, args, *pos, **kwargs)
+    tier = "off" if "--record" in args else "auto" if "--seek" in args else "eager"
+    with patch.dict(os.environ, {"LICH_AS_NATIVE": tier, "LICH_AS_TRACE": "native"}):
+        log = drive_client(name, args, *pos, **kwargs)
+    if tier == "off":
+        assert "AngelScript native mapped" not in log
+    else:
+        assert "AngelScript native mapped" in log, log[-1200:]
+    return log
+
+
+compare_tiers = False
 
 
 def hook_mod(out, script, source=None):
@@ -482,8 +499,11 @@ if __name__ == "__main__":
                          help="Test shared map pages, collision toggles, seeks and rollback on generated terrain")
     special.add_argument("--declarations", type=Path, metavar="FIGHT_TEST_XML",
                          help="Check replay declarations on temporary variants of the installed fight_test.xml")
+    parser.add_argument("--script-tiers", action="store_true",
+                        help="Record with the interpreter, verify with native code and seek with automatic tiering")
     parser.add_argument("modes", nargs="*", help="One or more of " + ", ".join(MODES))
     args = parser.parse_args()
+    compare_tiers = args.script_tiers
     if (args.endurance or args.scenery or args.declarations) and args.modes:
         parser.error("Specify a special test or a match suite")
     if any(m not in MODES for m in args.modes):

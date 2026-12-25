@@ -159,6 +159,7 @@ sdk! {
     CONSTRUCT: u32 = 1 => "asOBJ_INIT";
     OPEN_SCOPE: u32 = 2 => "asBLOCK_BEGIN";
     CLOSE_SCOPE: u32 = 3 => "asBLOCK_END";
+    FUNCTION_DATA_BYTES: usize = 264 => "sizeof(asCScriptFunction::ScriptFunctionData)";
     OBJECT_TYPES: usize = 40 => "offsetof(asCScriptFunction::ScriptFunctionData, objVariableTypes)";
     IMPORT_SIGNATURE: usize = 0 => "offsetof(sBindInfo, importedFunctionSignature)";
     FUNC_SIGNATURE: usize = 120 => "offsetof(asCFuncdefType, funcdef)";
@@ -196,6 +197,10 @@ sdk! {
     USER_DATA: usize = 480 => "offsetof(asCContext, m_userData)";
     ACTIVE_CONTEXTS: usize = 0 => "offsetof(asCThreadLocalData, activeContexts)";
 }
+
+// The compiler appends private execution state after the fixed record.
+// The VM may only inspect the SDK-visible prefix.
+const _: () = assert!(JIT + size_of::<Ptr>() <= FUNCTION_DATA_BYTES);
 
 /// Read an initialized field of a live SDK descriptor. The caller must
 /// choose the offset and Rust type for the same member.

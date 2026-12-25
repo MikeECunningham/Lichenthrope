@@ -9,6 +9,15 @@ use std::{
     process::{Command, Stdio},
 };
 
+// Exclude the legacy SDK root, but keep Rust modules such as
+// language/src/native that implement the script compiler.
+fn excluded(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    name.starts_with('.')
+        || path == Path::new("native")
+        || matches!(name.as_ref(), "target" | "abi" | "__pycache__")
+}
+
 fn wanted(path: &Path) -> bool {
     // The differential probes are executable only alongside the external
     // Overdone test SDK. Keep self-contained Rust tests in their own crates.
@@ -48,9 +57,7 @@ fn visit(
         let entry = entry?;
         let name = entry.file_name();
         let rel = dir.join(&name);
-        if name.to_string_lossy().starts_with('.')
-            || ["target", "native", "abi", "__pycache__"].contains(&name.to_string_lossy().as_ref())
-        {
+        if excluded(&rel) {
             continue;
         }
         let ty = entry.file_type()?;
@@ -204,6 +211,13 @@ mod tests {
         assert_eq!(language(Path::new("Data/test.as")), Some("AngelScript"));
         assert_eq!(language(Path::new("Data/mod.xml")), None);
         assert_eq!(language(Path::new("Cargo.lock")), None);
+    }
+    #[test]
+    fn script_compiler_is_part_of_the_source_package() {
+        assert!(excluded(Path::new("native")));
+        let compiler = Path::new("language/src/native/x64.rs");
+        assert!(wanted(compiler));
+        assert!(!compiler.ancestors().any(excluded));
     }
     #[test]
     fn keeps_client_scripts_but_no_engine_sources_or_binaries() {

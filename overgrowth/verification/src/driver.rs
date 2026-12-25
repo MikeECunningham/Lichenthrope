@@ -164,6 +164,11 @@ pub(crate) fn compiler(tools: &Path, args: Vec<OsString>) -> Result<()> {
         return Err(cmd.exec().into());
     }
     cmd.arg("-Clinker-plugin-lto=yes");
+    if name == "lichenthrope_language" {
+        // Generated instructions do not pass through the LLVM replacement
+        // step. Always interpret this build's numerically checked bytecode.
+        cmd.arg("--cfg").arg("lich_verify_arithmetic");
+    }
     if name == CLIENT {
         let mut linker = OsString::from("-Clinker=");
         linker.push(tools.join("numeric-link"));

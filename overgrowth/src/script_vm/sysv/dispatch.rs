@@ -226,12 +226,14 @@ unsafe fn classify(function: Ptr, native: Ptr) -> Plan {
     unsafe {
         let convention = field(native, CONVENTION);
         let mut plan = super::plan(function, matches!(convention, GENERIC | GENERIC_METHOD));
-        if plan.object_result
+        // Unretained handles use the same return register as a pointer.
+        // Handles requiring AddRef and objects with destructors stay general.
+        if (plan.object_result && (!plan.handle || field::<bool>(native, RETAIN)))
             || plan.stack_result
             || !matches!(convention, CDECL | STDCALL | FIRST | LAST | METHOD)
             || field::<usize>(native, FUNCTION) == 0
             || field::<bool>(native, MEMORY)
-            || field::<bool>(native, FLOAT_RESULT)
+            || field::<bool>(native, FLOAT_RESULT) != plan.float_result
             || array(native, CLEANUP).1 != 0
             || !field::<Ptr>(native, AUXILIARY).is_null()
             || field::<i32>(native, ADJUST) != 0
@@ -240,12 +242,16 @@ unsafe fn classify(function: Ptr, native: Ptr) -> Plan {
         {
             return plan;
         }
-        use Parameter::{Wide, Word};
+        use Parameter::{Float, Wide, Word};
         plan.registers = match (convention, &*plan.parameters) {
             (CDECL | STDCALL, []) => Form::Empty,
             (CDECL | STDCALL, [Word]) => Form::Word,
             (CDECL | STDCALL, [Wide]) => Form::Wide,
             (CDECL | STDCALL, [Wide, Wide]) => Form::TwoWide,
+            (CDECL | STDCALL, [Word, Word]) => Form::TwoWords,
+            (CDECL | STDCALL, [Float]) if plan.float_result => Form::Float,
+            (CDECL | STDCALL, [Float, Float]) if plan.float_result => Form::TwoFloats,
+            (CDECL | STDCALL, [Float, Float, Float]) if plan.float_result => Form::ThreeFloats,
             (_, []) => Form::Receiver,
             (LAST, [Wide]) => Form::WideReceiver,
             (LAST, [Word]) => Form::WordReceiver,
@@ -272,12 +278,27 @@ pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
         let s = lich_as_slots(ctx);
         let slot = &raw mut (*s.regs).value;
         let mut stack = Stack((*s.regs).stack);
+        let mut third = 0.0;
         let (first, second, hidden) = match plan.registers {
             Form::Full => unreachable!(),
             Form::Empty => (0, 0, 0),
             Form::Word => (u64::from(stack.read::<u32>()), 0, 0),
             Form::Wide => (stack.read(), 0, 0),
             Form::TwoWide => (stack.read(), stack.read(), 0),
+            Form::TwoWords => (
+                u64::from(stack.read::<u32>()),
+                u64::from(stack.read::<u32>()),
+                0,
+            ),
+            Form::Float => (u64::from(stack.read::<u32>()), 0, 0),
+            Form::TwoFloats | Form::ThreeFloats => {
+                let a = stack.read::<u32>();
+                let b = stack.read::<u32>();
+                if plan.registers == Form::ThreeFloats {
+                    third = stack.read();
+                }
+                (u64::from(a), u64::from(b), 0)
+            }
             form => {
                 let receiver = stack.read::<Ptr>();
                 if receiver.is_null() {
@@ -308,10 +329,29 @@ pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
         *s.calling = function;
         let mut value = 0;
         crate::script_vm::protect::invoke(Some(ctx), || {
-            value = super::lich_call_integer(first, second, address);
+            value = if !plan.float_result {
+                super::lich_call_integer(first, second, address)
+            } else if matches!(
+                plan.registers,
+                Form::Float | Form::TwoFloats | Form::ThreeFloats
+            ) {
+                u64::from(
+                    super::float_from_floats(
+                        f32::from_bits(first as u32),
+                        f32::from_bits(second as u32),
+                        third,
+                        address,
+                    )
+                    .to_bits(),
+                )
+            } else {
+                u64::from(super::float_from_words(first, second, address).to_bits())
+            };
         });
         *s.calling = NULL;
-        if low_word {
+        if plan.object_result {
+            (*s.regs).object = value as Ptr;
+        } else if low_word {
             slot.cast::<u32>().write(value as u32);
         } else {
             slot.write(value);

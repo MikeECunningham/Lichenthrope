@@ -64,6 +64,7 @@ def test(folder, root, sdk):
     behaviors = []
     archives = []
     results = []
+    execution = {}
     collections = []
     for name, vm in (("sdk", []), ("rust", [rust])):
         app = folder / name
@@ -94,6 +95,16 @@ def test(folder, root, sdk):
         result = subprocess.check_output([app, HERE / "tests" / "vm_trace.as"], cwd=folder, timeout=60)
         (folder / (name + ".txt")).write_bytes(result)
         results.append(result)
+        # Line callbacks deliberately suppress native entry. Run the same
+        # faults, imports, nested calls and arithmetic without a debugger.
+        for tier in (("off", "eager", "auto") if vm else ("sdk",)):
+            env = dict(os.environ, LICH_AS_NATIVE=tier, LICH_AS_TRACE="native")
+            run_tier = subprocess.run(
+                [app, HERE / "tests" / "vm_trace.as", "no-debugger"],
+                cwd=folder, timeout=60, check=True, capture_output=True, env=env)
+            execution[tier] = run_tier.stdout.splitlines()
+            if tier == "eager" and b"AngelScript native mapped" not in run_tier.stderr:
+                raise SystemExit("The native code path was not exercised")
         gc = folder / ("cycles-" + name)
         link(gc, cycles)
         for args in ([], ["reverse"]):
@@ -144,6 +155,11 @@ def test(folder, root, sdk):
             if a != b:
                 raise SystemExit(f"Trace {i}: SDK {a!r}, Rust {b!r}")
         raise SystemExit("Missing or incomplete trace")
+    from itertools import zip_longest
+    for i, rows in enumerate(zip_longest(*execution.values()), 1):
+        if len(set(rows)) != 1:
+            raise SystemExit(f"Execution trace {i}: {dict(zip(execution, rows))!r}")
+    print("Undebugged observations:", len(execution["sdk"]), ", ".join(execution))
     print("Matching observations:", len(results[0].splitlines()), hashlib.sha256(results[0]).hexdigest())
 
 

@@ -82,6 +82,7 @@ unsafe fn plan(descriptor: Ptr, generic: bool) -> Plan {
             stack_result: ret.stack_result(),
             object_result: ret.object_result(),
             handle: ret.handle,
+            float_result: !ret.reference && ret.token == FLOAT,
         }
     }
 }
@@ -371,8 +372,8 @@ impl Signature<'_> {
 // Up to two integer arguments already occupy the native registers. A
 // leaf tail jump preserves the caller's aligned stack, return address and
 // (on Windows) home area. No signature casts or spill buffers are needed.
-// Only dispatch::classify can select this path. All floating-point,
-// aggregate, generic and adjusted calls retain the normal ABI adapter.
+// Only dispatch::classify can select this path. Aggregates, generic
+// functions, adjusted calls and cleanups retain the normal ABI adapter.
 unsafe extern "C-unwind" {
     fn lich_call_integer(first: u64, second: u64, address: usize) -> u64;
 }
@@ -397,6 +398,25 @@ core::arch::global_asm!(
     ".size lich_call_integer,.-lich_call_integer",
 );
 
+// These leaf tail calls move no stack data, need no unwind frame and
+// preserve the platform's argument positions and return register. SysV
+// allocates FP lanes independently. Win64 reserves a slot per argument.
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn float_from_words(_a: u64, _b: u64, _address: usize) -> f32 {
+    #[cfg(windows)]
+    core::arch::naked_asm!("jmp r8");
+    #[cfg(not(windows))]
+    core::arch::naked_asm!("jmp rdx");
+}
+
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn float_from_floats(_a: f32, _b: f32, _c: f32, _address: usize) -> f32 {
+    #[cfg(windows)]
+    core::arch::naked_asm!("jmp r9");
+    #[cfg(not(windows))]
+    core::arch::naked_asm!("jmp rdi");
+}
+
 pub(super) mod dispatch;
 
 #[cfg(test)]
@@ -412,6 +432,22 @@ mod tests {
         let b = 0x1020_3040_5060_7080;
         let address = combine as *const () as usize;
         assert_eq!(unsafe { lich_call_integer(a, b, address) }, combine(a, b));
+    }
+
+    #[test]
+    fn float_tail_calls_preserve_lanes_and_nan_bits() {
+        extern "C" fn from_bits(a: u64, b: u64) -> f32 {
+            f32::from_bits((a ^ b) as u32)
+        }
+        extern "C" fn mix(a: f32, b: f32, c: f32) -> f32 {
+            (a - b) * c
+        }
+        unsafe {
+            let f = float_from_words(0x7fc01235, 1, from_bits as *const () as usize);
+            assert_eq!(f.to_bits(), 0x7fc01234);
+            let g = float_from_floats(3., 5., 8., mix as *const () as usize);
+            assert_eq!(g, -16.);
+        }
     }
 
     #[test]

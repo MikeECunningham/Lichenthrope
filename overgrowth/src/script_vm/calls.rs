@@ -98,6 +98,21 @@ impl Machine {
                     lich_as_suspend(self.ctx);
                     return Err(Fault::Stop);
                 }
+            } else {
+                #[cfg(target_arch = "x86_64")]
+                {
+                    use super::sdk::{field, CURRENT, SCRIPT};
+                    // SDK ownership holds scriptData alive across the leaf call.
+                    // Native spans never call back into the VM or the game.
+                    let data = field(field(self.ctx, CURRENT), SCRIPT);
+                    if let Some(next) = lichenthrope_language::native::enter(
+                        data, self.pc, self.fp, self.sp, self.regs.cast(),
+                    ) {
+                        self.pc = next;
+                        self.sp = (*self.regs).stack;
+                        return Ok(());
+                    }
+                }
             }
             self.pc = self.pc.wrapping_add(1);
             Ok(())

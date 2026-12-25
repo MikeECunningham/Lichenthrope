@@ -109,6 +109,10 @@ fn build(root: &Path, home: &Path, jobs: usize, offline: bool) -> Result<()> {
         .env_remove("RUSTC_WORKSPACE_WRAPPER")
         .env("RUSTC_WRAPPER", compiler)
         .env("CARGO_INCREMENTAL", "0")
+        // The driver requests bitcode for the selected crates, then replaces
+        // those archive members with native objects. A second LTO pass at the
+        // final link would try to read bitcode from the converted objects.
+        .env("CARGO_PROFILE_RELEASE_LTO", "off")
         .args([
             "build",
             "--locked",

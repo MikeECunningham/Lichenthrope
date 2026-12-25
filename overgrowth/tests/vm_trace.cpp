@@ -344,7 +344,8 @@ static void argument_slots(asIScriptEngine* engine, asIScriptModule* module) {
     ctx->Release();
 }
 int main(int argc,char** argv){
-    assert(argc==2);
+    assert(argc == 2 || argc == 3);
+    const bool debugger = argc == 2;
     std::ifstream file(argv[1]);
     assert(file);
     std::string source((std::istreambuf_iterator<char>(file)),{});
@@ -353,7 +354,7 @@ int main(int argc,char** argv){
         assert(engine);
         engine->SetMessageCallback(asFUNCTION(message),0,asCALL_CDECL);
         engine->SetEngineProperty(asEP_OPTIMIZE_BYTECODE,optimize);
-        engine->SetEngineProperty(asEP_INCLUDE_JIT_INSTRUCTIONS,true);
+        engine->SetEngineProperty(asEP_INCLUDE_JIT_INSTRUCTIONS,debugger);
         engine->SetEngineProperty(asEP_MAX_STACK_SIZE,65536);
         RegisterScriptArray(engine,true);
         native_functions(engine);
@@ -382,9 +383,9 @@ int main(int argc,char** argv){
         argument_slots(engine, module);
         child=module->GetFunctionByName("child");
         auto ctx=engine->CreateContext();
-        assert(ctx->SetLineCallback(asFUNCTION(trace),0,asCALL_CDECL)==0);
+        if (debugger) assert(ctx->SetLineCallback(asFUNCTION(trace),0,asCALL_CDECL)==0);
         assert(ctx->SetExceptionCallback(asFUNCTION(exception_site),0,asCALL_CDECL)==0);
-        for(int test=-16;test<=255;test++) {
+        for(int test=debugger ? -16 : -15;test<=255;test++) {
             lines=0;
             stop=test>=0?1+(test*7)%101:0;
             abortAt=test==-16?5:0;

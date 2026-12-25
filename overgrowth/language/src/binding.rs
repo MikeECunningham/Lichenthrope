@@ -24,8 +24,8 @@ pub enum Parameter {
     Invalid,
 }
 
-/// Small calls that fit entirely in the first two integer registers on
-/// both supported ABIs. Receiver placement is independent of the VM stack,
+/// Small calls that fit entirely in the register banks on both supported
+/// ABIs. Receiver placement is independent of the VM stack,
 /// which always supplies it before any explicit arguments.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Registers {
@@ -35,11 +35,15 @@ pub enum Registers {
     Word,
     Wide,
     TwoWide,
+    TwoWords,
     Receiver,
     ReceiverWide,
     WideReceiver,
     ReceiverWord,
     WordReceiver,
+    Float,
+    TwoFloats,
+    ThreeFloats,
 }
 
 #[derive(Debug, Default)]
@@ -50,6 +54,7 @@ pub struct Plan {
     pub stack_result: bool,
     pub object_result: bool,
     pub handle: bool,
+    pub float_result: bool,
 }
 
 #[repr(C)]

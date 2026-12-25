@@ -6,6 +6,9 @@ pub fn sin_cos(x: f32) -> (f32, f32) {
 pub fn atan2f(y: f32, x: f32) -> f32 {
     y.atan2(x)
 }
+pub fn roundf(x: f32) -> f32 {
+    x.round()
+}
 pub fn tanf(x: f32) -> f32 {
     x.tan()
 }

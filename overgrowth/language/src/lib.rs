@@ -98,6 +98,11 @@ mod candidate;
 mod dynamic;
 #[path = "../../src/script_vm/forms.rs"]
 mod forms;
+#[cfg(target_arch = "x86_64")]
+#[path = "../../src/script_vm/opcode.rs"]
+mod opcode;
+#[doc(hidden)]
+pub mod native;
 mod map;
 mod operands;
 #[doc(hidden)]

@@ -136,7 +136,7 @@ def desync_test(directory, clients, ticks, timeout, policy):
           f"under {policy} policy and preserved their previous recordings")
 
 
-def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=None, match=None, bots=2, seats=(1, 1), shop=None, save=False, guest_client=None, rollback=None, mod_input=False, pause=False, installed=(), guest_root=None, fault=None, watchdog=1, level=None):
+def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=None, match=None, bots=2, seats=(1, 1), shop=None, save=False, guest_client=None, rollback=None, mod_input=False, pause=False, installed=(), guest_root=None, fault=None, watchdog=1, level=None, script_tiers=False):
     level = level or ("Data/Levels/Project60/4_red_hills.xml" if match else LEVEL)
     # Each additional local process also renders the full match. A guest
     # with prediction off may wait for the slowest renderer on every tick.
@@ -228,6 +228,10 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
                     os.environ["OGMP_EXE"] = str(guest_client)
                 if guest_root:
                     os.environ["OGMP_WORKDIR"] = str(guest_root)
+                if script_tiers:
+                    # The listener proves that the host has already inherited
+                    # the interpreter setting. Only new guests get eager code.
+                    os.environ["LICH_AS_NATIVE"] = "eager"
                 try:
                     connected = [launch.submit(c.start, 100) for c in clients[1:]]
                     for connection in connected:
@@ -236,6 +240,8 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
                 finally:
                     os.environ["OGMP_EXE"] = pinned
                     os.environ["OGMP_WORKDIR"] = pinned_root
+                    if script_tiers:
+                        os.environ["LICH_AS_NATIVE"] = "auto"
             except BaseException:
                 if host.process:
                     host.process.terminate()
@@ -368,6 +374,8 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
             if guest_root and c is not host:
                 assert f"Adding data path {guest_root}/" in log, f"Guest did not use {guest_root}"
             assert code == 0, log[-1600:]
+            if script_tiers:
+                assert ("AngelScript native mapped" in log) == (i != 0), c.dir
             ownership.append(assigned_seats(log, seats[i], sum(seats)))
             print(next(row for row in log.splitlines() if 'Command link:' in row))
             if pause:
@@ -467,6 +475,8 @@ if __name__ == "__main__":
                         help="test live Survival purchases or both humans down at battery end")
     parser.add_argument("--bots", type=int, default=2)
     parser.add_argument("--level", help="Run the match on this level, including a seeded Data/Levels/_gen path")
+    parser.add_argument("--script-tiers", action="store_true",
+                        help="Use the interpreter on the host, eager native spans on guests and auto for replay")
     parser.add_argument("--prediction", type=int, nargs="+", metavar="WINDOW")
     parser.add_argument("--seats", type=int, nargs="+", default=[1,1],
                         help="local seats on host and each guest, e.g. --seats 1 2 1")
@@ -515,7 +525,9 @@ if __name__ == "__main__":
         args.guest_client = other
     instance.RUN_DIR=str(out)
     os.environ["LICHENTHROPE_DESYNC"] = args.fault or "crash"
+    if args.script_tiers:
+        os.environ.update(LICH_AS_NATIVE="off", LICH_AS_TRACE="native")
     print(f"Test directory {out}",flush=True)
     link_test(out,args.ticks,args.delay,args.hardware,args.jitter,args.prediction,args.match,args.bots,args.seats,args.shop,args.save,args.guest_client,args.rollback_check,args.mod_input,args.pause,
               tuple(p.resolve(strict=True) for p in args.mod), guest_root=args.guest_root, fault=args.fault,
-              watchdog=args.watchdog, level=args.level)
+              watchdog=args.watchdog, level=args.level, script_tiers=args.script_tiers)

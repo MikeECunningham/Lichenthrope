@@ -305,6 +305,24 @@ The game uses hardware single and double precision for script arithmetic with ex
 
 See [engine and game code](overgrowth/PORT.md), [physics coverage](overgrowth/BULLET-STATUS.md) and [the optional arithmetic verifier](overgrowth/verification/README.md) for details. The separate native comparison tools still require the reference source and toolchain.
 
+### AngelScript calls and execution
+
+For frequent cross-character messages, use `ReceiveActorEvent` with a text
+fallback. For a named action with up to two integers, use `TryActorAction`.
+The [Overdone actor API](https://github.com/MikeECunningham/Overdone/blob/main/Docs/Markdown/Actor%20events.md)
+describes both interfaces, controller opt-in and network ownership.
+
+On x86-64 the client compiles frequently executed stretches of bytecode to
+native code. To isolate a script issue, launch the same save or replay with
+`LICH_AS_NATIVE=off`, then with `LICH_AS_NATIVE=eager`. The default is
+`auto`. See the [execution and testing guide](overgrowth/language/README.md#native-execution-on-x86-64)
+for the cache, debugger and fallback behavior.
+
+Peers can choose different execution policies. They still need matching
+gameplay data. Keep the controller scripts that went with a recording if you
+plan to play it again. Changing the execution policy leaves the replay
+fingerprint alone, but replacing those scripts changes it.
+
 ### Director hooks, wallets and stats
 
 Lichenthrope uses the same AngelScript interface as Overdone. See
@@ -382,6 +400,7 @@ tests from the development checkout or the standalone source archive.
 
 ~~~powershell
 cargo +stable-x86_64-pc-windows-gnu test --release --locked -p overgrowth-port -p lichenthrope-physics -p lichenthrope-transport -p lichenthrope-storage -p lichenthrope-platform -p lichenthrope-stage
+cargo +stable-x86_64-pc-windows-gnu test --release --locked -p lichenthrope-language --test native-windows
 ~~~
 
 Two optional Windows tests scan installed maps and compare Ogg playback with FFmpeg. Put FFmpeg on PATH, set `LICH_TEST_GAME` to the Overgrowth installation folder, then run

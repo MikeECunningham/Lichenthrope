@@ -88,7 +88,7 @@ pub(super) unsafe extern "C" fn drop_deferred(dst: Ptr) {
 
 pub(super) unsafe fn init_function_data(dst: Ptr) {
     unsafe {
-        dst.write_bytes(0, 264);
+        dst.write_bytes(0, crate::sdk::FUNCTION_DATA_BYTES);
     }
 }
 pub(super) unsafe extern "C" fn drop_function_data(dst: Ptr) {

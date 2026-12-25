@@ -34,6 +34,7 @@ const CULL_RADIUS: f32 = 2.0;
 #[path = "movementobject/pose.rs"]
 mod pose;
 pub(crate) mod reserve;
+mod events;
 #[path = "movementobject/step.rs"]
 mod step;
 #[path = "movementobject/vitals.rs"]
@@ -5624,6 +5625,7 @@ pub(crate) unsafe extern "C" fn define_movement_object_type_public(as_context: P
                 c"bool OnTeam(const string &in team)",
                 None,
             );
+        events::attach(as_context);
         // Keeping ReceiveMessage for compatibility
         HostCall::Method(crate::objects::object::object_receive_script_message as *const ())
             .method(
@@ -17342,15 +17344,7 @@ pub(crate) unsafe extern "C" fn movement_object_set_enabled(this: Ptr, mut val: 
 // MovementObject::ReceiveMessage
 pub(crate) unsafe extern "C" fn movement_object_receive_message(this: Ptr, msg: Ptr) {
     unsafe {
-        if (ffi::online_is_active(ffi::online_instance())
-            && (*ffi::online_instance()
-                .add(ONLINE_HOTSPOT_EVENT_DEPTH)
-                .cast::<i32>()
-                > 0i32))
-            && (*this.add(MOVEMENT_OBJECT_NETWORK_PROXY).cast::<bool>()
-                || (ffi::online_clock_ms()
-                    < *this.add(MOVEMENT_OBJECT_NET_REVIVE_GRACE_MS).cast::<f64>()))
-        {
+        if events::suppressed(this) {
             return;
         }
         let args_storage = std::pin::pin!(Storage::<144>::new(Some(ffi::drop_as_arglist)));

@@ -3707,7 +3707,8 @@
 
 
 "####.as_bytes()),
-        (r####"    for(uint i = 0; i < situation.known_chars.size(); ++i) {
+        (r####"    uint count = situation.known_chars.size();
+    for(uint i = 0; i < count; ++i) {
         if(!situation.known_chars[i].friendly && situation.known_chars[i].knocked_out == _awake) {
             MovementObject@ char = ReadCharacterID(situation.known_chars[i].id);
             float dist = distance_squared(situation.known_chars[i].last_known_position, this_mo.position);
@@ -3718,12 +3719,13 @@
             }
         }
     }
-"####.as_bytes(), r####"    for(uint i=0; i<situation.known_chars.size(); ++i) {
-        LichThreat(situation.known_chars[i].friendly,situation.known_chars[i].knocked_out==_awake,
-            this_mo.position,situation.known_chars[i].last_known_position,situation.known_chars[i].id,
-            closest_enemy,closest_dist);
+"####.as_bytes(), r####"    uint count = situation.known_chars.size();
+    for(uint i=0; i<count; ++i) {
+        if(situation.known_chars[i].friendly || situation.known_chars[i].knocked_out != _awake) continue;
+        LichThreat(false, true, this_mo.position,
+            situation.known_chars[i].last_known_position, situation.known_chars[i].id,
+            closest_enemy, closest_dist);
     }
-
 
 
 

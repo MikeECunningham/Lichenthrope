@@ -1544,36 +1544,30 @@ pub(crate) unsafe extern "C" fn object_receive_object_message_va_list(
 // Object::ReceiveScriptMessage
 pub(crate) unsafe extern "C" fn object_receive_script_message(this: Ptr, msg: Ptr) {
     unsafe {
-        {
-            let place = this.add(OBJECT_RECEIVE_DEPTH);
-            *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_add(1i32);
-        };
-        if *this.add(OBJECT_RECEIVE_DEPTH).cast::<i32>() > 8i32 {
-            {
-                crate::logging::Line::new(WARNING, b"__", b"object.cpp", 363)
-                    .bytes(b"Deep stack on receive scripts... message: \x22")
-                    .text(msg)
-                    .bytes(b"\x22 count: ")
-                    .number((this.add(OBJECT_RECEIVE_DEPTH)).cast::<i32>().read())
-                    .newline();
-            }
+        with_message(this, msg, || ffi::object_receive_object_message(this, SCRIPT, msg));
+    }
+}
+
+// Share the existing per-actor recursion limit. Deferred messages use the
+// textual representation so they never retain data from a vanished VM frame.
+pub(super) unsafe fn with_message(this: Ptr, msg: Ptr, deliver: impl FnOnce()) {
+    unsafe {
+        let slot = this.add(OBJECT_RECEIVE_DEPTH).cast::<i32>();
+        let depth = slot.read();
+        slot.write(depth + 1);
+        if depth >= 8 {
+            crate::logging::Line::new(WARNING, b"__", b"object.cpp", 363)
+                .bytes(b"Deep stack on receive scripts... message: \x22")
+                .text(msg).bytes(b"\x22 count: ").number(depth + 1).newline();
         }
-        if *this.add(OBJECT_RECEIVE_DEPTH).cast::<i32>() > 32i32 {
-            {
-                crate::logging::Line::new(ERROR, b"__", b"object.cpp", 366)
-                    .bytes(b"I've gotten recursed 32 times now, assuming we're in a loop, queueing this message instead \x22")
-                    .text(msg)
-                    .bytes(b"\x22")
-                    .newline();
-            }
+        if depth >= 32 {
+            crate::logging::Line::new(ERROR, b"__", b"object.cpp", 366)
+                .bytes(b"Queueing recursive script message ").text(msg).newline();
             ffi::object_receive_object_message(this, QUEUE_SCRIPT, msg);
         } else {
-            ffi::object_receive_object_message(this, SCRIPT, msg);
+            deliver();
         }
-        {
-            let place = this.add(OBJECT_RECEIVE_DEPTH);
-            *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_sub(1i32);
-        };
+        slot.write(depth);
     }
 }
 

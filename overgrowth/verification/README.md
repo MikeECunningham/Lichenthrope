@@ -2,6 +2,10 @@
 
 Two builds can agree on an instruction and still share a numerical bug. This tool builds a second client to run a recording with software arithmetic. Use the regular release for play.
 
+The comparison client always runs AngelScript through the interpreter.
+Its software replacements can only cover code that passes through LLVM.
+Even `LICH_AS_NATIVE=eager` cannot enable runtime-generated code in this build.
+
 ## Run a comparison
 
 Build the [regular client](../../README.md) and record a game first. On Linux x86-64, from the workspace root, run

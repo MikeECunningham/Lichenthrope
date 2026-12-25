@@ -576,7 +576,17 @@ mod tests {
                 check!($module::ceil(a), a.ceil(), a, b);
                 check!($module::floor(a), a.floor(), a, b);
                 check!($module::trunc(a), a.trunc(), a, b);
-                check!($module::round(a), a.round(), a, b);
+                // A platform round() can add 0.5 before truncation. That
+                // rounds the predecessor of 0.5 up twice on MinGW. Compare
+                // against the fractional magnitude instead. Subtraction
+                // from the integer part is exact, and trunc preserves -0.
+                let whole = a.trunc();
+                let nearest = if (a - whole).abs() >= 0.5 {
+                    whole + a.signum()
+                } else {
+                    whole
+                };
+                check!($module::round(a), nearest, a, b);
                 check!($module::round_even(a), a.round_ties_even(), a, b);
                 if a != b {
                     check!($module::extreme(a, b, true, true), a.max(b), a, b);

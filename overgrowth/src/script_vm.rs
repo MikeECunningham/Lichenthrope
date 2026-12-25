@@ -78,6 +78,7 @@ struct Registers {
 }
 const _: () = {
     assert!(size_of::<Registers>() == 64);
+    assert!(std::mem::offset_of!(Registers, stack) == 16);
     assert!(std::mem::offset_of!(Registers, value) == 24);
     assert!(std::mem::offset_of!(Registers, dispatch) == 48);
 };

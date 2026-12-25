@@ -274,6 +274,60 @@ pub(crate) unsafe extern "C" fn as_context_run(
     args_ptr: Ptr,
     return_val: Ptr,
 ) {
+    unsafe { invoke(this, func, Arguments::List(args_ptr), return_val); }
+}
+
+/// All borrows expire with this synchronous call. The common action and event
+/// paths never need a legacy argument list or temporary JSON values.
+pub(crate) enum Arguments<'a> {
+    List(Ptr),
+    Event { topic: Ptr, position: Ptr, amount: f32, source: i32, kind: i32 },
+    Action(&'a [i32]),
+}
+
+impl Arguments<'_> {
+    unsafe fn set(&self, ctx: Ptr) {
+        unsafe {
+            match *self {
+                Self::Event { topic, position, amount, source, kind } => {
+                    ffi::as_i_script_context_set_arg_address(ctx, 0, topic);
+                    ffi::as_i_script_context_set_arg_address(ctx, 1, position);
+                    ffi::as_i_script_context_set_arg_float(ctx, 2, amount);
+                    ffi::as_i_script_context_set_arg_d_word(ctx, 3, source as u32);
+                    ffi::as_i_script_context_set_arg_d_word(ctx, 4, kind as u32);
+                }
+                Self::Action(values) => {
+                    for (i, &value) in values.iter().enumerate() {
+                        ffi::as_i_script_context_set_arg_d_word(ctx, i as u32, value as u32);
+                    }
+                }
+                Self::List(args) if !args.is_null() => {
+                    for i in 0..ffi::as_arglist_size(args) {
+                        let arg = ffi::as_arglist_at(args, i as i32);
+                        let data = arg.add(AS_ARG_DATA).cast::<Ptr>().read();
+                        match arg.add(AS_ARG_TYPE).cast::<u32>().read() {
+                            AS_CHAR | AS_BOOL => { ffi::as_i_script_context_set_arg_byte(ctx, i, data.read()); }
+                            AS_INT | AS_UNSIGNED => { ffi::as_i_script_context_set_arg_d_word(ctx, i, data.cast::<u32>().read_unaligned()); }
+                            AS_FLOAT => { ffi::as_i_script_context_set_arg_float(ctx, i, data.cast::<f32>().read_unaligned()); }
+                            AS_DOUBLE => { ffi::as_i_script_context_set_arg_double(ctx, i, data.cast::<f64>().read_unaligned()); }
+                            AS_ADDRESS => { ffi::as_i_script_context_set_arg_address(ctx, i, data); }
+                            AS_OBJECT | AS_STRING => { ffi::as_i_script_context_set_arg_object(ctx, i, data); }
+                            AS_JSON => { crate::logging::Line::new(ERROR, b"as", b"ascontext.cpp", 191)
+                                .bytes(b"Unhandled _as_json case").newline(); }
+                            _ => {}
+                        }
+                    }
+                }
+                Self::List(_) => {}
+            }
+        }
+    }
+}
+
+/// Returns false only when an event listener finished and explicitly declined.
+/// An exception or suspended handler must never cause a second delivery.
+pub(crate) unsafe fn invoke(this: Ptr, func: Ptr, args: Arguments<'_>, return_val: Ptr) -> bool {
+    let mut handled = true;
     unsafe {
         {
             let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
@@ -289,98 +343,7 @@ pub(crate) unsafe extern "C" fn as_context_run(
                 ffi::as_i_script_function_get_name(func),
             );
         }
-        // Set args
-        if !args_ptr.is_null() {
-            let args: Ptr = args_ptr;
-            {
-                let mut i: u32 = 0i32 as u32;
-                while i < ffi::as_arglist_size(args) {
-                    {
-                        let type_value: Ptr = (ffi::as_arglist_at(args, i as i32)).add(AS_ARG_TYPE);
-                        {
-                            match *type_value.cast::<u32>() as i32 {
-                                key if key == (AS_CHAR as i32) || key == (AS_BOOL as i32) => {
-                                    ffi::as_i_script_context_set_arg_byte(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *(*((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>())
-                                        .cast::<u8>(),
-                                    );
-                                }
-                                key if key == (AS_INT as i32) => {
-                                    ffi::as_i_script_context_set_arg_d_word(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *(*((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>())
-                                        .cast::<u32>(),
-                                    );
-                                }
-                                key if key == (AS_UNSIGNED as i32) => {
-                                    ffi::as_i_script_context_set_arg_d_word(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *(*((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>())
-                                        .cast::<u32>(),
-                                    );
-                                }
-                                key if key == (AS_FLOAT as i32) => {
-                                    ffi::as_i_script_context_set_arg_float(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *(*((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>())
-                                        .cast::<f32>(),
-                                    );
-                                }
-                                key if key == (AS_DOUBLE as i32) => {
-                                    ffi::as_i_script_context_set_arg_double(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *(*((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>())
-                                        .cast::<f64>(),
-                                    );
-                                }
-                                key if key == (AS_ADDRESS as i32) => {
-                                    ffi::as_i_script_context_set_arg_address(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>(),
-                                    );
-                                }
-                                key if key == (AS_OBJECT as i32) => {
-                                    ffi::as_i_script_context_set_arg_object(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>(),
-                                    );
-                                }
-                                key if key == (AS_STRING as i32) => {
-                                    ffi::as_i_script_context_set_arg_object(
-                                        *this.add(AS_CONTEXT_CTX).cast::<Ptr>(),
-                                        i,
-                                        *((ffi::as_arglist_at(args, i as i32)).add(AS_ARG_DATA))
-                                            .cast::<Ptr>(),
-                                    );
-                                }
-                                key if key == (AS_JSON as i32) => {
-                                    crate::logging::Line::new(ERROR, b"as", b"ascontext.cpp", 191)
-                                        .bytes(b"Unhandled _as_json case")
-                                        .newline();
-                                }
-                                _ => {}
-                            }
-                        }
-                    }
-                    i = i.wrapping_add(1u32);
-                }
-            }
-        }
+        args.set(*this.add(AS_CONTEXT_CTX).cast::<Ptr>());
         crate::job::check("a script call");
         ffi::sampler_push_script(*this.add(AS_CONTEXT_CTX).cast::<Ptr>());
         r = ffi::as_i_script_context_execute(*this.add(AS_CONTEXT_CTX).cast::<Ptr>());
@@ -489,7 +452,9 @@ pub(crate) unsafe extern "C" fn as_context_run(
                 }
             }
         } else {
-            if !return_val.is_null() {
+            if matches!(args, Arguments::Event { .. }) {
+                handled = ffi::as_i_script_context_get_return_byte(*this.add(AS_CONTEXT_CTX).cast::<Ptr>()) != 0;
+            } else if !return_val.is_null() {
                 {
                     match *return_val.add(AS_ARG_TYPE).cast::<u32>() as i32 {
                         key if key == (AS_CHAR as i32) || key == (AS_BOOL as i32) => {
@@ -562,6 +527,7 @@ pub(crate) unsafe extern "C" fn as_context_run(
         }
         ffi::as_i_script_context_pop_state(*this.add(AS_CONTEXT_CTX).cast::<Ptr>());
         ffi::stack_pop(ffi::global_active_context_stack());
+        handled
     }
 }
 
