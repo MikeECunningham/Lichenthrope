@@ -200,6 +200,7 @@ Data/Mods/og-online-scaling/mod.xml
 Data/Mods/og-online-survival/Data/Images/og-online-survival.jpg
 Data/Mods/og-online-survival/Data/Images/survival-neutral.png
 Data/Mods/og-online-survival/Data/Scripts/survival.as
+Data/Mods/og-online-survival/Data/Scripts/wolfire_survivors.as
 Data/Mods/og-online-survival/mod.xml
 Data/Objects/pvp/planted.xml
 Data/Objects/pvp/plinth.xml

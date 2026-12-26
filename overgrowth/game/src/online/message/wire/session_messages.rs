@@ -203,6 +203,7 @@ struct Scaling {
     base: f32,
     regions: i32,
     ranks: u8,
+    archetype: u8, // 0 fixed, 1..4 Casual through Insane
     drills: u16,
 }
 impl Default for Scaling {
@@ -216,6 +217,7 @@ impl Default for Scaling {
             base: -1.,
             regions: -1,
             ranks: 0,
+            archetype: 0,
             drills: 0,
         }
     }
@@ -229,6 +231,9 @@ impl Wire for Scaling {
         o.set(c"a", self.ai);
         o.set(c"m", self.regions);
         o.set(c"b", self.base);
+        if self.archetype != 0 {
+            o.set(c"p", self.archetype);
+        }
         if self.drills != 0 {
             o.set(c"i", self.drills);
         }
@@ -246,6 +251,7 @@ impl Wire for Scaling {
         self.base = r.get(c"b").unwrap_or(-1.);
         self.ranks = r.get(c"t").unwrap_or_default();
         self.drills = r.get(c"i").unwrap_or_default();
+        self.archetype = r.get(c"p").unwrap_or_default();
     }
 }
 #[cfg(test)]
@@ -460,6 +466,7 @@ pub(in crate::online::message) unsafe fn full_campaign_scale(
     base: f32,
     ranks: u8,
     drills: u16,
+    archetype: u8,
 ) {
     let m = unsafe { &mut *CampaignScale::new_at(slot.cast()) };
     m.scale = Scaling {
@@ -472,6 +479,7 @@ pub(in crate::online::message) unsafe fn full_campaign_scale(
         base,
         ranks,
         drills,
+        archetype,
     };
 }
 
@@ -482,8 +490,17 @@ fn execute_campaign_scale(_reference: Raw, m: &mut CampaignScale, _peer: u8) {
         let s = &m.scale;
         if !hosting(net) {
             receive_scale(
-                net, s.unit, s.vitality, s.damage, s.armor, s.ai, s.regions, s.base, s.ranks,
+                net,
+                s.unit,
+                s.vitality,
+                s.damage,
+                s.armor,
+                s.ai,
+                s.regions,
+                s.base,
+                s.ranks,
                 s.drills,
+                s.archetype,
             )
         }
     }

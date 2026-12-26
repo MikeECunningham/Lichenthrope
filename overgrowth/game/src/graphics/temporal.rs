@@ -143,13 +143,13 @@ pub(crate) unsafe fn temporal_ray_reconstruction() -> bool {
 }
 pub(crate) unsafe fn temporal_render_scale() -> f32 {
     unsafe {
-        if !temporal_enabled() || !ffi::use_vulkan() {
+        if !temporal_enabled() {
             return 1.;
         }
         let mode = temporal_mode();
         let supported = match state::resolver(mode) {
             DLSS => ffi::vk_ngx_dlss_available(),
-            FSR => ffi::vk_ffx_available(),
+            FSR => ffi::use_vulkan() && ffi::vk_ffx_available(),
             _ => false,
         };
         if supported {
@@ -298,7 +298,13 @@ pub(crate) unsafe fn temporal_resolve(vertices: Ptr, indices: Ptr) -> bool {
             return false;
         }
         let mut plan = state::Resolve::default();
-        if !state::take(h, temporal_mode(), ffi::use_vulkan(), &mut plan) {
+        let mode = temporal_mode();
+        let resolve = match state::resolver(mode) {
+            DLSS => ffi::vk_ngx_dlss_available(),
+            FSR => ffi::use_vulkan() && ffi::vk_ffx_available(),
+            _ => false,
+        };
+        if !state::take(h, mode, resolve, &mut plan) {
             return false;
         }
         let _zone = gpu_zone(c"Temporal AA");

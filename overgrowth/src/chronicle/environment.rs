@@ -38,7 +38,7 @@ const LOCALIZED: u32 = 1 << 1;
 const WEIGHTED: u32 = 1 << FLAGS.len();
 // All file-backed timelines bind both the gameplay catalog and the
 // map-specific terrain, collision and navigation inputs.
-const RULE_VERSION: u32 = 4;
+const RULE_VERSION: u32 = 6;
 const OFFER_SIZE: usize = 32 + 4 * (6 + insane::SCALES.len());
 const GROUPS: [&str; 10] = [
     "Scripts",

@@ -2,7 +2,7 @@
 //! Each team runs the same optimizer against its own roster and wave index.
 //! Only the script layer creates actors, changes tags or awards progression.
 #![cfg_attr(not(lich_reference), forbid(unsafe_code))]
-use super::{WaveRaider as Raider, WaveRequest as Request, buy, cost, mix, rates};
+use super::{WaveRaider as Raider, WaveRequest as Request, cost, mix, rates};
 const ESCORT_COST: usize = 2;
 const SPECIES: [usize; 6] = [2, 1, 2, 5, 11, 22];
 const ITEMS: [usize; 4] = [1, 3, 5, 9];
@@ -59,7 +59,7 @@ struct Offer {
     price: usize,
     weight: u32,
 }
-fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
+fn offers(r: Request, state: u32, budget: usize, ceiling: i32) -> Vec<Offer> {
     let mut stock = Vec::new();
     let armed = r.battery >= 4;
     let maximum = if rates::get(r.prices, rates::COUNT) == 0 {
@@ -109,7 +109,7 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
                 let seed = mix(state
                     .wrapping_add((kind as i32 * 31 + item + 1) as u32)
                     .wrapping_add(idx as u32));
-                let plan = buy(allowance as i32, mask, seed, r.prices);
+                let plan = super::purchase(allowance as i32, mask, seed, r.prices, ceiling);
                 if !seen.contains(&plan) {
                     seen[idx] = plan;
                     stock.push(Offer {
@@ -126,18 +126,42 @@ fn offers(r: Request, state: u32, budget: usize) -> Vec<Offer> {
                     break;
                 }
             }
+            // Include promotion-only offers alongside mixed purchases.
+            // A Gentle Insane promotion exceeds the normal sample cap.
+            if mask & (1 << super::ARCHETYPE) != 0 {
+                for rank in 1..=ceiling.min(super::INSANE) {
+                    let plan = i64::from(rank) << super::shift(super::ARCHETYPE);
+                    let charge = cost(plan, r.prices);
+                    if charge < 0 || charge as usize > remaining {
+                        break;
+                    }
+                    if !seen.contains(&plan) {
+                        stock.push(Offer {
+                            raider: Raider {
+                                upgrades: plan as i32,
+                                ..raider
+                            },
+                            price: price + charge as usize,
+                            weight: if item < 0 { 2 } else { 1 },
+                        });
+                    }
+                }
+            }
         }
     }
     stock
 }
 pub(crate) fn plan(r: Request) -> Vec<Raider> {
+    plan_with_ceiling(r, super::FIXED)
+}
+pub(crate) fn plan_with_ceiling(r: Request, ceiling: i32) -> Vec<Raider> {
     if r.budget < 1 || (r.prices != -1 && !rates::valid(r.prices)) {
         return Vec::new();
     }
     let mut budget = r.budget as usize;
     let count = rates::get(r.prices, rates::COUNT);
     let mut state = lich_wave_seed(r.seed, r.battery, r.wave).wrapping_add(1);
-    let stock = offers(r, state, budget);
+    let stock = offers(r, state, budget, ceiling);
     let mut prices: Vec<_> = stock.iter().map(|o| o.price).collect();
     prices.sort_unstable();
     prices.dedup();
@@ -274,7 +298,7 @@ mod tests {
         for battery in [1, 2, 3, 4, 6, 11, 15, 16, 34, 64, 90] {
             for wave in 1..=lich_waves(battery) {
                 for rate in 0..=4 {
-                    let prices = rates::pack([rate, rate, rate, rate, rate, rate, 0]);
+                    let prices = rates::pack([rate, rate, rate, rate, rate, rate, 0, 0]);
                     for options in [0, 31, 3968, 4095] {
                         for credits in [-4, 0, 7] {
                             let seed = -257 * wave + battery * rate + credits;
@@ -313,6 +337,21 @@ mod tests {
             prices: -1,
         }
     }
+    #[test]
+    fn full_promotion_can_cost_more_than_a_random_basket() {
+        let r = Request {
+            prices: rates::pack([2, 2, 2, 2, 2, 2, 0, 1]),
+            options: (1 << 13) - 1,
+            budget: 18,
+            ..request(12)
+        };
+        assert!(
+            offers(r, 23, 18, super::super::INSANE)
+                .iter()
+                .any(|o| { o.price == 18 && o.raider.upgrades >> 28 == super::super::INSANE })
+        );
+    }
+
     #[cfg_attr(test, test)]
     fn one_mouse_and_no_early_armament() {
         assert_eq!(
@@ -345,7 +384,7 @@ mod tests {
                 let request = Request {
                     wave,
                     budget: lich_wave_budget(battery, wave, 0),
-                    prices: rates::pack([rate, rate, rate, rate, rate, rate, 0]),
+                    prices: rates::pack([rate, rate, rate, rate, rate, rate, 0, 0]),
                     ..request(battery)
                 };
                 let r = plan(request);
@@ -402,7 +441,7 @@ mod tests {
         // determined by what the budget can actually pay.
         let late = plan(Request {
             budget: lich_wave_budget(120, 7, 0),
-            prices: rates::pack([2, 2, 2, 2, 4, 2, 0]),
+            prices: rates::pack([2, 2, 2, 2, 4, 2, 0, 0]),
             wave: 7,
             ..request(120)
         });

@@ -30,7 +30,7 @@ fn main() {
             window::with(|w| w.set_size([width, height]));
             dx::dx_vsync(u32::from(pass == 0));
             dx::dx_texture(1, TEXTURE_2D);
-            dx::dx_storage(1, 1, RGBA8, width as u32, height as u32, 1, 1);
+            dx::dx_storage(1, 1, RGBA8, width as u32, height as u32, 1, 1, false);
             for frame in 0..8 {
                 window::pump_pending();
                 let color = [0.05, (frame + 1) as f32 / 10., 0.4, 1.];

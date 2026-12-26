@@ -10,7 +10,6 @@ pub(super) use crate::online::friendly_progression::friendly_progression_anonymo
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_rule as friendly_progression_anonymous_namespace_rule;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_observe as friendly_progression_anonymous_namespace_observe;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_bounty as friendly_progression_anonymous_namespace_bounty;
-pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_free_buffs as friendly_progression_anonymous_namespace_free_buffs;
 pub(super) use crate::online::friendly_progression::armor_protection_rating as armor_protection_rating;
 pub(super) use crate::online::friendly_progression::wallet_commit as wallet_commit;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_bank_combat_xp_immediately as friendly_progression_anonymous_namespace_bank_combat_xp_immediately;
@@ -43,10 +42,8 @@ pub(super) use crate::online::friendly_progression::friendly_progression_anonymo
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_commit_pooled_xp as friendly_progression_anonymous_namespace_commit_pooled_xp;
 pub(super) use crate::online::friendly_progression::friendly_progression_record_profile_clear as friendly_progression_record_profile_clear;
 pub(super) use crate::online::friendly_progression::run_complete_round as run_complete_round;
-pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_roll_checkpoint_rewards as friendly_progression_anonymous_namespace_roll_checkpoint_rewards_2;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_sample_xp_scales as friendly_progression_anonymous_namespace_sample_xp_scales;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_train_bots as friendly_progression_anonymous_namespace_train_bots;
-pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_has_intermission_choice as friendly_progression_anonymous_namespace_has_intermission_choice;
 pub(super) use crate::online::friendly_progression::friendly_progression_finish_shop as friendly_progression_finish_shop;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_seconds_left as friendly_progression_anonymous_namespace_seconds_left;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_can_target as friendly_progression_anonymous_namespace_can_target;
@@ -428,7 +425,6 @@ pub(super) use crate::view::tree_ops::sdk_set_erase_v3 as set_erase;
 pub(super) use crate::view::tree_ops::sdk_map_clear_v2 as map_clear_7;
 pub(super) use crate::view::tree_ops::sdk_set_clear_v4 as set_clear_3;
 pub(super) use crate::view::tree_ops::sdk_map_at_v4 as map_at_9;
-pub(super) use crate::view::tree_ops::online_edit_sync_set_insert_3 as set_insert_4;
 pub(super) use crate::view::tree_ops::sdk_set_insert_v6 as set_insert_5;
 pub(super) use crate::view::tree_ops::sdk_set_insert_v5 as set_insert_6;
 pub(super) use crate::view::tree_ops::sdk_map_at_v10 as map_at_11;
@@ -472,7 +468,6 @@ pub(super) use crate::view::tree_ops::online_friendly_progression_map_at_13 as m
 pub(super) use crate::view::tree_ops::online_friendly_progression_map_emplace_4 as map_emplace_4;
 pub(super) use crate::view::tree_ops::online_friendly_progression_map_emplace_5 as map_emplace_5;
 pub(super) use crate::view::tree_ops::online_friendly_progression_map_emplace_6 as map_emplace_6;
-pub(super) use crate::view::tree_ops::online_friendly_progression_init_set_3 as init_set_4;
 pub(super) use crate::view::tree::mutation::move_init as init_map_2;
 pub(super) use crate::view::tree_ops::online_friendly_progression_init_set_3 as init_set_3;
 pub(super) use crate::view::tree_ops::online_friendly_progression_init_set_5 as init_set_5;
@@ -483,11 +478,9 @@ pub(super) use crate::view::scan_ops::online_friendly_progression_std_remove_if 
 pub(super) use crate::view::scan::word as std_find_2;
 pub(super) use crate::view::select_ops::online_friendly_progression_std_any_of as std_any_of;
 pub(super) use crate::view::select_ops::online_friendly_progression_std_find_if as std_find_if;
-pub(super) use crate::view::select_ops::online_friendly_progression_std_find_if_2 as std_find_if_2;
 pub(super) use crate::view::select_ops::online_friendly_progression_std_find_if_3 as std_find_if_3;
 pub(super) use crate::view::select_ops::online_friendly_progression_std_none_of as std_none_of;
 pub(super) use crate::view::select_ops::online_friendly_progression_std_find_if_4 as std_find_if_4;
-pub(super) use crate::view::select_ops::online_friendly_progression_std_any_of_2 as std_any_of_2;
 pub(super) use crate::view::borrow::first as initializer_list_begin;
 pub(super) const initializer_list_end: unsafe extern "C" fn(crate::Ptr) -> crate::Ptr = crate::view::borrow::list_end::<8>;
 pub(super) use crate::view::borrow::first as initializer_list_begin_2;
@@ -513,7 +506,6 @@ pub(super) use crate::online::friendly_progression::friendly_progression_anonymo
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_legacy_first_race as friendly_progression_anonymous_namespace_legacy_first_race;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_reward_recipients as friendly_progression_anonymous_namespace_reward_recipients;
 pub(super) use crate::online::friendly_progression::friendly_progression_pay_win as friendly_progression_pay_win;
-pub(super) use crate::online::friendly_progression::friendly_progression_begin_competitive_intermission as friendly_progression_begin_competitive_intermission;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_apply_hit as friendly_progression_anonymous_namespace_apply_hit;
 pub(super) use crate::online::friendly_progression::friendly_progression_equipment_view as friendly_progression_equipment_view;
 pub(super) use crate::online::friendly_progression::armor_protection_restored_shop_material as armor_protection_restored_shop_material;
@@ -526,8 +518,6 @@ pub(super) use crate::calls::defaults::friendly_progression_anonymous_namespace_
 pub(super) use crate::calls::defaults::friendly_progression_anonymous_namespace_reward_cards_default1 as friendly_progression_anonymous_namespace_reward_cards;
 pub(super) use crate::calls::defaults::friendly_progression_anonymous_namespace_assign_weapon_default1 as friendly_progression_anonymous_namespace_assign_weapon_2;
 pub(super) use crate::calls::defaults::movement_object_apply_network_character_default1 as movement_object_apply_network_character;
-pub(super) use crate::calls::defaults::friendly_progression_anonymous_namespace_roll_checkpoint_rewards_default1 as friendly_progression_anonymous_namespace_roll_checkpoint_rewards;
-pub(super) use crate::calls::defaults::friendly_progression_begin_shop_default1 as friendly_progression_begin_shop;
 pub(super) use crate::calls::defaults::friendly_progression_checkpoint_default2 as friendly_progression_checkpoint;
 pub(super) use crate::calls::defaults::friendly_progression_anonymous_namespace_floor_trash_default1 as friendly_progression_anonymous_namespace_floor_trash_2;
 pub(super) use crate::calls::defaults::friendly_progression_anonymous_namespace_members_default1 as friendly_progression_anonymous_namespace_members_2;

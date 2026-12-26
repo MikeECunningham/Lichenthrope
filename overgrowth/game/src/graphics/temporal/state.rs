@@ -237,11 +237,11 @@ pub(super) struct Resolve {
 
 /// A pending frame is consumed once even if the engine calls Resolve twice.
 /// Keep fallback TAA history separate from the requested upscaler's history.
-pub(super) fn take(s: &mut History, mode: i32, vulkan: bool, out: &mut Resolve) -> bool {
+pub(super) fn take(s: &mut History, mode: i32, available: bool, out: &mut Resolve) -> bool {
     if !std::mem::take(&mut s.pending) {
         return false;
     }
-    let requested = if vulkan { resolver(mode) } else { TAA };
+    let requested = if available { resolver(mode) } else { TAA };
     *out = Resolve {
         reprojection: reprojection(&s.view_proj, &s.prev_view_proj),
         write: s.current,

@@ -15,7 +15,8 @@ struct Group {
 
 const GROUPS: &[Group] = include!("scripts/groups.rs");
 const SURVIVAL: Group = include!("scripts/survival.rs");
-const SURVIVAL_DIGEST: &str = "2df0885178d1b2ef8c3cfbac045599257236304f7aa0d098e78125f1828adcfc";
+const LOAD_MENU_DIGEST: &str = "443246516f78b538a78ef343bf882a145f4270e0d3316baad485b9aa68715c91";
+const SURVIVAL_DIGEST: &str = "46b866314573861e375377850c81ff734f9fc3572eed265100d7569cb3123f3f";
 
 // Compare the source *before* applying any edits. Custom versions and
 // differently formatted overrides must retain their original behavior.
@@ -117,27 +118,9 @@ pub fn adapt(path: &Path, core: bool, mut text: Vec<u8>, log: &mut dyn FnMut(&[u
             log(b"Replay library bound")
         }
     }
-    if core && path.ends_with("Data/Scripts/session_save_cards.as") {
-        // Retain the library's solo takeover and linked resume actions.
-        // Only the standalone Load game page handles this button.
-        let browse = Group {
-            name: b"session_save_cards.as",
-            label: "replay browser",
-            rules: &[(
-                br#"if(save_page > 0) AddButton("Previous",actions,"#,
-                br#"if(!saving_cards && !IsPlayerMenuContext() && !Online_IsActive())
-            AddButton("Replays",actions,"null",button_background_diamond,false,395,15,mouseover_scale_button,IMMessage("browse_films"));
-        if(save_page > 0) AddButton("Previous",actions,"#,
-            )],
-        };
-        browse.bind(&mut text);
-    }
     if core
         && path.ends_with("Data/Scripts/session_load_menu.as")
-        && stock(
-            &text,
-            "7eacf36f3d23c4b39f9b548721c469d4cc0068702cb2cc276900a2172a72db6b",
-        )
+        && stock(&text, LOAD_MENU_DIGEST)
     {
         text = include_bytes!("chronicle/load_menu.as").to_vec();
         text.extend_from_slice(include_bytes!("chronicle/command_panel.as"));
@@ -222,12 +205,17 @@ mod tests {
                 assert!(find(&text, b"AIOWantsAirAttack()").is_some());
             }
         }
+        let menu = std::fs::read_to_string(root.join("Data/Scripts/session_load_menu.as")).unwrap();
+        assert_eq!(blake3::hash(menu.replace("\r\n", "\n").as_bytes()).to_hex().as_str(), LOAD_MENU_DIGEST);
         let bytes = std::fs::read_to_string(
             root.join("Data/Mods/og-online-survival/Data/Scripts/survival.as"),
         )
         .unwrap();
         let mut text = bytes.replace("\r\n", "\n").into_bytes();
-        assert!(stock(&text, SURVIVAL_DIGEST));
+        assert_eq!(blake3::hash(&text).to_hex().as_str(), SURVIVAL_DIGEST);
+        let mut custom = text.clone();
+        custom.extend_from_slice(b"// mod override\n");
+        assert!(!stock(&custom, SURVIVAL_DIGEST));
         assert!(SURVIVAL.bind(&mut text));
     }
 

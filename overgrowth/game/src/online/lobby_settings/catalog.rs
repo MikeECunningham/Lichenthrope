@@ -133,7 +133,9 @@ pub(super) fn cooperative(key: &[u8]) -> bool {
     if key.contains(&b'.') {
         key.starts_with(b"og-online-scaling.") || key.starts_with(b"og-online-progression.")
     } else {
-        key == b"progression" || key.starts_with(b"progression_") || key.starts_with(b"challenge_")
+        matches!(key, b"progression_shop" | b"progression_shared" | b"progression_timer")
+            || key.starts_with(b"progression_shop_")
+            || key.starts_with(b"challenge_")
     }
 }
 
@@ -174,6 +176,9 @@ mod tests {
         assert!(includes(b"", b"campaign", false));
         assert!(cooperative(b"og-online-progression.shop"));
         assert!(cooperative(b"challenge_time"));
+        assert!(cooperative(b"progression_shop"));
+        assert!(!cooperative(b"progression"));
+        assert!(!cooperative(b"progression_levels"));
         assert!(!cooperative(b"example.progression_xp"));
     }
 

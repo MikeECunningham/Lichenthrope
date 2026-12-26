@@ -29,10 +29,14 @@ SUITES = {
     "lobby-authority": ("lobby_authority", "lobby_authority"),
     "lobby-transport": ("mode_settings", "lobby_transport"),
     "party-launcher": ("party", "party_launcher"),
+    "party-late": ("party", "party_late"),
     "lobby-defaults": ("mode_settings", "lobby_defaults"),
     "lobby-freeplay": ("mode_settings", "lobby_freeplay"),
     "lobby-bots": ("lobby_bots", "lobby_bots"),
     "saves": ("session_saves", "session_saves"),
+    "save-grid": ("session_saves", "save_grid"),
+    "slider-drag": ("gui_navigation", "slider_drag"),
+    "pause-slider": ("gui_navigation", "pause_slider"),
     "handicaps": ("friendly_progression", "progression_handicaps"),
     "armor": ("progression_armor", "progression_shared_armor"),
     "purchases": ("progression_purchases", "progression_purchases"),
@@ -50,6 +54,12 @@ SUITES = {
     "director-authored": ("director", "director_authored"),
     "director-network": ("director", "director_network"),
     "director-rates": ("director", "director_rates"),
+    "expert-director": ("insane", "expert_director"),
+    "dynamic-casual": ("insane", "dynamic_casual"),
+    "dynamic-expert": ("insane", "dynamic_expert"),
+    "dynamic-insane": ("insane", "dynamic_insane"),
+    "dynamic-network": ("insane", "dynamic_network"),
+    "dynamic-save": ("insane", "dynamic_save"),
     "difficulty-ui": ("difficulty_ui", "difficulty_ui"),
     "difficulty-rates": ("difficulty_rates", "difficulty_rates"),
     "difficulty-hud": ("difficulty_hud", "difficulty_hud"),
@@ -71,11 +81,17 @@ SUITES = {
     "survival-downed": ("survival_shop", "survival_downed_host"),
     "survival-guard": ("bot_escort", "survival_bot_defense"),
     "survival-rewards": ("survival_rewards", "survival_rewards"),
+    "wolfire-survivors": ("wolfire_survivors", "wolfire_survivors"),
+    "survivors-opening": ("wolfire_survivors", "survivors_opening"),
+    "shared-survivors": ("wolfire_survivors", "shared_survivors"),
+    "survivors-save": ("wolfire_survivors", "survivors_save"),
+    "survivors-bots": ("wolfire_survivors", "survivors_bots"),
+    "survivors-teams": ("wolfire_survivors", "survivors_teams"),
     "escort": ("bot_escort", "bot_escort_stealth"),
     "escort-pvp": ("bot_escort", "bot_escort_stealth"),
     "reward-slots": ("progression_rewards", "checkpoint_reward_slots"),
     "xp-events": ("progression_rewards", "progression_rewards"),
-    "free-buff-ui": ("progression_ui", "progression_free_buff_ui"),
+    "level-ui": ("progression_ui", "progression_level_ui"),
     "shop-ui": ("progression_ui", "progression_ui"),
     "campaign-equipment": ("survival_shop", "campaign_race_equipment"),
     "deathmatch": ("deathmatch", "deathmatch"),
@@ -88,7 +104,7 @@ tests.add_argument("--duel", action="store_true")
 tests.add_argument("--combat", action="store_true")
 tests.add_argument("--suite", choices=SUITES)
 parser.add_argument("--legacy-shared", action="store_true",
-                    help="Explicitly select team XP when constructing a v1 Arena save")
+                    help="Explicitly select shared coins when constructing a v1 Arena save")
 parser.add_argument("--individual-arena", action="store_true",
                     help="Request individual Arena accounts for the guest-operated timed shop test")
 parser.add_argument("--after-ko", action="store_true",
@@ -611,7 +627,7 @@ class GameContext(scenarios.Context):
             return result
         if args.suite == "profile-intermission" and cmd == "exec" and options.get("target") == "menu":
             # The roll-only migration fixture expects both players to be
-            # shoppers. In shared XP the guest is a spectator by design.
+            # shoppers. In the shared shop the guest watches the host spend coins.
             selector = 'LobbySetModeSetting("progression_timer",0);LobbyStart();'
             options["code"] = options["code"].replace(
                 selector, 'LobbySetModeSetting("progression_shared",0);' + selector)

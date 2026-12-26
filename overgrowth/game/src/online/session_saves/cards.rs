@@ -1,16 +1,13 @@
-//! The card picker queues an autosave and up to six explicit saves.
 //! Only slot zero belongs to the simulation and travels through rollback.
+//! Manual saves use sparse, host-local IDs, independent of the number of cards.
 use crate::{OnceValue, Ptr, json::jsoncpp::Value, text};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
-
-pub const SLOTS: i32 = 7;
-pub const fn slot_bit(slot: i32) -> u32 {
-    if slot >= 0 && slot < SLOTS {
-        1 << slot
-    } else {
-        0
-    }
-}
+use std::{
+    collections::BTreeSet,
+    sync::{
+        Mutex,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Stage {
@@ -32,34 +29,43 @@ pub(super) fn enter(next: Stage) {
 }
 
 #[derive(Default)]
-pub(super) struct Requests(AtomicU32);
-pub(super) static REQUESTS: Requests = Requests(AtomicU32::new(0));
+pub(super) struct Requests(Mutex<BTreeSet<i32>>);
+pub(super) static REQUESTS: Requests = Requests(Mutex::new(BTreeSet::new()));
 
 impl Requests {
+    fn pending(&self) -> std::sync::MutexGuard<'_, BTreeSet<i32>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub(super) fn set(&self, slot: i32, enable: bool) {
-        let bit = slot_bit(slot);
+        if slot < 0 {
+            return;
+        }
+        let mut slots = self.pending();
         if enable {
-            self.0.fetch_or(bit, Relaxed);
+            slots.insert(slot);
         } else {
-            self.0.fetch_and(!bit, Relaxed);
+            slots.remove(&slot);
         }
     }
 
+    pub(super) fn contains(&self, slot: i32) -> bool {
+        self.pending().contains(&slot)
+    }
     pub(super) fn automatic(&self) -> bool {
-        self.0.load(Relaxed) & 1 != 0
+        self.contains(0)
     }
     pub(super) fn is_empty(&self) -> bool {
-        self.0.load(Relaxed) == 0
+        self.pending().is_empty()
     }
     pub(super) fn clear(&self) {
-        self.0.store(0, Relaxed)
+        self.pending().clear();
     }
 
-    // Claim one batch after the confirmed frame is available. Keep requests
-    // made by a callback during the disk writes for the next frame.
+    // Never hold the lock through callbacks or disk writes. New requests
+    // stay queued for the next confirmed frame, with the autosave first.
     pub(super) fn take(&self) -> impl Iterator<Item = i32> + use<> {
-        let mask = self.0.swap(0, Relaxed);
-        (0..SLOTS).filter(move |&slot| mask & slot_bit(slot) != 0)
+        std::mem::take(&mut *self.pending()).into_iter()
     }
 }
 
@@ -120,7 +126,7 @@ mod tests {
         assert!(requests.automatic());
         requests.set(0, false);
         assert!(!requests.automatic());
-        assert_eq!(requests.take().collect::<Vec<_>>(), [1, 6]);
+        assert_eq!(requests.take().collect::<Vec<_>>(), [1, 6, 7, i32::MAX]);
         assert!(requests.is_empty());
     }
 

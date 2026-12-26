@@ -48,7 +48,7 @@ The Windows GNU client, physics, transport, storage, platform and staging suites
 
 Both the 0.1.1 and updated Windows x64 executables rendered 9,006 Red Hills Survival input ticks under Wine on an RTX 4070. Neither produced the reported OpenGL buffer error. This exercises draw submission and object lifetimes. The installed Steam branch had a different gameplay manifest, so the run cannot establish a matching simulation for the original recording. Recording verification continues to require matching content.
 
-The MSVC client linked against the local Windows DLSS SDK and started Vulkan. Wine lacked the Windows driver’s NGX registration, so this tested the fallback renderer. DLSS quality checks below use the native Linux driver. With the Windows audio enumerator unavailable, both the MSVC and GNU clients continued on the silent clock. CPAL can still print a panic diagnostic for the failed query.
+The first MSVC Vulkan test under Wine exercised fallback because the Windows NGX driver was missing. Subsequent GPU runs used the driver’s Wine components and the local Windows SDK. With the Windows audio enumerator unavailable, both the MSVC and GNU clients continued on the silent clock. CPAL can still print a panic diagnostic for the failed query.
 
 ## Graphics and performance
 
@@ -59,6 +59,10 @@ Two Command Link peers with jitter and a six-tick prediction window produced ide
 An OpenGL smoke test emitted three bursts of 1,250 particles, checked the clean driver counters, then injected two invalid calls. The counters reported two occurrences of one error. The separate particle fixture matched 741,368 native arithmetic comparisons exactly. The maximum absolute error with portable math was 4.77 × 10⁻⁷.
 
 On an RTX 4070 with driver 620.73.04, the GPU tests exercised the built-in filter, GPU NRD, FSR 3.1.4, DLSS Super Resolution, DLSS Ray Reconstruction, probe updates, timers and resizing. The two renderer comparison scenes each ran for 760 ticks. The NRD case issued 24 compute dispatches. The probe test used 26 samples, 90 tetrahedra and a 75 × 38 × 51 grid.
+
+On Linux, OpenGL and Vulkan reached gameplay with DLSS on the RTX 4070. The OpenGL test checked rendered pixels with Quality, DLAA and Performance, including a resolution change and a fresh session.
+
+The x64 MSVC builds of both games reached Wolfire Survivors on Red Hills under Wine with DLSS enabled on Direct3D 11, Direct3D 12 and Vulkan, including Vulkan Ray Reconstruction. The Direct3D pixel tests also passed on both APIs. Under Wine 10, OpenGL lacked `glImportMemoryWin32HandleEXT` and both clients continued with full-resolution temporal AA. Proton 11 exposed the Win32 memory and semaphore extensions. The Windows OpenGL test passed its pixel checks there. Both games also saved a 256 × 144 gameplay thumbnail on the first autosave with DLSS active and no OpenGL driver errors, on Linux and under Proton 11. Native Windows still needs a separate hardware run. The shared graphics tests are described in [Overdone’s build guide](https://github.com/MikeECunningham/Overdone/blob/main/COMPILING.md#checking-the-upscalers).
 
 The local opt-in test used [DLSS SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16). Ray Reconstruction produced two synchronization diagnostics in each enabled test, at native resolution and at Quality. Validation identified a write-after-write hazard on an internal `nv.ngx.dlssd.resource` clear inside a single evaluation. [The Vulkan callback](game/src/graphics/vulkan/vk_backend/validation.rs) reports these separately. No application-side validation errors were observed in this run. The normal release omits the DLSS SDK and its libraries.
 

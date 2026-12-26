@@ -54,7 +54,7 @@ pub(super) fn builtins(
             Setting::Choice(v) => v,
             Setting::Category(id) => category(id),
         };
-        if key.starts_with("og-online-") {
+        if key.starts_with("og-online-") || mode == "survival" {
             values[key] = json!(value);
         } else {
             let i = index(key, value);

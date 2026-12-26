@@ -6,7 +6,13 @@ Lichenthrope is a Rust and Bevy port of [Wolfire’s Overgrowth](https://github.
 
 You'll need Overgrowth installed through Steam. Lichenthrope uses your copy for the levels, characters, animations and sounds. It carries forward Overdone’s campaigns, Arena, Survival, PvP, split-screen and multiplayer features.
 
-To change renderers, go to **Settings → Screen → Renderer** and restart. Use Vulkan for ray tracing and upscaling.
+To change renderers, go to **Settings → Screen → Renderer** and restart. Use Vulkan for ray tracing.
+
+## Wolfire Survivors
+
+Choose **Survival → Wolfire Survivors** for a continuous fight. Take a level upgrade when you have room to breathe. Bosses arrive every five minutes by default and drop instant upgrades. Enemy weapons turn into XP after 30 seconds out of enemy hands.
+
+**Levels** also works in other modes, alongside the coin shop where available. Take Luck now and your next choice benefits, even if you earned both levels in one fight. Replays and saves preserve the choice on screen, queued levels and the Director’s next order.
 
 ## The same fight from the same inputs
 

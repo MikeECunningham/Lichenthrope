@@ -11,7 +11,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use super::cards::{SLOTS, slot_bit};
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// The replay writer belongs to the Bevy session, not to the engine's asset graph.
@@ -86,7 +85,7 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 impl Card {
     pub(super) fn new(root: &Path, slot: i32) -> Option<Self> {
-        if slot_bit(slot) == 0 || root.as_os_str().is_empty() {
+        if slot < 0 || root.as_os_str().is_empty() {
             return None;
         }
         let data = root.join("Data");
@@ -108,6 +107,11 @@ impl Card {
         self.commit(manifest, jpg, now, *writer)
     }
     pub(super) fn read(&self) -> Option<(Vec<u8>, String)> {
+        let (bytes, _, image) = self.read_record()?;
+        Some((bytes, image))
+    }
+
+    fn read_record(&self) -> Option<(Vec<u8>, J, String)> {
         let mut buf = Vec::new();
         File::open(&self.manifest)
             .ok()?
@@ -117,8 +121,37 @@ impl Card {
         if buf.len() > MAX_BYTES {
             return None;
         }
-        let id = validate_header(&buf)?;
-        Some((buf, image(self.slot, &id)))
+        let record = serde_json::from_slice(&buf).ok()?;
+        let picture = image(self.slot, header_id(&record)?);
+        Some((buf, record, picture))
+    }
+
+    pub(super) fn field(&self, field: &str) -> Option<String> {
+        let (_, r, picture) = self.read_record()?;
+        let mode = r["mode"].as_str()?;
+        let mut name = crate::online::pvp_settings::title(mode)
+            .or_else(|| r["mode_name"].as_str())
+            .unwrap_or(mode)
+            .to_owned();
+        if mode == "survival" && r["finished"] == true {
+            name.push_str(" (game over)");
+        }
+        let map = r["map_name"].as_str().or_else(|| r["map"].as_str())?;
+        let summary = json!({"image": picture, "mode": name, "map": map, "date": r["date"]});
+        if field == "summary" {
+            Some(summary.to_string())
+        } else {
+            summary.get(field)?.as_str().map(str::to_owned)
+        }
+    }
+
+    pub(super) fn occupied(&self) -> io::Result<bool> {
+        // A damaged manifest also reserves its slot.
+        match fs::symlink_metadata(&self.manifest) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     fn tape(&self, picture: &str) -> PathBuf {
@@ -222,19 +255,52 @@ impl Card {
     }
 }
 
+/// List only the canonical manual manifests. Read full world data on demand
+/// for visible cards. Missing numbers, temp files and replay files cost no rows.
+pub(super) fn manual_slots(root: &Path) -> Vec<i32> {
+    let mut cards = Vec::new();
+    if root.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    if let Ok(entries) = fs::read_dir(root.join("Data/SessionSaves")) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(digits) = name
+                .to_str()
+                .and_then(|s| s.strip_prefix("slot")?.strip_suffix(".json"))
+            else {
+                continue;
+            };
+            if digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let Ok(slot) = digits.parse::<i32>() else {
+                continue;
+            };
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_file() {
+                cards.push((meta.modified().unwrap_or(UNIX_EPOCH), slot));
+            }
+        }
+    }
+    cards.sort_unstable_by(|a, b| b.cmp(a));
+    cards.into_iter().map(|(_, slot)| slot).collect()
+}
+
 /// Resolve only the locally generated filename. A card from another user
 /// cannot make the replay browser open a path from its JSON fields.
 pub fn recordings(root: &Path) -> impl Iterator<Item = (i32, PathBuf, [u8; 32], u64)> + '_ {
-    (0..SLOTS).filter_map(move |slot| {
-        let (path, id, ticks) = recording(root, slot)?;
-        Some((slot, path, id, ticks))
-    })
+    std::iter::once(0)
+        .chain(manual_slots(root))
+        .filter_map(move |slot| {
+            let (path, id, ticks) = recording(root, slot)?;
+            Some((slot, path, id, ticks))
+        })
 }
 
 pub fn recording(root: &Path, slot: i32) -> Option<(PathBuf, [u8; 32], u64)> {
     let card = Card::new(root, slot)?;
-    let (data, image) = card.read()?;
-    let v: J = serde_json::from_slice(&data).ok()?;
+    let (_, v, image) = card.read_record()?;
     let t = &v["timeline"];
     if t["version"] != 1 {
         return None;
@@ -256,7 +322,9 @@ fn flag(v: &J, key: &str) -> bool {
     v.get(key).is_none_or(J::is_boolean)
 }
 fn validate_header(bytes: &[u8]) -> Option<String> {
-    let v: J = serde_json::from_slice(bytes).ok()?;
+    header_id(&serde_json::from_slice(bytes).ok()?).map(str::to_owned)
+}
+fn header_id(v: &J) -> Option<&str> {
     let id = v["image_id"].as_str()?;
     if id.is_empty()
         || id.len() > 24
@@ -266,8 +334,8 @@ fn validate_header(bytes: &[u8]) -> Option<String> {
         || !sized(&v["campaign"], 256)
         || !v["date"].is_string()
         || !v["lobby"].is_boolean()
-        || !flag(&v, "local_only")
-        || !flag(&v, "single_player")
+        || !flag(v, "local_only")
+        || !flag(v, "single_player")
         || !v["rules"].is_object()
         || !v["world"].is_object()
         || v.get("layout").is_some_and(|n| !number(n, 0, 3))
@@ -279,7 +347,7 @@ fn validate_header(bytes: &[u8]) -> Option<String> {
         2 if v["session_mods"].is_object() => {}
         _ => return None,
     }
-    Some(id.to_owned())
+    Some(id)
 }
 
 fn stat(v: &J) -> bool {
@@ -437,6 +505,9 @@ fn migrate(save: &mut J) {
             modes["deathmatch"][FFA] = json!(1);
         }
     }
+    if save["session_mods"]["og-online-survival"]["version"] == "1" {
+        save["session_mods"]["og-online-survival"]["version"] = json!("2");
+    }
     const ID: &str = "og-online-progression";
     let Some(id) = save["image_id"].as_str().map(|s| format!("save-{s}")) else {
         return;
@@ -458,19 +529,15 @@ fn migrate(save: &mut J) {
             runtime.insert("profile_completion".into(), json!(0));
         }
     }
-    if p["version"] == "10" {
-        // Keep the lobby defaults in use when this pre-unlock-set card was saved.
-        p["version"] = json!("11");
-        return;
-    }
     let Some(version) = p["version"]
         .as_str()
-        .filter(|s| matches!(s.as_bytes(), [b'1'..=b'9']))
+        .filter(|s| matches!(s.as_bytes(), [b'1'..=b'9'] | b"10" | b"11"))
     else {
         return;
     };
     let split = version == "1";
-    p["version"] = json!("11");
+    let old_defaults = version.len() == 1;
+    p["version"] = json!("12");
     if let Some(modes) = save["rules"]["mode_settings"].as_object_mut() {
         for (mode, prefs) in modes {
             let Some(p) = prefs.as_object_mut() else {
@@ -487,7 +554,7 @@ fn migrate(save: &mut J) {
                 }
                 p.remove("progression_combat");
             }
-            if p.get("progression").is_some_and(|v| v == 1) {
+            if old_defaults && p.get("progression").is_some_and(|v| v == 1) {
                 for key in [
                     "progression_shared",
                     "progression_gain_damage",
@@ -496,6 +563,13 @@ fn migrate(save: &mut J) {
                 ] {
                     p.entry(key).or_insert(json!(0));
                 }
+            }
+            if let Some(old) = p.remove("progression_free_buffs") {
+                if old == 1 {
+                    let shared = p.get("progression_shared").cloned().unwrap_or(json!(1));
+                    p.entry("progression_shared_choices").or_insert(shared);
+                }
+                p.entry("progression_levels").or_insert(old);
             }
         }
     }
@@ -646,7 +720,7 @@ pub(super) struct Selection<'a> {
 }
 
 pub(super) fn matching_slot(slot: i32, saved: Selection<'_>, current: Selection<'_>) -> i32 {
-    if slot_bit(slot) != 0 && saved == current {
+    if slot >= 0 && saved == current {
         slot
     } else {
         -1
@@ -687,6 +761,51 @@ mod tests {
     fn record() -> J {
         json!({"version":2,"lobby":true,"map":"Data/Levels/a.xml","mode":"survival","campaign":"",
             "world":{"round":0},"rules":{},"session_mods":{},"date":"2026-12-15"})
+    }
+
+    #[test]
+    fn cards_and_recordings_discover_sparse_ids_without_aliases() {
+        let root = std::env::temp_dir().join(format!(
+            "lich-sparse-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = root.join("Data/SessionSaves");
+        fs::create_dir_all(&dir).unwrap();
+        let mut row = record();
+        row["image_id"] = json!("112");
+        row["timeline"] = json!({"version":1, "digest":"00".repeat(32),"ticks":144});
+        let bytes = serde_json::to_vec(&row).unwrap();
+        for file in [
+            "slot0.json",
+            "slot01.json",
+            "slot-3.json",
+            "slot6.json.tmp",
+            "slot36.json",
+            "slot8.lct",
+            "slot500001.json",
+            "slot2147483648.json",
+            "slot+2.json",
+        ] {
+            fs::write(dir.join(file), &bytes).unwrap();
+        }
+        fs::create_dir(dir.join("slot31.json")).unwrap();
+        let mut ids = manual_slots(&root);
+        ids.sort_unstable();
+        assert_eq!(ids, [36, 500001]);
+        let mut replays = recordings(&root).map(|entry| entry.0).collect::<Vec<_>>();
+        replays.sort_unstable();
+        assert_eq!(replays, [0, 36, 500001]);
+        let card = Card::new(&root, 500001).unwrap();
+        assert!(card.occupied().unwrap());
+        let preview: J = serde_json::from_str(&card.field("summary").unwrap()).unwrap();
+        assert_eq!(preview["image"], "Textures/SessionSaves/slot500001-112.jpg");
+        assert_eq!(preview["map"], card.field("map").unwrap());
+        assert!(preview.get("world").is_none());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -791,8 +910,8 @@ mod tests {
 
     #[test]
     fn autosave_manual_slots_and_route() {
-        assert_eq!(slot_bit(-1) | slot_bit(7), 0);
-        assert_eq!((0..7).map(slot_bit).sum::<u32>(), 127);
+        assert!(Card::new(Path::new("root"), -1).is_none());
+        assert!(Card::new(Path::new("root"), i32::MAX).is_some());
         use crate::timeline::Access;
         for access in [Access::Live, Access::Branch, Access::Host] {
             assert!(writable(false, false, false, false, true, access));
@@ -819,7 +938,8 @@ mod tests {
         };
         assert_eq!(matching_slot(5, sel, sel), 5);
         assert_eq!(matching_slot(5, sel, Selection { map: b"b", ..sel }), -1);
-        assert_eq!(matching_slot(7, sel, sel), -1);
+        assert_eq!(matching_slot(70_001, sel, sel), 70_001);
+        assert_eq!(matching_slot(-1, sel, sel), -1);
     }
 
     #[test]
@@ -866,11 +986,34 @@ mod tests {
         assert_eq!(arena["progression_gain_kill"], 0);
         assert_eq!(arena["progression_gain_damage"], 1);
         assert_eq!(arena["progression_shared"], 1);
+        assert_eq!(
+            save["session_mods"]["og-online-progression"]["version"],
+            "12"
+        );
         let prior = save.clone();
         migrate(&mut save);
         assert_eq!(prior, save);
         assert_eq!(phase(5), 3);
         assert_eq!(phase(6), 6);
+    }
+
+    #[test]
+    fn legacy_save_retains_player_choices_and_leaves_wave_batteries_enabled() {
+        let mut save = json!({"version":2, "image_id":"old", "mode":"survival",
+            "rules":{"mode_settings":{"survival":{"progression":1,
+                "progression_shared":0, "progression_free_buffs":1}}},
+            "session_mods":{"og-online-progression":{"version":"11","runtime":{}},
+                "og-online-survival":{"version":"1"}}});
+        migrate(&mut save);
+        let rules = &save["rules"]["mode_settings"]["survival"];
+        assert_eq!(rules["progression_levels"], 1);
+        assert_eq!(rules["progression_shared_choices"], 0);
+        assert!(rules.get("progression_free_buffs").is_none());
+        assert!(rules.get("og-online-survival.continuous").is_none());
+        assert_eq!(save["session_mods"]["og-online-survival"]["version"], "2");
+        let once = save.clone();
+        migrate(&mut save);
+        assert_eq!(save, once);
     }
 
     #[test]

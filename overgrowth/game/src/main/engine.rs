@@ -15991,17 +15991,11 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
                 0.1_f32,
             );
         }
-        {
-            crate::internal::timer::GAME
-                .target
-                .set(crate::internal::config::lookup::float(
-                    "global_time_scale_mult",
-                ));
-        }
-        {
-            *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>() =
-                crate::internal::config::lookup::float("global_time_scale_mult");
-        }
+        let speed = crate::insane::world_speed(crate::internal::config::lookup::float(
+            "global_time_scale_mult",
+        ));
+        crate::internal::timer::GAME.target.set(speed);
+        *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>() = speed;
         if ffi::std_equal(level, c_text(c"return_to_lobby")) {
             ffi::engine_return_to_lobby(this);
         } else {
@@ -17094,6 +17088,7 @@ pub(crate) unsafe extern "C" fn engine_set_game_speed(this: Ptr, val: f32, hard:
                 ffi::config_get_ref(ffi::global_config(), c_text(c"global_time_scale_mult")),
                 val,
             );
+            let val = crate::insane::world_speed(val);
             *this.add(ENGINE_CURRENT_GLOBAL_SCALE_MULT).cast::<f32>() = val;
             crate::internal::timer::GAME
                 .target

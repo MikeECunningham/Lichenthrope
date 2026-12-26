@@ -45,6 +45,56 @@ pub const SCALES: [&CStr; 5] = [
     c"aio_feints",
 ];
 
+// Expert and Insane have the same numeric difficulty. Use the host's
+// recorded switch, never an enemy's scaled difficulty, on the game thread.
+pub(crate) unsafe fn enabled() -> bool {
+    unsafe { crate::internal::config::lookup::boolean("insane_ai") }
+}
+
+/// Dynamic archetype is a host mode rule. Only the simulation thread
+/// consults it. Planning itself stays independent of the engine.
+pub(crate) unsafe fn director_ceiling() -> i32 {
+    unsafe {
+        let online = crate::services::online_instance();
+        if !crate::online::challenge_runtime::online_difficulty_scaling_enabled(online)
+            || crate::online::lobby_settings::get(online, b"challenge_dynamic_archetype") == 0
+        {
+            return crate::director::FIXED;
+        }
+        let preset = crate::internal::config::lookup::float("game_difficulty");
+        if enabled() {
+            crate::director::INSANE
+        } else if preset >= 1.0 {
+            2
+        } else if preset >= 0.5 {
+            1
+        } else {
+            0
+        }
+    }
+}
+
+pub(crate) unsafe fn world_speed(configured: f32) -> f32 {
+    if configured == 0.8 && unsafe { director_ceiling() } == 0 {
+        1.0
+    } else {
+        configured
+    }
+}
+
+pub(crate) unsafe extern "C" fn director_options() -> i32 {
+    let mask = crate::director::allowed_options(unsafe { enabled() });
+    if unsafe { director_ceiling() } > 0 {
+        mask | (1 << crate::director::ARCHETYPE)
+    } else {
+        mask
+    }
+}
+
+pub(crate) unsafe extern "C" fn active_plan(plan: i64) -> i64 {
+    unsafe { crate::director::constrain(plan, director_ceiling(), enabled()) }
+}
+
 pub(crate) fn keys() -> impl Iterator<Item = &'static CStr> {
     [c"insane_ai"].into_iter().chain(FLAGS).chain(SCALES)
 }

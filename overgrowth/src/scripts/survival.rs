@@ -31,7 +31,7 @@ Group {
         "Raider@ r=w.remaining[j]; if (r.team!=team) continue; ++remaining; ",
         "if (r.id>=0 && MovementObjectExists(r.id) && ",
         r#"ReadCharacterID(r.id).GetIntVar("knocked_out")!=0) ++down; } "#,
-        "if (LichDefeatedClear(remaining,down)) ++ScoreFor(team).waves; } } ",
+        "if (!continuous && LichDefeatedClear(remaining,down)) ++ScoreFor(team).waves; } } ",
         "void BeginDefeat() {"
     ).as_bytes()),
     (r###"        Wave@ w = waves[i];

@@ -81,47 +81,6 @@ unsafe fn local_card(slot: i32) -> Option<archive::Card> {
     unsafe { archive::Card::new(&super::host_values::write_path(), slot) }
 }
 
-// SessionSaves::(anonymous namespace)::Image
-unsafe fn session_saves_anonymous_namespace_image(output: Ptr, slot_2: i32, record: Ptr) -> Ptr {
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::std_add_2(
-                output,
-                tmp_5.create(|dst| {
-                    ffi::std_add_3(
-                        dst,
-                        tmp_3.create(|dst| {
-                            ffi::std_add_2(
-                                dst,
-                                tmp_2.create(|dst| {
-                                    ffi::std_add(
-                                        dst,
-                                        c_text(c"Textures/SessionSaves/slot"),
-                                        tmp.create(|dst| {
-                                            ffi::std_to_string(dst, slot_2);
-                                        }),
-                                    );
-                                }),
-                                c_text(c"-"),
-                            );
-                        }),
-                        tmp_4.create(|dst| {
-                            ffi::value_as_string(dst, ffi::value_at(record, c_text(c"image_id")));
-                        }),
-                    );
-                }),
-                c_text(c".jpg"),
-            );
-            output
-        }
-    }
-}
-
 // SessionSaves::(anonymous namespace)::MapPath
 unsafe fn session_saves_anonymous_namespace_map_path(output: Ptr, path: Ptr) -> Ptr {
     unsafe {
@@ -160,11 +119,6 @@ pub(crate) unsafe extern "C" fn session_saves_anonymous_namespace_writable() -> 
             crate::timeline::access(),
         )
     }
-}
-
-// SessionSaves::(anonymous namespace)::Slot
-pub(crate) unsafe extern "C" fn session_saves_anonymous_namespace_slot(slot_2: i32) -> bool {
-    cards::slot_bit(slot_2) != 0
 }
 
 // SessionSaves::(anonymous namespace)::ValidMap
@@ -1610,67 +1564,40 @@ pub(crate) unsafe extern "C" fn session_saves_exists(slot_2: i32) -> bool {
     }
 }
 
-// SessionSaves::Card
-pub(crate) unsafe extern "C" fn session_saves_card(output: Ptr, slot_2: i32, field: Ptr) -> Ptr {
+pub(crate) unsafe extern "C" fn session_saves_list(output: Ptr) -> Ptr {
     unsafe {
-        let r_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let r = r_storage.create(|dst| {
-            ffi::init_value_5(dst);
-        });
-        if !ffi::session_saves_anonymous_namespace_read(slot_2, r) {
-            ffi::init_basic_string_2(output);
-            return output;
-        }
-        if ffi::std_equal(field, c_text(c"image")) {
-            session_saves_anonymous_namespace_image(output, slot_2, r);
-            return output;
-        }
-        if ffi::std_equal(field, c_text(c"mode")) {
-            let mode_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let mode = mode_storage.create(|dst| {
-                ffi::value_as_string(dst, ffi::value_at_3(r, c_text(c"mode")));
-            });
-            if ffi::pv_p_rules_is_mode(mode) {
-                ffi::pv_p_rules_title(output, mode);
-                return output;
-            }
-            let name_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let name = name_storage.create(|dst| {
-                (if ffi::value_is_string(ffi::value_at_3(r, c_text(c"mode_name"))) {
-                    ffi::value_as_string(dst, ffi::value_at_3(r, c_text(c"mode_name")))
-                } else {
-                    ffi::init_basic_string_4(dst, mode)
-                });
-            });
-            if {
-                let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::std_equal(mode, c_text(c"survival"))
-                    && ffi::value_equal(
-                        ffi::value_at_3(r, c_text(c"finished")),
-                        tmp.create(|dst| {
-                            ffi::init_value_6(dst, true);
-                        }),
-                    )
-            } {
-                ffi::basic_string_add_assign(name, c_text(c" (game over)"));
-            }
-            ffi::init_basic_string(output, name);
-            return output;
-        }
-        if ffi::std_equal(field, c_text(c"map")) {
-            (if ffi::value_is_string(ffi::value_at_3(r, c_text(c"map_name"))) {
-                ffi::value_as_string(output, ffi::value_at_3(r, c_text(c"map_name")))
-            } else {
-                ffi::value_as_string(output, ffi::value_at_3(r, c_text(c"map")))
-            });
-            return output;
-        }
-        (if ffi::std_equal(field, c_text(c"date")) {
-            ffi::value_as_string(output, ffi::value_at_3(r, c_text(c"date")))
-        } else {
-            ffi::init_basic_string_3(output, c_text(c""))
-        });
+        let ids = archive::manual_slots(&super::host_values::write_path());
+        let bytes = serde_json::to_vec(&ids).expect("integer save IDs");
+        text::from_bytes(output, bytes.as_ptr().cast_mut(), bytes.len() as u64);
         output
+    }
+}
+
+pub(crate) unsafe extern "C" fn session_saves_card(output: Ptr, slot: i32, field: Ptr) -> Ptr {
+    unsafe {
+        let value = std::str::from_utf8(text::bytes(field)).ok()
+            .and_then(|name| local_card(slot)?.field(name)).unwrap_or_default();
+        text::from_bytes(output, value.as_ptr().cast_mut(), value.len() as u64);
+        output
+    }
+}
+
+pub(crate) unsafe fn save_new() -> i32 {
+    unsafe {
+        let root = super::host_values::write_path();
+        for id in 1..=i32::MAX {
+            if REQUESTS.contains(id) {
+                continue;
+            }
+            let Some(card) = archive::Card::new(&root, id) else { break };
+            match card.occupied() {
+                Ok(true) => continue,
+                Ok(false) => return if session_saves_save(id) { id } else { -1 },
+                Err(_) => break,
+            }
+        }
+        ffi::basic_string_assign(cards::status(), c_text(c"Could not allocate a new save."));
+        -1
     }
 }
 
@@ -1772,7 +1699,7 @@ pub(crate) unsafe extern "C" fn session_saves_delete(slot_2: i32, expected_image
 // SessionSaves::Save
 pub(crate) unsafe extern "C" fn session_saves_save(slot_2: i32) -> bool {
     unsafe {
-        if (slot_2 < 1i32) || !ffi::session_saves_anonymous_namespace_slot(slot_2) {
+        if slot_2 < 1 {
             return false;
         }
         if !ffi::session_saves_can_write() {
@@ -1956,7 +1883,7 @@ pub(crate) unsafe extern "C" fn session_saves_finish_survival_run() {
         // A queued save would capture the defeated world. Preserve the last playable checkpoint.
         REQUESTS.clear();
         INITIAL_SAVE.set(false);
-        ffi::friendly_progression_close_survival_upgrades();
+        crate::online::friendly_progression::finish_survival_upgrades();
     }
 }
 

@@ -57,7 +57,7 @@ fn main() {
         format!("#[path = {module:?}] mod generator;"),
     )
     .unwrap();
-    dlss::configure();
+    dlss::configure(&source);
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         // NRD uses a Linux shared object.
         return;

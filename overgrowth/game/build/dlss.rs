@@ -4,21 +4,7 @@
 
 use std::{collections::HashMap, env, fmt::Write, fs, path::PathBuf};
 
-const VARIABLES: &str = "
-SuperSampling_Available SuperSamplingDenoising_Available
-SuperSampling_NeedsUpdatedDriver SuperSampling_FeatureInitResult
-CreationNodeMask VisibilityNodeMask Width Height OutWidth OutHeight
-PerfQualityValue DLSS_Feature_Create_Flags DLSS_Enable_Output_Subrects
-DLSS_Denoise_Mode DLSS_Roughness_Mode Use_HW_Depth
-Color Output Depth MotionVectors Jitter_Offset_X Jitter_Offset_Y Sharpness
-Reset MV_Scale_X MV_Scale_Y TonemapperType FrameTimeDeltaInMsec
-DLSS_Render_Subrect_Dimensions_Width DLSS_Render_Subrect_Dimensions_Height
-DLSS_Pre_Exposure DLSS_Exposure_Scale DLSS_Indicator_Invert_X_Axis DLSS_Indicator_Invert_Y_Axis
-DiffuseAlbedo SpecularAlbedo GBuffer_Normals GBuffer_Roughness
-DLSS_WORLD_TO_VIEW_MATRIX DLSS_VIEW_TO_CLIP_MATRIX
-";
-
-pub fn configure() {
+pub fn configure(source: &std::path::Path) {
     println!("cargo:rustc-check-cfg=cfg(lich_dlss)");
     println!("cargo:rerun-if-env-changed=DLSS_SDK");
     println!("cargo:rerun-if-env-changed=LICH_RELOCATABLE");
@@ -72,8 +58,27 @@ pub fn configure() {
     } else {
         "libnvidia-ngx-dlss.so"
     };
-    assert!(has_runtime(dll), "Missing {dll} in {}", runtime.display());
+    for name in [
+        dll,
+        if windows {
+            "nvngx_dlssd.dll"
+        } else {
+            "libnvidia-ngx-dlssd.so"
+        },
+    ] {
+        assert!(has_runtime(name), "Missing {name} in {}", runtime.display());
+    }
 
+    let module = source.join("Source/Graphics/Direct3D/src/ngx");
+    println!("cargo:rerun-if-changed={}", module.display());
+    let variables = fs::read_to_string(module.join("parameters.txt"))
+        .expect("Missing shared NGX module, update OVERDONE_SOURCE");
+    let ngx = module.join("mod.rs").canonicalize().unwrap();
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("ngx.rs"),
+        format!("#[path = {ngx:?}] pub(crate) mod ngx;"),
+    )
+    .unwrap();
     let mut identifiers = HashMap::new();
     let mut version = None;
     for name in ["nvsdk_ngx_defs.h", "nvsdk_ngx_defs_dlssd.h"] {
@@ -107,7 +112,7 @@ pub fn configure() {
             .get(key)
             .unwrap_or_else(|| panic!("missing DLSS parameter {key}"))
     };
-    for name in VARIABLES.split_whitespace() {
+    for name in variables.split_whitespace() {
         writeln!(rust, "pub const {name}: &std::ffi::CStr=c{:?};", id(name)).unwrap();
     }
     for mode in ["DLSS", "RayReconstruction"] {
@@ -137,10 +142,7 @@ pub fn configure() {
     // A build machine's path makes no sense to the target loader. The client
     // also accepts an explicit runtime DLSS_SDK when testing a cross build.
     if env::var("HOST").as_deref() == Ok(target.as_str()) {
-        println!(
-            "cargo:rustc-env=LICH_DLSS_LIBRARY_DIR={}",
-            runtime.display()
-        );
+        println!("cargo:rustc-env=NGX_LIBRARY_DIR={}", runtime.display());
     }
     println!(
         "cargo:rustc-link-search=native={}",

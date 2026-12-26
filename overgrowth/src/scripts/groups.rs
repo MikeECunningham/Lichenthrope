@@ -861,9 +861,9 @@
         (r####"    // Ordinary knockdowns receive no protection. A ragdoll landing gains the
     // full reduction at the same descent speed that injures an upright fighter.
     float severity = min(1.0f, max(0.0f, 2.0f * downward_speed * fall_damage_mult / _shock_damage_threshold - 1.0f));
-    return mix(1.0f, ProgressionFallDamageMultiplier(progression_fall_resistance), severity);
+    return mix(1.0f, ProgressionFallDamageMultiplier(progression_fall_resistance) / LevelGrowth(), severity);
 "####.as_bytes(), r####"    return LichLongFall(downward_speed,fall_damage_mult,_shock_damage_threshold,
-                        ProgressionFallDamageMultiplier(progression_fall_resistance));
+                        ProgressionFallDamageMultiplier(progression_fall_resistance) / LevelGrowth());
 
 
 "####.as_bytes()),
@@ -1237,7 +1237,7 @@
                 score_hit_kind = 5;
                 TakeDamage((shock - temp_shock_damage_threshold) * _shock_damage_multiplier * fall_damage_mult * LongFallDamageScale(shock));
 "####.as_bytes(), r####"            float shock_damage = LichLandingDamage(-old_vel.y,fall_death,fall_damage_mult,
-                _shock_damage_threshold,_shock_damage_multiplier,ProgressionFallDamageMultiplier(progression_fall_resistance));
+                _shock_damage_threshold,_shock_damage_multiplier,ProgressionFallDamageMultiplier(progression_fall_resistance) / LevelGrowth());
             if(fall_death) temp_health=0.0f;
             if(shock_damage >= 0.0f || fall_death) {
                 int old_ko_shield = ko_shield;

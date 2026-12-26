@@ -3,7 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod bodies;
+mod chests;
+pub(crate) use chests::survival_boss_chest;
 mod catalog;
+mod levels;
+pub(crate) use levels::earned as earned_levels;
 #[path = "friendly_progression/checkpoint.rs"]
 pub(crate) mod checkpoint;
 mod spawn;
@@ -40,7 +44,7 @@ use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, vi
 use crate::{economy, online::races};
 
 /// Current run format, including the empty publication for a new party.
-pub const PROGRESSION_RUN_VERSION: i32 = 5;
+pub const PROGRESSION_RUN_VERSION: i32 = 6;
 
 const RUN_COMPLETED_ROUNDS: usize = 304;
 const RUN_COMPETITIVE_FREE_ONLY: usize = 363;
@@ -205,6 +209,7 @@ const RUN_ATTEMPT: usize = 232;
 const RUN_CHECKPOINTS: usize = 312;
 const RUN_SURVIVAL_CLEARS: usize = 376;
 const RUN_SURVIVAL_BATTERY: usize = 368;
+const RUN_ARENA_SPEND: usize = 372;
 const RUN_PROFILE_COMPLETION: usize = 120;
 const PAIR_SECOND_9: usize = 4;
 const PAIR_FIRST_6: usize = 0;
@@ -315,50 +320,15 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_arena()
 // FriendlyProgression::(anonymous namespace)::PaidShop
 pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_paid_shop() -> bool {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            (ffi::friendly_progression_enabled()
-                && !(*ffi::global_run()
-                    .add(RUN_COMPETITIVE_FREE_ONLY)
-                    .cast::<bool>()))
-                && (ffi::online_mode_setting(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                    tmp.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"progression_shop"));
-                    }),
-                ) != 0i32)
-        }
-    }
-}
-
-// FriendlyProgression::(anonymous namespace)::FreeBuffs
-pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_free_buffs() -> bool {
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::online_mode_setting(
-                ffi::friendly_progression_anonymous_namespace_net(),
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"progression_free_buffs"));
-                }),
-            ) != 0i32
-        }
+        friendly_progression_enabled()
+            && levels::shop_mode()
+            && levels::setting(b"progression_shop")
     }
 }
 
 // FriendlyProgression::(anonymous namespace)::Shared
 pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_shared() -> bool {
-    unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::online_mode_setting(
-                ffi::friendly_progression_anonymous_namespace_net(),
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"progression_shared"));
-                }),
-            ) != 0i32
-        }
-    }
+    unsafe { levels::setting(b"progression_shared") }
 }
 
 // FriendlyProgression::(anonymous namespace)::Seat
@@ -671,6 +641,16 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_shop_te
     }
 }
 
+// Spectators have a connected seat but join the economy only on admission.
+unsafe fn participating(seat: Ptr) -> bool {
+    unsafe {
+        !seat.is_null()
+            && (*seat.add(PLAYER_STATE_IS_BOT).cast::<bool>()
+                || *seat.add(PLAYER_STATE_CONNECTED).cast::<bool>())
+            && !super::lobby::party::watching(*seat.add(PLAYER_STATE_PLAYER_ID).cast::<u32>())
+    }
+}
+
 // FriendlyProgression::(anonymous namespace)::Members
 pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_members(
     output: Ptr,
@@ -700,10 +680,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_members
                     let row: Ptr = ffi::node_iterator_star(begin2);
                     {
                         let p: Ptr = row.add(PAIR_SECOND);
-                        if ((ffi::friendly_progression_anonymous_namespace_shop_team(p) == team)
-                            && (include_bots || !(*p.add(PLAYER_STATE_IS_BOT).cast::<bool>())))
-                            && (*p.add(PLAYER_STATE_CONNECTED).cast::<bool>()
-                                || *p.add(PLAYER_STATE_IS_BOT).cast::<bool>())
+                        if participating(p)
+                            && (include_bots || !*p.add(PLAYER_STATE_IS_BOT).cast::<bool>())
+                            && ffi::friendly_progression_anonymous_namespace_shop_team(p) == team
                         {
                             ffi::vector_push_back(result_2, row.add(PAIR_FIRST));
                         }
@@ -991,12 +970,47 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_base_bo
     }
 }
 
+unsafe fn director_spend(actor: Ptr) -> i32 {
+    if actor.is_null() {
+        return 0;
+    }
+    unsafe {
+        let params = ffi::object_get_script_params(actor);
+        for field in [b"Director Spend".as_slice(), b"Director Upgrade Spend"] {
+            if let Some(n) = crate::calls::with_text(field, |key| {
+                ffi::script_params_has_param(params, key)
+                    .then(|| ffi::script_params_as_get_int(params, key))
+            }) {
+                return n.max(0);
+            }
+        }
+        0
+    }
+}
+
 // FriendlyProgression::(anonymous namespace)::Bounty
 pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_bounty(
     mut victim: Ptr,
     gear: f64,
 ) -> f64 {
     unsafe {
+        let params = ffi::object_get_script_params(victim);
+        let spent = crate::calls::with_text(b"Director Spend", |key| {
+            if ffi::script_params_has_param(params, key) {
+                ffi::script_params_as_get_int(params, key)
+            } else {
+                0
+            }
+        });
+        if spent > 0 {
+            let boss = crate::calls::with_text(b"Survival Boss", |key| {
+                ffi::script_params_has_param(params, key)
+            });
+            let base = crate::calls::with_text(b"bounty_rabbit", |key| {
+                ffi::friendly_progression_anonymous_namespace_rule(key)
+            });
+            return base * f64::from(spent) * if boss { 1.0 } else { 0.5 };
+        }
         let species: i32 = {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -1037,24 +1051,28 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_bounty(
             };
         });
         {
-            economy::reward(
-                ffi::friendly_progression_anonymous_namespace_base_bounty(species, large),
-                if *sample.add(SAMPLE_BASE).cast::<f32>() >= (0i32 as f32) {
-                    *sample.add(SAMPLE_BASE).cast::<f32>() as f64
-                } else {
-                    crate::internal::config::lookup::double("game_difficulty")
-                },
-                gear,
-                friendly_progression_anonymous_namespace_bounty_factor(
-                    factor,
-                    c_text(c"campaign_vitality_mult"),
-                ) as f64,
-                friendly_progression_anonymous_namespace_bounty_factor(
-                    factor,
-                    c_text(c"campaign_damage_mult"),
-                ) as f64,
-                *sample.add(SAMPLE_PRESSURE).cast::<f32>() as f64,
-            )
+            let base = crate::calls::with_text(b"bounty_rabbit", |key| {
+                ffi::friendly_progression_anonymous_namespace_rule(key)
+            });
+            base * f64::from(director_spend(victim)) * 0.5
+                + economy::reward(
+                    ffi::friendly_progression_anonymous_namespace_base_bounty(species, large),
+                    if *sample.add(SAMPLE_BASE).cast::<f32>() >= (0i32 as f32) {
+                        *sample.add(SAMPLE_BASE).cast::<f32>() as f64
+                    } else {
+                        crate::internal::config::lookup::double("game_difficulty")
+                    },
+                    gear,
+                    friendly_progression_anonymous_namespace_bounty_factor(
+                        factor,
+                        c_text(c"campaign_vitality_mult"),
+                    ) as f64,
+                    friendly_progression_anonymous_namespace_bounty_factor(
+                        factor,
+                        c_text(c"campaign_damage_mult"),
+                    ) as f64,
+                    *sample.add(SAMPLE_PRESSURE).cast::<f32>() as f64,
+                )
         }
     }
 }
@@ -1548,6 +1566,11 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
                 *player.add(PLAYER_STATE_PLAYER_ID).cast::<u32>(),
             );
         });
+        let growth = 1.
+            + levels::BASIC_GAIN
+                * f64::from(levels::earned(
+                    *player.add(PLAYER_STATE_PLAYER_ID).cast::<u32>(),
+                ));
         {
             let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
@@ -1618,10 +1641,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
                 tmp_8.create(|dst| {
                     ffi::init_value_2(
                         dst,
-                        (1.0f32
-                            - economy::fall_damage_multiplier(
-                                *build.add(STAT_RANKS_FALL_RESISTANCE).cast::<i32>(),
-                            )) as f64,
+                        1. - f64::from(economy::fall_damage_multiplier(
+                            *build.add(STAT_RANKS_FALL_RESISTANCE).cast::<i32>(),
+                        )) / growth,
                     );
                 }),
             );
@@ -1644,116 +1666,25 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
                 }),
             );
         }
-        if ffi::friendly_progression_anonymous_namespace_free_buffs() {
-            {
-                let tmp_11 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at_2(stats, c_text(c"luck_rank")),
-                    tmp_11.create(|dst| {
-                        ffi::init_value_7(dst, *build.add(STAT_RANKS_LUCK).cast::<i32>());
-                    }),
-                );
-            }
-            {
-                let tmp_12 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at_2(stats, c_text(c"reward_chance")),
-                    tmp_12.create(|dst| {
-                        ffi::init_value_2(
-                            dst,
-                            economy::reward_chance(*build.add(STAT_RANKS_LUCK).cast::<i32>()),
-                        );
-                    }),
-                );
-            }
-            if ffi::friendly_progression_anonymous_namespace_shared() {
-                let mut miss: f64 = 1.0f64;
-                {
-                    let range4: Ptr = (*ffi::friendly_progression_anonymous_namespace_net()
-                        .add(ONLINE_ONLINE_SESSION)
-                        .cast::<Ptr>())
-                    .add(ONLINE_SESSION_PLAYER_STATES);
-                    let begin4_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let begin4 = begin4_storage.create(|dst| {
-                        ffi::unordered_map_begin(dst, range4);
-                    });
-                    let end4_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let end4 = end4_storage.create(|dst| {
-                        ffi::unordered_map_end_2(dst, range4);
-                    });
-                    while ffi::std_detail_different(begin4, end4) {
-                        {
-                            let entry: Ptr = ffi::node_iterator_star(begin4);
-                            {
-                                if *entry
-                                    .add(PAIR_SECOND)
-                                    .add(PLAYER_STATE_CONNECTED)
-                                    .cast::<bool>()
-                                    || *entry
-                                        .add(PAIR_SECOND)
-                                        .add(PLAYER_STATE_IS_BOT)
-                                        .cast::<bool>()
-                                {
-                                    {
-                                        let tmp_13 = std::pin::pin!(Storage::<256>::new(Some(
-                                            ffi::drop_build
-                                        )));
-                                        miss = miss
-                                            * (1.0f64
-                                                - economy::reward_chance(
-                                                    *((tmp_13.create(|dst| {
-                                                        effective_build(
-                                                            dst,
-                                                            *entry.add(PAIR_FIRST).cast::<u32>(),
-                                                        );
-                                                    }))
-                                                    .add(STAT_RANKS_LUCK))
-                                                    .cast::<i32>(),
-                                                ));
-                                    }
-                                }
-                            }
-                        }
-                        ffi::node_iterator_next(begin4);
-                    }
-                }
-                {
-                    let tmp_14 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                    ffi::value_assign(
-                        ffi::value_at_2(stats, c_text(c"shared_reward_chance")),
-                        tmp_14.create(|dst| {
-                            ffi::init_value_2(dst, 1.0f64 - miss);
-                        }),
-                    );
+        {
+            let row = &mut *stats.cast::<crate::json::jsoncpp::Value>();
+            if levels::enabled() || chests::enabled() {
+                let luck = levels::luck(player);
+                *row.member(b"luck_rank") = crate::json::jsoncpp::Value::integer(luck);
+                if levels::enabled() {
+                    *row.member(b"level_choices") =
+                        crate::json::jsoncpp::Value::integer(economy::reward_choices(luck));
                 }
             }
-        }
-        {
-            let tmp_15 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(stats, c_text(c"passive_range")),
-                tmp_15.create(|dst| {
-                    ffi::init_value_2(
-                        dst,
-                        1.0 - crate::economy::PASSIVE_STEALTH
-                            .total(*build.add(STAT_RANKS_STEALTH_PASSIVE).cast::<i32>()),
-                    );
-                }),
+            let passive = 1.
+                - economy::PASSIVE_STEALTH
+                    .total(*build.add(STAT_RANKS_STEALTH_PASSIVE).cast::<i32>());
+            let active = economy::stealth_range_multiplier(
+                *build.add(STAT_RANKS_STEALTH_ACTIVE).cast::<i32>(),
             );
-        }
-        {
-            let tmp_16 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(stats, c_text(c"active_range")),
-                tmp_16.create(|dst| {
-                    ffi::init_value_2(
-                        dst,
-                        economy::stealth_range_multiplier(
-                            *build.add(STAT_RANKS_STEALTH_ACTIVE).cast::<i32>(),
-                        ) as f64,
-                    );
-                }),
-            );
+            *row.member(b"passive_range") = crate::json::jsoncpp::Value::real(passive / growth);
+            *row.member(b"active_range") =
+                crate::json::jsoncpp::Value::real(f64::from(active) / growth);
         }
         let mut actor: Ptr = ffi::friendly_progression_anonymous_namespace_actor(
             *player.add(PLAYER_STATE_OBJECT_ID).cast::<i32>(),
@@ -1860,9 +1791,10 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
                             value,
                             c_text(c"scaling_throw_distance"),
                             1_f64,
-                        ) * (economy::throw_distance_multiplier(
-                            *build.add(STAT_RANKS_THROW_DISTANCE).cast::<i32>(),
-                        ) as f64),
+                        ) * growth
+                            * (economy::throw_distance_multiplier(
+                                *build.add(STAT_RANKS_THROW_DISTANCE).cast::<i32>(),
+                            ) as f64),
                     );
                 }),
             );
@@ -1878,9 +1810,10 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
                             value,
                             c_text(c"scaling_throw_speed"),
                             1_f64,
-                        ) * (economy::throw_speed_multiplier(
-                            *build.add(STAT_RANKS_THROW_SPEED).cast::<i32>(),
-                        ) as f64),
+                        ) * growth
+                            * (economy::throw_speed_multiplier(
+                                *build.add(STAT_RANKS_THROW_SPEED).cast::<i32>(),
+                            ) as f64),
                     );
                 }),
             );
@@ -1896,8 +1829,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_player_
                             value,
                             c_text(c"p_speed_mult"),
                             1_f64,
-                        ) * (economy::speed_multiplier(*build.add(STAT_RANKS_SPEED).cast::<i32>())
-                            as f64),
+                        ) * growth
+                            * (economy::speed_multiplier(*build.add(STAT_RANKS_SPEED).cast::<i32>())
+                                as f64),
                     );
                 }),
             );
@@ -2320,60 +2254,24 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
     fighter: Ptr,
     reward: f64,
 ) {
-    let reward = crate::economy::EARNED_XP * reward;
     unsafe {
-        let mut team: i32 = ffi::friendly_progression_anonymous_namespace_shop_team(killer);
-        let bank: bool = ffi::friendly_progression_anonymous_namespace_bank_combat_xp_immediately();
-        if ffi::friendly_progression_anonymous_namespace_shared() {
-            ffi::wallet_earn(
-                (ffi::map_at_6(
-                    ffi::global_run().add(RUN_TEAMS),
-                    (&raw mut team).cast::<u8>(),
-                ))
-                .add(TEAM_WALLET),
-                reward,
-                bank,
-            );
-        }
-        {
-            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-            let range2: Ptr = tmp.create(|dst| {
-                ffi::friendly_progression_anonymous_namespace_members(dst, team, true);
-            });
-            let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin2 = begin2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4>(range2).first);
-            });
-            let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end2 = end2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4>(range2).last);
-            });
-            while view::cursor(begin2) != view::cursor(end2) {
-                'body_1: {
-                    let id: u32 = *view::cursor(begin2).cast::<u32>();
-                    {
-                        let p: Ptr = ffi::friendly_progression_anonymous_namespace_seat(id);
-                        if !ffi::friendly_progression_anonymous_namespace_alive(p) {
-                            break 'body_1;
-                        }
-                        let actor: Ptr = ffi::friendly_progression_anonymous_namespace_actor(
-                            *p.add(PLAYER_STATE_OBJECT_ID).cast::<i32>(),
-                        );
-                        if !ffi::movement_object_as_on_same_team(actor, fighter) {
-                            break 'body_1;
-                        }
-                        {
-                            let wallet: Ptr =
-                                ffi::friendly_progression_anonymous_namespace_personal_xp_wallet(p);
-                            if !wallet.is_null() {
-                                ffi::wallet_earn(wallet, reward, bank);
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin2, 4);
+        let team = ffi::friendly_progression_anonymous_namespace_shop_team(killer);
+        let recipients = levels::members(team).into_iter().filter_map(|id| {
+            let seat = ffi::friendly_progression_anonymous_namespace_seat(id);
+            if seat.is_null() || !ffi::friendly_progression_anonymous_namespace_alive(seat) {
+                return None;
             }
-        }
+            let actor = ffi::friendly_progression_anonymous_namespace_actor(
+                seat.add(PLAYER_STATE_OBJECT_ID).cast::<i32>().read(),
+            );
+            ffi::movement_object_as_on_same_team(actor, fighter).then_some(seat)
+        });
+        reward_recipients(
+            recipients,
+            reward,
+            ffi::friendly_progression_anonymous_namespace_bank_combat_xp_immediately(),
+            true,
+        );
     }
 }
 
@@ -2383,63 +2281,47 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
     reward: f64,
     bank: bool,
 ) {
-    let reward = crate::economy::EARNED_XP * reward;
     unsafe {
-        let paid_teams_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
-        let paid_teams = paid_teams_storage.create(|dst| {
-            ffi::init_set(dst);
-        });
-        {
-            let range2: Ptr = recipients;
-            let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin2 = begin2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range2).first);
-            });
-            let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end2 = end2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range2).last);
-            });
-            while view::cursor(begin2) != view::cursor(end2) {
-                {
-                    let seat: Ptr = *view::cursor(begin2).cast::<Ptr>();
-                    {
-                        let mut team: i32 =
-                            ffi::friendly_progression_anonymous_namespace_shop_team(seat);
-                        if {
-                            let tmp = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::friendly_progression_anonymous_namespace_shared()
-                                && *((tmp.create(|dst| {
-                                    ffi::set_insert_2(
-                                        dst,
-                                        paid_teams,
-                                        (&raw mut team).cast::<u8>(),
-                                    );
-                                }))
-                                .add(PAIR_SECOND_4))
-                                .cast::<bool>()
-                        } {
-                            ffi::wallet_earn(
-                                (ffi::map_at_6(
-                                    ffi::global_run().add(RUN_TEAMS),
-                                    (&raw mut team).cast::<u8>(),
-                                ))
-                                .add(TEAM_WALLET),
-                                reward,
-                                bank,
-                            );
-                        }
-                        {
-                            let wallet: Ptr =
-                                ffi::friendly_progression_anonymous_namespace_personal_xp_wallet(
-                                    seat,
-                                );
-                            if !wallet.is_null() {
-                                ffi::wallet_earn(wallet, reward, bank);
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin2, 8);
+        let seats = view::elements::<8>(recipients);
+        reward_recipients(
+            seats.iter().map(|entry| entry.cast::<Ptr>().read()),
+            reward,
+            bank,
+            false,
+        );
+    }
+}
+
+// Route kills and milestones through the same payout rules. A shared XP
+// pool is credited once, even when everyone has a personal coin wallet.
+unsafe fn reward_recipients(
+    recipients: impl IntoIterator<Item = Ptr>,
+    reward: f64,
+    bank: bool,
+    kill: bool,
+) {
+    unsafe {
+        let reward = economy::EARNED_XP * reward;
+        let mut teams = std::collections::BTreeSet::new();
+        let paid = ffi::friendly_progression_anonymous_namespace_paid_shop();
+        for seat in recipients {
+            if !participating(seat) {
+                continue;
+            }
+            let team = ffi::friendly_progression_anonymous_namespace_shop_team(seat);
+            let first = teams.insert(team);
+            if first || !levels::shared_xp() {
+                levels::credit_reward(seat, reward, kill);
+            }
+            if !paid {
+                continue;
+            }
+            if first && ffi::friendly_progression_anonymous_namespace_shared() {
+                wallet_earn(levels::group(team).add(TEAM_WALLET), reward, bank);
+            }
+            let wallet = ffi::friendly_progression_anonymous_namespace_personal_xp_wallet(seat);
+            if !wallet.is_null() {
+                wallet_earn(wallet, reward, bank);
             }
         }
         ffi::DIRTY.set(true);
@@ -2530,9 +2412,11 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_apply_h
                     ) * (damage as f64);
                     let bank: bool =
                         ffi::friendly_progression_anonymous_namespace_bank_combat_xp_immediately();
-                    seat_wallets(seat, |w| {
-                        crate::economy::earn(w, reward * crate::economy::EARNED_XP, bank)
-                    });
+                    let amount = reward * economy::EARNED_XP;
+                    levels::credit(seat, amount);
+                    if ffi::friendly_progression_anonymous_namespace_paid_shop() {
+                        seat_wallets(seat, |w| economy::earn(w, amount, bank));
+                    }
                 }
             }
         }
@@ -2595,13 +2479,23 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_apply_h
                             )) * (damage as f64)
                         })
                 };
-                seat_wallets(seat, |w| {
+                levels::credit(
+                    seat,
                     if handicap {
-                        crate::economy::earn(w, crate::economy::EARNED_XP * amount, true);
+                        economy::EARNED_XP * amount
                     } else {
-                        crate::economy::lose(w, amount, defeat);
-                    }
-                });
+                        -amount
+                    },
+                );
+                if ffi::friendly_progression_anonymous_namespace_paid_shop() {
+                    seat_wallets(seat, |w| {
+                        if handicap {
+                            economy::earn(w, economy::EARNED_XP * amount, true);
+                        } else {
+                            economy::lose(w, amount, defeat);
+                        }
+                    });
+                }
             }
         }
         ffi::DIRTY.set(true);
@@ -3535,10 +3429,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_sell_fl
                 {
                     let entry: Ptr = ffi::node_iterator_star(begin2);
                     {
-                        if *entry
-                            .add(PAIR_SECOND)
-                            .add(PLAYER_STATE_CONNECTED)
-                            .cast::<bool>()
+                        if participating(entry.add(PAIR_SECOND))
                             && !(*entry
                                 .add(PAIR_SECOND)
                                 .add(PLAYER_STATE_IS_BOT)
@@ -3599,10 +3490,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_can_tar
     subject: Ptr,
 ) -> bool {
     unsafe {
-        if subject.is_null()
-            || (!(*subject.add(PLAYER_STATE_CONNECTED).cast::<bool>())
-                && !(*subject.add(PLAYER_STATE_IS_BOT).cast::<bool>()))
-        {
+        if !participating(subject) {
             return false;
         }
         if ffi::friendly_progression_anonymous_namespace_shared()
@@ -3843,7 +3731,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
             ffi::global_run().add(RUN_TEAMS),
             (&raw mut team_id).cast::<u8>(),
         );
-        let mut shared: bool = ffi::friendly_progression_anonymous_namespace_shared();
+        let mut shared = !free_choice && ffi::friendly_progression_anonymous_namespace_shared();
         let choices_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
         let choices = {
             let tmp = std::pin::pin!(Storage::<4>::new(None));
@@ -3887,7 +3775,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                     {
                         if {
                             (stat.rank == STAT_RANKS_LUCK)
-                                && !ffi::friendly_progression_anonymous_namespace_free_buffs()
+                                && ((!levels::enabled() && !chests::enabled())
+                                    || (levels::shared_choices() && levels::luck(buyer) >= 50))
                         } {
                             break 'body_1;
                         }
@@ -3923,7 +3812,10 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                                             .add(stat.rank))
                                             .cast::<i32>()
                                         };
-                                        if rank >= 50i32 {
+                                        if rank >= 50
+                                            || (stat.rank == STAT_RANKS_LUCK
+                                                && rank + levels::STARTING_LUCK >= 50)
+                                        {
                                             break 'body_2;
                                         }
                                         low = crate::math::scalar::minimum::<i32>(low, rank);
@@ -3946,17 +3838,30 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                         let detail = detail_storage.create(|dst| {
                             ffi::init_basic_ostringstream(dst);
                         });
-                        ffi::basic_ostream_append(
-                            ffi::std_append(detail, c_text(stat.prefix)),
-                            crate::math::scalar::minimum::<f64>(first, last),
-                        );
-                        if first != last {
-                            ffi::basic_ostream_append(
-                                ffi::std_append(detail, c_text(c"\xe2\x80\x93")),
-                                crate::math::scalar::maximum::<f64>(first, last),
+                        if stat.rank == STAT_RANKS_LUCK {
+                            ffi::std_append(
+                                detail,
+                                c_text(if !levels::enabled() {
+                                    c"+1 Luck. Better boss chests"
+                                } else if free_choice {
+                                    c"+1 Luck. More cards at 20 and 40"
+                                } else {
+                                    c"+1 Luck. Better draws. Extra cards at 20 and 40"
+                                }),
                             );
+                        } else {
+                            ffi::basic_ostream_append(
+                                ffi::std_append(detail, c_text(stat.prefix)),
+                                first.min(last),
+                            );
+                            if first != last {
+                                ffi::basic_ostream_append(
+                                    ffi::std_append(detail, c_text(c"\xe2\x80\x93")),
+                                    first.max(last),
+                                );
+                            }
+                            ffi::std_append(detail, c_text(stat.benefit));
                         }
-                        ffi::std_append(detail, c_text(stat.benefit));
                         if shared {
                             ffi::std_append(
                                 ffi::basic_ostream_append_2(
@@ -4067,16 +3972,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                 view::advance_cursor(begin2_2, 4);
             }
         }
-        if {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            !heal_recipient.is_null()
-                && (ffi::online_mode_setting(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                    tmp_8.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"progression_shop_heal"));
-                    }),
-                ) != 0i32)
-        } {
+        if !heal_recipient.is_null() && (free_choice || levels::setting(b"progression_shop_heal")) {
             // Free draws use the item's base value for weighting. Only purchases are priced by injury.
             {
                 let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -4151,7 +4047,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                                                         ffi::std_add_6(
                                                             dst,
                                                             c_text(
-                                                                c"Spend your remaining XP to heal ",
+                                                                c"Spend your remaining coins to heal ",
                                                             ),
                                                             heal_recipient
                                                                 .add(PLAYER_STATE_PLAYERNAME),
@@ -4444,6 +4340,12 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
             }
         }
         {
+            // A level-only game has no equipment screen for moving old
+            // assignments. Cache eligibility by grip and sheath type.
+            let auto_equip_only = free_choice
+                && (!ffi::friendly_progression_anonymous_namespace_paid_shop()
+                    || levels::continuous());
+            let mut sockets = [None; 4];
             let range2_6: Ptr = ffi::weapon_categories_catalog();
             let begin2_6_storage = std::pin::pin!(Storage::<8>::new(None));
             let begin2_6 = begin2_6_storage.create(|dst| {
@@ -4501,6 +4403,26 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                             }
                         }
                         if !next_2.is_null() {
+                            if auto_equip_only {
+                                let two_hands = *weapon.add(CATEGORY_GRIP_HANDS).cast::<i32>() > 1;
+                                let sheath = *weapon.add(CATEGORY_CAN_SHEATHE).cast::<bool>();
+                                let slot =
+                                    &mut sockets[2 * usize::from(two_hands) + usize::from(sheath)];
+                                let fits = slot.get_or_insert_with(|| {
+                                    let account = ffi::map_at_2(
+                                        ffi::global_run().add(RUN_PLAYERS),
+                                        next_2.add(WEAPON_RECIPIENT_ID),
+                                    );
+                                    ffi::friendly_progression_anonymous_namespace_automatic_socket(
+                                        target,
+                                        account.add(ACCOUNT_BUILD),
+                                        weapon,
+                                    ) >= 0
+                                });
+                                if !*fits {
+                                    break 'body_9;
+                                }
+                            }
                             let weapon_price =
                                 ffi::friendly_progression_anonymous_namespace_weapon_price(weapon);
                             {
@@ -4623,7 +4545,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                             if training == 2 {
                                 c_text(c" in Overhaul combat tactics.")
                             } else if training == 3 {
-                                c_text(c" to earn XP and train its own stats.")
+                                c_text(c" to earn coins and train its own stats.")
                             } else {
                                 c_text(c".")
                             },
@@ -4823,9 +4745,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_consume
                 'body_1: {
                     let account: Ptr = ffi::rb_tree_iterator_star_2(begin2);
                     {
-                        if (*account.add(PAIR_FIRST_3).cast::<u32>() != owner)
-                            && !ffi::friendly_progression_anonymous_namespace_shared()
-                        {
+                        if *account.add(PAIR_FIRST_3).cast::<u32>() != owner {
                             break 'body_1;
                         }
                         let hands: Ptr = account.add(PAIR_SECOND_2).add(ACCOUNT_REWARD_HANDS);
@@ -5351,7 +5271,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_grant_o
                 }
             }
         }
-        if ffi::friendly_progression_anonymous_namespace_shared() {
+        if *ffi::global_run().add(RUN_OPEN).cast::<bool>() && ffi::friendly_progression_anonymous_namespace_shared() {
             *team.add(TEAM_LAST_RECIPIENT).cast::<u32>() =
                 *offer.add(OFFER_RECIPIENT).cast::<u32>();
         }
@@ -5448,120 +5368,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
     output: Ptr,
     buyer: Ptr,
 ) -> Ptr {
-    unsafe {
-        let pool_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
-        let pool = pool_storage.create(|dst| {
-            ffi::friendly_progression_anonymous_namespace_catalog_2(dst, buyer, buyer, true);
-        });
-        if ffi::friendly_progression_anonymous_namespace_shared()
-            || *buyer.add(PLAYER_STATE_IS_BOT).cast::<bool>()
-        {
-            ffi::init_vector_7(output, pool);
-            return output;
-        }
-        {
-            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-            let range2: Ptr = tmp.create(|dst| {
-                ffi::friendly_progression_anonymous_namespace_members(
-                    dst,
-                    ffi::friendly_progression_anonymous_namespace_shop_team(buyer),
-                    true,
-                );
-            });
-            let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin2 = begin2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4>(range2).first);
-            });
-            let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end2 = end2_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<4>(range2).last);
-            });
-            'cycle_1: while view::cursor(begin2) != view::cursor(end2) {
-                'body_1: {
-                    let member: u32 = *view::cursor(begin2).cast::<u32>();
-                    {
-                        let ally: Ptr = ffi::friendly_progression_anonymous_namespace_seat(member);
-                        if {
-                            let tmp_2 = std::pin::pin!(Storage::<256>::new(Some(ffi::drop_build)));
-                            !(*ally.add(PLAYER_STATE_IS_BOT).cast::<bool>())
-                                || (*((tmp_2.create(|dst| {
-                                    ffi::friendly_progression_get_build(dst, member);
-                                }))
-                                .add(BUILD_AI))
-                                .cast::<i32>()
-                                    >= SCALING_RANK)
-                        } {
-                            break 'body_1;
-                        }
-                        let offers_storage =
-                            std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
-                        let offers = offers_storage.create(|dst| {
-                            ffi::friendly_progression_anonymous_namespace_catalog(dst, buyer, ally);
-                        });
-                        let train_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let train = {
-                            let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-                            let tmp_4 = std::pin::pin!(Storage::<8>::new(None));
-                            let tmp_5 = std::pin::pin!(Storage::<1>::new(None));
-                            train_storage.create(|dst| {
-                                ffi::std_find_if_2(
-                                    dst,
-                                    tmp_3.create(|dst| {
-                                        view::set_pointer(dst, view::elements::<160>(offers).first);
-                                    }),
-                                    tmp_4.create(|dst| {
-                                        view::set_pointer(dst, view::elements::<160>(offers).last);
-                                    }),
-                                    tmp_5.create(|dst| {
-                                        {
-                                            zero_bytes(dst, 1);
-                                        };
-                                    }),
-                                );
-                            })
-                        };
-                        if {
-                            let tmp_6 = std::pin::pin!(Storage::<8>::new(None));
-                            view::cursor(train)
-                                != view::cursor(tmp_6.create(|dst| {
-                                    view::set_pointer(dst, view::elements::<160>(offers).last);
-                                }))
-                        } {
-                            ffi::vector_push_back_7(pool, view::cursor(train));
-                            {
-                                let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::basic_string_assign_2(
-                                    (view::elements::<160>(pool).back()).add(OFFER_DESCRIPTION),
-                                    tmp_8.create(|dst| {
-                                        ffi::std_add_3(
-                                            dst,
-                                            tmp_7.create(|dst| {
-                                                ffi::std_add(
-                                                    dst,
-                                                    ally.add(PLAYER_STATE_PLAYERNAME),
-                                                    c_text(c" / "),
-                                                );
-                                            }),
-                                            view::cursor(train).add(OFFER_DESCRIPTION),
-                                        );
-                                    }),
-                                );
-                            }
-                            break 'cycle_1;
-                        }
-                    }
-                }
-                view::advance_cursor(begin2, 4);
-            }
-        }
-        ffi::init_vector_7(output, pool);
-        output
-    }
+    unsafe { ffi::friendly_progression_anonymous_namespace_catalog_2(output, buyer, buyer, true) }
 }
 pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_pool_callback(
     _environment: Ptr,
@@ -5582,15 +5389,21 @@ unsafe fn player_luck(player: Ptr) -> i32 {
     }
 }
 
-// FriendlyProgression::(anonymous namespace)::DealReward
-unsafe fn deal_reward(roller: Ptr) {
+enum Draw<'a> {
+    Level,
+    Training,
+    Chest(&'a mut crate::json::jsoncpp::Value),
+}
+
+// Use the same price distribution for selectable cards and immediate grants.
+unsafe fn deal_reward(roller: Ptr, draw: Draw<'_>) -> bool {
     unsafe {
-        let shared: bool = ffi::friendly_progression_anonymous_namespace_shared();
-        let automatic: bool = *roller.add(PLAYER_STATE_IS_BOT).cast::<bool>() && !shared;
+        let shared: bool = levels::shared_choices();
+        let automatic = !matches!(draw, Draw::Level);
         let budget: f64 = {
             let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             economy::reward_budget(
-                player_luck(roller),
+                levels::luck(roller),
                 ffi::friendly_progression_anonymous_namespace_rule(tmp_2.create(|dst| {
                     ffi::init_basic_string(dst, c_text(c"recruit_base"));
                 })),
@@ -5605,36 +5418,38 @@ unsafe fn deal_reward(roller: Ptr) {
         let (cards, prices): (Vec<_>, Vec<_>) = offers
             .iter()
             .filter(|offer| {
-                !automatic || catalog::find(crate::text::bytes(offer.add(OFFER_ID))).is_some()
+                let key = crate::text::bytes(offer.add(OFFER_ID));
+                match draw {
+                    Draw::Level => true,
+                    Draw::Training => catalog::find(key).is_some(),
+                    Draw::Chest(_) => key != b"restore_health",
+                }
             })
             .map(|offer| (offer, offer.add(OFFER_COST).cast::<f64>().read()))
             .unzip();
         let order = economy::session_deal(&prices, budget, automatic);
-        let Some(&first) = order.first() else { return };
+        let Some(&first) = order.first() else { return false };
+        let mut owner = *roller.add(PLAYER_STATE_PLAYER_ID).cast::<u32>();
         if automatic {
-            // Match the first eligible offer with the drawn key. Several cards
-            // can share a key when a team has more than one recipient.
-            let chosen = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let key = chosen.create(|dst| {
-                friendly_progression_anonymous_namespace_reward_key(dst, cards[first]);
-            });
-            for offer in offers.iter() {
-                let candidate = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let value = candidate.create(|dst| {
-                    friendly_progression_anonymous_namespace_reward_key(dst, offer);
-                });
-                if ffi::std_equal_2(value, key) {
-                    ffi::friendly_progression_anonymous_namespace_grant_offer(roller, offer);
-                    break;
-                }
+            let offer = cards[first];
+            if !ffi::friendly_progression_anonymous_namespace_grant_offer(roller, offer) {
+                return false;
             }
-            return;
+            if let Draw::Chest(rows) = draw {
+                use crate::json::jsoncpp::Value;
+                let mut row = Value::object();
+                *row.member(b"player") = Value::unsigned(owner.into());
+                *row.member(b"label") = Value::string(crate::text::bytes(offer.add(OFFER_LABEL)));
+                *row.member(b"rarity") = Value::integer(offer.add(OFFER_RARITY).cast::<i32>().read().clamp(0,4));
+                rows.push(row);
+            }
+            return true;
         }
-        let mut owner: u32 = if shared {
-            ffi::online_lobby_host_player_id(ffi::friendly_progression_anonymous_namespace_net())
-        } else {
-            *roller.add(PLAYER_STATE_PLAYER_ID).cast::<u32>()
+        let generation = ffi::global_run().add(RUN_REWARD_GENERATION).cast::<u32>();
+        let Some(next) = generation.read().checked_add(1) else {
+            return false;
         };
+        generation.write(next);
         let hand: Ptr = ffi::map_at_8(
             (ffi::map_at_2(
                 ffi::global_run().add(RUN_PLAYERS),
@@ -5644,7 +5459,7 @@ unsafe fn deal_reward(roller: Ptr) {
             ffi::global_run().add(RUN_REWARD_GENERATION),
         );
         *hand.add(REWARD_HAND_CHOICES).cast::<i32>() =
-            crate::economy::reward_choices(player_luck(roller));
+            crate::economy::reward_choices(levels::luck(roller));
         if shared {
             *hand.add(REWARD_HAND_TEAM).cast::<i32>() =
                 ffi::friendly_progression_anonymous_namespace_shop_team(roller);
@@ -5656,58 +5471,7 @@ unsafe fn deal_reward(roller: Ptr) {
             });
             ffi::vector_push_back_11(hand.add(REWARD_HAND_ORDER), value);
         }
-    }
-}
-
-// FriendlyProgression::(anonymous namespace)::RollCheckpointRewards
-pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_roll_checkpoint_rewards(
-    participants: Ptr,
-) {
-    unsafe {
-        if !ffi::friendly_progression_anonymous_namespace_free_buffs()
-            || (*ffi::global_run().add(RUN_REWARD_GENERATION).cast::<u32>() == 4294967295u32)
-        {
-            return;
-        }
-        {
-            let place = ffi::global_run().add(RUN_REWARD_GENERATION);
-            *place.cast::<u32>() = (*place.cast::<u32>()).wrapping_add(1u32);
-        };
-        let shared: bool = ffi::friendly_progression_anonymous_namespace_shared();
-        let session = *ffi::friendly_progression_anonymous_namespace_net()
-            .add(ONLINE_ONLINE_SESSION)
-            .cast::<Ptr>();
-        // Preserve the checkpoint's RNG order. Don't carry pointers into a
-        // mutable roster across script callbacks while granting a reward.
-        let roster = super::roster::collect(session, |info, _| info);
-        let mut winners = Vec::new();
-        for mut row in roster {
-            if (!row.connected && !row.bot)
-                || (!participants.is_null()
-                    && ffi::set_count_3(participants, (&raw mut row.actor).cast()) == 0)
-            {
-                continue;
-            }
-            let seat = ffi::friendly_progression_anonymous_namespace_seat(row.id);
-            if seat.is_null() || !economy::session_reward_roll(player_luck(seat)) {
-                continue;
-            }
-            if shared {
-                winners.push(row.id);
-            } else {
-                deal_reward(seat);
-            }
-        }
-        // P(any success) = 1 - product(1 - p). Pick one successful fighter
-        // without roster-order bias; only that fighter's Luck weights the cards.
-        if !winners.is_empty() {
-            let index = economy::session_reward_winner(winners.len() as u32);
-            let seat = ffi::friendly_progression_anonymous_namespace_seat(winners[index]);
-            if !seat.is_null() {
-                deal_reward(seat);
-            }
-        }
-        ffi::DIRTY.set(true);
+        true
     }
 }
 
@@ -5724,8 +5488,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
         let cards = cards_storage.create(|dst| {
             ffi::init_vector_6(dst);
         });
-        let mut shared: bool = ffi::friendly_progression_anonymous_namespace_shared();
-        if !ffi::friendly_progression_anonymous_namespace_free_buffs()
+        let mut shared: bool = levels::shared_choices();
+        if !levels::enabled()
             || (shared
                 && !(ffi::online_is_lobby_host(
                     ffi::friendly_progression_anonymous_namespace_net(),
@@ -5746,59 +5510,17 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
                 *dst.add(32).cast::<Ptr>() = (&raw mut hand_owner).cast::<u8>();
             };
         });
-        if shared {
-            // Also lets the current host pick hands saved under an earlier host
-            // or by a version that rolled separately for every slot.
-            {
-                let range3: Ptr = ffi::global_run().add(RUN_PLAYERS);
-                let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin3 = begin3_storage.create(|dst| {
-                    ffi::map_begin_2(dst, range3);
-                });
-                let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end3 = end3_storage.create(|dst| {
-                    ffi::map_end(dst, range3);
-                });
-                while ffi::std_different(begin3, end3) {
-                    {
-                        let player: Ptr = ffi::rb_tree_iterator_star_2(begin3);
-                        {
-                            friendly_progression_anonymous_namespace_reward_cards_consider(
-                                consider,
-                                *player.add(PAIR_FIRST_3).cast::<u32>(),
-                                player.add(PAIR_SECOND_2),
-                            );
-                        }
-                    }
-                    ffi::rb_tree_iterator_next_2(begin3);
-                }
+        let actor = buyer.add(PLAYER_STATE_PLAYER_ID).cast::<u32>().read();
+        let mut pending = Vec::new();
+        view::tree::visit(ffi::global_run().add(RUN_PLAYERS), |entry| {
+            let id = entry.cast::<u32>().read();
+            let account = entry.add(PAIR_SECOND_2);
+            if !view::tree::empty(account.add(ACCOUNT_REWARD_HANDS)) && (shared || levels::handles(actor,id,account)) {
+                pending.push((id,account));
             }
-        } else {
-            let player_2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let player_2 = player_2_storage.create(|dst| {
-                ffi::map_find(
-                    dst,
-                    ffi::global_run().add(RUN_PLAYERS),
-                    buyer.add(PLAYER_STATE_PLAYER_ID),
-                );
-            });
-            if {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                ffi::std_different(
-                    player_2,
-                    tmp.create(|dst| {
-                        ffi::map_end(dst, ffi::global_run().add(RUN_PLAYERS));
-                    }),
-                )
-            } {
-                friendly_progression_anonymous_namespace_reward_cards_consider(
-                    consider,
-                    *ffi::rb_tree_iterator_get(player_2)
-                        .add(PAIR_FIRST_3)
-                        .cast::<u32>(),
-                    ffi::rb_tree_iterator_get(player_2).add(PAIR_SECOND_2),
-                );
-            }
+        });
+        for (id,account) in pending {
+            friendly_progression_anonymous_namespace_reward_cards_consider(consider, id, account);
         }
         ffi::init_vector_7(output, cards);
         output
@@ -5828,7 +5550,6 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
     unsafe {
         let generation = *environment.add(0).cast::<Ptr>();
         let shared = *environment.add(8).cast::<Ptr>();
-        let buyer = *environment.add(16).cast::<Ptr>();
         let cards = *environment.add(24).cast::<Ptr>();
         let hand_owner = *environment.add(32).cast::<Ptr>();
         {
@@ -5853,39 +5574,12 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
                                 break 'cycle_1;
                             }
                             let hand: Ptr = entry.add(PAIR_SECOND_8);
-                            let mut subject: Ptr =
-                                ffi::friendly_progression_anonymous_namespace_seat(owner);
-                            if *hand.add(REWARD_HAND_TEAM).cast::<i32>() != 0i32 {
-                                if !(*shared.cast::<bool>()) {
-                                    break 'body_1;
-                                }
-                                subject = buyer;
-                                if *hand.add(REWARD_HAND_TEAM).cast::<i32>()
-                                    != ffi::friendly_progression_anonymous_namespace_shop_team(
-                                        buyer,
-                                    )
-                                {
-                                    let team_storage =
-                                        std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-                                    let team = team_storage.create(|dst| {
-                                        ffi::friendly_progression_anonymous_namespace_members(
-                                            dst,
-                                            *hand.add(REWARD_HAND_TEAM).cast::<i32>(),
-                                            true,
-                                        );
-                                    });
-                                    subject = if view::elements::<4>(team).is_empty() {
-                                        NULL
-                                    } else {
-                                        ffi::friendly_progression_anonymous_namespace_seat(
-                                            *(view::elements::<4>(team).first).cast::<u32>(),
-                                        )
-                                    };
-                                }
-                            }
-                            if subject.is_null()
-                                || (!(*subject.add(PLAYER_STATE_CONNECTED).cast::<bool>())
-                                    && !(*subject.add(PLAYER_STATE_IS_BOT).cast::<bool>()))
+                            let subject = ffi::friendly_progression_anonymous_namespace_seat(owner);
+                            let team = *hand.add(REWARD_HAND_TEAM).cast::<i32>();
+                            if !participating(subject)
+                                || (team != 0
+                                    && (!*shared.cast::<bool>()
+                                        || team != ffi::friendly_progression_anonymous_namespace_shop_team(subject)))
                             {
                                 break 'body_1;
                             }
@@ -6035,7 +5729,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_claim_r
         if recipient.is_null() {
             return false;
         }
-        let payer: Ptr = if ffi::friendly_progression_anonymous_namespace_shared() {
+        let payer: Ptr = if levels::shared_choices() {
             recipient
         } else {
             buyer
@@ -6050,75 +5744,6 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_claim_r
         }
         ffi::friendly_progression_anonymous_namespace_consume_reward(owner, generation);
         true
-    }
-}
-
-// FriendlyProgression::(anonymous namespace)::HasIntermissionChoice
-pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_has_intermission_choice(
-    seat: Ptr,
-) -> bool {
-    unsafe {
-        if (((!(*seat.add(PLAYER_STATE_CONNECTED).cast::<bool>())
-            || *seat.add(PLAYER_STATE_IS_BOT).cast::<bool>())
-            || (!(ffi::online_is_survival_mode(
-                ffi::friendly_progression_anonymous_namespace_net(),
-            )) && !(ffi::online_is_competitive(
-                ffi::friendly_progression_anonymous_namespace_net(),
-            ))))
-            || !ffi::friendly_progression_anonymous_namespace_free_buffs())
-            || (ffi::friendly_progression_anonymous_namespace_shared()
-                && !(ffi::online_is_lobby_host(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                    *seat.add(PLAYER_STATE_PLAYER_ID).cast::<u32>(),
-                )))
-        {
-            return false;
-        }
-        {
-            let range2: Ptr = ffi::global_pending_restores();
-            let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin2 = begin2_storage.create(|dst| {
-                ffi::map_begin(dst, range2);
-            });
-            let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end2 = end2_storage.create(|dst| {
-                ffi::map_end_2(dst, range2);
-            });
-            while ffi::std_different_2(begin2, end2) {
-                {
-                    let pending: Ptr = ffi::rb_tree_iterator_star(begin2);
-                    {
-                        if (*pending
-                            .add(PAIR_SECOND_3)
-                            .add(PENDING_RESTORE_HAND)
-                            .cast::<u32>()
-                            != 0u32)
-                            && (ffi::friendly_progression_anonymous_namespace_shared()
-                                || (*pending
-                                    .add(PAIR_SECOND_3)
-                                    .add(PENDING_RESTORE_BUYER)
-                                    .cast::<u32>()
-                                    == *seat.add(PLAYER_STATE_PLAYER_ID).cast::<u32>()))
-                        {
-                            return true;
-                        }
-                    }
-                }
-                ffi::rb_tree_iterator_next(begin2);
-            }
-        }
-        let mut hand: u32 = 0i32 as u32;
-        {
-            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
-            !(view::elements::<160>(tmp.create(|dst| {
-                ffi::friendly_progression_anonymous_namespace_reward_cards(
-                    dst,
-                    seat,
-                    (&raw mut hand).cast::<u8>(),
-                );
-            }))
-            .is_empty())
-        }
     }
 }
 
@@ -6159,12 +5784,20 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_train_b
                                                 let tmp_2 = std::pin::pin!(Storage::<32>::new(
                                                     Some(ffi::drop_basic_string,)
                                                 ));
-                                                ((stat.rank == STAT_RANKS_LUCK) && !ffi::friendly_progression_anonymous_namespace_free_buffs()) || (*ffi::global_run().add(RUN_RESTRICT_UPGRADES).cast::<bool>() && !(ffi::set_count_2(
-                                                    ffi::global_run().add(RUN_MAP_UPGRADES),
-                                                     tmp_2.create(|dst|{
-                                                        ffi::init_basic_string(dst, c_text(stat.key));
-                                                    })
-                                                ) != 0u64))
+                                                ((stat.rank == STAT_RANKS_LUCK)
+                                                    && !levels::enabled() && !chests::enabled())
+                                                    || (*ffi::global_run()
+                                                        .add(RUN_RESTRICT_UPGRADES)
+                                                        .cast::<bool>()
+                                                        && !(ffi::set_count_2(
+                                                            ffi::global_run().add(RUN_MAP_UPGRADES),
+                                                            tmp_2.create(|dst| {
+                                                                ffi::init_basic_string(
+                                                                    dst,
+                                                                    c_text(stat.key),
+                                                                );
+                                                            }),
+                                                        ) != 0u64))
                                             } {
                                                 break 'body_3;
                                             }
@@ -6655,32 +6288,17 @@ pub(crate) unsafe extern "C" fn friendly_progression_capture_map_upgrades() {
 // FriendlyProgression::Enabled
 pub(crate) unsafe extern "C" fn friendly_progression_enabled() -> bool {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            (((ffi::online_is_active(ffi::friendly_progression_anonymous_namespace_net())
-                && !(ffi::online_lobby_build(ffi::friendly_progression_anonymous_namespace_net())))
-                && ((ffi::online_is_survival_mode(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                ) || ffi::online_is_campaign_play_mode(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                )) || ffi::std_equal(
-                    ffi::online_lobby_mode(ffi::friendly_progression_anonymous_namespace_net()),
-                    c_text(c"com-wolfire-arena"),
-                )))
-                && ffi::mod_loading_has_session_feature(
-                    ffi::mod_loading_instance(),
-                    tmp.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"progression"));
-                    }),
-                ))
-                && (ffi::online_mode_setting(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                    tmp_2.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"progression"));
-                    }),
-                ) != 0i32)
-        }
+        let net = ffi::online_instance();
+        ffi::online_is_active(net)
+            && !ffi::online_lobby_build(net)
+            && (levels::enabled()
+                || ffi::online_is_survival_mode(net)
+                || levels::campaign()
+                || ffi::friendly_progression_anonymous_namespace_arena())
+            && crate::calls::with_text(b"progression", |key| {
+                ffi::mod_loading_has_session_feature(ffi::mod_loading_instance(), key)
+            })
+            && levels::setting(b"progression")
     }
 }
 
@@ -7078,30 +6696,19 @@ pub(crate) unsafe extern "C" fn friendly_progression_close_survival_upgrades() {
             return;
         }
         ffi::friendly_progression_anonymous_namespace_finish_remote_restores();
-        {
-            let range1: Ptr = ffi::global_run().add(RUN_PLAYERS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                ffi::map_begin_2(dst, range1);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                ffi::map_end(dst, range1);
-            });
-            while ffi::std_different(begin1, end1) {
-                {
-                    let account: Ptr = ffi::rb_tree_iterator_star_2(begin1);
-                    {
-                        ffi::map_clear_2(account.add(PAIR_SECOND_2).add(ACCOUNT_REWARD_HANDS));
-                    }
-                }
-                ffi::rb_tree_iterator_next_2(begin1);
-            }
-        }
         *ffi::global_run().add(RUN_OPEN).cast::<bool>() = false;
+        levels::requeue_exhausted();
         *ffi::global_run().add(RUN_DEADLINE_MS).cast::<f64>() = 0i32 as f64;
         ffi::set_clear_2(ffi::global_run().add(RUN_READY));
         ffi::friendly_progression_anonymous_namespace_publish();
+    }
+}
+
+// Timed close keeps outstanding hands. Only a wipe cancels the draft.
+pub(crate) unsafe fn finish_survival_upgrades() {
+    unsafe {
+        levels::cancel_choices();
+        friendly_progression_close_survival_upgrades();
     }
 }
 
@@ -7244,8 +6851,10 @@ pub(crate) unsafe extern "C" fn friendly_progression_attack_multiplier(
         )) {
             return 1.0f32;
         }
-        let ranks = effective_ranks(*seat.add(PLAYER_STATE_PLAYER_ID).cast::<u32>());
-        economy::damage_multiplier(ranks[STAT_RANKS_DAMAGE / 4])
+        let id = *seat.add(PLAYER_STATE_PLAYER_ID).cast::<u32>();
+        let ranks = effective_ranks(id);
+        let growth = 1. + levels::BASIC_GAIN * f64::from(levels::earned(id));
+        economy::damage_multiplier(ranks[STAT_RANKS_DAMAGE / 4]) * growth as f32
     }
 }
 
@@ -7259,6 +6868,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_set_saved_profile_run(run_i
 // FriendlyProgression::NewSession
 pub(crate) unsafe extern "C" fn friendly_progression_new_session(keep_slot_handicaps: bool) {
     unsafe {
+        levels::clear_anchor();
         let fresh_storage = std::pin::pin!(Storage::<576>::new(Some(ffi::drop_run)));
         let fresh = fresh_storage.create(|dst| {
             ffi::init_run(dst);
@@ -7424,6 +7034,18 @@ pub(crate) unsafe extern "C" fn friendly_progression_forget_player(mut id: u32) 
                 ffi::rb_tree_iterator_next_2(begin1);
             }
         }
+        if levels::shared_choices() {
+            if let Some(p) = view::tree::lookup::Key::Unsigned
+                .pair(ffi::global_run().add(RUN_PLAYERS), (&raw mut id).cast())
+            {
+                view::tree::visit(p.add(PAIR_SECOND).add(ACCOUNT_REWARD_HANDS), |entry| {
+                    let team = *entry.add(PAIR_SECOND_8).add(REWARD_HAND_TEAM).cast::<i32>();
+                    if team > 0 {
+                        levels::return_hand(team);
+                    }
+                });
+            }
+        }
         ffi::map_erase_3(
             ffi::global_run().add(RUN_PLAYERS),
             (&raw mut id).cast::<u8>(),
@@ -7480,7 +7102,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_reset_attempt() {
         {
             return;
         }
-        if ffi::friendly_progression_anonymous_namespace_arena()
+        if levels::campaign() && levels::rewind() {
+            ffi::map_clear(ffi::global_stats_cache());
+        } else if ffi::friendly_progression_anonymous_namespace_arena()
             && *ffi::global_run().add(RUN_ROUND_COMPLETED).cast::<bool>()
         {
             // The remote owner's last hit report can arrive during the winner camera.
@@ -7546,6 +7170,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_reset_attempt() {
 // FriendlyProgression::NewWorld
 pub(crate) unsafe extern "C" fn friendly_progression_new_world() {
     unsafe {
+        levels::clear_anchor();
         ffi::map_clear_3(ffi::global_pending_restores());
         ffi::map_clear_4(ffi::global_spawns());
         ffi::map_clear(ffi::global_stats_cache());
@@ -7571,10 +7196,14 @@ pub(crate) unsafe extern "C" fn friendly_progression_new_world() {
         ffi::map_clear_8(ffi::global_run().add(RUN_SOLD_AUTHORED));
         ffi::RESTORE_SALES.set(false);
         ffi::set_clear_3(ffi::global_run().add(RUN_SURVIVAL_CLEARS));
-        *ffi::global_run().add(RUN_SURVIVAL_BATTERY).cast::<i32>() = 0i32;
+        *ffi::global_run().add(RUN_SURVIVAL_BATTERY).cast::<i32>() = 0;
+        *ffi::global_run().add(RUN_ARENA_SPEND).cast::<i32>() = 0;
         *ffi::global_run().add(RUN_DEADLINE_MS).cast::<f64>() = 0i32 as f64;
         ffi::set_clear_2(ffi::global_run().add(RUN_READY));
         ffi::friendly_progression_reset_attempt();
+        if friendly_progression_enabled() && levels::campaign() {
+            levels::anchor();
+        }
     }
 }
 
@@ -7603,7 +7232,6 @@ pub(crate) unsafe extern "C" fn friendly_progression_checkpoint(checkpoint: i32,
                 return;
             }
             *last.cast::<i32>() = checkpoint;
-            ffi::friendly_progression_anonymous_namespace_roll_checkpoint_rewards();
             if {
                 let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::online_mode_setting(
@@ -7662,11 +7290,18 @@ pub(crate) unsafe extern "C" fn friendly_progression_checkpoint(checkpoint: i32,
             }
         }
         ffi::friendly_progression_anonymous_namespace_commit_pooled_xp();
+        if levels::campaign() {
+            levels::anchor();
+        }
     }
 }
 
 // FriendlyProgression::PayWin
-pub(crate) unsafe extern "C" fn friendly_progression_pay_win(winners: Ptr, match_value: bool) {
+pub(crate) unsafe extern "C" fn friendly_progression_pay_win(
+    winners: Ptr,
+    match_value: bool,
+    spent: i32,
+) {
     unsafe {
         if {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -7752,7 +7387,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_pay_win(winners: Ptr, match
                             c_text(c"round_win_xp")
                         },
                     );
-                })),
+                })) * (1. + 0.1 * f64::from(spent)),
                 true,
             );
         }
@@ -7838,37 +7473,23 @@ pub(crate) unsafe extern "C" fn friendly_progression_arena_win(
         }
         *completed.cast::<bool>() = true;
         ffi::DIRTY.set(true);
-        if !match_value {
-            ffi::run_complete_round(ffi::global_run());
-            ffi::friendly_progression_anonymous_namespace_commit_pooled_xp();
-            let roster_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
-            let roster = roster_storage.create(|dst| {
-                ffi::init_set(dst);
-            });
+        let total = ffi::global_run().add(RUN_ARENA_SPEND).cast::<i32>();
+        let mut spent: i32 = 0;
+        if match_value {
+            spent = total.replace(0);
+        } else {
             if !participants.is_null() {
-                {
-                    let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-                    let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-                    ffi::set_insert_4(
-                        roster,
-                        tmp_2.create(|dst| {
-                            view::set_pointer(dst, view::elements::<4>(participants).first);
-                        }),
-                        tmp_3.create(|dst| {
-                            view::set_pointer(dst, view::elements::<4>(participants).last);
-                        }),
-                    );
+                for p in view::elements::<4>(participants).iter() {
+                    let actor =
+                        ffi::friendly_progression_anonymous_namespace_actor(p.cast::<i32>().read());
+                    spent = spent.saturating_add(director_spend(actor));
                 }
             }
-            ffi::friendly_progression_anonymous_namespace_roll_checkpoint_rewards_2(
-                if !participants.is_null() {
-                    roster
-                } else {
-                    NULL
-                },
-            );
+            total.write(total.read().saturating_add(spent));
+            ffi::run_complete_round(ffi::global_run());
+            ffi::friendly_progression_anonymous_namespace_commit_pooled_xp();
         }
-        ffi::friendly_progression_pay_win(winners, match_value);
+        ffi::friendly_progression_pay_win(winners, match_value, spent);
     }
 }
 
@@ -7877,6 +7498,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_clear(
     battery: i32,
     mut wave: i32,
     winners: Ptr,
+    spent: i32,
 ) {
     unsafe {
         if (((ffi::online_is_hosting(ffi::friendly_progression_anonymous_namespace_net())
@@ -7919,6 +7541,12 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_clear(
         if battery > *ffi::global_run().add(RUN_SURVIVAL_BATTERY).cast::<i32>() {
             ffi::set_clear_3(ffi::global_run().add(RUN_SURVIVAL_CLEARS));
             *ffi::global_run().add(RUN_SURVIVAL_BATTERY).cast::<i32>() = battery;
+            view::tree::visit(ffi::global_run().add(RUN_TEAMS), |p| {
+                p.add(PAIR_SECOND)
+                    .add(state::TEAM_BATTERY_COST)
+                    .cast::<i32>()
+                    .write(0);
+            });
         }
         if {
             let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
@@ -8057,6 +7685,35 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_clear(
                         } {
                             break 'body_2;
                         }
+                        let account = levels::group(team.add(PAIR_FIRST_6).cast::<i32>().read());
+                        let total = account.add(state::TEAM_BATTERY_COST).cast::<i32>();
+                        if !match_value {
+                            total.write(total.read().saturating_add(spent.max(0)));
+                        }
+                        let cost = if match_value {
+                            total.read()
+                        } else {
+                            spent.max(0)
+                        };
+                        if levels::setting(if match_value {
+                            b"progression_gain_match"
+                        } else {
+                            b"progression_gain_round"
+                        }) {
+                            let key: &[u8] = if match_value {
+                                b"match_win_xp"
+                            } else {
+                                b"round_win_xp"
+                            };
+                            let base = crate::calls::with_text(key, |key| {
+                                ffi::friendly_progression_anonymous_namespace_rule(key)
+                            });
+                            ffi::friendly_progression_anonymous_namespace_reward_recipients(
+                                team.add(PAIR_SECOND_11),
+                                base * (1. + 0.1 * f64::from(cost)),
+                                true,
+                            );
+                        }
                         if ffi::friendly_progression_anonymous_namespace_shared() {
                             ffi::wallet_commit(
                                 (ffi::map_at_6(
@@ -8107,7 +7764,6 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_clear(
             ffi::run_complete_round(ffi::global_run());
         }
         ffi::DIRTY.set(true);
-        ffi::friendly_progression_pay_win(paid, match_value);
         if match_value {
             {
                 let tmp_15 = std::pin::pin!(Storage::<4>::new(None));
@@ -8124,23 +7780,6 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_clear(
                     );
                 });
             }
-            let participants_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
-            let participants = {
-                let tmp_19 = std::pin::pin!(Storage::<8>::new(None));
-                let tmp_20 = std::pin::pin!(Storage::<8>::new(None));
-                participants_storage.create(|dst| {
-                    ffi::init_set_4(
-                        dst,
-                        tmp_19.create(|dst| {
-                            view::set_pointer(dst, view::elements::<4>(paid).first);
-                        }),
-                        tmp_20.create(|dst| {
-                            view::set_pointer(dst, view::elements::<4>(paid).last);
-                        }),
-                    );
-                })
-            };
-            ffi::friendly_progression_anonymous_namespace_roll_checkpoint_rewards_2(participants);
         }
     }
 }
@@ -8154,122 +7793,93 @@ pub(crate) unsafe extern "C" fn friendly_progression_survival_clear_callback(
     }
 }
 
-// FriendlyProgression::BeginCompetitiveIntermission
-pub(crate) unsafe extern "C" fn friendly_progression_begin_competitive_intermission(
-    death: bool,
-    participants: Ptr,
-) {
+// Check again at settlement in case a pickup changed the owner this tick.
+// The caller queues object removal after the receipt and detach succeed.
+pub(crate) unsafe extern "C" fn recycle_survival_weapon(
+    id: i32,
+    mut team: i32,
+    holder: i32,
+) -> bool {
+    use crate::calls::with_text;
     unsafe {
-        let paid: bool = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            (ffi::online_mode_setting(
-                ffi::friendly_progression_anonymous_namespace_net(),
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"progression_shop"));
-                }),
-            ) != 0i32)
-                && (ffi::online_mode_setting(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                    tmp_2.create(|dst| {
-                        ffi::init_basic_string(
-                            dst,
-                            if death {
-                                c_text(c"progression_shop_death")
-                            } else {
-                                c_text(c"progression_shop_round")
-                            },
-                        );
-                    }),
-                ) != 0i32)
+        let net = ffi::online_instance();
+        if !ffi::online_is_hosting(net) || !ffi::online_is_survival_mode(net) {
+            return false;
+        }
+        let scene = ffi::engine_get_scene_graph(ffi::engine_instance());
+        if scene.is_null() || id < 0 || !ffi::scene_graph_does_object_with_id_exist(scene, id) {
+            return false;
+        }
+        let item = ffi::scene_graph_get_object_from_id(scene, id);
+        if item.is_null()
+            || ffi::object_get_type(item) != ITEM_OBJECT
+            || ffi::friendly_progression_anonymous_namespace_shop_issued(item)
+            || ffi::item_object_held_by_whom(item) != holder
+        {
+            return false;
+        }
+        let params = ffi::object_get_script_params(item);
+        let has = |name: &[u8]| with_text(name, |key| ffi::script_params_has_param(params, key));
+        if !has(b"Survival Weapon") || has(b"Survival Recycled") {
+            return false;
+        }
+        let tmp = std::pin::pin!(Storage::<72>::new(Some(ffi::drop_player_state)));
+        let owner = tmp.create(|p| {
+            ffi::init_player_state(p);
+        });
+        if holder >= 0 && !ffi::online_try_get_player_state(net, owner, holder) {
+            return false;
+        }
+        with_text(b"Survival Recycled", |key| {
+            crate::scripting::scriptparams::script_params_as_set_int(params, key, 1)
+        });
+        if holder >= 0 {
+            team = ffi::friendly_progression_anonymous_namespace_shop_team(owner);
+            let actor = ffi::friendly_progression_anonymous_namespace_actor(holder);
+            if !actor.is_null() {
+                super::weapon_inventory::detach(net, actor, item);
+            }
+        }
+        if !friendly_progression_enabled() || !levels::enabled() {
+            return true;
+        }
+        let category = ffi::weapon_categories_for_item(item.add(OBJECT_OBJ_FILE), NULL);
+        let value = if category.is_null() {
+            with_text(b"bounty_rabbit", |key| {
+                ffi::friendly_progression_anonymous_namespace_rule(key)
+            })
+        } else {
+            economy::held_sale_price(ffi::friendly_progression_anonymous_namespace_weapon_price(
+                category,
+            ))
         };
-        let rewards: bool = {
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::friendly_progression_anonymous_namespace_free_buffs()
-                && (ffi::online_mode_setting(
-                    ffi::friendly_progression_anonymous_namespace_net(),
-                    tmp_3.create(|dst| {
-                        ffi::init_basic_string(
-                            dst,
-                            if death {
-                                c_text(c"progression_buff_death")
-                            } else {
-                                c_text(c"progression_buff_round")
-                            },
-                        );
-                    }),
-                ) != 0i32)
-        };
-        if !paid && !rewards {
-            return;
+        if holder >= 0 {
+            levels::credit(owner, value);
+        } else {
+            let members = levels::members(team);
+            let shared = levels::shared_xp();
+            for &id in &members {
+                let seat = ffi::friendly_progression_anonymous_namespace_seat(id);
+                levels::credit(
+                    seat,
+                    if shared {
+                        value
+                    } else {
+                        value / members.len() as f64
+                    },
+                );
+                if shared {
+                    break;
+                }
+            }
         }
-        if rewards {
-            ffi::friendly_progression_anonymous_namespace_roll_checkpoint_rewards_2(participants);
-        }
-        // Simultaneous defeats can produce multiple hands in one shared window.
-        if !(*ffi::global_run().add(RUN_OPEN).cast::<bool>()) || paid {
-            *ffi::global_run()
-                .add(RUN_COMPETITIVE_FREE_ONLY)
-                .cast::<bool>() = !paid;
-        }
-        if !ffi::friendly_progression_begin_shop() {
-            *ffi::global_run()
-                .add(RUN_COMPETITIVE_FREE_ONLY)
-                .cast::<bool>() = false;
-        }
+        true
     }
 }
 
 // FriendlyProgression::CompetitiveDeath
-pub(crate) unsafe extern "C" fn friendly_progression_competitive_death(player: u32) {
-    unsafe {
-        if (!ffi::friendly_progression_enabled()
-            || !(ffi::online_is_hosting(ffi::friendly_progression_anonymous_namespace_net())))
-            || !(ffi::online_is_competitive(ffi::friendly_progression_anonymous_namespace_net()))
-        {
-            return;
-        }
-        let seat: Ptr = ffi::friendly_progression_anonymous_namespace_seat(player);
-        if seat.is_null() {
-            return;
-        }
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            (ffi::online_mode_setting(
-                ffi::friendly_progression_anonymous_namespace_net(),
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"progression_shop_death"));
-                }),
-            ) != 0i32)
-                && ffi::friendly_progression_anonymous_namespace_paid_shop()
-        } {
-            seat_wallets(seat, |w| crate::economy::commit(w));
-        }
-        let participants_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_set)));
-        let participants = {
-            let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            participants_storage.create(|dst| {
-                ffi::init_set_5(
-                    dst,
-                    tmp_4.create(|dst| {
-                        {
-                            let items = tmp_3.create(|dst| {
-                                {
-                                    zero_bytes(dst, 4);
-                                    *dst.add(0).cast::<i32>() =
-                                        *seat.add(PLAYER_STATE_OBJECT_ID).cast::<i32>();
-                                };
-                            });
-                            *dst.cast::<Ptr>() = items;
-                            *dst.add(8).cast::<usize>() = 1;
-                        };
-                    }),
-                );
-            })
-        };
-        ffi::friendly_progression_begin_competitive_intermission(true, participants);
-    }
+pub(crate) unsafe extern "C" fn friendly_progression_competitive_death(_player: u32) {
+    // Choices are drawn during play, including while waiting to respawn.
 }
 pub(crate) use spawn::retire;
 
@@ -8295,24 +7905,15 @@ pub(crate) unsafe extern "C" fn friendly_progression_competitive_round(
         }
         ffi::run_complete_round(ffi::global_run());
         ffi::friendly_progression_anonymous_namespace_commit_pooled_xp();
-        ffi::friendly_progression_pay_win(winners, false);
+        ffi::friendly_progression_pay_win(winners, false, 0);
         if final_value {
-            ffi::friendly_progression_pay_win(match_winners, true);
+            ffi::friendly_progression_pay_win(match_winners, true, 0);
         }
     }
 }
 
 // FriendlyProgression::BeginCompetitiveRoundShop
-pub(crate) unsafe extern "C" fn friendly_progression_begin_competitive_round_shop() {
-    unsafe {
-        if (ffi::friendly_progression_enabled()
-            && ffi::online_is_hosting(ffi::friendly_progression_anonymous_namespace_net()))
-            && ffi::online_is_competitive(ffi::friendly_progression_anonymous_namespace_net())
-        {
-            ffi::friendly_progression_begin_competitive_intermission(false, NULL);
-        }
-    }
-}
+pub(crate) unsafe extern "C" fn friendly_progression_begin_competitive_round_shop() {}
 
 // FriendlyProgression::CompetitiveIntermissionOpen
 pub(crate) unsafe extern "C" fn friendly_progression_competitive_intermission_open() -> bool {
@@ -8454,39 +8055,6 @@ pub(crate) unsafe extern "C" fn friendly_progression_begin_shop(final_value: boo
         };
         *ffi::global_run().add(RUN_OPEN).cast::<bool>() =
             ffi::friendly_progression_anonymous_namespace_paid_shop() || final_value;
-        if !(*ffi::global_run().add(RUN_OPEN).cast::<bool>())
-            && (ffi::online_is_survival_mode(ffi::friendly_progression_anonymous_namespace_net())
-                || ffi::online_is_competitive(ffi::friendly_progression_anonymous_namespace_net()))
-        {
-            {
-                let range2_2: Ptr = (*ffi::friendly_progression_anonymous_namespace_net()
-                    .add(ONLINE_ONLINE_SESSION)
-                    .cast::<Ptr>())
-                .add(ONLINE_SESSION_PLAYER_STATES);
-                let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2_2 = begin2_2_storage.create(|dst| {
-                    ffi::unordered_map_begin(dst, range2_2);
-                });
-                let end2_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2_2 = end2_2_storage.create(|dst| {
-                    ffi::unordered_map_end_2(dst, range2_2);
-                });
-                'cycle_2: while ffi::std_detail_different(begin2_2, end2_2) {
-                    {
-                        let row: Ptr = ffi::node_iterator_star(begin2_2);
-                        {
-                            if ffi::friendly_progression_anonymous_namespace_has_intermission_choice(
-                                row.add(PAIR_SECOND),
-                            ) {
-                                *ffi::global_run().add(RUN_OPEN).cast::<bool>() = true;
-                                break 'cycle_2;
-                            }
-                        }
-                    }
-                    ffi::node_iterator_next(begin2_2);
-                }
-            }
-        }
         *ffi::global_run().add(RUN_FINAL).cast::<bool>() = final_value;
         *ffi::global_run().add(RUN_LOOP).cast::<bool>() = false;
         ffi::set_clear_2(ffi::global_run().add(RUN_READY));
@@ -8517,10 +8085,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_begin_shop(final_value: boo
                             .add(PAIR_SECOND)
                             .add(PLAYER_STATE_IS_BOT)
                             .cast::<bool>())
-                            && *entry
-                                .add(PAIR_SECOND)
-                                .add(PLAYER_STATE_CONNECTED)
-                                .cast::<bool>()
+                            && participating(entry.add(PAIR_SECOND))
                         {
                             humans = humans.wrapping_add(1i32);
                             if !ffi::friendly_progression_anonymous_namespace_paid_shop()
@@ -8579,31 +8144,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_begin_shop(final_value: boo
 // FriendlyProgression::FinishShop
 pub(crate) unsafe extern "C" fn friendly_progression_finish_shop() {
     unsafe {
-        if ffi::online_is_survival_mode(ffi::friendly_progression_anonymous_namespace_net())
-            || ffi::online_is_competitive(ffi::friendly_progression_anonymous_namespace_net())
-        {
-            {
-                let range2: Ptr = ffi::global_run().add(RUN_PLAYERS);
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    ffi::map_begin_2(dst, range2);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    ffi::map_end(dst, range2);
-                });
-                while ffi::std_different(begin2, end2) {
-                    {
-                        let account: Ptr = ffi::rb_tree_iterator_star_2(begin2);
-                        {
-                            ffi::map_clear_2(account.add(PAIR_SECOND_2).add(ACCOUNT_REWARD_HANDS));
-                        }
-                    }
-                    ffi::rb_tree_iterator_next_2(begin2);
-                }
-            }
-        }
         *ffi::global_run().add(RUN_OPEN).cast::<bool>() = false;
+        levels::requeue_exhausted();
         *ffi::global_run().add(RUN_DEADLINE_MS).cast::<f64>() = 0i32 as f64;
         *ffi::global_run()
             .add(RUN_COMPETITIVE_FREE_ONLY)
@@ -8700,6 +8242,13 @@ pub(crate) unsafe extern "C" fn friendly_progression_update() {
             }
             ffi::RESTORE_SALES.set(false);
         }
+        if *ffi::online_instance()
+            .add(ONLINE_HOST_STARTED_LEVEL)
+            .cast::<bool>()
+            && ffi::engine_is_level_loaded(ffi::engine_instance())
+        {
+            levels::present();
+        }
         let now: f64 = ffi::online_clock_ms();
         if *ffi::global_run().add(RUN_OPEN).cast::<bool>() {
             let mut waiting: bool = false;
@@ -8727,8 +8276,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_update() {
                         let row: Ptr = ffi::node_iterator_star(begin2_2);
                         {
                             let seat: Ptr = row.add(PAIR_SECOND);
-                            if (*seat.add(PLAYER_STATE_IS_BOT).cast::<bool>()
-                                || !(*seat.add(PLAYER_STATE_CONNECTED).cast::<bool>()))
+                            if *seat.add(PLAYER_STATE_IS_BOT).cast::<bool>()
+                                || !participating(seat)
                                 || (ffi::friendly_progression_anonymous_namespace_shared()
                                     && !(ffi::online_is_lobby_host(
                                         ffi::friendly_progression_anonymous_namespace_net(),
@@ -8745,18 +8294,16 @@ pub(crate) unsafe extern "C" fn friendly_progression_update() {
                             {
                                 break 'body_2;
                             }
-                            if ffi::friendly_progression_anonymous_namespace_has_intermission_choice(
-                                seat,
-                            ) || (!(ffi::set_count_5(
+                            if ffi::set_count_5(
                                 ffi::global_run().add(RUN_READY),
                                 row.add(PAIR_FIRST),
-                            ) != 0u64)
+                            ) == 0
                                 && (paid
                                     || (*ffi::global_run().add(RUN_FINAL).cast::<bool>()
                                         && ffi::online_is_lobby_host(
                                             ffi::friendly_progression_anonymous_namespace_net(),
                                             *row.add(PAIR_FIRST).cast::<u32>(),
-                                        ))))
+                                        )))
                             {
                                 waiting = true;
                             }
@@ -9740,7 +9287,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_view(
                 tmp.create(|dst| {
                     ffi::init_value_8(
                         dst,
-                        (ffi::friendly_progression_enabled() && !buyer.is_null())
+                        (ffi::friendly_progression_enabled() && participating(buyer))
                             && !(ffi::online_lobby_waiting(
                                 ffi::friendly_progression_anonymous_namespace_net(),
                             )),
@@ -9781,15 +9328,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_view(
                 }),
             );
         }
-        {
-            let tmp_4 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(v, c_text(c"xp_enabled")),
-                tmp_4.create(|dst| {
-                    ffi::init_value_8(dst, true);
-                }),
-            );
-        }
+        levels::view(buyer, &mut *v.cast());
         if *ffi::global_run().add(RUN_OPEN).cast::<bool>() {
             {
                 let tmp_5 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -10010,14 +9549,19 @@ pub(crate) unsafe extern "C" fn friendly_progression_view(
             );
         }
         {
+            let mut recipient = u32::MAX;
             let tmp_21 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
             let range1: Ptr = tmp_21.create(|dst| {
-                ffi::friendly_progression_anonymous_namespace_reward_cards(
+                ffi::friendly_progression_anonymous_namespace_reward_cards_2(
                     dst,
                     buyer,
                     (&raw mut hand).cast::<u8>(),
+                    (&raw mut recipient).cast(),
                 );
             });
+            if hand != 0 {
+                levels::show_queue(buyer, recipient, &mut *v.cast());
+            }
             let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
             let begin1 = begin1_storage.create(|dst| {
                 view::set_pointer(dst, view::elements::<160>(range1).first);
@@ -10915,7 +10459,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_receive_action(
                 || !(ffi::online_is_hosting(
                     ffi::friendly_progression_anonymous_namespace_net(),
                 )))
-                || buyer.is_null())
+                || !participating(buyer))
                 || *buyer.add(PLAYER_STATE_IS_BOT).cast::<bool>())
                 || !(*buyer.add(PLAYER_STATE_CONNECTED).cast::<bool>()))
                 || ffi::value_different(
@@ -10942,8 +10486,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_receive_action(
         });
         let mut target: u32 = ffi::value_as_u_int(ffi::value_at(m, c_text(c"target")));
         if ffi::std_equal(action, c_text(c"reward")) {
-            if (target != actor)
-                || (ffi::friendly_progression_anonymous_namespace_shared()
+            if target != actor
+                || *ffi::global_run().add(RUN_OPEN).cast::<bool>()
+                || (levels::shared_choices()
                     && !(ffi::online_is_lobby_host(
                         ffi::friendly_progression_anonymous_namespace_net(),
                         actor,
@@ -11005,12 +10550,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_receive_action(
             } {
                 return false;
             }
-            if ffi::friendly_progression_anonymous_namespace_paid_shop() {
-                ffi::set_erase(
-                    ffi::global_run().add(RUN_READY),
-                    (&raw mut actor).cast::<u8>(),
-                );
-            }
+            levels::present();
             ffi::friendly_progression_anonymous_namespace_publish();
             return true;
         }
@@ -11427,7 +10967,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_act(
         let owner: Ptr = ffi::friendly_progression_anonymous_namespace_seat(actor);
         if (((!ffi::friendly_progression_enabled()
             || ffi::online_lobby_waiting(ffi::friendly_progression_anonymous_namespace_net()))
-            || owner.is_null())
+            || !participating(owner))
             || ((*owner.add(PLAYER_STATE_PEER_ID).cast::<u8>() as i32)
                 != (ffi::online_local_peer_id(ffi::friendly_progression_anonymous_namespace_net())
                     as i32)))
@@ -11446,8 +10986,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_act(
         }
         let mut generation: u32 = *ffi::global_run().add(RUN_SHOP_GENERATION).cast::<u32>();
         if ffi::std_equal(action, c_text(c"reward")) {
-            if (target != actor)
-                || (ffi::friendly_progression_anonymous_namespace_shared()
+            if *ffi::global_run().add(RUN_OPEN).cast::<bool>()
+                || target != actor
+                || (levels::shared_choices()
                     && !(ffi::online_is_lobby_host(
                         ffi::friendly_progression_anonymous_namespace_net(),
                         actor,
@@ -11455,22 +10996,20 @@ pub(crate) unsafe extern "C" fn friendly_progression_act(
             {
                 return false;
             }
-            if expected_reward_generation != 0u32 {
-                generation = expected_reward_generation;
-            } else {
-                {
-                    let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
-                    tmp.create(|dst| {
-                        ffi::friendly_progression_anonymous_namespace_reward_cards(
-                            dst,
-                            owner,
-                            (&raw mut generation).cast::<u8>(),
-                        );
-                    });
-                }
-                if !(generation != 0u32) {
-                    return false;
-                }
+            // A command can wait for an input frame. Never enqueue a press
+            // for a hand that has already been claimed on this peer.
+            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
+            tmp.create(|dst| {
+                ffi::friendly_progression_anonymous_namespace_reward_cards(
+                    dst,
+                    owner,
+                    (&raw mut generation).cast::<u8>(),
+                );
+            });
+            if generation == 0
+                || (expected_reward_generation != 0 && generation != expected_reward_generation)
+            {
+                return false;
             }
         } else {
             if !(*ffi::global_run().add(RUN_OPEN).cast::<bool>())
@@ -12917,6 +12456,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_snapshot(
                                 }),
                             );
                         }
+                        (*levels::account(a)).write(&mut *r.cast());
                         ffi::value_append(ffi::value_at_2(j, c_text(c"players")), r);
                     }
                 }
@@ -13104,11 +12644,18 @@ pub(crate) unsafe extern "C" fn friendly_progression_snapshot(
                                 }),
                             );
                         }
+                        levels::write_group(t, &mut *r_2.cast());
+                        chests::write(t, &mut *r_2.cast(), include_purchase_notice);
                         ffi::value_append(ffi::value_at_2(j, c_text(c"teams")), r_2);
                     }
                 }
                 ffi::rb_tree_iterator_next_3(begin1_6);
             }
+        }
+        let spent = ffi::global_run().add(RUN_ARENA_SPEND).cast::<i32>().read();
+        if spent > 0 {
+            *(*j.cast::<crate::json::jsoncpp::Value>()).member(b"arena_spend") =
+                crate::json::jsoncpp::Value::integer(spent);
         }
         ffi::init_value_5(output, j);
         output
@@ -13721,6 +13268,10 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
                             tmp_34.put(ffi::value_as_u_int(ffi::value_at(r, c_text(c"id")))),
                         );
                         let b: Ptr = a.add(ACCOUNT_BUILD);
+                        let Some(meter) = levels::Meter::read(&*r.cast()) else {
+                            return false;
+                        };
+                        levels::account(a).write(meter);
                         if ffi::value_is_member(r, c_text(c"handicap"))
                             && !(ffi::value_is_bool(ffi::value_at(r, c_text(c"handicap"))))
                         {
@@ -14611,6 +14162,9 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
                             tmp_81.put(ffi::value_as_int(ffi::value_at(r_2, c_text(c"team")))),
                         );
                         if {
+                            if levels::read_group(t, &*r_2.cast()).is_none() || chests::read(t, &*r_2.cast()).is_none() {
+                                return false;
+                            }
                             let tmp_82 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                             let tmp_83 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                             let tmp_84 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -14851,33 +14405,23 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
                     );
                 }))
         } {
-            let pending_reward: bool = {
-                let tmp_102 = std::pin::pin!(Storage::<8>::new(None));
-                let tmp_103 = std::pin::pin!(Storage::<8>::new(None));
-                let tmp_104 = std::pin::pin!(Storage::<1>::new(None));
-                (*next.add(RUN_SURVIVAL_BATTERY).cast::<i32>() > 0i32)
-                    && ffi::std_any_of_2(
-                        tmp_102.create(|dst| {
-                            ffi::map_begin_2(dst, next.add(RUN_PLAYERS));
-                        }),
-                        tmp_103.create(|dst| {
-                            ffi::map_end(dst, next.add(RUN_PLAYERS));
-                        }),
-                        tmp_104.create(|dst| {
-                            {
-                                zero_bytes(dst, 1);
-                            };
-                        }),
-                    )
-            };
-            *next.add(RUN_OPEN).cast::<bool>() =
-                *next.add(RUN_FINAL).cast::<bool>() || pending_reward;
+            *next.add(RUN_OPEN).cast::<bool>() = *next.add(RUN_FINAL).cast::<bool>();
             if !(*next.add(RUN_OPEN).cast::<bool>()) {
                 ffi::set_clear_2(next.add(RUN_READY));
                 *next.add(RUN_DEADLINE_MS).cast::<f64>() = 0i32 as f64;
             }
         }
+        if let Some(n) = (*j.cast::<crate::json::jsoncpp::Value>()).lookup(b"arena_spend") {
+            let Some(spent) = n.uint().and_then(|x| i32::try_from(x).ok()) else {
+                return false;
+            };
+            next.add(RUN_ARENA_SPEND).cast::<i32>().write(spent);
+        }
         if !validate_only {
+            ffi::map_clear(ffi::global_stats_cache());
+            if ffi::online_is_hosting(ffi::online_instance()) && levels::campaign() {
+                levels::ANCHOR.replace((*j.cast::<crate::json::jsoncpp::Value>()).clone());
+            }
             ffi::map_clear_3(ffi::global_pending_restores());
             ffi::run_assign(ffi::global_run(), ffi::std_move_3(next));
             ffi::RESTORE_SALES.set(!(ffi::map_empty_2(ffi::global_run().add(RUN_SOLD_AUTHORED))));

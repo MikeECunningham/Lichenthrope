@@ -79,7 +79,7 @@ unsafe fn available(online: Ptr, modes: &[u8]) -> bool {
 }
 
 // Legacy saves may contain co-op settings in PvP. Keep them readable
-// without applying their scaling, shop or progression rules to the match.
+// without applying their scaling or shop rules. Levels work in all play modes.
 unsafe fn blocked(online: Ptr, key: &[u8]) -> bool {
     unsafe {
         catalog::cooperative(key)
@@ -111,7 +111,7 @@ unsafe fn initial_choice(key: &[u8], fallback: i32) -> i32 {
 
 pub(super) unsafe fn director_rates(online: Ptr) -> i32 {
     use crate::director::rates;
-    let keys: [&[u8]; 7] = [
+    let keys: [&[u8]; 8] = [
         b"challenge_ai",
         b"challenge_stats",
         b"challenge_armor",
@@ -119,8 +119,13 @@ pub(super) unsafe fn director_rates(online: Ptr) -> i32 {
         b"challenge_count",
         b"challenge_species",
         b"challenge_party",
+        b"challenge_archetype",
     ];
-    rates::pack(keys.map(|key| unsafe { get(online, key) }))
+    let mut curves = keys.map(|key| unsafe { get(online, key) });
+    if unsafe { get(online, b"challenge_dynamic_archetype") } == 0 {
+        curves[rates::ARCHETYPE] = 0;
+    }
+    rates::pack(curves)
 }
 
 pub(crate) unsafe fn get(online: Ptr, key: &[u8]) -> i32 {

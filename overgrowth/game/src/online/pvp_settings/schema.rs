@@ -18,7 +18,7 @@ const POINTS: &[i32] = &[
 const RACES: &[&str] = &["Mouse", "Rabbit", "Cat", "Dog", "Wolf"];
 const RABBIT: i32 = 1;
 const WOLF: i32 = 4;
-pub(super) fn title(key: &str) -> Option<&'static str> {
+pub(in crate::online) fn title(key: &str) -> Option<&'static str> {
     Some(match key {
         "deathmatch" => "Deathmatch",
         "team_deathmatch" => "Team Deathmatch",

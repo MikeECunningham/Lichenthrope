@@ -506,16 +506,24 @@ fn allocate(
     dimensions: [i32; 3],
     samples: i32,
 ) {
+    let writable = NEXT_WRITABLE.take();
     #[cfg(windows)]
     if crate::globals::direct3d() {
-        NEXT_WRITABLE.set(false);
         if levels > 0 && dimensions.iter().all(|&d| d > 0) {
             let [w, h, d] = dimensions.map(|v| v as u32);
-            dx::dx_storage(id, levels as u32, format, w, h, d, samples.max(1) as u32);
+            dx::dx_storage(
+                id,
+                levels as u32,
+                format,
+                w,
+                h,
+                d,
+                samples.max(1) as u32,
+                writable,
+            );
         }
         return;
     }
-    let writable = NEXT_WRITABLE.take();
     let Some(target) = TEXTURES.with_borrow(|t| t.get(&id).map(|t| t.target)) else {
         return;
     };

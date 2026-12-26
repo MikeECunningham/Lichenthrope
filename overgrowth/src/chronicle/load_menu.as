@@ -87,7 +87,7 @@ void Initialize() {
     if(films_open) {
         LichFilmCount(true);
         BuildFilms();
-    } else OpenSaveCards(false);
+    } else OpenSaveCards(false, Online_IsActive() ? "" : "Replays");
     setBackGround();
 }
 void Dispose() {
@@ -109,7 +109,7 @@ void Update() {
         IMMessage@ msg = imGUI.getNextMessage();
         if(msg.name == "save_back") {
             if(CanGoBack()) this_ui.SendCallback("back");
-        } else if(!films_open && msg.name == "browse_films" && !Online_IsActive()) {
+        } else if(!films_open && msg.name == "save_extra" && !Online_IsActive()) {
             films_from_saves = true;
             films_open = true;
             film_page = 0;
@@ -138,6 +138,7 @@ void Update() {
     }
     UpdateController();
     imGUI.update();
+    if(!films_open) UpdateSaveCards();
 }
 void Resize() {
     imGUI.doScreenResize();

@@ -59,13 +59,13 @@ Windows supports DirectX 11 and 12 alongside OpenGL and Vulkan. Use **Settings �
 
 To isolate Windows display startup from loading game content, run `cargo run --locked --release -p lichenthrope-game --example directx_window`. It opens and resizes the client window with DirectX 12, switches to DirectX 11 and returns to DirectX 12. Set `OVERDONE_D3D_WARP=1` to use Microsoft's software adapter. For a hang in the full client, check `Data\Direct3D\startup.txt` under the game's write directory.
 
-Vulkan and DirectX use glslang to compile shaders. On Windows, put the glslang 16.2.0 libraries `glslang.dll` and `glslang-default-resource-limits.dll` beside the executable or install the matching Vulkan SDK. DirectX uses the Windows graphics runtime. Ray tracing and upscaling require Vulkan. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
+Vulkan and DirectX use glslang to compile shaders. On Windows, put the glslang 16.2.0 libraries `glslang.dll` and `glslang-default-resource-limits.dll` beside the executable or install the matching Vulkan SDK. DirectX uses the Windows graphics runtime. Use Vulkan for ray tracing or FSR. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
 
 The Vulkan renderer includes AMD FidelityFX Super Resolution 3.1.4. Legacy VR is disabled.
 
 ### Local DLSS builds
 
-For a compatible NVIDIA RTX GPU, read [NVIDIA’s DLSS SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt) before proceeding. The following optional command downloads the pinned SDK directly from NVIDIA, builds a local client and starts it in Vulkan with DLSS Quality. Use it only if you agree to NVIDIA’s terms.
+For a compatible NVIDIA RTX GPU, read [NVIDIA’s DLSS SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt) before proceeding. The following optional command downloads the pinned SDK directly from NVIDIA, builds a local client and starts it with DLSS Quality. The launcher uses DirectX 12 on Windows and Vulkan on Linux. Use it only if you agree to NVIDIA’s terms.
 
 **Windows x64** requires CMake in addition to the MSVC setup above. If the Vulkan SDK does not supply the two glslang DLLs, the first run builds them from Khronos glslang 16.2.0.
 
@@ -79,7 +79,17 @@ cargo +stable-x86_64-pc-windows-msvc run --locked -p lichenthrope-stage -- --pla
 cargo run --locked -p lichenthrope-stage -- --play-dlss
 ```
 
-Use `--setup-dlss` in place of `--play-dlss` to download and print the paths without starting the game. To reuse your own [SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16), set `DLSS_SDK` to its root. The Windows cache is shared with Overdone under `%LOCALAPPDATA%\Overdone\SDK`. Linux uses `$XDG_CACHE_HOME/Lichenthrope/SDK`, normally `~/.cache/Lichenthrope/SDK`. Subsequent launches reuse the cache. Append `--` and any game arguments. Supplying `-c` or `--config` replaces the launcher's graphics overrides.
+To select a renderer at launch, add `--renderer` after `--play-dlss`. For example, use `--play-dlss --renderer gl` to try OpenGL. These settings are also available under **Settings → Screen**. Restart when switching renderers.
+
+| Renderer | Systems | DLSS modes |
+| --- | --- | --- |
+| `vulkan` | Linux and Windows | Super Resolution, DLAA, Ray Reconstruction with ray tracing |
+| `gl` | Linux and Windows | Super Resolution and DLAA through GPU texture sharing with Vulkan |
+| `d3d11` or `d3d12` | Windows | Super Resolution and DLAA on the active DirectX device |
+
+OpenGL shares GPU textures and semaphores with Vulkan on the same device. If a Windows compatibility layer lacks `GL_EXT_memory_object_win32` or `GL_EXT_semaphore_win32`, use DirectX or Vulkan. If DLSS cannot start, the game falls back to native resolution with temporal anti-aliasing. The screen settings show whether the current build and GPU can run DLSS.
+
+Use `--setup-dlss` in place of `--play-dlss` to download and print the paths without starting the game. To reuse your own [SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16), set `DLSS_SDK` to its root. The Windows cache is shared with Overdone under `%LOCALAPPDATA%\Overdone\SDK`. Linux uses `$XDG_CACHE_HOME/Lichenthrope/SDK`, normally `~/.cache/Lichenthrope/SDK`. Subsequent launches reuse the cache. Append `--` and any game arguments. Supplying `-c` or `--config` replaces the launcher’s graphics overrides. If you supply a custom config, set `renderer` there and omit `--renderer`.
 
 The standard build runs without the SDK. Source exports and staged releases omit NVIDIA DLSS components, even when you have an SDK installed. Keep the enabled executable and runtime libraries local. NVIDIA has separate requirements for distribution. Ray Reconstruction currently produces a Vulkan synchronization diagnostic inside the SDK. See the [graphics test results](overgrowth/VALIDATION.md#graphics-and-performance).
 

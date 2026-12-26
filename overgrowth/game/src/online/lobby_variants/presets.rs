@@ -344,11 +344,24 @@ pub(super) fn defaults(mode: &str) -> &'static [Preset] {
                 ],
             },
         ],
-        "survival" => &[Preset {
-            name: "Standard",
-            description: "Fight off waves of enemies with a break between batteries.",
-            values: &[],
-        }],
+        "survival" => &[
+            Preset {
+                name: "Standard",
+                description: "Fight off waves of enemies with a break between batteries.",
+                values: &[],
+            },
+            Preset {
+                name: "Wolfire Survivors",
+                description: "Level up on your first kill. Fight a steady stream of enemies, choose upgrades on the move and face a boss every five minutes.",
+                values: &[
+                    ("og-online-survival.continuous", Choice(1)),
+                    ("progression", Choice(1)),
+                    ("progression_shop", Choice(0)),
+                    ("progression_levels", Choice(1)),
+                    ("progression_shared_xp", Choice(1)),
+                ],
+            },
+        ],
         "build" => &[Preset {
             name: "Standard",
             description: "Edit the chosen map and save a new build under its original map.",

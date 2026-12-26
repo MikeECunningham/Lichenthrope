@@ -14,7 +14,7 @@ def load_slot(folder, original):
     menu = instance.Instance("live", index=61, keys={"jobs": "1"})
     cards = folder / "Data/SessionSaves"
     before = original.read_bytes()
-    saved_tick = json.loads((cards / "slot2.json").read_bytes())["timeline"]["ticks"]
+    saved_tick = json.loads((cards / "slot50001.json").read_bytes())["timeline"]["ticks"]
     try:
         menu.start(reuse_profile=True)
         log = Path(menu.dir) / "console.log"
@@ -31,22 +31,22 @@ def load_slot(folder, original):
         # world or disturb a running session.
         original.write_bytes(before[:16])
         try:
-            assert _probe(menu, "SessionLoad(2)") == "false"
+            assert _probe(menu, "SessionLoad(50001)") == "false"
             assert not menu.bridge.status()["level_loaded"]
         finally:
             original.write_bytes(before)
-        assert _probe(menu, "SessionLoad(2)") == "true"
+        assert _probe(menu, "SessionLoad(50001)") == "true"
         wait_for_control(saved_tick)
         assert menu.bridge.call("key", key="w")["ok"]
-        assert _probe(menu, "SessionSave(3)", "level") == "true"
-        next_card = cards / "slot3.json"
+        assert _probe(menu, "SessionSaveNew()", "level") == "1"
+        next_card = cards / "slot1.json"
         menu.bridge.wait(next_card.is_file, 35, what="save after resume")
         entry = json.loads(next_card.read_bytes())
         tick = entry["timeline"]["ticks"]
         assert tick > saved_tick
-        next_tape = cards / f"slot3-{entry['image_id']}.lct"
+        next_tape = cards / f"slot1-{entry['image_id']}.lct"
         assert next_tape.is_file()
-        assert _probe(menu, "SessionLoad(3)", "level") == "true"
+        assert _probe(menu, "SessionLoad(1)", "level") == "true"
         wait_for_control(tick)
         assert not scenarios.script_errors(menu)
     finally:
@@ -66,16 +66,16 @@ def exercise(out, paused=False, slot=False):
         b.wait(lambda:b.status()["level_loaded"] and b.status()["game_time"]>1,50,what="game")
         assert b.call("key",key="w")["ok"]
         b.wait(lambda:b.status()["game_time"]>6,30,what="checkpoint")
-        b.call("exec",target="level",code="SessionSave(2);")
+        b.call("exec",target="level",code="SessionSave(50001);")
         time.sleep(.5)
         assert not scenarios.script_errors(record)
     finally:
         record.stop()
     def check_card():
-        card=folder/"Data/SessionSaves/slot2.json"
+        card=folder/"Data/SessionSaves/slot50001.json"
         entry=json.loads(card.read_text())
         assert entry["timeline"]["ticks"]>=600,entry.keys()
-        path=card.with_name(f"slot2-{entry['image_id']}.lct")
+        path=card.with_name(f"slot50001-{entry['image_id']}.lct")
         assert path.exists()
         return path
     tape=folder/"Replays/Last game.lct"
@@ -101,8 +101,11 @@ def exercise(out, paused=False, slot=False):
         assert menu.capture(str(out/"home.png"))
         message("Load game")
         assert menu.capture(str(out/"load.png"))
-        message("browse_films")
-        print("Replays",_probe(menu,"LichFilmCount(false)"))
+        assert _probe(menu, "save_slots.length() == 1 && save_slots[0] == 50001") == "true"
+        message("save_extra")
+        count = int(_probe(menu, "LichFilmCount(false)"))
+        assert "Slot 50001" in [_probe(menu, f"LichFilmLabel({i},0)") for i in range(count)]
+        print("Replays", count)
         assert _probe(menu,"films_open")=="true"
         assert menu.capture(str(out/"library.png"))
         message("watch_film",0)

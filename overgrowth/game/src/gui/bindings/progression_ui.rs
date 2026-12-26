@@ -235,7 +235,6 @@ pub(super) use crate::view::fields::online_time_frozen as online_time_frozen;
 pub(super) use crate::view::fields::online_coop_cutscene as online_coop_cutscene;
 pub(super) use crate::view::fields::online_remote_cutscene_active as online_remote_cutscene_active;
 pub(super) use crate::calls::filename_lookup as find_file_path;
-pub(super) use crate::online::online::online_is_survival_mode as online_is_survival_mode;
 pub(super) use crate::gui::progression_ui::progression_ui_anonymous_namespace_font as progression_ui_anonymous_namespace_font;
 pub(super) use crate::gui::progression_ui::progression_ui_anonymous_namespace_reward_shortcut as progression_ui_anonymous_namespace_reward_shortcut;
 pub(super) use crate::calls::copied::progression_ui_anonymous_namespace_draw_tier_bar as progression_ui_anonymous_namespace_draw_tier_bar;

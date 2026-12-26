@@ -95,7 +95,7 @@ impl Catalog {
         Ok(bytes)
     }
 }
-const MAGIC: &[u8; 8] = b"LICHX11\n";
+const MAGIC: &[u8; 8] = b"LICHX13\n";
 const MAX_KEYS: usize = 1 << 20;
 const MAX_ENTRIES: usize = 1 << 20;
 fn invalid() -> io::Error {

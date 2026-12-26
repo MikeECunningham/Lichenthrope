@@ -15,6 +15,7 @@ thread_local! {
 }
 
 pub(crate) mod panel;
+mod level_hud;
 
 struct Tier {
     surface: u32,
@@ -1502,209 +1503,13 @@ pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_balance(
     scale: f32,
 ) {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::im_draw_list_add_rect_filled(
-                draw,
-                tmp.create(|dst| {
-                    ffi::box_min(dst, box_value);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::box_max(dst, box_value);
-                }),
-                (((225i32 as u32).wrapping_shl(24i32 as u32)
-                    | (19i32 as u32).wrapping_shl(16i32 as u32))
-                    | (21i32 as u32).wrapping_shl(8i32 as u32))
-                    | (24i32 as u32).wrapping_shl(0i32 as u32),
-                3_f32,
-            );
-        }
-        let inset: f32 = 6_f32 * scale;
-        let gap: f32 = 9_f32 * scale;
-        let w: f32 = ((*box_value.add(BOX_W).cast::<f32>() - (2_f32 * inset)) - gap) * 0.5f32;
-        let h: f32 = 3_f32 * scale;
-        {
-            let mut i: i32 = 0i32;
-            while i < 2i32 {
-                {
-                    let x: f32 =
-                        (*box_value.add(BOX_X).cast::<f32>() + inset) + ((i as f32) * (w + gap));
-                    let y: f32 = ((*box_value.add(BOX_Y).cast::<f32>()
-                        + *box_value.add(BOX_H).cast::<f32>())
-                        - inset)
-                        - h;
-                    let amount: f64 = if i != 0i32 {
-                        *wallet.add(WALLET_POOL).cast::<f64>()
-                    } else {
-                        *wallet.add(WALLET_HELD).cast::<f64>()
-                    };
-                    let fill: f64 = if i != 0i32 {
-                        ffi::wallet_pooled_fraction(wallet)
-                    } else {
-                        ffi::wallet_held_fraction(wallet)
-                    };
-                    let color: u32 = if i != 0i32 {
-                        4294352591u32
-                    } else {
-                        4287422853u32
-                    };
-                    let caption: Ptr = if i != 0i32 {
-                        c_text(c"Pooled XP")
-                    } else {
-                        c_text(c"Held XP")
-                    };
-                    let total_storage =
-                        std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let total = total_storage.create(|dst| {
-                        ffi::std_to_string(dst, ffi::llround(amount));
-                    });
-                    let text_units: f32 = {
-                        let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-                        let tmp_4 = std::pin::pin!(Storage::<8>::new(None));
-                        *((tmp_3.create(|dst| {
-                            ffi::im_font_calc_text_size_a(
-                                dst,
-                                ffi::progression_ui_anonymous_namespace_font(false),
-                                1_f32,
-                                10000_f32,
-                                0i32 as f32,
-                                caption,
-                            );
-                        }))
-                        .add(IM_VEC2_X))
-                        .cast::<f32>()
-                            + (*((tmp_4.create(|dst| {
-                                ffi::im_font_calc_text_size_a(
-                                    dst,
-                                    ffi::progression_ui_anonymous_namespace_font(true),
-                                    1_f32,
-                                    10000_f32,
-                                    0i32 as f32,
-                                    view::characters(total).first,
-                                );
-                            }))
-                            .add(IM_VEC2_X))
-                            .cast::<f32>()
-                                * ffi::wallet_pulse(wallet, now))
-                    };
-                    let text_size: f32 = {
-                        let tmp_5 = std::pin::pin!(Storage::<12>::new(None));
-                        let tmp_7 = std::pin::pin!(Storage::<16>::new(None));
-                        ffi::std_min(tmp_7.create(|dst| {
-                            {
-                                let items = tmp_5.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 12);
-                                        *dst.add(0).cast::<f32>() = 18_f32 * scale;
-                                        *dst.add(4).cast::<f32>() = w * 0.14_f32;
-                                        *dst.add(8).cast::<f32>() = (w - (5_f32 * scale))
-                                            / crate::math::scalar::maximum::<f32>(
-                                                1.0f32, text_units,
-                                            );
-                                    };
-                                });
-                                *dst.cast::<Ptr>() = items;
-                                *dst.add(8).cast::<usize>() = 3;
-                            };
-                        }))
-                    };
-                    {
-                        let tmp_8 = std::pin::pin!(Storage::<16>::new(None));
-                        let tmp_9 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::progression_ui_anonymous_namespace_label_2(
-                            draw,
-                            tmp_8.create(|dst| {
-                                {
-                                    zero_bytes(dst, 16);
-                                    *dst.add(BOX_X).cast::<f32>() = x;
-                                    *dst.add(BOX_Y).cast::<f32>() =
-                                        *box_value.add(BOX_Y).cast::<f32>() + (2_f32 * scale);
-                                    *dst.add(BOX_W).cast::<f32>() = w;
-                                    *dst.add(BOX_H).cast::<f32>() =
-                                        *box_value.add(BOX_H).cast::<f32>();
-                                };
-                            }),
-                            tmp_9.create(|dst| {
-                                ffi::init_basic_string(dst, caption);
-                            }),
-                            text_size,
-                            color,
-                        );
-                    }
-                    let prefix: f32 = {
-                        let tmp_10 = std::pin::pin!(Storage::<8>::new(None));
-                        *((tmp_10.create(|dst| {
-                            ffi::im_font_calc_text_size_a(
-                                dst,
-                                ffi::progression_ui_anonymous_namespace_font(false),
-                                text_size,
-                                10000_f32,
-                                0i32 as f32,
-                                caption,
-                            );
-                        }))
-                        .add(IM_VEC2_X))
-                        .cast::<f32>()
-                            + (5_f32 * scale)
-                    };
-                    {
-                        let tmp_11 = std::pin::pin!(Storage::<16>::new(None));
-                        ffi::progression_ui_anonymous_namespace_label(
-                            draw,
-                            tmp_11.create(|dst| {
-                                {
-                                    zero_bytes(dst, 16);
-                                    *dst.add(BOX_X).cast::<f32>() = x + prefix;
-                                    *dst.add(BOX_Y).cast::<f32>() =
-                                        *box_value.add(BOX_Y).cast::<f32>() + (2_f32 * scale);
-                                    *dst.add(BOX_W).cast::<f32>() = w - prefix;
-                                    *dst.add(BOX_H).cast::<f32>() =
-                                        *box_value.add(BOX_H).cast::<f32>();
-                                };
-                            }),
-                            total,
-                            text_size * ffi::wallet_pulse(wallet, now),
-                            color,
-                            true,
-                        );
-                    }
-                    {
-                        let tmp_12 = std::pin::pin!(Storage::<8>::new(None));
-                        let tmp_13 = std::pin::pin!(Storage::<8>::new(None));
-                        ffi::im_draw_list_add_rect_filled_2(
-                            draw,
-                            tmp_12.create(|dst| {
-                                ffi::init_im_vec2(dst, x, y);
-                            }),
-                            tmp_13.create(|dst| {
-                                ffi::init_im_vec2(dst, x + w, y + h);
-                            }),
-                            (((255i32 as u32).wrapping_shl(24i32 as u32)
-                                | (77i32 as u32).wrapping_shl(16i32 as u32))
-                                | (75i32 as u32).wrapping_shl(8i32 as u32))
-                                | (83i32 as u32).wrapping_shl(0i32 as u32),
-                        );
-                    }
-                    {
-                        let tmp_14 = std::pin::pin!(Storage::<8>::new(None));
-                        let tmp_15 = std::pin::pin!(Storage::<8>::new(None));
-                        ffi::im_draw_list_add_rect_filled_2(
-                            draw,
-                            tmp_14.create(|dst| {
-                                ffi::init_im_vec2(dst, x, y);
-                            }),
-                            tmp_15.create(|dst| {
-                                ffi::init_im_vec2(dst, x + (w * (fill as f32)), y + h);
-                            }),
-                            color,
-                        );
-                    }
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
+        level_hud::coin_wallet(
+            draw,
+            wallet,
+            box_value.cast::<HudRect>().read_unaligned(),
+            now,
+            scale,
+        )
     }
 }
 
@@ -2119,65 +1924,20 @@ pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_stats_column(
                 4292209908u32,
             );
         }
-        if ffi::value_is_member(stats, c_text(c"luck_rank")) {
-            let shared: bool = ffi::value_is_member(stats, c_text(c"shared_reward_chance"));
-            let chance: f64 = ffi::value_as_double(ffi::value_at(
-                stats,
-                if shared {
-                    c_text(c"shared_reward_chance")
-                } else {
-                    c_text(c"reward_chance")
-                },
-            ));
-            {
-                let tmp_27 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_28 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_29 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_30 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_31 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        let stat_view = &*stats.cast::<crate::json::jsoncpp::Value>();
+        if stat_view.lookup(b"luck_rank").is_some() {
+            let rank = stat_view.field_int(b"luck_rank");
+            let info = if let Some(count) = stat_view.lookup(b"level_choices") {
+                format!("{} ({} cards)", rank, count.uint().unwrap_or(1))
+            } else { rank.to_string() };
+            crate::calls::with_text(info.as_bytes(), |v| {
                 progression_ui_anonymous_namespace_stats_column_row(
                     row,
                     c_text(c"Luck"),
-                    tmp_31.create(|dst| {
-                        ffi::std_add(
-                            dst,
-                            tmp_30.create(|dst| {
-                                ffi::std_add_3(
-                                    dst,
-                                    tmp_28.create(|dst| {
-                                        ffi::std_add(
-                                            dst,
-                                            tmp_27.create(|dst| {
-                                                ffi::std_to_string_2(
-                                                    dst,
-                                                    ffi::value_as_int(ffi::value_at(
-                                                        stats,
-                                                        c_text(c"luck_rank"),
-                                                    )),
-                                                );
-                                            }),
-                                            c_text(c" ("),
-                                        );
-                                    }),
-                                    tmp_29.create(|dst| {
-                                        progression_ui_anonymous_namespace_number(
-                                            dst,
-                                            chance * 100_f64,
-                                            1i32,
-                                        );
-                                    }),
-                                );
-                            }),
-                            if shared {
-                                c_text(c"% party)")
-                            } else {
-                                c_text(c"%)")
-                            },
-                        );
-                    }),
-                    4292209908u32,
+                    v,
+                    4292209908,
                 );
-            }
+            });
         }
         y = y + (5_f32 * scale);
         let armor: Ptr = ffi::value_at(stats, c_text(c"armor"));
@@ -3205,7 +2965,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                         }),
                                     );
                                 }),
-                                c_text(c" XP"),
+                                c_text(c" coins"),
                             );
                             ffi::init_basic_string(
                                 dst.add(BUTTON_DETAIL),
@@ -3669,7 +3429,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                                     ),
                                                                 );
                                                             }),
-                                                            c_text(c" XP"),
+                                                            c_text(c" coins"),
                                                         );
                                                         *dst.add(BUTTON_ACTION).cast::<i32>() = BUY;
                                                         {
@@ -3981,7 +3741,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                 })
                                             );
                                         }),
-                                         c_text(c" XP")
+                                         c_text(c" coins")
                                     );
                                 }),
                                  if keyboard_owner {c_text(c"   [F]")} else {c_text(c"   [Square / X]")}
@@ -4146,7 +3906,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                         }),
                                                     );
                                                 }),
-                                                c_text(c" XP"),
+                                                c_text(c" coins"),
                                             );
                                         }),
                                         (can_buy && (quote > 0i32))
@@ -4354,7 +4114,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                                     })
                                                                 );
                                                             }),
-                                                             c_text(c" XP")
+                                                             c_text(c" coins")
                                                         );
                                                     })
                                                 );
@@ -5418,492 +5178,14 @@ pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_checkpoint_re
                     .cast::<u32>())
                 .wrapping_add(1i32 as u32);
         }
-        let cols: i32 = if ffi::value_size(cards) == 1
-            || *viewport.add(BOX_H).cast::<f32>() > (1.4_f32 * *viewport.add(BOX_W).cast::<f32>())
-        {
-            1i32
-        } else {
-            2i32
-        };
-        let rows: i32 = (((ffi::value_size(cards) as i32).wrapping_add(cols)).wrapping_sub(1i32))
-            .wrapping_div(cols);
-        let panel_width: f32 = if cols == 1i32 { 300.0f32 } else { 510.0f32 };
-        let panel_height: f32 = 28.0f32 + ((rows as f32) * (88.0f32 + 5.0f32));
-        // Give larger views larger type, while keeping every choice inside its seat.
-        let scale: f32 = {
-            let tmp_4 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_7 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::std_min(tmp_7.create(|dst| {
-                {
-                    let items = tmp_4.create(|dst| {
-                        {
-                            zero_bytes(dst, 12);
-                            *dst.add(0).cast::<f32>() = 0.7_f32
-                                + crate::math::scalar::minimum::<f32>(
-                                    *viewport.add(BOX_W).cast::<f32>() / 1200.0f32,
-                                    *viewport.add(BOX_H).cast::<f32>() / 600.0f32,
-                                );
-                            *dst.add(4).cast::<f32>() =
-                                *viewport.add(BOX_W).cast::<f32>() / (panel_width + 20.0f32);
-                            *dst.add(8).cast::<f32>() =
-                                *viewport.add(BOX_H).cast::<f32>() / (panel_height + 20.0f32);
-                        };
-                    });
-                    *dst.cast::<Ptr>() = items;
-                    *dst.add(8).cast::<usize>() = 3;
-                };
-            }))
-        };
-        let gap: f32 = 5_f32 * scale;
-        let pad: f32 = 7_f32 * scale;
-        let heading: f32 = 28_f32 * scale;
-        let width: f32 = panel_width * scale;
-        let cell_w: f32 = (width - ((cols.wrapping_sub(1i32) as f32) * gap)) / (cols as f32);
-        let cell_h: f32 = 88_f32 * scale;
-        let top: f32 = *viewport.add(BOX_Y).cast::<f32>()
-            + ((*viewport.add(BOX_H).cast::<f32>() - (panel_height * scale)) * 0.5f32);
-        let left: f32 = *viewport.add(BOX_X).cast::<f32>()
-            + ((*viewport.add(BOX_W).cast::<f32>() - width) * 0.5f32);
-        let right: f32 = left + width;
-        {
-            let tmp_8 = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_9 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::im_draw_list_add_rect_filled(
-                draw,
-                tmp_8.create(|dst| {
-                    ffi::init_im_vec2(dst, left, top);
-                }),
-                tmp_9.create(|dst| {
-                    ffi::init_im_vec2(dst, right, top + heading);
-                }),
-                4178777368u32,
-                3_f32 * scale,
-            );
-        }
-        {
-            let tmp_10 = std::pin::pin!(Storage::<16>::new(None));
-            let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::progression_ui_anonymous_namespace_label(
-                draw,
-                tmp_10.create(|dst| {
-                    {
-                        zero_bytes(dst, 16);
-                        *dst.add(BOX_X).cast::<f32>() = left + pad;
-                        *dst.add(BOX_Y).cast::<f32>() = top + scale;
-                        *dst.add(BOX_W).cast::<f32>() = width - (2_f32 * pad);
-                        *dst.add(BOX_H).cast::<f32>() = heading;
-                    };
-                }),
-                tmp_11.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"Choose a free upgrade"));
-                }),
-                17_f32 * scale,
-                4292209908u32,
-                true,
-            );
-        }
-        let show_pad: bool = has_pad || !keyboard_owner;
-        if show_pad {
-            let hint_w: f32 = {
-                let tmp_12 = std::pin::pin!(Storage::<8>::new(None));
-                *((tmp_12.create(|dst| {
-                    ffi::im_font_calc_text_size_a(
-                        dst,
-                        ffi::progression_ui_anonymous_namespace_font(true),
-                        16_f32 * scale,
-                        10000_f32,
-                        0i32 as f32,
-                        c_text(c"D-PAD"),
-                    );
-                }))
-                .add(IM_VEC2_X))
-                .cast::<f32>()
-                    + pad
-            };
-            {
-                let tmp_13 = std::pin::pin!(Storage::<16>::new(None));
-                let tmp_14 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::progression_ui_anonymous_namespace_label(
-                    draw,
-                    tmp_13.create(|dst| {
-                        {
-                            zero_bytes(dst, 16);
-                            *dst.add(BOX_X).cast::<f32>() = right - hint_w;
-                            *dst.add(BOX_Y).cast::<f32>() = top + (3_f32 * scale);
-                            *dst.add(BOX_W).cast::<f32>() = hint_w;
-                            *dst.add(BOX_H).cast::<f32>() = heading;
-                        };
-                    }),
-                    tmp_14.create(|dst| {
-                        ffi::init_basic_string(dst, c_text(c"D-PAD"));
-                    }),
-                    16_f32 * scale,
-                    4285516281u32,
-                    true,
-                );
-            }
-        }
-        static ONCE_DIRECTIONS: OnceValue<32> = OnceValue::new(None);
-        let directions = ONCE_DIRECTIONS.get(|dst| {
-            {
-                zero_bytes(dst, 32);
-                *dst.add(0).cast::<Ptr>() = c_text(c"UP");
-                *dst.add(8).cast::<Ptr>() = c_text(c"RIGHT");
-                *dst.add(16).cast::<Ptr>() = c_text(c"DOWN");
-                *dst.add(24).cast::<Ptr>() = c_text(c"LEFT");
-            };
-        });
-        {
-            let tmp_15 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_3(audit, c_text(c"page")),
-                tmp_15.create(|dst| {
-                    ffi::init_value(dst, c_text(c"reward"));
-                }),
-            );
-        }
-        {
-            let tmp_16 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_3(audit, c_text(c"visible_cards")),
-                tmp_16.create(|dst| {
-                    ffi::init_value_3(dst, ARRAY_VALUE);
-                }),
-            );
-        }
-        {
-            let mut i: u32 = 0i32 as u32;
-            while (i < ffi::value_size(cards)) && (i < (4i32 as u32)) {
-                {
-                    let card: Ptr = ffi::value_at_2(cards, i);
-                    let tier = rarity(ffi::value_as_int(ffi::value_at(card, c_text(c"rarity"))));
-                    let centered =
-                        cols == 2 && i + 1 == ffi::value_size(cards) && i.is_multiple_of(2);
-                    let column = if centered {
-                        0.5
-                    } else {
-                        (i % cols as u32) as f32
-                    };
-                    let x: f32 = left + column * (cell_w + gap);
-                    let y: f32 = ((top + heading) + gap)
-                        + ((i.wrapping_div(cols as u32) as f32) * (cell_h + gap));
-                    let key_value_storage =
-                        std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let key_value = key_value_storage.create(|dst| {
-                        (if keyboard_owner {
-                            ffi::std_to_string_3(dst, i.wrapping_add(1i32 as u32))
-                        } else {
-                            ffi::init_basic_string(dst, c_text(c""))
-                        });
-                    });
-                    if show_pad {
-                        {
-                            let tmp_20 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_21 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            let tmp_22 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::basic_string_add_assign(
-                                key_value,
-                                tmp_22.create(|dst| {
-                                    ffi::std_add(
-                                        dst,
-                                        if view::characters(key_value).is_empty() {
-                                            tmp_20.create(|dst| {
-                                                ffi::init_basic_string_2(dst);
-                                            })
-                                        } else {
-                                            tmp_21.create(|dst| {
-                                                ffi::init_basic_string(dst, c_text(c" / "));
-                                            })
-                                        },
-                                        *(array_element::<8>(directions, i as isize)).cast::<Ptr>(),
-                                    );
-                                }),
-                            );
-                        }
-                    }
-                    let arrow_w: f32 = if show_pad {
-                        14_f32 * scale
-                    } else {
-                        0i32 as f32
-                    };
-                    let key_w: f32 = {
-                        let tmp_23 = std::pin::pin!(Storage::<8>::new(None));
-                        (*((tmp_23.create(|dst| {
-                            ffi::im_font_calc_text_size_a(
-                                dst,
-                                ffi::progression_ui_anonymous_namespace_font(true),
-                                17_f32 * scale,
-                                10000_f32,
-                                0i32 as f32,
-                                view::characters(key_value).first,
-                            );
-                        }))
-                        .add(IM_VEC2_X))
-                        .cast::<f32>()
-                            + (2_f32 * pad))
-                            + arrow_w
-                    };
-                    {
-                        let tmp_24 = std::pin::pin!(Storage::<8>::new(None));
-                        let tmp_25 = std::pin::pin!(Storage::<8>::new(None));
-                        ffi::im_draw_list_add_rect_filled(
-                            draw,
-                            tmp_24.create(|dst| {
-                                ffi::init_im_vec2(dst, x, y);
-                            }),
-                            tmp_25.create(|dst| {
-                                ffi::init_im_vec2(dst, x + cell_w, y + cell_h);
-                            }),
-                            tier.surface,
-                            3_f32 * scale,
-                        );
-                    }
-                    {
-                        let tmp_26 = std::pin::pin!(Storage::<8>::new(None));
-                        let tmp_27 = std::pin::pin!(Storage::<8>::new(None));
-                        ffi::im_draw_list_add_rect_filled(
-                            draw,
-                            tmp_26.create(|dst| {
-                                ffi::init_im_vec2(dst, x, y);
-                            }),
-                            tmp_27.create(|dst| {
-                                ffi::init_im_vec2(dst, x + key_w, y + cell_h);
-                            }),
-                            4178777368u32,
-                            3_f32 * scale,
-                        );
-                    }
-                    {
-                        let tmp_28 = std::pin::pin!(Storage::<8>::new(None));
-                        let tmp_29 = std::pin::pin!(Storage::<8>::new(None));
-                        ffi::im_draw_list_add_line(
-                            draw,
-                            tmp_28.create(|dst| {
-                                ffi::init_im_vec2(dst, x + key_w, y);
-                            }),
-                            tmp_29.create(|dst| {
-                                ffi::init_im_vec2(dst, x + key_w, y + cell_h);
-                            }),
-                            tier.accent,
-                        );
-                    }
-                    if show_pad {
-                        static ONCE_DIRECTION: OnceValue<32> = OnceValue::new(None);
-                        let direction = ONCE_DIRECTION.get(|dst| {
-                            {
-                                zero_bytes(dst, 32);
-                                ffi::init_im_vec2(
-                                    dst.add(0),
-                                    0i32 as f32,
-                                    1i32.wrapping_neg() as f32,
-                                );
-                                ffi::init_im_vec2(dst.add(8), 1_f32, 0i32 as f32);
-                                ffi::init_im_vec2(dst.add(16), 0i32 as f32, 1_f32);
-                                ffi::init_im_vec2(
-                                    dst.add(24),
-                                    1i32.wrapping_neg() as f32,
-                                    0i32 as f32,
-                                );
-                            };
-                        });
-                        let d_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let d = d_storage.create(|dst| {
-                            copy_bytes(array_element::<8>(direction, i as isize), dst, 8);
-                        });
-                        let cx: f32 = (x + pad) + (arrow_w * 0.5f32);
-                        let cy: f32 = y + (cell_h * 0.5f32);
-                        let r: f32 = 6_f32 * scale;
-                        {
-                            let tmp_30 = std::pin::pin!(Storage::<8>::new(None));
-                            let tmp_31 = std::pin::pin!(Storage::<8>::new(None));
-                            let tmp_32 = std::pin::pin!(Storage::<8>::new(None));
-                            ffi::im_draw_list_add_triangle_filled(
-                                draw,
-                                tmp_30.create(|dst| {
-                                    ffi::init_im_vec2(
-                                        dst,
-                                        cx + (r * *d.add(IM_VEC2_X).cast::<f32>()),
-                                        cy + (r * *d.add(IM_VEC2_Y).cast::<f32>()),
-                                    );
-                                }),
-                                tmp_31.create(|dst| {
-                                    ffi::init_im_vec2(
-                                        dst,
-                                        cx - (r
-                                            * (*d.add(IM_VEC2_X).cast::<f32>()
-                                                + *d.add(IM_VEC2_Y).cast::<f32>())),
-                                        cy - (r
-                                            * (*d.add(IM_VEC2_Y).cast::<f32>()
-                                                - *d.add(IM_VEC2_X).cast::<f32>())),
-                                    );
-                                }),
-                                tmp_32.create(|dst| {
-                                    ffi::init_im_vec2(
-                                        dst,
-                                        cx - (r
-                                            * (*d.add(IM_VEC2_X).cast::<f32>()
-                                                - *d.add(IM_VEC2_Y).cast::<f32>())),
-                                        cy - (r
-                                            * (*d.add(IM_VEC2_Y).cast::<f32>()
-                                                + *d.add(IM_VEC2_X).cast::<f32>())),
-                                    );
-                                }),
-                                4285516281u32,
-                            );
-                        }
-                    }
-                    {
-                        let tmp_33 = std::pin::pin!(Storage::<16>::new(None));
-                        ffi::progression_ui_anonymous_namespace_label(
-                            draw,
-                            tmp_33.create(|dst| {
-                                {
-                                    zero_bytes(dst, 16);
-                                    *dst.add(BOX_X).cast::<f32>() = (x + pad) + arrow_w;
-                                    *dst.add(BOX_Y).cast::<f32>() =
-                                        y + ((cell_h - (19_f32 * scale)) / 2_f32);
-                                    *dst.add(BOX_W).cast::<f32>() = key_w - arrow_w;
-                                    *dst.add(BOX_H).cast::<f32>() = 20_f32 * scale;
-                                };
-                            }),
-                            key_value,
-                            17_f32 * scale,
-                            tier.accent,
-                            true,
-                        );
-                    }
-                    let text_x: f32 = (x + key_w) + pad;
-                    let text_w: f32 = {
-                        crate::math::scalar::maximum::<f32>(
-                            1.0f32,
-                            (cell_w - key_w) - (2_f32 * pad),
-                        )
-                    };
-                    let total: i32 = ffi::value_as_int(ffi::value_at(card, c_text(c"tier_total")));
-                    let text_bottom: f32 = (y + cell_h)
-                        - (if total > 1i32 {
-                            8_f32 * scale
-                        } else {
-                            0i32 as f32
-                        });
-                    if total > 1i32 {
-                        {
-                            let tmp_36 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::progression_ui_anonymous_namespace_draw_tier_bar(
-                                draw,
-                                tmp_36.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 16);
-                                        *dst.add(BOX_X).cast::<f32>() = text_x;
-                                        *dst.add(BOX_Y).cast::<f32>() =
-                                            text_bottom + (2_f32 * scale);
-                                        *dst.add(BOX_W).cast::<f32>() = text_w;
-                                        *dst.add(BOX_H).cast::<f32>() = 4_f32 * scale;
-                                    };
-                                }),
-                                ffi::value_as_int(ffi::value_at(card, c_text(c"tier_owned"))),
-                                total,
-                                tier.accent,
-                            );
-                        }
-                    }
-                    let title_storage =
-                        std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let title = title_storage.create(|dst| {
-                        ffi::value_as_string(dst, ffi::value_at(card, c_text(c"label")));
-                    });
-                    let name_size: f32 = 16_f32 * scale;
-                    let name_h: f32 = {
-                        let tmp_37 = std::pin::pin!(Storage::<8>::new(None));
-                        *((tmp_37.create(|dst| {
-                            ffi::im_font_calc_text_size_a(
-                                dst,
-                                ffi::progression_ui_anonymous_namespace_font(true),
-                                name_size,
-                                10000_f32,
-                                text_w,
-                                view::characters(title).first,
-                            );
-                        }))
-                        .add(IM_VEC2_Y))
-                        .cast::<f32>()
-                    };
-                    let text_y: f32 = y + pad;
-                    {
-                        let tmp_38 = std::pin::pin!(Storage::<16>::new(None));
-                        ffi::progression_ui_anonymous_namespace_label_3(
-                            draw,
-                            tmp_38.create(|dst| {
-                                {
-                                    zero_bytes(dst, 16);
-                                    *dst.add(BOX_X).cast::<f32>() = text_x;
-                                    *dst.add(BOX_Y).cast::<f32>() = text_y;
-                                    *dst.add(BOX_W).cast::<f32>() = text_w;
-                                    *dst.add(BOX_H).cast::<f32>() = text_bottom - text_y;
-                                };
-                            }),
-                            title,
-                            name_size,
-                            4292209908u32,
-                            true,
-                            true,
-                        );
-                    }
-                    let detail_y: f32 = (text_y + name_h) + (2_f32 * scale);
-                    let detail_storage =
-                        std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    let detail = detail_storage.create(|dst| {
-                        ffi::value_as_string(dst, ffi::value_at(card, c_text(c"description")));
-                    });
-                    let available: f32 = text_bottom - detail_y;
-                    if {
-                        let tmp_39 = std::pin::pin!(Storage::<8>::new(None));
-                        *((tmp_39.create(|dst| {
-                            ffi::im_font_calc_text_size_a(
-                                dst,
-                                ffi::progression_ui_anonymous_namespace_font(false),
-                                15_f32 * scale,
-                                10000_f32,
-                                text_w,
-                                view::characters(detail).first,
-                            );
-                        }))
-                        .add(IM_VEC2_Y))
-                        .cast::<f32>()
-                            <= available
-                    } {
-                        {
-                            let tmp_40 = std::pin::pin!(Storage::<16>::new(None));
-                            ffi::progression_ui_anonymous_namespace_label_3(
-                                draw,
-                                tmp_40.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 16);
-                                        *dst.add(BOX_X).cast::<f32>() = text_x;
-                                        *dst.add(BOX_Y).cast::<f32>() = detail_y;
-                                        *dst.add(BOX_W).cast::<f32>() = text_w;
-                                        *dst.add(BOX_H).cast::<f32>() = available;
-                                    };
-                                }),
-                                detail,
-                                15_f32 * scale,
-                                4288723140u32,
-                                false,
-                                true,
-                            );
-                        }
-                    }
-                    ffi::value_append(
-                        ffi::value_at_3(audit, c_text(c"visible_cards")),
-                        ffi::value_at(card, c_text(c"id")),
-                    );
-                }
-                i = i.wrapping_add(1u32);
-            }
-        }
+        level_hud::cards(
+            draw,
+            viewport,
+            view,
+            keyboard_owner,
+            has_pad || !keyboard_owner,
+            audit,
+        );
         if (choice >= 0i32) && ((choice as u32) < ffi::value_size(cards)) {
             {
                 let tmp_41 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -8894,15 +8176,12 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                         }
                         // A command guest runs an authoritative local copy but
                         // watches the host's shop in shared upgrade mode.
-                        let spectator: bool = ((((ffi::online_is_client(online)
+                        let spectator = (ffi::online_is_client(online)
                             || crate::timeline::access() == crate::timeline::Access::Guest)
-                            && ffi::friendly_progression_shop_open())
-                            && ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shared"))))
-                            && ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shop_enabled"))))
-                            && !(ffi::value_as_bool(ffi::value_at_3(
-                                view,
-                                c_text(c"reward_pending"),
-                            )));
+                            && ffi::friendly_progression_shop_open()
+                            && (*view.cast::<crate::json::jsoncpp::Value>()).field_bool(b"shared")
+                            && (*view.cast::<crate::json::jsoncpp::Value>())
+                                .field_bool(b"shop_enabled");
                         if spectator {
                             {
                                 let tmp_12 =
@@ -8945,17 +8224,8 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                                 );
                             }
                         }
-                        // A Survival battery's reward hand is the first part of that seat's intermission.
-                        let battery_reward: bool =
-                            (ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shop_open")))
-                                && ffi::online_is_survival_mode(online))
-                                && ffi::value_as_bool(ffi::value_at_3(
-                                    view,
-                                    c_text(c"reward_pending"),
-                                ));
-                        let open: bool =
-                            ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shop_open")))
-                                && !battery_reward;
+                        let open =
+                            (*view.cast::<crate::json::jsoncpp::Value>()).field_bool(b"shop_open");
                         let full_shop: bool = ((open && (!spectator || (count == (1i32 as u32))))
                             && ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shared"))))
                             && ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shop_enabled")));
@@ -9023,8 +8293,7 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                         let keyboard_owner: bool =
                             (*player.add(PLAYER_STATE_LOCAL_INDEX).cast::<u32>() as i32)
                                 == ffi::input_local_keyboard_player_index(devices);
-                        let personal_menu: bool =
-                            !battery_reward && ffi::engine_player_has_menu(engine, actual);
+                        let personal_menu = ffi::engine_player_has_menu(engine, actual);
                         let display_reward: bool = (((((((((!open
                             && ffi::value_as_bool(ffi::value_at_3(
                                 view,
@@ -9295,18 +8564,8 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                                         dst, area, s,
                                     );
                                 });
-                                {
-                                    let tmp_31 = std::pin::pin!(Storage::<16>::new(None));
-                                    ffi::progression_ui_anonymous_namespace_balance(
-                                        draw,
-                                        seat.add(SEAT_WALLET),
-                                        tmp_31.create(|dst| {
-                                            copy_bytes(wallet, dst, 16);
-                                        }),
-                                        now,
-                                        s,
-                                    );
-                                }
+                                level_hud::balances(draw, area, wallet, seat, view, now, s);
+                                level_hud::chest_receipt(draw, area, view, s, audit);
                                 let stats_storage = std::pin::pin!(Storage::<16>::new(None));
                                 let stats = stats_storage.create(|dst| {
                                     ffi::progression_ui_anonymous_namespace_gameplay_stats_2(

@@ -24,6 +24,7 @@ const WIN64: &str = "x86_64-pc-windows-gnu";
 const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [options]
   --setup-dlss          Install the pinned NVIDIA SDK for local use (see DEVELOPMENT.md)
   --play-dlss           Set up, build and play with DLSS. Pass game arguments after --
+  --renderer API        With --play-dlss, use gl or vulkan, or d3d11 or d3d12 on Windows
   --languages           Count source bytes in the export, with and without game overrides
   --sources             Export a detached Rust workspace (requires OUTPUT)
   --source DIR          Overdone checkout or exported content root
@@ -199,9 +200,11 @@ fn overrides() -> Result<Vec<&'static Path>> {
         "Data/Scripts/settings_page.as",
         "Data/Scripts/modmenu/main.as",
         "Data/Scripts/modmenu/sources.as",
+        "Data/Mods/og-online-survival/Data/Scripts/survival.as",
+        "Data/Mods/og-online-survival/Data/Scripts/wolfire_survivors.as",
     ] {
         if !unique.contains(Path::new(required)) {
-            return Err(format!("Missing menu script {required}").into());
+            return Err(format!("Missing game script {required}").into());
         }
     }
     Ok(paths)
@@ -301,6 +304,14 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
             &opt.source,
             Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt"),
         )?;
+    }
+    if opt.sources {
+        for path in ["mod.rs", "parameters.txt"] {
+            regular(
+                &opt.source,
+                &Path::new("Source/Graphics/Direct3D/src/ngx").join(path),
+            )?;
+        }
     }
     let nrd = if opt.nrd {
         let root = env::var_os("NRD_SDK")

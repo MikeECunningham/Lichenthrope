@@ -14239,6 +14239,18 @@ pub(crate) unsafe extern "C" fn as_capture_enemy_difficulty(new_match: bool) {
     }
 }
 
+unsafe extern "C" fn as_buy_enemy_upgrades(
+    credits: i32,
+    options: i32,
+    seed: u32,
+    prices: i32,
+) -> i64 {
+    let allowed = unsafe { crate::insane::director_options() };
+    crate::director::purchase(credits, options & allowed, seed, prices, unsafe {
+        crate::insane::director_ceiling()
+    })
+}
+
 // AS_SurvivalDirectorOptions
 pub(crate) unsafe extern "C" fn as_survival_director_options(team: i32, credits: Ptr) -> i32 {
     unsafe { ffi::online_survival_director_options(ffi::online_instance(), team, credits) }
@@ -14324,6 +14336,7 @@ pub(crate) unsafe extern "C" fn as_progression_survival_clear(
     battery: i32,
     wave: i32,
     winners: Ptr,
+    spent: i32,
 ) {
     unsafe {
         {
@@ -14334,6 +14347,7 @@ pub(crate) unsafe extern "C" fn as_progression_survival_clear(
                 tmp.create(|dst| {
                     ffi::progression_avatars(dst, winners);
                 }),
+                spent,
             );
         }
     }
@@ -14992,9 +15006,17 @@ pub(crate) unsafe extern "C" fn attach_online(context: Ptr) {
             c"void ProgressionArenaRoundComplete(const array<int> &in winners, const array<int> &in roster)",
             None,
         );
+        HostCall::Cdecl(crate::online::friendly_progression::survival_boss_chest as *const ())
+            .function(context, c"void ProgressionBossChest(int team, int milestone)", None);
+        HostCall::Cdecl(crate::online::friendly_progression::recycle_survival_weapon as *const ())
+            .function(
+                context,
+                c"bool ProgressionRecycleWeapon(int item, int team, int holder)",
+                None,
+            );
         HostCall::Cdecl(self::as_progression_survival_clear as *const ()).function(
             context,
-            c"void ProgressionSurvivalClear(int battery, int wave, const array<int> &in winners)",
+            c"void ProgressionSurvivalClear(int battery, int wave, const array<int> &in winners, int spent = 0)",
             None,
         );
         HostCall::Cdecl(
@@ -15199,7 +15221,7 @@ pub(crate) unsafe extern "C" fn attach_online(context: Ptr) {
             c"int Online_SurvivalDirectorOptions(int team, int &out credits)",
             None,
         );
-        HostCall::Cdecl(crate::director::buy as *const ()).function(
+        HostCall::Cdecl(self::as_buy_enemy_upgrades as *const ()).function(
             context,
             c"int64 Online_BuyEnemyUpgrades(int credits, int options, uint seed, int prices = -1)",
             None,
@@ -16850,6 +16872,19 @@ extern "C" fn supports_direct3d() -> bool {
     cfg!(windows)
 }
 
+// Probe only the requested effect. 0 absent, 1 unavailable, 2 ready.
+unsafe extern "C" fn as_upscaler_support(effect: i32) -> i32 {
+    use crate::graphics::vulkan::{vk_ffx, vk_ngx};
+    unsafe {
+        match effect {
+            1 if !cfg!(lich_dlss) => 0,
+            1 if vk_ngx::vk_ngx_dlss_available() => 2,
+            2 if ffi::use_vulkan() && vk_ffx::vk_ffx_available() => 2,
+            _ => 1,
+        }
+    }
+}
+
 // AS_RayTracingSupport
 
 // Overgrowth Online (RT): what the ray tracing can use on this PC, for the settings menu:
@@ -17311,6 +17346,11 @@ pub(crate) unsafe extern "C" fn attach_config(context: Ptr) {
         HostCall::Cdecl(self::supports_direct3d as *const ()).function(
             context,
             c"bool SupportsDirect3D()",
+            None,
+        );
+        HostCall::Cdecl(self::as_upscaler_support as *const ()).function(
+            context,
+            c"int UpscalerSupport(int effect)",
             None,
         );
         HostCall::Cdecl(self::as_ray_tracing_support as *const ()).function(

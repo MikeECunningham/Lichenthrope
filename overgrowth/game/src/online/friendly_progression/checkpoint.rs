@@ -38,14 +38,17 @@ record!(Build(256,8) {
     BUILD_AI => Word, BUILD_RECRUITED => Flag, BUILD_TRAINED => Flag, BUILD_OWNER => Word,
 });
 record!(RewardHand(32,8) { REWARD_HAND_ORDER => List<Name>, REWARD_HAND_TEAM => Word, REWARD_HAND_CHOICES => Word });
-record!(Account(408,8) {
+record!(Account(424,8) {
     ACCOUNT_WALLET => Wallet, ACCOUNT_BUILD => Build,
     ACCOUNT_RACE => Word, ACCOUNT_FIRST_RACE => Word, ACCOUNT_EQUIPPED_RACE => Word, ACCOUNT_UNLOCKED_RACES => Word,
     ACCOUNT_WEAPONS => Set<Name>, ACCOUNT_HANDICAP => Flag,
-    ACCOUNT_REWARD_HANDS => Map<Unsigned,RewardHand>,
+    ACCOUNT_REWARD_HANDS => Map<Unsigned,RewardHand>, state::ACCOUNT_LEVELS => Words<4>,
 });
-record!(Team(80,8) {
+record!(Team(144,8) {
     0 => Ranks, TEAM_WALLET => Wallet, TEAM_LAST_RECIPIENT => Word, TEAM_RECRUITS => Word,
+    state::TEAM_LEVELS => Words<4>, state::TEAM_LEVEL_RECIPIENT => Word, state::TEAM_BATTERY_COST => Word,
+    state::TEAM_LAST_BOSS => Word, state::TEAM_CHEST_RECIPIENT => Word,
+    state::TEAM_CHEST => Root, state::TEAM_CHEST_UNTIL => Wide,
 });
 record!(PendingRestore(32,8) {
     PENDING_RESTORE_BUYER => Word, PENDING_RESTORE_TEAM_WALLET => Word,
@@ -115,6 +118,7 @@ unsafe fn visit(archive: &mut impl Archive, full: bool) -> Result<()> {
         field!(RUN_ROUND_COMPLETED, Flag);
         field!(RUN_MATCH_COMPLETED, Flag);
         field!(RUN_SURVIVAL_BATTERY, Word);
+        field!(RUN_ARENA_SPEND, Word);
         field!(RUN_SURVIVAL_CLEARS, Set<IntegerPair>);
         field!(RUN_DEADLINE_MS, Wide);
         field!(RUN_READY, Set<Unsigned>);
@@ -123,6 +127,9 @@ unsafe fn visit(archive: &mut impl Archive, full: bool) -> Result<()> {
         Flag::switch(&ffi::RESTORE_SALES, archive)?;
         Map::<Unsigned, PendingRestore>::visit(ffi::global_pending_restores(), archive)?;
         if full {
+            levels::ANCHOR.with_borrow_mut(|anchor| {
+                Root::visit((anchor as *mut crate::json::jsoncpp::Value).cast(), archive)
+            })?;
             Map::<Unsigned, Word>::visit(ffi::global_last_action(), archive)?;
             counter(&NEXT_ACTION, archive)?;
             Flag::switch(&ffi::DIRTY, archive)?;

@@ -141,14 +141,17 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_plan_survival_wave(
     rows: Ptr,
 ) {
     use crate::director::{WaveRequest, survival};
-    let roster = survival::plan(WaveRequest {
-        seed,
-        battery,
-        wave,
-        budget,
-        options,
-        prices,
-    });
+    let roster = survival::plan_with_ceiling(
+        WaveRequest {
+            seed,
+            battery,
+            wave,
+            budget,
+            options: options & unsafe { crate::insane::director_options() },
+            prices,
+        },
+        unsafe { crate::insane::director_ceiling() },
+    );
     // Only the VM boundary knows the array layout. Copy the completed
     // roster in one pass without invoking callbacks or indexing VM slots.
     unsafe { ffi::replace_ints(rows, bytemuck::cast_slice(&roster)) };
@@ -200,6 +203,16 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_attach_survival(ctx: Ptr) {
         HostCall::Cdecl(crate::director::with_rank as *const ()).function(
             ctx,
             c"int64 DirectorWithRank(int64 plan, int option, int rank)",
+            None,
+        );
+        HostCall::Cdecl(crate::insane::director_options as *const ()).function(
+            ctx,
+            c"int DirectorAllowedOptions()",
+            None,
+        );
+        HostCall::Cdecl(crate::insane::active_plan as *const ()).function(
+            ctx,
+            c"int64 DirectorActivePlan(int64 plan)",
             None,
         );
         HostCall::Cdecl(crate::director::valid as *const ()).function(

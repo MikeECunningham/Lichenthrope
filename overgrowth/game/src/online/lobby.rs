@@ -11249,8 +11249,7 @@ pub(crate) unsafe extern "C" fn online_receive_lobby_control(
             }
             let save_slot: Ptr = ffi::value_at_2(message, c_text(c"save_slot"));
             *this.add(ONLINE_REMOTE_LOBBY_SAVE_SLOT).cast::<i32>() =
-                if (ffi::value_is_int(save_slot) && (ffi::value_as_int(save_slot) >= 0i32))
-                    && (ffi::value_as_int(save_slot) < 7i32)
+                if ffi::value_is_int(save_slot) && ffi::value_as_int(save_slot) >= 0
                 {
                     ffi::value_as_int(save_slot)
                 } else {

@@ -1074,25 +1074,22 @@ pub(crate) unsafe extern "C" fn graphics_blit_render_target(
         if !depth {
             mask = 16384i32 as u32;
             if !ffi::explicit_renderer() {
+                // Only off-screen targets have selectable color attachments.
+                // Keep the window system's back buffer (see graphics_read_pixels).
+                use super::drivers::api::COLOR_ATTACHMENT0;
                 gl(|gl| {
-                    gl.NamedFramebufferReadBuffer(
-                        src_fbo,
-                        (if src_fbo != (0i32 as u32) {
-                            36064i32.wrapping_add(src_color)
-                        } else {
-                            1029i32
-                        }) as u32,
-                    )
-                });
-                gl(|gl| {
-                    gl.NamedFramebufferDrawBuffer(
-                        dst_fbo,
-                        (if dst_fbo != (0i32 as u32) {
-                            36064i32.wrapping_add(dst_color)
-                        } else {
-                            1029i32
-                        }) as u32,
-                    )
+                    if src_fbo != 0 {
+                        gl.NamedFramebufferReadBuffer(
+                            src_fbo,
+                            COLOR_ATTACHMENT0 + src_color as u32,
+                        );
+                    }
+                    if dst_fbo != 0 {
+                        gl.NamedFramebufferDrawBuffer(
+                            dst_fbo,
+                            COLOR_ATTACHMENT0 + dst_color as u32,
+                        );
+                    }
                 });
             }
             {
@@ -1288,17 +1285,16 @@ pub(crate) unsafe extern "C" fn graphics_read_pixels(
             }
             return;
         }
+        // The window already reads from the back buffer. On a redirected
+        // window (e.g. Proton), setting GL_BACK on framebuffer 0 via DSA can fail.
+        let framebuffer = *this.add(GRAPHICS_CURRENT_FBO).cast::<u32>();
         gl(|gl| {
-            gl.NamedFramebufferReadBuffer(
-                *this.add(GRAPHICS_CURRENT_FBO).cast::<u32>(),
-                (if *this.add(GRAPHICS_CURRENT_FBO).cast::<u32>() != (0i32 as u32) {
-                    36064i32.wrapping_add(color)
-                } else {
-                    1029i32
-                }) as u32,
-            )
-        });
-        gl(|gl| {
+            if framebuffer != 0 {
+                gl.NamedFramebufferReadBuffer(
+                    framebuffer,
+                    super::drivers::api::COLOR_ATTACHMENT0 + color as u32,
+                );
+            }
             gl.ReadPixels(
                 *r.add(PIXEL_RECT_X).cast::<i32>(),
                 *r.add(PIXEL_RECT_Y).cast::<i32>(),
@@ -2297,6 +2293,7 @@ pub(crate) unsafe extern "C" fn graphics_window_resized(
 
 // Graphics::Dispose
 pub(crate) unsafe extern "C" fn graphics_dispose(this: Ptr) {
+    super::vulkan::vk_ngx::shutdown_interop();
     super::frame_timers::dispose();
     unsafe {
         super::vertex_layout::reset(true);

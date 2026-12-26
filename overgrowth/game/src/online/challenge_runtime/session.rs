@@ -107,6 +107,7 @@ fn difficulty(e: &Value) -> Option<(Sample, &[u8])> {
             party,
             2,
             party,
+            0,
         ]));
     }
     Some((sample, level))
@@ -452,7 +453,7 @@ mod tests {
                 bots: 2,
                 pressure: -0.125,
                 ai: true,
-                rates: policy::pack([4, 3, 0, 0, 1, 4, 3]),
+                rates: policy::pack([4, 3, 0, 0, 1, 4, 3, 2]),
                 stats: true,
                 ..Sample::default()
             },
@@ -477,7 +478,7 @@ mod tests {
         let mut root = decode(&payload).unwrap();
         let sample = root.member(b"enemy_difficulty");
         assert_eq!(difficulty(sample).unwrap().0.rates, snapshot.enemy.rates);
-        for bad in [-1, 0, 1 << 21, 5 << 12] {
+        for bad in [-1, 0, 1 << 24, 5 << 21, 5 << 12] {
             *sample.member(b"rates") = Value::integer(bad);
             assert!(difficulty(sample).is_none());
         }

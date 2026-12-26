@@ -6,7 +6,7 @@
 
 mod deal;
 pub use deal::CHECKS;
-pub(crate) use deal::{session_deal, session_reward_roll, session_reward_winner};
+pub(crate) use deal::session_deal;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -54,11 +54,26 @@ pub(crate) fn floor_sale_price(total: f64) -> f64 {
     (total / 10.0).ceil()
 }
 
+pub(crate) fn chest_size(luck: i32) -> usize {
+    crate::random::games::rewards(|random| chest_roll(luck, random.index(10_000)))
+}
+
+fn chest_roll(luck: i32, roll: usize) -> usize {
+    let bonus = (luck.clamp(6, 50) - 6) as usize;
+    if roll < 100 + 6 * bonus {
+        5
+    } else if roll < 850 + 31 * bonus {
+        3
+    } else {
+        1
+    }
+}
+
 pub(crate) fn reward_choices(luck: i32) -> i32 {
     match luck {
-        ..3 => 1,
-        3..9 => 2,
-        9..18 => 3,
+        ..6 => 1,
+        6..20 => 2,
+        20..40 => 3,
         _ => 4,
     }
 }
@@ -157,7 +172,8 @@ pub extern "C" fn recruit_price(bought: i32, base: f64, growth: f64) -> i32 {
     libm::round(base * libm::pow(growth, bought.min(15) as f64)).min(50_000_000.) as i32
 }
 
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_reward_chance"))]
+#[cfg(lich_reference)]
+#[unsafe(export_name = "lich_reward_chance")]
 pub extern "C" fn reward_chance(luck: i32) -> f64 {
     0.20 + LUCK.total(luck.min(50))
 }
@@ -187,8 +203,8 @@ pub extern "C" fn reward(
 }
 
 mod wallet;
-pub use wallet::Wallet;
 pub use wallet::MAXIMUM as MAX_XP;
+pub use wallet::Wallet;
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_earn"))]
 pub extern "C" fn earn(wallet: &mut Wallet, amount: f64, bank: bool) {
@@ -294,9 +310,24 @@ mod shop_tests {
     }
 
     #[test]
+    fn larger_chests_are_rare_and_gain_from_luck() {
+        let mut start = [0; 6];
+        let mut best = [0; 6];
+        for roll in 0..10_000 {
+            let n = chest_roll(6, roll);
+            let m = chest_roll(50, roll);
+            assert!(m >= n);
+            start[n] += 1;
+            best[m] += 1;
+        }
+        assert_eq!(start, [0, 9150, 0, 750, 0, 100]);
+        assert_eq!(best, [0, 7786, 0, 1850, 0, 364]);
+    }
+
+    #[test]
     fn luck_and_passive_stealth_are_rank_sensitive() {
         for rank in 0..=50 {
-            let count = 1 + [3, 9, 18].iter().filter(|&&at| rank >= at).count() as i32;
+            let count = 1 + [6, 20, 40].iter().filter(|&&at| rank >= at).count() as i32;
             assert_eq!(reward_choices(rank), count);
             assert_eq!(PASSIVE_STEALTH.total(rank) * 2., STEALTH.total(rank));
         }

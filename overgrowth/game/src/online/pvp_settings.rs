@@ -14,7 +14,8 @@ use std::{
 };
 
 mod schema;
-use schema::{Catalog, Extra, Schema, title};
+pub(super) use schema::title;
+use schema::{Catalog, Extra, Schema};
 use std::rc::Rc;
 
 unsafe fn string<'a>(s: Ptr) -> &'a str {

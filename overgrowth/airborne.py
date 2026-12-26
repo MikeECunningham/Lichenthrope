@@ -155,7 +155,7 @@ def run(reference, work):
         host.start()
         _code(host, 'LobbyBeginHost();')
         _code(host, f'LobbySetSelection("survival","","{SANDBOX_MAP}",false);'
-                    'LobbySetModeSetting("progression",1);LobbySetModeSetting("progression_free_buffs",1);'
+                    'LobbySetModeSetting("progression",1);LobbySetModeSetting("progression_levels",1);'
                     'LobbySetModeSetting("survival_seed",1204377605);LobbyStart();')
         _ready(host, SANDBOX_MAP)
         time.sleep(.75)

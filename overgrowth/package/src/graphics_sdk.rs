@@ -207,20 +207,68 @@ fn windows_shaders() -> Result<PathBuf> {
     Ok(dest)
 }
 
+const USAGE: &str =
+    "Use --setup-dlss [--windows] or --play-dlss [--renderer gl|vulkan|d3d11|d3d12] [-- GAME_ARGS]";
+
+struct Launch<'a> {
+    renderer: Option<&'static str>,
+    game_args: &'a [OsString],
+}
+
+fn launch(args: &[OsString], windows: bool) -> Result<Launch<'_>> {
+    let (options, game_args) = match args.iter().position(|a| a == "--") {
+        Some(n) => (&args[..n], &args[n + 1..]),
+        None => (args, &[][..]),
+    };
+    let custom_config = game_args.iter().any(|a| a == "-c" || a == "--config");
+    let renderer = match options {
+        [] if custom_config => None,
+        [] => Some(if windows { "d3d12" } else { "vulkan" }),
+        [flag, value] if flag == "--renderer" => {
+            if custom_config {
+                return Err(
+                    "Set renderer in the custom game config or use --renderer by itself.".into(),
+                );
+            }
+            Some(match value.to_str() {
+                Some("gl" | "opengl") => "gl",
+                Some("vulkan") => "vulkan",
+                Some("d3d11" | "dx11") if windows => "d3d11",
+                Some("d3d12" | "dx12") if windows => "d3d12",
+                Some("d3d11" | "dx11" | "d3d12" | "dx12") => {
+                    return Err("DirectX requires Windows. Choose gl or vulkan.".into());
+                }
+                _ => return Err(USAGE.into()),
+            })
+        }
+        _ => return Err(USAGE.into()),
+    };
+    Ok(Launch {
+        renderer,
+        game_args,
+    })
+}
+
 pub(super) fn command(project: &Path, args: Vec<OsString>) -> Result<()> {
-    let play = args[0] == "--play-dlss";
-    let windows = cfg!(windows) || args.get(1).is_some_and(|a| a == "--windows");
-    if play && (cfg!(all(windows, not(target_env = "msvc"))) || !cfg!(target_arch = "x86_64")) {
-        return Err(
-            "Run --play-dlss with the x64 MSVC Rust toolchain on Windows or x64 GNU Rust on Linux"
-                .into(),
-        );
-    }
-    if (play && args.get(1).is_some_and(|s| s != "--"))
-        || (!play && args.len() > 1 && (args.len() != 2 || args[1] != "--windows"))
+    let play = match args.first().and_then(|value| value.to_str()) {
+        Some("--play-dlss") => Some(launch(&args[1..], cfg!(windows))?),
+        Some("--setup-dlss") if args.len() == 1 || (args.len() == 2 && args[1] == "--windows") => {
+            None
+        }
+        _ => return Err(USAGE.into()),
+    };
+    let windows = cfg!(windows) || (play.is_none() && args.len() == 2);
+    if play.is_some()
+        && !cfg!(all(
+            target_arch = "x86_64",
+            any(
+                all(windows, target_env = "msvc"),
+                all(target_os = "linux", target_env = "gnu")
+            )
+        ))
     {
         return Err(
-            "Use --setup-dlss [--windows] or --play-dlss [-- GAME_ARGS] without packaging options"
+            "Run --play-dlss with the x64 MSVC Rust toolchain on Windows or x64 GNU Rust on Linux"
                 .into(),
         );
     }
@@ -230,9 +278,9 @@ pub(super) fn command(project: &Path, args: Vec<OsString>) -> Result<()> {
     if let Some(path) = &shaders {
         println!("VULKAN_SDK={}", path.display());
     }
-    if !play {
+    let Some(launch) = play else {
         return Ok(());
-    }
+    };
     let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     cargo
         .current_dir(project)
@@ -241,7 +289,6 @@ pub(super) fn command(project: &Path, args: Vec<OsString>) -> Result<()> {
     if let Some(path) = shaders {
         cargo.env("VULKAN_SDK", path);
     }
-    let args = args.get(2..).unwrap_or_default();
     cargo.args([
         "run",
         "--locked",
@@ -250,18 +297,35 @@ pub(super) fn command(project: &Path, args: Vec<OsString>) -> Result<()> {
         "overgrowth-port",
         "--",
     ]);
-    if !args.iter().any(|a| a == "-c" || a == "--config") {
-        cargo.args([
-            "-c",
-            "renderer: vulkan\nupscaler: 1\nupscaler_quality: 1\nmultisample: 1\n",
-        ]);
+    if let Some(renderer) = launch.renderer {
+        cargo.arg("-c").arg(format!(
+            "renderer: {renderer}\nupscaler: 1\nupscaler_quality: 1\nmultisample: 1\n"
+        ));
     }
-    run(cargo.args(args))
+    run(cargo.args(launch.game_args))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_renderer_selection_is_checked_before_sdk_setup() {
+        assert_eq!(launch(&[], true).unwrap().renderer, Some("d3d12"));
+        assert_eq!(launch(&[], false).unwrap().renderer, Some("vulkan"));
+        for backend in ["gl", "vulkan", "d3d11", "d3d12"] {
+            let args =
+                ["--renderer", backend, "--", "--game-data", "game path"].map(OsString::from);
+            let choice = launch(&args, true).unwrap();
+            assert_eq!(choice.renderer, Some(backend));
+            assert_eq!(choice.game_args, &args[3..]);
+            assert_eq!(launch(&args, false).is_ok(), !backend.starts_with("d3d"));
+        }
+        let overrides = ["--renderer", "gl", "--", "-c", "renderer: vulkan"].map(OsString::from);
+        assert!(launch(&overrides, false).is_err());
+        assert!(launch(&overrides[2..], false).unwrap().renderer.is_none());
+        assert!(launch(&["--renderer".into(), "invalid".into()], true).is_err());
+    }
 
     #[test]
     fn setup_cannot_be_combined_with_a_package_or_a_source_export() {

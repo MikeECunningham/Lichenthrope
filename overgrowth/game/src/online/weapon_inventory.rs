@@ -48,6 +48,11 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_authored_weapon(item: Ptr) -
     }
 }
 
+const SURVIVOR_TIMERS: [(&[u8], &[u8]); 2] = [
+    (b"Survival Weapon Team", b"loot_team"),
+    (b"Survival Loose Since", b"loose_since"),
+];
+
 // (anonymous namespace)::SaveItem
 pub(crate) unsafe extern "C" fn anonymous_namespace_save_item(output: Ptr, item: Ptr) -> Ptr {
     unsafe {
@@ -213,6 +218,15 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_save_item(output: Ptr, item:
                 );
             }
         }
+        for (name, field) in SURVIVOR_TIMERS {
+            crate::calls::with_text(name, |key| {
+                if ffi::script_params_has_param(params, key) {
+                    let value = ffi::script_params_as_get_int(params, key);
+                    *(*row.cast::<crate::json::jsoncpp::Value>()).member(field) =
+                        crate::json::jsoncpp::Value::integer(value);
+                }
+            });
+        }
         ffi::init_value_5(output, row);
         output
     }
@@ -222,6 +236,12 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_save_item(output: Ptr, item:
 pub(crate) unsafe extern "C" fn anonymous_namespace_restore_tags(item: Ptr, row: Ptr) {
     unsafe {
         let params: Ptr = ffi::object_get_script_params(item);
+        for (name, field) in SURVIVOR_TIMERS {
+            let value = &*row.cast::<crate::json::jsoncpp::Value>();
+            if value.lookup(field).is_some() {
+                crate::calls::with_text(name, |key| ffi::script_params_as_set_int(params,key,value.field_int(field)));
+            }
+        }
         if {
             let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             let tmp_2 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -718,39 +738,21 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_valid_item(
             }
         }
         {
-            let tmp_3 = std::pin::pin!(Storage::<40>::new(None));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            let range1: Ptr = tmp_4.create(|dst| {
+            let value = &*row.cast::<crate::json::jsoncpp::Value>();
+            for field in [
+                b"map_item".as_slice(),
+                b"purchase",
+                b"recall",
+                b"wave_weapon",
+                b"ground_battery",
+                b"loot_team",
+                b"loose_since",
+            ] {
+                if let Some(v) = value.lookup(field)
+                    && v.uint().is_none_or(|n| n > i32::MAX as u32)
                 {
-                    let items = tmp_3.create(|dst| {
-                        {
-                            zero_bytes(dst, 40);
-                            *dst.add(0).cast::<Ptr>() = c_text(c"map_item");
-                            *dst.add(8).cast::<Ptr>() = c_text(c"purchase");
-                            *dst.add(16).cast::<Ptr>() = c_text(c"recall");
-                            *dst.add(24).cast::<Ptr>() = c_text(c"wave_weapon");
-                            *dst.add(32).cast::<Ptr>() = c_text(c"ground_battery");
-                        };
-                    });
-                    *dst.cast::<Ptr>() = items;
-                    *dst.add(8).cast::<usize>() = 5;
-                };
-            });
-            let mut begin1: Ptr = ffi::initializer_list_begin(range1);
-            let end1: Ptr = ffi::initializer_list_end(range1);
-            while begin1 != end1 {
-                {
-                    let key_value: Ptr = *begin1.cast::<Ptr>();
-                    {
-                        if ffi::value_is_member(row, key_value)
-                            && (!(ffi::value_is_int(ffi::value_at_2(row, key_value)))
-                                || (ffi::value_as_int(ffi::value_at_2(row, key_value)) < 0i32))
-                        {
-                            return false;
-                        }
-                    }
+                    return false;
                 }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
             }
         }
         if ffi::value_is_member(row, c_text(c"round_item"))
@@ -845,7 +847,8 @@ pub(crate) unsafe extern "C" fn weapon_inventory_save_survival_floor(
                                     != (WEAPON as i32)))
                                 || (ffi::item_object_held_by_whom(item) >= 0i32))
                                 || (ffi::item_object_stuck_in_whom(item) >= 0i32))
-                                || ((!(ffi::script_params_has_param(
+                                || (!crate::calls::with_text(b"Survival Loose Since", |key| ffi::script_params_has_param(params,key))
+                                    && (!(ffi::script_params_has_param(
                                     params,
                                     tmp.create(|dst| {
                                         ffi::init_basic_string(dst, c_text(c"Survival Party Loot"));

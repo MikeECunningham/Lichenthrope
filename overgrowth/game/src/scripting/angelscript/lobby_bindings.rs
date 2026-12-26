@@ -320,17 +320,12 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_lobby_options_for(placement:
                                         }
                                         if *option.add(LOBBY_SETTING_TRAIT).cast::<bool>()
                                             || (ffi::online_is_competitive(online)
-                                                && ((ffi::std_equal(
-                                                    mod_value
-                                                        .add(MOD_INSTANCE_SESSION)
-                                                        .add(SESSION_CONTRACT_FEATURE),
-                                                    c_text(c"progression"),
-                                                ) || ffi::std_equal(
+                                                && (ffi::std_equal(
                                                     mod_value
                                                         .add(MOD_INSTANCE_SESSION)
                                                         .add(SESSION_CONTRACT_FEATURE),
                                                     c_text(c"scaling"),
-                                                )) || ffi::std_equal(
+                                                ) || ffi::std_equal(
                                                     option.add(LOBBY_SETTING_KEY),
                                                     c_text(c"og-online-deathmatch.ffa"),
                                                 )))
@@ -850,6 +845,16 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_manage_saves() -> bool {
         !(ffi::online_is_active(ffi::online_instance()))
             || (ffi::online_is_hosting(ffi::online_instance())
                 && ffi::anonymous_namespace_is_host())
+    }
+}
+
+unsafe extern "C" fn save_new_card() -> i32 {
+    unsafe {
+        if anonymous_namespace_manage_saves() {
+            crate::online::session_saves::save_new()
+        } else {
+            -1
+        }
     }
 }
 
@@ -4043,6 +4048,10 @@ pub(crate) unsafe extern "C" fn attach_lobby(context: Ptr) {
         );
         HostCall::Cdecl(crate::online::session_saves::session_saves_can_write as *const ())
             .function(context, c"bool SessionCanSave()", None);
+        HostCall::Cdecl(crate::online::session_saves::session_saves_list as *const ())
+            .function(context, c"string SessionSaveList()", None);
+        HostCall::Cdecl(save_new_card as *const ())
+            .function(context, c"int SessionSaveNew()", None);
         HostCall::Cdecl(crate::online::session_saves::session_saves_exists as *const ()).function(
             context,
             c"bool SessionSaveExists(int)",

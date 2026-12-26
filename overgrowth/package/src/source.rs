@@ -70,7 +70,8 @@ fn visit(
     Ok(())
 }
 
-const SHARED: [&str; 2] = [
+const SHARED: [&str; 3] = [
+    "Source/Graphics/Direct3D/src/ngx",
     "Source/Graphics/Direct3D/src/driver",
     "Source/MapGen/generator",
 ];
@@ -182,6 +183,7 @@ pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
     for p in overrides()?.into_iter().chain([
         Path::new("LICENSE"),
         Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt"),
+        Path::new("Source/Graphics/Direct3D/src/ngx/parameters.txt"),
         Path::new("Source/MapGen/NOTICE.txt"),
     ]) {
         copy(&regular(source, p)?, &out.join("sdk/overdone").join(p))?;

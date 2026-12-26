@@ -197,8 +197,93 @@ const FEINTS: i32 = 8;
 const JUMP_KICKS: i32 = 9;
 const AERIAL: i32 = 10;
 const THROWS: i32 = 11;
+pub(crate) const ARCHETYPE: i32 = 12;
+pub(crate) const FIXED: i32 = -1;
+pub(crate) const INSANE: i32 = 3;
+const BASE_MASK: i64 = 0x3fff_ffff;
+
+pub(crate) fn constrain(plan: i64, ceiling: i32, insane: bool) -> i64 {
+    let rank = full_rank(plan, ARCHETYPE).min(ceiling.max(0));
+    let keep_drills = insane && (ceiling == FIXED || rank == INSANE);
+    let plan = if keep_drills { plan } else { plan & BASE_MASK };
+    (plan & !(3_i64 << 28)) | (i64::from(rank) << 28)
+}
+
+pub(crate) fn base_for(original: f32, rank: i32) -> f32 {
+    if rank == FIXED {
+        original
+    } else {
+        (0.5 * rank as f32).min(1.0)
+    }
+}
 const DRILL_LIMIT: i32 = 5;
-pub(crate) const LIMITS: [i32; 12] = [
+
+// Ordinary training is below the first tactical option and remains available
+// on every preset. The upper five options refine an existing Insane brain.
+pub(crate) const fn allowed_options(insane: bool) -> i32 {
+    let end = if insane { THROWS + 1 } else { JUDGMENT };
+    (1 << end) - 1
+}
+
+#[test]
+fn expert_retains_training_without_buying_insane_drills() {
+    let ordinary = allowed_options(false);
+    let insane = allowed_options(true);
+    let ai = (1 << TRAINING) | (insane & !ordinary);
+    let expert = buy(100, ai & ordinary, 99, -1);
+    assert_eq!(full_rank(expert, TRAINING), LIMITS[TRAINING as usize]);
+    assert_eq!(drills(expert), 0);
+    let trained = buy(100, ai & insane, 99, -1);
+    assert_ne!(drills(trained), 0);
+    for i in 0..LIMITS.len() as i32 {
+        let plan = with_rank(0, i, 1);
+        assert_eq!(valid(plan, ordinary), i < JUDGMENT);
+        assert_eq!(valid(plan, insane), i != ARCHETYPE);
+    }
+}
+
+#[test]
+fn promotions_are_paid_before_drills_and_respect_the_room() {
+    let prices = |rate| rates::pack([2, 2, 2, 2, 2, 2, 0, rate]);
+    let promotions = 1 << ARCHETYPE;
+    let tactical = promotions - (1 << JUDGMENT);
+    for ceiling in 0..=INSANE {
+        let trained = purchase(100, promotions | tactical, 17, prices(2), ceiling);
+        assert_eq!(full_rank(trained, ARCHETYPE), ceiling);
+        assert_eq!(drills(trained) != 0, ceiling == INSANE);
+        assert_eq!(
+            constrain(trained, 2, false),
+            with_rank(0, ARCHETYPE, ceiling.min(2))
+        );
+        assert_eq!(constrain(trained, FIXED, false), 0);
+        assert_eq!(purchase(100, tactical, 17, prices(2), ceiling), 0);
+        let total = [0, 2, 5, 9][ceiling as usize];
+        let plan = purchase(100, promotions, 17, prices(2), ceiling);
+        assert_eq!(cost(plan, prices(2)), total);
+        assert_eq!(from_words(plan as i32, 0), plan);
+        if ceiling > 0 {
+            assert_eq!(
+                full_rank(
+                    purchase(total - 1, promotions, 17, prices(2), ceiling),
+                    ARCHETYPE
+                ),
+                ceiling - 1
+            );
+        }
+    }
+    assert_eq!(purchase(100, promotions, 17, prices(2), FIXED), 0);
+    assert_eq!(
+        purchase(100, promotions | tactical, 17, prices(0), INSANE),
+        0
+    );
+    assert_eq!(cost(with_rank(0, ARCHETYPE, 3), prices(4)), 5);
+    assert_eq!(cost(with_rank(0, ARCHETYPE, 3), prices(1)), 17);
+    assert!(!valid(1 << 30, -1));
+    assert!(!rates::valid(5 << 21));
+    assert!(!rates::valid(1 << 24));
+}
+
+pub(crate) const LIMITS: [i32; 13] = [
     12,
     8,
     6,
@@ -211,12 +296,15 @@ pub(crate) const LIMITS: [i32; 12] = [
     DRILL_LIMIT,
     DRILL_LIMIT,
     DRILL_LIMIT,
+    INSANE,
 ];
 
 // The low word stays compatible with map/script equipment ranks. Three
 // bits per drill keep all five tactical preferences in a single wire u16.
 fn shift(option: i32) -> i32 {
-    if option < JUDGMENT {
+    if option == ARCHETYPE {
+        28
+    } else if option < JUDGMENT {
         option * 4
     } else {
         32 + 3 * (option - JUDGMENT)
@@ -234,13 +322,20 @@ pub(crate) fn from_words(base: i32, bits: i32) -> i64 {
     } else {
         0
     };
-    i64::from(base & 0x0fff_ffff) | (ranks << 32)
+    (i64::from(base) & BASE_MASK) | (ranks << 32)
 }
 pub(crate) extern "C" fn full_rank(plan: i64, option: i32) -> i32 {
     if !(0..LIMITS.len() as i32).contains(&option) {
         return 0;
     }
-    (plan >> shift(option)) as i32 & if option < JUDGMENT { 15 } else { 7 }
+    (plan >> shift(option)) as i32
+        & if option == ARCHETYPE {
+            3
+        } else if option < JUDGMENT {
+            15
+        } else {
+            7
+        }
 }
 pub(crate) extern "C" fn valid(plan: i64, options: i32) -> bool {
     plan >= 0
@@ -266,6 +361,7 @@ pub(crate) extern "C" fn rank(plan: i32, option: i32) -> i32 {
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_RankPrice"))]
 pub(crate) extern "C" fn price(option: i32, level: i32) -> i32 {
     match option {
+        ARCHETYPE => 1 + level,
         ARMAMENT if level != 1 => 4,
         TRAINING | PROTECTION => 2,
         _ => 1,
@@ -273,6 +369,7 @@ pub(crate) extern "C" fn price(option: i32, level: i32) -> i32 {
 }
 fn category(option: i32) -> usize {
     match option {
+        ARCHETYPE => rates::ARCHETYPE,
         ARMAMENT => rates::WEAPONS,
         PROTECTION => rates::ARMOR,
         TRAINING | JUDGMENT..=THROWS => rates::AI,
@@ -286,6 +383,16 @@ fn marginal(option: i32, rank: i32, previous: i32, prices: i32) -> i32 {
     let rate = rates::get(prices, category(option));
     if !(1..=4).contains(&rate) {
         return -1;
+    }
+    if option == ARCHETYPE {
+        let total = |i: i32| {
+            if i == 0 {
+                0
+            } else {
+                rates::tier([0, 2, 5, 9][i as usize], rate)
+            }
+        };
+        return total(rank) - total(rank - 1);
     }
     if option == ARMAMENT {
         let total = |r| {
@@ -302,7 +409,7 @@ fn marginal(option: i32, rank: i32, previous: i32, prices: i32) -> i32 {
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Cost"))]
 pub extern "C" fn cost(plan: i64, prices: i32) -> i32 {
     let mut total = 0;
-    let mut counts = [0; 4];
+    let mut counts = [0; rates::ARCHETYPE + 1];
     for i in 0..LIMITS.len() as i32 {
         let previous = &mut counts[category(i)];
         for rank in 1..=full_rank(plan, i) {
@@ -320,6 +427,7 @@ pub extern "C" fn cost(plan: i64, prices: i32) -> i32 {
 pub(crate) extern "C" fn options(s: &Sample) -> i32 {
     let mut mask = if s.stats { 0b1100011 } else { 0 };
     for (on, index) in [
+        (s.rate(rates::ARCHETYPE) != 0, ARCHETYPE),
         (s.ai, TRAINING),
         (s.ai, JUDGMENT),
         (s.ai, FEINTS),
@@ -358,9 +466,19 @@ fn budget_does_not_round_twice_below_a_half_credit() {
 }
 
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Buy"))]
-pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32, prices: i32) -> i64 {
+pub extern "C" fn buy(budget: i32, mask: i32, seed: u32, prices: i32) -> i64 {
+    purchase(budget, mask, seed, prices, FIXED)
+}
+
+pub(crate) fn purchase(
+    mut budget: i32,
+    mask: i32,
+    mut seed: u32,
+    prices: i32,
+    ceiling: i32,
+) -> i64 {
     let mut plan = 0;
-    let mut counts = [0; 4];
+    let mut counts = [0; rates::ARCHETYPE + 1];
     while budget > 0 {
         let mut choices = [(0, 0); LIMITS.len()];
         let mut n = 0;
@@ -368,6 +486,15 @@ pub extern "C" fn buy(mut budget: i32, mask: i32, mut seed: u32, prices: i32) ->
             let i = index as i32;
             let next = full_rank(plan, i) + 1;
             if mask & (1 << i) == 0 || next > limit {
+                continue;
+            }
+            if i == ARCHETYPE && next > ceiling {
+                continue;
+            }
+            if (JUDGMENT..=THROWS).contains(&i)
+                && ceiling != FIXED
+                && full_rank(plan, ARCHETYPE) != INSANE
+            {
                 continue;
             }
             let price = marginal(i, next, counts[category(i)], prices);
@@ -494,7 +621,7 @@ fn disabling_recruits_preserves_the_unspent_credits() {
         pressure: 1.0,
         ..Sample::default()
     };
-    s.set_rates(rates::pack([2, 2, 2, 2, 0, 0, 2]));
+    s.set_rates(rates::pack([2, 2, 2, 2, 0, 0, 2, 0]));
     let plan = lich_encounter_budget(&s, 2, false, 1, 8, 0, 2);
     assert_eq!(
         (plan.recruits, plan.remaining),

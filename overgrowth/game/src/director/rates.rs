@@ -1,5 +1,5 @@
-//! The host freezes this seven-field policy with each encounter. Scripts quote
-//! only the first six fields. Party size can fund any purchase.
+//! Saved price curves keep party income at bit 18. The archetype price
+//! occupies the next three bits, leaving all earlier fields in place.
 //! SPDX-License-Identifier: Apache-2.0
 pub(crate) const AI: usize = 0;
 pub(crate) const STATS: usize = 1;
@@ -8,9 +8,10 @@ pub(crate) const WEAPONS: usize = 3;
 pub(crate) const COUNT: usize = 4;
 pub(crate) const SPECIES: usize = 5;
 pub(crate) const PARTY: usize = 6;
+pub(crate) const ARCHETYPE: usize = 7;
 pub(crate) const STANDARD: i32 = 2;
 
-pub(crate) fn pack(fields: [i32; 7]) -> i32 {
+pub(crate) fn pack(fields: [i32; 8]) -> i32 {
     fields.into_iter().rev().fold(0, |word, n| (word << 3) | n)
 }
 pub(crate) fn get(word: i32, field: usize) -> i32 {
@@ -21,7 +22,7 @@ pub(crate) fn get(word: i32, field: usize) -> i32 {
     }
 }
 pub(crate) fn valid(word: i32) -> bool {
-    (0..1 << 21).contains(&word) && (0..=PARTY).all(|i| get(word, i) <= 4)
+    (0..1 << 24).contains(&word) && (0..=ARCHETYPE).all(|i| get(word, i) <= 4)
 }
 pub(super) fn tier(base: i32, rate: i32) -> i32 {
     if !(1..=4).contains(&rate) {

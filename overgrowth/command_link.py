@@ -16,7 +16,7 @@ from time import monotonic
 
 from replay import pin_client, pin_executable, PROJECT, drive, instance, point, scenarios
 from replay_checks import rows as recorded_rows
-from shop_replay import settings, receipts
+from shop_replay import settings, receipts, survivors_settings
 from ogmp.mode_settings_suite import _probe
 
 LEVEL = "Data/Levels/t2/vs/ghostvscat.xml"
@@ -140,7 +140,7 @@ def desync_test(directory, clients, ticks, timeout, policy):
           f"under {policy} policy and preserved their previous recordings")
 
 
-def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=None, match=None, bots=2, seats=(1, 1), shop=None, save=False, guest_client=None, rollback=None, mod_input=False, pause=False, installed=(), guest_root=None, fault=None, watchdog=1, level=None, script_tiers=False):
+def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=None, match=None, bots=2, seats=(1, 1), shop=None, save=False, guest_client=None, rollback=None, mod_input=False, pause=False, installed=(), guest_root=None, fault=None, watchdog=1, level=None, script_tiers=False, survivors=False):
     level = level or ("Data/Levels/Project60/4_red_hills.xml" if match else LEVEL)
     # Each additional local process also renders the full match. A guest
     # with prediction off may wait for the slowest renderer on every tick.
@@ -200,6 +200,8 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
             flags.extend(["--trace", path.with_suffix(".trace")])
         if match:
             flags.extend(["--match", match, "--bots", bots])
+        if survivors:
+            flags.extend(survivors_settings())
         if shop:
             os.environ["LICH_TRACE_ORDERS"] = "1"
             flags.extend(settings(progression_shared=int(shop == "shared")))
@@ -488,6 +490,8 @@ if __name__ == "__main__":
                         help="test host-only session saves against the final command history")
     parser.add_argument("--shop", choices=["shared", "individual", "downed"],
                         help="test live Survival purchases or both humans down at battery end")
+    parser.add_argument("--survivors", action="store_true",
+                        help="Run Wolfire Survivors with continuous arrivals and shared XP")
     parser.add_argument("--bots", type=int, default=2)
     parser.add_argument("--level", help="Run the match on this level, including a seeded Data/Levels/_gen path")
     parser.add_argument("--script-tiers", action="store_true",
@@ -498,6 +502,10 @@ if __name__ == "__main__":
     parser.add_argument("--fault", choices=("warn", "log", "crash"),
                         help="Force a divergent guest via the test bridge and verify the policy")
     args = parser.parse_args()
+    if args.survivors:
+        if args.shop or args.match not in (None, "survival"):
+            parser.error("Use --survivors without --shop or another match type")
+        args.match = "survival"
     if args.fault:
         if (not args.match or args.ticks < 720 or args.mod_input or args.save or args.shop
                 or args.pause or args.rollback_check or args.jitter or args.hardware
@@ -545,4 +553,4 @@ if __name__ == "__main__":
     print(f"Test directory {out}",flush=True)
     link_test(out,args.ticks,args.delay,args.hardware,args.jitter,args.prediction,args.match,args.bots,args.seats,args.shop,args.save,args.guest_client,args.rollback_check,args.mod_input,args.pause,
               tuple(p.resolve(strict=True) for p in args.mod), guest_root=args.guest_root, fault=args.fault,
-              watchdog=args.watchdog, level=args.level, script_tiers=args.script_tiers)
+              watchdog=args.watchdog, level=args.level, script_tiers=args.script_tiers, survivors=args.survivors)

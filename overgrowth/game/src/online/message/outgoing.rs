@@ -579,11 +579,12 @@ pub(crate) unsafe fn send_campaign_scale(
     a6: f32,
     a7: u8,
     drills: u16,
+    archetype: u8,
 ) {
     unsafe {
         handler::send(object, None, PacketKind::CampaignScale, |payload| {
             session_messages::full_campaign_scale(
-                payload, a0, a1, a2, a3 as f32, a4, a5, a6, a7, drills,
+                payload, a0, a1, a2, a3 as f32, a4, a5, a6, a7, drills, archetype,
             )
         });
     }
@@ -601,7 +602,7 @@ pub(crate) unsafe fn send_campaign_scale_2(
     unsafe {
         handler::send(object, None, PacketKind::CampaignScale, |payload| {
             session_messages::full_campaign_scale(
-                payload, a0, a1 as f32, a2 as f32, a3 as f32, a4 as f32, a5, -1.0, 0, 0,
+                payload, a0, a1 as f32, a2 as f32, a3 as f32, a4 as f32, a5, -1.0, 0, 0, 0,
             )
         });
     }
@@ -622,10 +623,13 @@ pub(crate) unsafe fn send_campaign_scale_3(
     a6: f32,
     a7: u8,
     drills: u16,
+    archetype: u8,
 ) {
     unsafe {
         handler::send(object, None, PacketKind::CampaignScale, |payload| {
-            session_messages::full_campaign_scale(payload, a0, a1, a2, a3, a4, a5, a6, a7, drills)
+            session_messages::full_campaign_scale(
+                payload, a0, a1, a2, a3, a4, a5, a6, a7, drills, archetype,
+            )
         });
     }
 }

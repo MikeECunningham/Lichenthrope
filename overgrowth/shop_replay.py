@@ -24,13 +24,20 @@ SETTINGS = {
     "progression_shared": 1,
     "progression_gain_round": 1,
     "progression_gain_match": 1,
-    "progression_free_buffs": 0,
+    "progression_levels": 0,
 }
 
 
 def settings(**overrides):
     return [v for name, value in (SETTINGS | overrides).items()
             for v in ("--setting", f"{name}={value}")]
+
+
+def survivors_settings():
+    return settings(progression_levels=1, progression_shop=0,
+                    challenge_dynamic_archetype=1, challenge_archetype=2,
+                    progression_shared_xp=1, progression_shared_choices=0,
+                    **{"og-online-survival.continuous": 1})
 
 
 def receipts(log):
@@ -88,12 +95,12 @@ def verify_rewards(out):
     log = drive("rewards-record", cache + [
         "--match", "survival", "--players", 1, "--bots", 2, "--seed", 157,
         "--commands", orders, "--record", tape, "--ticks", total, "--step-batch", 15,
-        *settings(progression_free_buffs=1),
+        *settings(progression_levels=1, progression_shop=0, progression_shared_choices=1),
     ], 1, LEVEL)
     assert f"Recorded {total} ticks" in log, log[-1600:]
     draws = stream.findall(log)
     # The map seed and two dormant cursor values occupy 16 bytes. A
-    # successful or failed Luck roll activates the progression generator.
+    # level draft activates the progression generator.
     tick = next(int(t) for t, size, _ in draws if int(size) > 16)
     assert 10 < tick < SHOP_TICK, tick
     print(f"First Survival reward draw at tick {tick}")
@@ -114,6 +121,32 @@ def verify_rewards(out):
     assert f"Restored tick {SHOP_TICK}." in later, later[-1600:]
     assert f"Replayed {total} ticks with matching observations" in later
     print("Reward and random state matched across rollback and post-reward checkpoint")
+
+
+def verify_survivors(out):
+    """An order priced before a checkpoint must stay intact through the next arrival."""
+    tape = out / "continuous.lct"
+    anchor = 960
+    # Include the deployment and the full default 20-second arrival delay.
+    total = 3600
+    cache = ["--checkpoint-cache", out / "arrivals", "--checkpoint-every", anchor]
+    rules = survivors_settings()
+    log = drive("stream-record", cache + rules + [
+        "--match", "survival", "--players", 1, "--bots", 1, "--seed", 157,
+        "--record", tape, "--ticks", total, "--step-batch", 11,
+    ], 2, LEVEL)
+    assert f"Recorded {total} ticks" in log, log[-1500:]
+    for name, workers, args in (
+        ("rewind", 1, ["--rollback-check", "1072:18"]),
+        ("seek", 4, ["--seek", anchor + 14]),
+    ):
+        result = drive("stream-" + name, cache + ["--verify", tape, "--step-batch", 17] + args, workers)
+        if name == "rewind":
+            assert "Verified rollback restored 1072 after 18 speculative ticks" in result
+        else:
+            assert f"Restored tick {anchor}." in result
+        assert f"Replayed {total} ticks with matching observations" in result, result[-1500:]
+    print("Continuous spawns matched across rollback and a change in worker count")
 
 
 def endurance(out):
@@ -161,7 +194,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--endurance", action="store_true", help="Check XP and recycled actor IDs over 24,000 ticks")
-    checks.add_argument("--rewards", action="store_true", help="Check free upgrades across rollback")
+    checks.add_argument("--rewards", action="store_true", help="Check level choices across rollback")
+    checks.add_argument("--survivors", action="store_true", help="Check continuous spawns and boss timing state")
     args = parser.parse_args()
     if {name for _, name in socket.if_nameindex()} != {"lo"}:
         raise SystemExit("Run in an isolated loopback network namespace")
@@ -173,6 +207,9 @@ if __name__ == "__main__":
     print(f"Test directory {output}", flush=True)
     if args.endurance:
         endurance(output)
+    elif args.survivors:
+        os.environ["OGMP_KEYS"] = "game_difficulty=1;difficulty_scaling=true;auto_ledge_grab=false"
+        verify_survivors(output)
     elif args.rewards:
         verify_rewards(output)
     else:

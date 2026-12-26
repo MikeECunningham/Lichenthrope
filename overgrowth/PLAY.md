@@ -8,7 +8,7 @@ Install Overgrowth through Steam and extract the complete archive into its own f
 | Linux x86-64 | ./lichenthrope-client | $XDG_DATA_HOME/Lichenthrope, usually ~/.local/share/Lichenthrope |
 
 To change renderers, go to **Settings → Screen → Renderer** and restart.
-Choose **Vulkan** for ray tracing and upscaling.
+Choose **Vulkan** for ray tracing or FSR.
 
 If you can't reach the menu on Windows, try a different renderer in
 `%LOCALAPPDATA%\Lichenthrope\Data\config.txt`. For example, change
@@ -62,15 +62,31 @@ The host selects a seed when the match starts. Each computer uses its own Overgr
 
 The PvP and PvP Weapons variants use the same base and zone locations on built-in maps. Saved builds inherit those placements and check them against the edited terrain and obstacles. On generated landscapes the game picks dry ground near the route. In Abandoned Field it stays inside the fence. Other maps use navigation and ground checks. Automatic placements avoid deep or lethal water, spikes and active death volumes. Use **Build** to place markers for a jump course, a custom water effect or a specific attack route. Your markers take priority.
 
+### Wolfire Survivors
+
+Under **Survival** choose **Wolfire Survivors**. Change **Spawn pattern** to switch between waves and continuous arrivals. The Director can spend on the next enemy or shorten the default 20-second interval to as little as ten seconds. Adjust the pace, bosses and weapon timers under **Spawns**. Every five minutes a boss arrives on its own schedule. The first team to reach each boss kill milestone triggers an autosave. In classic Survival a boss takes the final wave of every fifth battery.
+
+In continuous play, enemy weapons turn into XP after 30 seconds out of enemy hands by default. Grabbing one gives you the rest of that time. Throwing or dropping it keeps the clock running. Your own weapons and those from the map do not expire.
+
+In **Options → Progression** you can enable **Levels** in other modes, including PvP. Continuous Survival starts at 20 XP and adds 20 to each target. Your first credited kill covers the opening level with kill rewards enabled, including a full team target. Other modes start at 75 XP and add 25 to each target. Each level gives a small stat boost and an upgrade. Press **1–4** or the indicated D-pad direction to choose while fighting. Luck starts at 6 with two cards. You get three at 20 and four at 40. Only the current hand is rolled, so each pick can affect the next. Replaying or loading a save preserves this order.
+
+With **Shared XP pool**, the target multiplies by the number of players and companion bots on your team. Each gets a pick. You also choose for your bots, one hand at a time. Spectators only count once they join the fight. Turn on **Shared level choices** and the target returns to the solo price. The host makes one pick per level for the next teammate in rotation.
+
+With **Boss chests** enabled, a boss also awards one, three or five upgrades immediately. Luck improves chest size and the odds of valuable upgrades. Shared choices rotate the rewards around the team. Otherwise everyone gets a chest. A receipt appears at the side while you keep playing.
+
+The **Coin shop** in Campaign, Arena and classic Survival has its own wallet. Spending coins does not cost XP. Penalties can empty your progress toward the next level. Campaign retries return to the checkpoint. Arena keeps your levels between fights.
+
 ### Survival on high ground
 
 Waves keep at least 10 metres clear of the defending team. Raiders can approach from another elevation, including the foot of a spire. If **Move to open ground** appears, the remaining enemies need room to arrive. Move toward a wider path or platform.
 
 ### Insane AI
 
-Select **Insane** in the lobby to put Overhaul tactics on top of Expert rules. Tune skill variation, aerial combat, jump kicks, weapon throws and feints under **Insane AI**. A bot can inherit the room difficulty or have its own. Its last two training upgrades are **Insane** for tactics (10,000 XP) and **Scaling** for automatic stat training (15,000 XP).
+Select **Insane** in the lobby to put Overhaul tactics on top of Expert rules. Tune skill variation, aerial combat, jump kicks, weapon throws and feints under **Insane AI**. A bot can inherit the room difficulty or have its own. Its last two training upgrades are **Insane** for tactics (10,000 coins) and **Scaling** for automatic stat training (15,000 coins).
 
-With AI scaling enabled, the director can improve judgment, feints, jump kicks, aerial combat and throws independently for each enemy. Each skill has five ranks and costs one point per rank. The command host supplies the AI settings. Recordings retain those choices and the seed used for fighter styles.
+Under **Difficulty → Scaling**, **Dynamic archetype** starts each enemy on Casual with 80% movement and attack speed. Players and the world stay at full speed. The selected difficulty sets the ceiling. At Standard, the Director pays a total of 2 credits for Hardcore, 5 for Expert or 9 for Insane. Adjust **Archetype promotions** separately from AI training.
+
+Only Insane enemies can learn tactical drills in judgment, feints, jump kicks, aerial combat and throws. Each skill has five ranks. The command host supplies the AI settings. Recordings retain those choices and the seed used for fighter styles.
 
 ## Mods
 
@@ -112,7 +128,9 @@ If a recording reports a different mod list or map, check **Overgrowth → Prope
 
 A player’s camera follows their recorded view until you turn 2.25° in one motion. Small movements separated by 0.3 seconds of rest do not accumulate. Orbit keeps following their position. Panning detaches the camera and the listener. You hear sounds from the free camera without the previous character’s wind noise. A bot starts in orbit, so cycling from there goes straight to the next target.
 
-## Loading a game
+## Saving and loading a game
+
+Choose **Pause → Save game → + New save** to keep another save without overwriting an older one. Scroll through manual saves by screenshot, newest first. The autosave stays at the top and is always the one **Continue** uses.
 
 Use **Pause → Load game** to resume a save directly with the current party. If seats need to be reassigned or a new ready check is required, the lobby opens first. Loading from the main menu still opens setup for a lobby save.
 
@@ -127,7 +145,7 @@ The new branch keeps its own progress.
 
 When watching alone, pause and step to the moment you want to change. Choose **Take over** or press **T** or **View** to start a new branch. **Load game → Replays** also lets you take over from the end of a recording or host an eligible saved party.
 
-Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.13 uses timeline revision 45. Keep the original build for older recordings and saves that use different gameplay mods or a different timeline revision. This includes recordings made with Survival 1.7.0.
+Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.14 uses timeline revision 46. Keep the original build for older recordings and saves that use different gameplay mods or a different timeline revision. This includes recordings made with Survival 1.7.0.
 
 If Command Link reports a mismatch, the two simulations have diverged. Recording stops at the last confirmed history. Check the game version, mod versions and data on both machines before starting another game.
 

@@ -35,18 +35,31 @@ record!(Loadout,256,{
     ai:Int,recruited:Byte,trained:Byte,owner:Unassigned,
 });
 record!(RewardHand,32,{order:Strings,team:Int,choices:Int});
-record!(Account,408,{
+record!(Account,424,{
     wallet:Wallet,build:Loadout,race:Unassigned,first_race:Unassigned,equipped_race:Unassigned,unlocked_races:Int,
-    weapons:Ordered<Text>,handicap:Byte,rewards:Ordered<Int,RewardHand>,
+    weapons:Ordered<Text>,handicap:Byte,rewards:Ordered<Int,RewardHand>,levels:Plain<super::levels::Meter>,
 });
-record!(Team,80,{ranks:Ranks,wallet:Wallet,last:Unassigned,recruits:Int});
+record!(Team,144,{
+    ranks:Ranks,wallet:Wallet,last:Unassigned,recruits:Int,
+    levels:Plain<super::levels::Meter>,level_recipient:Unassigned,battery_cost:Int,
+    last_boss:Int,chest_recipient:Unassigned,chest:Value,chest_until:Word,
+});
+
+pub(super) const ACCOUNT_LEVELS: usize = std::mem::offset_of!(Account, levels);
+pub(super) const TEAM_LEVELS: usize = std::mem::offset_of!(Team, levels);
+pub(super) const TEAM_LEVEL_RECIPIENT: usize = std::mem::offset_of!(Team, level_recipient);
+pub(super) const TEAM_BATTERY_COST: usize = std::mem::offset_of!(Team, battery_cost);
+pub(super) const TEAM_LAST_BOSS: usize = std::mem::offset_of!(Team, last_boss);
+pub(super) const TEAM_CHEST_RECIPIENT: usize = std::mem::offset_of!(Team, chest_recipient);
+pub(super) const TEAM_CHEST: usize = std::mem::offset_of!(Team, chest);
+pub(super) const TEAM_CHEST_UNTIL: usize = std::mem::offset_of!(Team, chest_until);
 record!(Run,576,{
     restrict_upgrades:Byte,upgrades:Ordered<Text>,profile_run_id:Text,profile_event:Text,
     completion:Int,players:Ordered<Int,Account>,teams:Ordered<Int,Team>,
     shop_generation:Int,reward_generation:Int,attempt:Int,serial:Int,
     purchase_key:Text,purchase_label:Text,completed_rounds:Int,checkpoints:Ordered<Int,Int>,
     open:Byte,final_shop:Byte,starting_loop:Byte,competitive_free_only:Byte,
-    round_completed:Byte,match_completed:Byte,battery:Int,clears:Ordered<Two>,
+    round_completed:Byte,match_completed:Byte,battery:Int,arena_spend:Int,clears:Ordered<Two>,
     deadline:Word,ready:Ordered<Int>,xp:Ordered<Int,Value>,sold:Ordered<Int,Text>,
 });
 record!(Offer,160,{
@@ -70,6 +83,7 @@ const _: () = {
     assert!(offset_of!(Account, rewards) == 360 && offset_of!(Team, last) == 72);
     assert!(offset_of!(Run, players) == 128 && offset_of!(Run, teams) == 176);
     assert!(offset_of!(Run, open) == 360 && offset_of!(Run, clears) == 376);
+    assert!(offset_of!(Run, arena_spend) == super::RUN_ARENA_SPEND);
     assert!(offset_of!(Run, ready) == 432 && offset_of!(Run, xp) == 480);
     assert!(offset_of!(Run, sold) == 528 && offset_of!(Offer, recipients) == 128);
 };

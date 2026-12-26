@@ -1,7 +1,9 @@
 //! Roll the eligible progression cards from the match's checkpointed MT stream.
 //! SPDX-License-Identifier: Apache-2.0
 
-use crate::economy::{reward_chance, reward_ratio};
+#[cfg(lich_reference)]
+use crate::economy::reward_chance;
+use crate::economy::reward_ratio;
 use crate::random::Twister;
 
 struct Tier {
@@ -83,11 +85,13 @@ unsafe extern "C" fn lich_deal(
     unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len()) };
     result.len()
 }
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_reward_roll"))]
+#[cfg(lich_reference)]
+#[unsafe(export_name = "lich_reward_roll")]
 extern "C" fn reward_roll(luck: i32, random: &mut Twister) -> bool {
     random.probability() < reward_chance(luck)
 }
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_reward_winner"))]
+#[cfg(lich_reference)]
+#[unsafe(export_name = "lich_reward_winner")]
 extern "C" fn reward_winner(count: u32, random: &mut Twister) -> usize {
     if count == 0 { 0 } else { random.index(count) }
 }
@@ -115,11 +119,13 @@ unsafe extern "C" fn lich_session_deal(
         lich_deal(prices, n, budget, automatic, random, out)
     })
 }
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_session_reward_roll"))]
+#[cfg(lich_reference)]
+#[unsafe(export_name = "lich_session_reward_roll")]
 pub(crate) extern "C" fn session_reward_roll(luck: i32) -> bool {
     crate::random::games::rewards(|random| reward_roll(luck, random))
 }
-#[cfg_attr(lich_reference, unsafe(export_name = "lich_session_reward_winner"))]
+#[cfg(lich_reference)]
+#[unsafe(export_name = "lich_session_reward_winner")]
 pub(crate) extern "C" fn session_reward_winner(count: u32) -> usize {
     crate::random::games::rewards(|random| reward_winner(count, random))
 }

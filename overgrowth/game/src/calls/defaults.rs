@@ -408,14 +408,6 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_reward_
 }
 
 #[inline]
-pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_roll_checkpoint_rewards_default1()
- {
-    unsafe {
-        crate::online::friendly_progression::friendly_progression_anonymous_namespace_roll_checkpoint_rewards(NULL)
-    }
-}
-
-#[inline]
 pub(crate) unsafe extern "C" fn friendly_progression_arena_win_default1(
     winners: Ptr,
     match_value: bool,
