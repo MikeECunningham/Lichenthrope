@@ -4,18 +4,22 @@ This exercises the private lobby path. A successful fallback to replay from
 tick zero does not count as restoring a checkpoint. Run under unshare -Urn.
 """
 import argparse
+import copy
 import json
+import math
 import os
 import re
 import shutil
 from unittest.mock import patch
 import socket
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from replay import FORK, PROJECT, drive as drive_client, instance, motion_commands, pin_client
 
 LEVEL = "Data/Levels/Project60/4_red_hills.xml"
+LANDSCAPE = "Data/Levels/_gen/v1_l2_6d1ab810007ca7d1_0caec69531721352.xml"
 MODES = ("deathmatch", "ctf", "blade", "hill", "vip", "territories",
          "infection", "assault", "juggernaut", "survival", "arena", "script-graph", "team-switch", "squad", "focus", "escorts", "director", "wave-queue", "equipment-cleanup")
 
@@ -105,7 +109,7 @@ def declarations(out, source):
 def scenery(out):
     """Animate a prop while toggling collisions on distant pages in Rolling Woods."""
     mods = hook_mod(out, "scenery_hook.as")
-    level = "Data/Levels/_gen/v1_l2_6d1ab810007ca7d1_0caec69531721352.xml"
+    level = LANDSCAPE
     tape = out / "scenery.lct"
     flags = ["--disable-rendering", "--checkpoint-cache", out / "landscape",
              "--checkpoint-every", 120, "--step-batch", 13]
@@ -164,6 +168,63 @@ def director(out):
             assert "Verified rollback restored 597 after 12 speculative ticks" in result
         assert "Director test settled" in result, result[-1300:]
         print(f"  director verified from tick {anchor} with {workers} workers")
+
+
+def crowd(out, source):
+    """Fight on a temporary Red Hills build using the installed player template."""
+    bundle = out / "crowd"
+    shutil.copytree(FORK / "test/mods/session-rules", bundle)
+    level = "Data/Levels/crowd_test.xml"
+    build = bundle / level
+    build.parent.mkdir(parents=True, exist_ok=True)
+    text = source.read_text()
+    # Levels have multiple top-level tags. Parse only the actor fragment.
+    match = re.search(r'<ActorObject [^>]* is_player="1"[^>]*>.*?</ActorObject>', text, re.S)
+    assert match, "Expected the installed 4_red_hills.xml"
+    player = ET.fromstring(match[0])
+    player.find(".//parameter[@name='Teams']").set("val", "a, b")
+    actors = [player]
+    for side, team in ((-1, "b"), (1, "a")):
+        yaw = -side * math.pi / 2
+        for i in range(48):
+            actor = copy.deepcopy(player)
+            row, col = divmod(i, 8)
+            for key, value in dict(id=6000 + len(actors), is_player=0,
+                                   t0=47.7552 + side * (2.55 + 1.10 * row), t1=5.5,
+                                   t2=-140.8 - col * 1.42 - .28 * (row % 2),
+                                   q1=math.sin(yaw / 2), q3=math.cos(yaw / 2), euler_y=yaw).items():
+                actor.set(key, str(value))
+            for key, value in (("Teams", team), ("Damage Resistance", "4.0"), ("Aggression", "1.0")):
+                actor.find(f".//parameter[@name='{key}']").set("val", value)
+            actors.append(actor)
+    build.write_text(text[:match.start()] + "\n".join(ET.tostring(a, encoding="unicode") for a in actors)
+                     + text[match.end():])
+    tape, trace = out / "crowd.lct", out / "crowd.jsonl"
+    flags = ["--disable-rendering", "--step-batch", 8, "--checkpoint-cache", out / "points",
+             "--checkpoint-every", 600]
+    mods = [str(bundle)]
+    log = drive("crowd-record", flags + ["--seed", 157, "--record", tape, "--ticks", 1440,
+                                         "--trace", trace], 2, level, mods)
+    assert "Recorded 1440 ticks" in log, log[-1000:]
+    injured = set()
+    with trace.open() as rows:
+        for row in rows:
+            _, subjects, *_ = json.loads(row)
+            fighters = [s for s in subjects if s["codes"][1] == 0 and not s["codes"][2]]
+            assert len(fighters) == 96
+            # Health values in the trace are raw float bits.
+            injured.update(s["codes"][0] for s in fighters if s["bits"][9] != 0x3f800000)
+    assert len(injured) >= 20, "The teams never engaged"
+    print(f"Recorded 48 vs 48 with {len(injured)} fighters taking damage", flush=True)
+    for workers, args in ((0, ["--rollback-check", "562:10:400"]), (4, ["--seek", 1211])):
+        log = drive(f"crowd-{workers}", flags + ["--verify", tape] + args, workers, mods=mods)
+        assert "Replayed 1440 ticks with matching observations" in log, log[-1400:]
+        if workers:
+            assert "Restored tick 1200." in log
+        else:
+            for tick in (562, 962, 1362):
+                assert f"Verified rollback restored {tick} after 10 speculative ticks" in log
+        print(f"  crowd verified with {workers} workers", flush=True)
 
 
 def equipment_cleanup(out):
@@ -268,7 +329,7 @@ def spectator_samples(trace):
     return samples
 
 
-def exercise(out, mode):
+def exercise(out, mode, level=LEVEL):
     single_team = mode == "survival"
     # Combat length can change with the AI model. Require the next wave
     # to deploy and derive seek anchors from the actual population changes.
@@ -276,7 +337,7 @@ def exercise(out, mode):
     # including runs where the initial character contact shifts the fight.
     step, ticks = (300, 6600) if single_team else (720, 1650)
     players, bots = (1, 3) if single_team else (2, 2)
-    name, level, route = mode, LEVEL, []
+    name, route = mode, []
     commands = out / "commands.json"
     if single_team:
         # Keep the host near its guards. The campaign movement script runs
@@ -497,6 +558,10 @@ if __name__ == "__main__":
                         help="Run only the 18-minute Survival regression with the default cadence")
     special.add_argument("--scenery", action="store_true",
                          help="Test shared map pages, collision toggles, seeks and rollback on generated terrain")
+    special.add_argument("--pvp-sites", action="store_true",
+                         help="Replay authored and generated objective layouts across a checkpoint")
+    special.add_argument("--crowd", type=Path, metavar="RED_HILLS_XML",
+                         help="Verify a 48 vs 48 fight, rollback and seek using the installed 4_red_hills.xml")
     special.add_argument("--declarations", type=Path, metavar="FIGHT_TEST_XML",
                          help="Check replay declarations on temporary variants of the installed fight_test.xml")
     parser.add_argument("--script-tiers", action="store_true",
@@ -504,7 +569,7 @@ if __name__ == "__main__":
     parser.add_argument("modes", nargs="*", help="One or more of " + ", ".join(MODES))
     args = parser.parse_args()
     compare_tiers = args.script_tiers
-    if (args.endurance or args.scenery or args.declarations) and args.modes:
+    if (args.endurance or args.scenery or args.pvp_sites or args.declarations or args.crowd) and args.modes:
         parser.error("Specify a special test or a match suite")
     if any(m not in MODES for m in args.modes):
         parser.error("Unknown match mode")
@@ -525,7 +590,14 @@ if __name__ == "__main__":
     if args.endurance:
         endurance(output)
         raise SystemExit(0)
+    if args.crowd:
+        crowd(output, args.crowd)
+        raise SystemExit(0)
     (output / "commands.json").write_text(json.dumps(motion_commands()))
+    if args.pvp_sites:
+        exercise(output, "ctf", "Data/Levels/challenge/scrubby_hills.xml")
+        exercise(output, "territories", LANDSCAPE)
+        raise SystemExit(0)
     for key in args.modes or MODES:
         if key == "equipment-cleanup":
             equipment_cleanup(output)

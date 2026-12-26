@@ -6293,6 +6293,12 @@ impl EngineFrame {
                             }
                         }
                     }
+                    EngineOp::ReplayChecks => {
+                        return crate::internal::config::lookup::integer("replay_checks");
+                    }
+                    EngineOp::TrackSpectators(frame) => {
+                        observe::track(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(), frame);
+                    }
                     EngineOp::SeatCount => {
                         return ffi::input_get_num_local_players(ffi::input_instance()) as i32;
                     }

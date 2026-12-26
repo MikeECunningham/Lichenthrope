@@ -1,6 +1,6 @@
 //! Human command recording at the live engine's fixed-step boundary. Render
-//! pacing is never part of the stream. A mismatch reports the first tick
-//! where an independently advanced world produced different observations.
+//! pacing is never part of the stream. Commands cover every tick. An
+//! observation compares independently advanced worlds at a sampled tick.
 use lichenthrope_game::job::data_pool;
 
 pub(crate) mod checkpoint;
@@ -48,6 +48,7 @@ pub struct Options {
     resume: bool,
     cache: Option<PathBuf>,
     interval: Option<u64>,
+    checksum_every: Option<u32>,
     seek: Option<u64>,
     commands: Option<PathBuf>,
     trace: Option<PathBuf>,
@@ -116,6 +117,13 @@ impl Options {
             }
             "--checkpoint-cache" => self.cache = Some(path()?),
             "--checkpoint-every" => self.interval = Some(positive()?),
+            "--checksum-every" => {
+                self.checksum_every = Some(
+                    arg.to_str()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or("--checksum-every requires a nonnegative integer")?,
+                );
+            }
             "--seek" => self.seek = Some(positive()?),
             "--campaign" => {
                 self.campaign = Some(arg.into_string().map_err(|_| "Invalid campaign ID")?)
@@ -240,7 +248,7 @@ struct Session {
     checkpoints: checkpoint::Index,
     header: Header,
     destination: Option<PathBuf>,
-    writer: Option<Writer>,
+    writer: Option<reduce::Recording>,
     reader: Option<Reader>,
     branch: Option<u64>,
     viewer: Option<viewer::Viewer>,
@@ -260,6 +268,7 @@ struct Session {
     trace_bodies: diagnostics::Bodies,
     inspect: i32,
     expected: Option<Digest>,
+    compared: u64,
     error: Option<String>,
     first_mismatch: Option<u64>,
 }
@@ -392,7 +401,7 @@ pub(crate) fn save_prefix(
         let Some(writer) = s.writer.as_mut() else {
             return Ok(None);
         };
-        let prefix = writer.snapshot(path)?;
+        let prefix = writer.ready()?.snapshot(path)?;
         if let Some((_, id)) = &prefix {
             s.checkpoints.snapshot(id)
         }
@@ -407,6 +416,10 @@ fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     SESSION.with_borrow_mut(|v| f(v.as_mut().expect("active replay on engine thread")))
 }
 pub fn setup(launch: &mut crate::Options) -> Result<(), String> {
+    // Menu launches and chapter changes construct their own Options later.
+    if let Some(interval) = launch.timeline.checksum_every {
+        reduce::override_interval(interval);
+    }
     if let Some(session) = build(launch)? {
         library::init(PathBuf::from(crate::save_dir(launch.write.clone())?));
         session.publish_access();
@@ -629,6 +642,7 @@ fn build(launch: &mut crate::Options) -> Result<Option<Session>, String> {
             .and_then(|s| s.parse().ok())
             .unwrap_or(-1),
         expected: None,
+        compared: 0,
         error: None,
         first_mismatch: None,
     }))
@@ -841,7 +855,7 @@ pub fn begin() -> bool {
                         s.error = Some(e);
                         return false;
                     }
-                    s.expected = Some(expected);
+                    s.expected = expected;
                 }
                 Err(e) => {
                     s.error = Some(e.to_string());
@@ -906,7 +920,7 @@ impl Session {
         if let Some(w) = self.writer.as_mut()
             && self.reader.is_none()
         {
-            w.push(&result.changes, result.hash)
+            w.write(result.changes, result.hash)
                 .map_err(|e| e.to_string())?;
         }
         if self.first_mismatch.is_none() {
@@ -915,19 +929,32 @@ impl Session {
         Ok(())
     }
     fn close_tick(&mut self, result: rollback::Outcome) -> Result<(), String> {
-        let hash = result.hash;
         if let Some(link) = self.link.as_mut()
             && self.reader.is_none()
             && self.rollback.replay(self.frame).is_none()
         {
-            link.publish(self.frame, std::mem::take(&mut self.outgoing), hash)?;
+            link.publish(
+                self.frame,
+                std::mem::take(&mut self.outgoing),
+                result.hash.immediate()?,
+            )?;
         }
+        let comparison = if let Some(expected) = self.expected {
+            let actual = result
+                .hash
+                .immediate()?
+                .ok_or("Missing replay observation")?;
+            self.compared += 1;
+            (actual != expected).then_some((expected, actual))
+        } else {
+            None
+        };
         if self.rollback.active() {
             self.rollback.keep(self.frame, &self.current, result)?;
         } else {
             self.commit_tick(result)?;
         }
-        if let Some(expected) = self.expected.filter(|h| *h != hash)
+        if let Some((expected, hash)) = comparison
             && self.first_mismatch.is_none()
         {
             self.first_mismatch = Some(self.frame);
@@ -1006,6 +1033,7 @@ fn close(mut s: Session, automatic: bool) -> Result<(), String> {
         if s.link.is_some()
             && s.reader.is_none()
             && let Some(writer) = s.writer.take()
+            && let Ok(writer) = writer.finish()
             && let Some(ticks) = writer.confirmed()
         {
             match writer.commit() {
@@ -1033,6 +1061,11 @@ fn close(mut s: Session, automatic: bool) -> Result<(), String> {
         }
         return Err("Timeline ended before the first simulation tick".into());
     }
+    if s.strict && s.reader.is_some() && s.frame == s.until && s.compared == 0 {
+        return Err(
+            "Timeline integrity checked. No recorded world checks in the replayed interval.".into(),
+        );
+    }
     // A viewer may quit early or reach a chosen --ticks limit. The
     // complete stream hash was checked on open. Publish only anchors from
     // a clean playback, including those reached before the requested stop.
@@ -1043,7 +1076,10 @@ fn close(mut s: Session, automatic: bool) -> Result<(), String> {
         s.checkpoints.commit(&r.id);
     }
     if let Some(writer) = s.writer.take() {
-        let digest = writer.commit().map_err(|e| e.to_string())?;
+        let digest = writer
+            .finish()
+            .and_then(Writer::commit)
+            .map_err(|e| e.to_string())?;
         s.checkpoints.commit(&digest);
         let ticks = s.rollback.confirmed(s.frame);
         if automatic && ticks > 1 {
@@ -1062,8 +1098,16 @@ fn close(mut s: Session, automatic: bool) -> Result<(), String> {
             "Replayed {} ticks with divergence from tick {first}",
             s.frame
         );
+    } else if s.compared == 0 {
+        eprintln!(
+            "Replayed {} ticks. File integrity checked, no world samples in this interval.",
+            s.frame
+        );
     } else {
-        eprintln!("Replayed {} ticks with matching observations", s.frame);
+        eprintln!(
+            "Replayed {} ticks with matching observations ({} world checks)",
+            s.frame, s.compared
+        );
     }
     Ok(())
 }

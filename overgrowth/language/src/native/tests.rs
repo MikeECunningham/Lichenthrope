@@ -63,6 +63,33 @@ impl Frame {
 }
 
 #[test]
+fn short_copy_is_exact_on_overlapping_unaligned_vectors() {
+    for words in 1..=4 {
+        let mut frame = Frame::default();
+        frame.slots[24..30].copy_from_slice(&[10, 20, 30, 40, 50, 60]);
+        let mut expected = frame.slots;
+        expected.copy_within(24..24 + words, 25);
+        let mut code = [
+            CUE,
+            operand(PSF, 8),
+            operand(PSF, 7),
+            operand(COPY, words as u32),
+            0,
+            PopPtr as u32,
+            RETURN,
+        ];
+        assert_eq!(frame.run(&mut code), (6, 0));
+        assert_eq!(frame.slots[24..30], expected[24..30]);
+        for null in [1, 2] {
+            let mut bad = code;
+            bad[null] = PshNull as u32;
+            assert_eq!(frame.run(&mut bad), (3, 4));
+            assert_eq!(frame.slots[24..30], expected[24..30]);
+        }
+    }
+}
+
+#[test]
 fn separate_modules_share_instructions_but_not_globals_or_constants() {
     let mut a = 7u32;
     let mut b = 19u32;

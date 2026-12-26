@@ -250,6 +250,9 @@ impl Query {
         v
     }
 
+    // Keep the concrete support and simplex callbacks visible to the
+    // optimizer in the native pair solver, even without whole-program LTO.
+    #[inline(always)]
     fn distance_search(&self, out: &mut Result) -> bool {
         let mut squared = 1e18_f32;
         let mut check = true;
@@ -351,13 +354,21 @@ impl Query {
         valid
     }
 
-    fn contact(&self, out: &mut Result) -> bool {
+    // The in-engine path has known callbacks. Exposing them at the call site
+    // avoids an indirect round trip for each vertex of each simplex.
+    #[inline(always)]
+    fn contact(&self, out: &mut Result, pure: bool) -> bool {
         *out = Result {
             method: -1,
             axis: [0., 1., 0.],
             ..Result::default()
         };
-        let overlap = intersects(|dir| self.vertex(dir, true).w);
+        // Bullet's overlap search has its own local simplex. On immutable
+        // support maps it can wait until the distance test actually needs
+        // the answer. Never reorder an external callback or guess overlap
+        // from a different tolerance.
+        let overlaps = || intersects(|dir| self.vertex(dir, true).w);
+        let overlap = !pure && overlaps();
         (self.reset)(self.context);
         let mut valid = self.distance_search(out);
         let original = if valid { out.normal } else { ZERO };
@@ -365,7 +376,7 @@ impl Query {
         let ambiguous = self.catch_degenerate != 0
             && out.degenerate != 0
             && out.distance + margin < self.tolerance;
-        if self.has_depth != 0 && (!valid || ambiguous || overlap) {
+        if self.has_depth != 0 && (!valid || ambiguous || overlap || (pure && overlaps())) {
             valid = self.depth(out, valid);
         }
         if !valid || !(out.distance < 0. || out.distance * out.distance < self.max_sq) {
@@ -376,7 +387,15 @@ impl Query {
         out.axis = out.normal;
         out.cached_distance = out.distance;
         let depth = |n| dot(n, self.vertex(neg(n), false).w) - margin;
-        let d2 = depth(original);
+        // Unless penetration changed an existing normal, the third probe
+        // cannot replace the result. Preserve signed zero in the comparison.
+        let check_original =
+            sq(original) != 0. && original.map(f32::to_bits) != out.normal.map(f32::to_bits);
+        let d2 = if !pure || check_original {
+            depth(original)
+        } else {
+            f32::NEG_INFINITY
+        };
         let d1 = depth(neg(out.normal));
         let d0 = depth(out.normal);
         if d1 > d0 {
@@ -393,7 +412,7 @@ impl Query {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn lich_bt_gjk(query: &Query, out: &mut Result) -> i32 {
-    query.contact(out).into()
+    query.contact(out, false).into()
 }
 
 #[cfg(test)]

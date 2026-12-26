@@ -36,7 +36,7 @@ impl Machine {
             if method {
                 lich_as_method(self.ctx, lich_as_interface(self.ctx, id))
             } else {
-                lich_as_call(self.ctx, lich_as_function(self.ctx, id))
+                frames::direct(self.ctx, id)
             }
             self.resume_call()
         }
@@ -101,12 +101,16 @@ impl Machine {
             } else {
                 #[cfg(target_arch = "x86_64")]
                 {
-                    use super::sdk::{field, CURRENT, SCRIPT};
+                    use super::sdk::{CURRENT, SCRIPT, field};
                     // SDK ownership holds scriptData alive across the leaf call.
                     // Native spans never call back into the VM or the game.
                     let data = field(field(self.ctx, CURRENT), SCRIPT);
                     if let Some(next) = lichenthrope_language::native::enter(
-                        data, self.pc, self.fp, self.sp, self.regs.cast(),
+                        data,
+                        self.pc,
+                        self.fp,
+                        self.sp,
+                        self.regs.cast(),
                     ) {
                         self.pc = next;
                         self.sp = (*self.regs).stack;
@@ -139,7 +143,14 @@ impl Machine {
                 self.sp = self.sp.wrapping_offset(used as isize);
             }
             self.pc = self.pc.wrapping_add(2);
-            self.post_system(NULL, NULL)
+            self.post_system(NULL, NULL)?;
+            // An interrupted call must return before storing the result.
+            // The successful path can store it without another dispatch.
+            if !thiscall && self.operand::<u8>(0) == Op::CpyRtoV4 as u8 {
+                self.set(self.value::<u32>());
+                self.pc = self.pc.wrapping_add(1);
+            }
+            Ok(())
         }
     }
 

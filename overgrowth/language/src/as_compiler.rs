@@ -3583,6 +3583,28 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_init_as_copy(
     }
 }
 
+// The parser marks string literals as constants and emits their factory
+// address directly on the stack. An expression converted to a different
+// type or an argument passed to a wildcard parameter still needs a copy.
+unsafe fn interned_input(compiler: Ptr, ctx: Ptr, param: Ptr) -> bool {
+    unsafe {
+        let engine = *compiler.add(AS_C_COMPILER_ENGINE).cast::<Ptr>();
+        let text = engine.add(AS_C_SCRIPT_ENGINE_STRING_TYPE);
+        let value = ctx.add(AS_C_EXPR_CONTEXT_TYPE);
+        bit(value, EXPR_IS_CONSTANT)
+            && super::as_datatype::as_c_data_type_is_equal_except_ref_and_const(param, text)
+            && super::as_datatype::as_c_data_type_is_equal_except_ref_and_const(
+                value.add(AS_C_EXPR_VALUE_DATA_TYPE),
+                text,
+            )
+            && super::as_bytecode::as_c_byte_code_get_last_instr(ctx.add(AS_C_EXPR_CONTEXT_BC))
+                == AS_BC_PGA as i32
+            && super::binding::can_borrow_literals(
+                *engine.add(AS_C_SCRIPT_ENGINE_STRING_FACTORY).cast::<Ptr>(),
+            )
+    }
+}
+
 // asCCompiler::PrepareArgument
 #[unsafe(export_name = "_ZN11asCCompiler15PrepareArgumentEP11asCDataTypeP14asCExprContextP13asCScriptNodebib")]
 pub(crate) unsafe extern "C" fn as_c_compiler_prepare_argument(
@@ -3825,7 +3847,12 @@ pub(crate) unsafe extern "C" fn as_c_compiler_prepare_argument(
                             ctx.add(AS_C_EXPR_CONTEXT_TYPE),
                             node,
                         );
-                        if (!is_making_copy) {
+                        // The implicit conversion below strips const and constructs
+                        // a temporary. For an exact immutable string input the
+                        // literal already supplies the required address.
+                        let literal = super::as_datatype::as_c_data_type_is_read_only(param)
+                            && interned_input(this, ctx, param_type);
+                        if !is_making_copy && !literal {
                             // Even though the parameter expects a reference, it is only meant to be
                             // used as input value and doesn't have to refer to the actual object, so it
                             // is OK to do an implicit conversion.
@@ -36961,6 +36988,9 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_boolean_operator(
                             .add(AS_C_EXPR_VALUE_STACK_OFFSET)
                             .cast::<i16>() as i32),
                     );
+                    // The right side of && or || might never run. Destroy its
+                    // temporaries (e.g. GetPath(a, b).success) only on this path.
+                    self::as_c_compiler_process_deferred_params(this, rctx);
                     self::as_c_compiler_merge_expr_bytecode(this, ctx, rctx);
                     super::as_bytecode::as_c_byte_code_label(
                         ctx.add(AS_C_EXPR_CONTEXT_BC),
@@ -37932,6 +37962,26 @@ pub(crate) unsafe extern "C" fn as_c_compiler_perform_function_call(
                                     *descr.add(AS_C_SCRIPT_FUNCTION_ID).cast::<i32>(),
                                     arg_size,
                                 );
+                            } else if arg_size == 4 && super::binding::copy_words(descr) > 0 {
+                                // Stack layout is [destination, source]. COPY
+                                // leaves a reference which a constructor's
+                                // void result must discard. Keep the type ID
+                                // for the SDK bytecode reader and relocation.
+                                let bc = ctx.add(AS_C_EXPR_CONTEXT_BC);
+                                let param = array::Array::<array::DataType>::at(
+                                    descr.add(AS_C_SCRIPT_FUNCTION_PARAMETER_TYPES),
+                                    0,
+                                );
+                                let ty = super::as_scriptengine::as_c_script_engine_get_type_id_from_data_type(
+                                    *this.add(AS_C_COMPILER_ENGINE).cast::<Ptr>(), param,
+                                );
+                                super::as_bytecode::as_c_byte_code_instr_short_dw(
+                                    bc,
+                                    AS_BC_COPY,
+                                    super::binding::copy_words(descr),
+                                    ty as u32,
+                                );
+                                super::as_bytecode::as_c_byte_code_instr(bc, AS_BC_POP_PTR);
                             } else {
                                 super::as_bytecode::as_c_byte_code_call(
                                     ctx.add(AS_C_EXPR_CONTEXT_BC),

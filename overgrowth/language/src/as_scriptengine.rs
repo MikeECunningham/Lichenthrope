@@ -534,7 +534,7 @@ unsafe extern "C" fn as_create_script_engine(mut version: u32) -> Ptr {
             qw;
         };
         {
-            let placement = as_memory::allocate(5656u64);
+            let placement = as_memory::allocate(super::binding::ENGINE_ALLOCATION);
             ffi::init_as_c_script_engine(placement);
             placement
         }
@@ -11253,6 +11253,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_next_script_function_id(t
 #[unsafe(export_name = "_ZN15asCScriptEngine17AddScriptFunctionEP17asCScriptFunction")]
 pub(crate) unsafe extern "C" fn as_c_script_engine_add_script_function(this: Ptr, mut func: Ptr) {
     unsafe {
+        super::binding::register_id(this, *func.add(AS_C_SCRIPT_FUNCTION_ID).cast::<i32>());
         // Update the internal arrays with the function id that is now used
         if ((array::get_length(this.add(AS_C_SCRIPT_ENGINE_FREE_SCRIPT_FUNCTION_IDS)) != 0u32)
             && (*(array::Array::<i32>::at(
@@ -11326,6 +11327,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_remove_script_function(
             if (id >= (array::get_length(this.add(AS_C_SCRIPT_ENGINE_SCRIPT_FUNCTIONS)) as i32)) {
                 return;
             }
+            super::binding::reset(this, id);
 
             if (!(*(array::Array::<Ptr>::at(
                 this.add(AS_C_SCRIPT_ENGINE_SCRIPT_FUNCTIONS),

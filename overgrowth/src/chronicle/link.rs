@@ -22,6 +22,8 @@ use std::{
 use wire::{Codec, HELLO, NONCE, Packet};
 
 pub(super) const PERIOD: u64 = 120;
+// Resume transfers now carry an explicit observation flag on each row.
+const ROOM_PROTOCOL: &[u8; 8] = b"LCHROOM6";
 const MAX_DELAY: u8 = 32;
 const MAX_PREDICTION: u8 = 24;
 const LEVEL: &[u8] = b"\0L-next";
@@ -86,7 +88,7 @@ pub(super) fn check_row(frame: u64, origin: u64, end: u64) -> Result<bool, Strin
 
 fn hello(header: &Header, until: u64, seats: u8, delay: u8) -> std::io::Result<[u8; HELLO]> {
     let mut out = [0; HELLO];
-    out[..8].copy_from_slice(b"LCHCMD06");
+    out[..8].copy_from_slice(b"LCHCMD07");
     out[8..12].copy_from_slice(&header.seed.to_le_bytes());
     out[12] = seats;
     out[13] = delay;
@@ -254,7 +256,7 @@ impl Link {
             options.delay.unwrap_or(4),
         )
         .map_err(describe)?;
-        hello[..8].copy_from_slice(b"LCHROOM5");
+        hello[..8].copy_from_slice(ROOM_PROTOCOL);
         let mut group = transport::Group::connect(&options, secret, hello, attempt)?;
         let offer = group.manifest(draft)?;
         let seed = u32::from_le_bytes(group.challenge[8..12].try_into().unwrap());
@@ -445,9 +447,13 @@ impl Link {
         &mut self,
         tick: u64,
         mut delta: Vec<Change>,
-        hash: Digest,
+        checksum: Option<Digest>,
     ) -> Result<(), String> {
-        let checksum = self.needs_confirmation(tick)?.then_some(hash);
+        if self.needs_confirmation(tick)? != checksum.is_some() {
+            return Err(format!(
+                "Incorrect multiplayer checksum cadence at tick {tick}"
+            ));
+        }
         let stop = self.local_base == 0
             && self.return_sent.is_none()
             && lichenthrope_game::timeline::views::take_end();

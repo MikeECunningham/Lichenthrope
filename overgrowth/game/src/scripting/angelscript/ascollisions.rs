@@ -1187,6 +1187,12 @@ pub(crate) unsafe extern "C" fn as_collisions_attach_to_context(this: Ptr, as_co
             c"vec3 GetRayCollision(vec3 start, vec3 end)",
             None,
         );
+        HostCall::Method(sight_ray as *const ()).method(
+            as_context,
+            c"ASCollisions",
+            c"vec3 GetSightRayCollision(const vec3 &in start, const vec3 &in end)",
+            None,
+        );
         HostCall::Method(
             crate::scripting::angelscript::ascollisions::as_collisions_as_get_obj_ray_collision
                 as *const (),
@@ -1286,6 +1292,30 @@ pub(crate) unsafe extern "C" fn as_collisions_get_ray_collision(
         );
         crate::view::Components::<3>::load(point)
     }
+}
+
+// Keep the exact start and end of every sub-ray. One longer physics query
+// would not give the same first contact at triangle boundaries. This call
+// leaves the separate plant query and its contact buffer to the script.
+unsafe extern "C" fn sight_ray(
+    this: Ptr,
+    start: &crate::math::script::operand::Arg<view::Components<3>>,
+    end: &crate::math::script::operand::Arg<view::Components<3>>,
+) -> view::Components<3> {
+    use crate::math::script::{distance, mix};
+    let segments = ((distance(start, end) / 5.) as i32).clamp(1, 10);
+    let (a, b) = (start.read(), end.read());
+    let mut from = mix(a, b, 0.);
+    let mut hit = b;
+    for i in 1..=segments {
+        let to = mix(a, b, i as f32 / segments as f32);
+        hit = unsafe { as_collisions_get_ray_collision(this, from, to) };
+        if hit.0 != to.0 {
+            break;
+        }
+        from = to;
+    }
+    hit
 }
 
 // ASCollisions::ASGetObjRayCollision

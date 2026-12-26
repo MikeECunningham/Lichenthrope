@@ -59,9 +59,8 @@ pub(super) fn install(world: &mut World) {
     world.init_resource::<perception::SquadSight>();
     reduce::register(world);
     let mut steps = Schedule::new(Simulate);
-    // The owner must run the scene and VM serially. Forking separate tasks
-    // for a small input diff, sort and checksum costs more than the work,
-    // even with 24 actors. Large jobs still use the scoped Bevy worker pool.
+    // Keep scene and VM access serial. Local checksums run on the compute
+    // pool after the last borrow of the tick's live data.
     steps.set_executor(bevy_ecs::schedule::SingleThreadedExecutor::new());
     steps.add_systems((
         (
@@ -80,17 +79,7 @@ pub(super) fn install(world: &mut World) {
             .after(inputs)
             .before(commit)
             .run_if(streaming),
-        reduce::actors
-            .after(observe)
-            .before(commit)
-            .run_if(streaming),
-        reduce::trace
-            .after(reduce::actors)
-            .after(finish_tick)
-            .before(commit)
-            .run_if(streaming),
-        reduce::checksum
-            .after(reduce::actors)
+        reduce::seal
             .after(finish_tick)
             .before(commit)
             .run_if(streaming),
@@ -232,15 +221,27 @@ fn observe(
 ) {
     frame.timing.mark(3);
     if tick.streaming {
-        frame.call(EngineCall::Observe(snapshot.buffer()));
-        snapshot.capture(&reports.0);
+        match snapshot.begin(frame.run(ReplayChecks)) {
+            reduce::Request::Measure(rows) => {
+                frame.call(EngineCall::Observe(rows));
+                snapshot.capture(&reports.0);
+            }
+            reduce::Request::Camera(tick) => {
+                frame.run(TrackSpectators(tick));
+            }
+            reduce::Request::Skip => {}
+        }
     }
 }
 
-fn finish_tick(mut frame: NonSendMut<Frame>, tick: Res<Tick>, mut rules: ResMut<reduce::Rules>) {
+fn finish_tick(
+    mut frame: NonSendMut<Frame>,
+    tick: Res<Tick>,
+    mut snapshot: ResMut<reduce::Observation>,
+) {
     frame.timing.mark(4);
     if tick.streaming {
-        rules.capture();
+        snapshot.capture_rules();
     }
     if tick.fixed {
         frame.run(EndTick);

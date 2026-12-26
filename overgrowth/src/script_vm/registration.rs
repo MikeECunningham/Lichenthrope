@@ -234,6 +234,7 @@ unsafe fn arguments(f: Ptr, native: Ptr, engine: Ptr, generic: bool) {
 #[unsafe(export_name = "_Z28PrepareSystemFunctionGenericP17asCScriptFunctionP26asSSystemFunctionInterfaceP15asCScriptEngine")]
 unsafe extern "C-unwind" fn prepare_generic(f: Ptr, native: Ptr, engine: Ptr) -> i32 {
     unsafe {
+        lichenthrope_language::binding::reset(engine, field(f, ID));
         lichenthrope_language::binding::invalidate(native.cast());
         arguments(f, native, engine, true);
     }
@@ -243,6 +244,7 @@ unsafe extern "C-unwind" fn prepare_generic(f: Ptr, native: Ptr, engine: Ptr) ->
 #[unsafe(export_name = "_Z21PrepareSystemFunctionP17asCScriptFunctionP26asSSystemFunctionInterfaceP15asCScriptEngine")]
 unsafe extern "C-unwind" fn prepare_native(f: Ptr, native: Ptr, engine: Ptr) -> i32 {
     unsafe {
+        lichenthrope_language::binding::reset(engine, field(f, ID));
         lichenthrope_language::binding::invalidate(native.cast());
         result(f, native, engine);
         arguments(f, native, engine, false);

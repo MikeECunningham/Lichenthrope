@@ -436,7 +436,7 @@ pub(super) fn takeover(s: &mut super::Session) -> bool {
     s.viewer = None;
     s.reader = None;
     s.expected = None;
-    s.writer = Some(writer);
+    s.writer = Some(writer.into());
     s.branch = Some(s.frame);
     s.strict = true;
     s.publish_access();

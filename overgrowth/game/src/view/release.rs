@@ -151,7 +151,6 @@ record!(material_event, SOUNDGROUP @ 8 => string);
 record!(mechanics, FIELDS @ 80 => strings, SHARPNESS @ 32 => string, MODEL @ 0 => string);
 record!(mod_dependency, VERSIONS @ 32 => strings, ID @ 0 => string);
 record!(nav_path, FLAGS @ 24 => vector, WAYPOINTS @ 0 => vector);
-record!(objective_sites, SAMPLES @ 72 => vector);
 record!(offer,
     STAT_RECIPIENTS @ 128 => vector,
     DESCRIPTION @ 64 => string,

@@ -94,10 +94,19 @@ pub(super) unsafe fn lich_as_jit(c: Ptr) -> Option<Jit> {
 pub(super) unsafe fn lich_as_code(f: Ptr) -> Bytecode {
     unsafe {
         let script = field(f, SCRIPT);
+        let objects = array(script, OBJECT_VARS).0.cast::<i32>();
+        let heap = field::<u32>(script, HEAP);
+        let mut inline = [0; 3];
+        if heap > 0 && heap as usize <= inline.len() {
+            inline[..heap as usize]
+                .copy_from_slice(std::slice::from_raw_parts(objects, heap as usize));
+        }
         Bytecode {
+            function: f,
             program: array(script, CODE).0.cast(),
-            objects: array(script, OBJECT_VARS).0.cast(),
-            heap: field(script, HEAP),
+            objects,
+            inline,
+            heap,
             locals: field(script, LOCALS),
             needed: field(script, NEEDED),
         }

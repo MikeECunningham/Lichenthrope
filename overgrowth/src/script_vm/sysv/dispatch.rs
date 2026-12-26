@@ -9,7 +9,9 @@ use crate::script_vm::descriptors::*;
 use crate::script_vm::{Fault, NULL, Ptr, Registers, Word, host::*};
 
 use crate::script_vm::registration::Cleanup;
-use lichenthrope_language::binding::{Parameter, Plan, Registered, Registers as Form};
+use lichenthrope_language::binding::{
+    self, Direct, Parameter, Plan, Registered, Registers as Form,
+};
 
 struct Invocation<'a> {
     signature: Signature<'a>,
@@ -226,14 +228,9 @@ unsafe fn classify(function: Ptr, native: Ptr) -> Plan {
     unsafe {
         let convention = field(native, CONVENTION);
         let mut plan = super::plan(function, matches!(convention, GENERIC | GENERIC_METHOD));
-        // Unretained handles use the same return register as a pointer.
-        // Handles requiring AddRef and objects with destructors stay general.
-        if (plan.object_result && (!plan.handle || field::<bool>(native, RETAIN)))
-            || plan.stack_result
-            || !matches!(convention, CDECL | STDCALL | FIRST | LAST | METHOD)
+        if !matches!(convention, CDECL | STDCALL | FIRST | LAST | METHOD)
             || field::<usize>(native, FUNCTION) == 0
-            || field::<bool>(native, MEMORY)
-            || field::<bool>(native, FLOAT_RESULT) != plan.float_result
+            || field::<bool>(native, RETAIN)
             || array(native, CLEANUP).1 != 0
             || !field::<Ptr>(native, AUXILIARY).is_null()
             || field::<i32>(native, ADJUST) != 0
@@ -242,8 +239,17 @@ unsafe fn classify(function: Ptr, native: Ptr) -> Plan {
         {
             return plan;
         }
+        let memory = field::<bool>(native, MEMORY);
+        let floating = field::<bool>(native, FLOAT_RESULT);
         use Parameter::{Float, Wide, Word};
         plan.registers = match (convention, &*plan.parameters) {
+            _ if plan.stack_result
+                || (plan.object_result && !plan.handle)
+                || memory
+                || floating != plan.float_result =>
+            {
+                Form::Full
+            }
             (CDECL | STDCALL, []) => Form::Empty,
             (CDECL | STDCALL, [Word]) => Form::Word,
             (CDECL | STDCALL, [Wide]) => Form::Wide,
@@ -259,7 +265,58 @@ unsafe fn classify(function: Ptr, native: Ptr) -> Plan {
             (FIRST | METHOD, [Word]) => Form::ReceiverWord,
             _ => Form::Full,
         };
+        if plan.registers == Form::Full
+            && plan.parameters.len() <= 3
+            && let Ok(words) = u8::try_from(field::<i32>(native, RETURN_WORDS))
+            && u8::try_from(field::<i32>(native, PARAM_SIZE)).is_ok()
+        {
+            let mut parameters = [Parameter::Invalid; 3];
+            parameters[..plan.parameters.len()].copy_from_slice(&plan.parameters);
+            plan.registers = Form::Inline {
+                parameters,
+                count: plan.parameters.len() as u8,
+                convention: convention as u8,
+                words,
+                memory,
+                floating,
+                stack: plan.stack_result,
+                handle: plan.handle,
+            };
+        }
         plan
+    }
+}
+
+// Keep the lazy path out of the common dispatch loop. Template substitutions
+// are complete by the first call. The compiler resets the index on rebind.
+#[cold]
+unsafe fn decode(function: Ptr) -> Direct {
+    use crate::script_vm::sdk::*;
+    unsafe {
+        let native: Ptr = field(function, NATIVE);
+        let plan = (*native.cast::<Registered>()).plan(|| classify(function, native));
+        let small = plan.registers != Form::Full;
+        Direct {
+            function,
+            native,
+            target: if small { field(native, FUNCTION) } else { 0 },
+            result: if small {
+                field(function, RESULT + INFO)
+            } else {
+                NULL
+            },
+            // Inline signatures checked this width during classification.
+            parameters: if small {
+                field::<i32>(native, PARAM_SIZE) as u8
+            } else {
+                0
+            },
+            registers: plan.registers,
+            width: plan.narrow_width as u8,
+            low_word: small && field::<i32>(native, RETURN_WORDS) == 1,
+            object: plan.object_result,
+            floating: plan.float_result,
+        }
     }
 }
 
@@ -267,20 +324,18 @@ unsafe fn classify(function: Ptr, native: Ptr) -> Plan {
 pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
     use crate::script_vm::sdk::*;
     unsafe {
-        // The registered plan contains no addresses. Resolve both the
-        // function and its native entry in the current engine on every call.
-        let function = lich_as_function(ctx, id);
-        let native: Ptr = field(function, NATIVE);
-        let plan = (*native.cast::<Registered>()).plan(|| classify(function, native));
-        if plan.registers == Form::Full {
-            return full(ctx, function, native, plan);
+        let plan = binding::direct(field(ctx, ENGINE), id, || decode(lich_as_function(ctx, id)));
+        let function = plan.function;
+        debug_assert_eq!(function, lich_as_function(ctx, id));
+        if matches!(plan.registers, Form::Full | Form::Inline { .. }) {
+            return full(ctx, &plan);
         }
         let s = lich_as_slots(ctx);
         let slot = &raw mut (*s.regs).value;
         let mut stack = Stack((*s.regs).stack);
         let mut third = 0.0;
         let (first, second, hidden) = match plan.registers {
-            Form::Full => unreachable!(),
+            Form::Full | Form::Inline { .. } => unreachable!(),
             Form::Empty => (0, 0, 0),
             Form::Word => (u64::from(stack.read::<u32>()), 0, 0),
             Form::Wide => (stack.read(), 0, 0),
@@ -321,15 +376,14 @@ pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
                 }
             }
         };
-        let popped = field::<i32>(native, PARAM_SIZE) + hidden;
-        let width = plan.narrow_width;
-        let low_word = field::<i32>(native, RETURN_WORDS) == 1;
-        let address = field(native, FUNCTION);
-        (*s.regs).object_type = field(function, RESULT + INFO);
+        let popped = i32::from(plan.parameters) + hidden;
+        let width = u32::from(plan.width);
+        let address = plan.target;
+        (*s.regs).object_type = plan.result;
         *s.calling = function;
         let mut value = 0;
         crate::script_vm::protect::invoke(Some(ctx), || {
-            value = if !plan.float_result {
+            value = if !plan.floating {
                 super::lich_call_integer(first, second, address)
             } else if matches!(
                 plan.registers,
@@ -349,9 +403,9 @@ pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
             };
         });
         *s.calling = NULL;
-        if plan.object_result {
+        if plan.object {
             (*s.regs).object = value as Ptr;
-        } else if low_word {
+        } else if plan.low_word {
             slot.cast::<u32>().write(value as u32);
         } else {
             slot.write(value);
@@ -365,9 +419,48 @@ pub(in crate::script_vm) unsafe fn run(ctx: Ptr, id: i32) -> Call {
 }
 
 #[inline(never)]
-unsafe fn full(ctx: Ptr, function: Ptr, native: Ptr, plan: &Plan) -> Call {
+unsafe fn full(ctx: Ptr, plan: &Direct) -> Call {
     unsafe {
-        let descriptor = Invocation::read(function, native, plan);
+        let descriptor = if let Form::Inline {
+            parameters,
+            count,
+            convention,
+            words,
+            memory,
+            floating,
+            stack,
+            handle,
+        } = &plan.registers
+        {
+            Invocation {
+                signature: Signature {
+                    function: plan.target,
+                    parameters: &parameters[..usize::from(*count)],
+                    convention: u32::from(*convention),
+                    memory: *memory,
+                    floating: *floating,
+                },
+                descriptor: plan.function,
+                result: plan.result,
+                auxiliary: NULL,
+                cleanup: std::ptr::null(),
+                count: 0,
+                parameters: i32::from(plan.parameters),
+                adjustment: 0,
+                member: 0,
+                result_words: i32::from(*words),
+                width: u32::from(plan.width),
+                indirect: false,
+                stack: *stack,
+                object: plan.object,
+                handle: *handle,
+                retain: false,
+            }
+        } else {
+            let (f, native) = (plan.function, plan.native);
+            let signature = (*native.cast::<Registered>()).plan(|| classify(f, native));
+            Invocation::read(f, native, signature)
+        };
         let s = lich_as_slots(ctx);
         let mut outcome = Call {
             popped: 0,

@@ -3,6 +3,54 @@
 // Each pair is an exact AngelScript fragment and the binding to the Rust
 // implementation. Whitespace is significant, including trailing newlines.
 &[
+    Group { name: b"aschar.as", label: "motion guard", rules: &[
+        (b"void CheckForNANPosAndVel(int num) {\n    if(this_mo.position != this_mo.position) {",
+         b"void CheckForNANPosAndVel(int num) { if(LichMotionValid(this_mo)) return;\n    if(this_mo.position != this_mo.position) {"),
+    ] },
+    Group { name: b"enemycontrol.as", label: "squad search", rules: &[
+        (br#"            for(int i = 0, len=GetNumCharacters(); i < len; ++i) {
+                MovementObject@ char = ReadCharacter(i);
+
+                if(char.GetID() != my_id &&
+                        !char.controlled &&
+                        (!target_known || distance_squared(char.position, target_pos) < 9.0) &&"#,
+         br#"            for(int i = 0, len=GetNumCharacters(); i < len; ++i) {
+                if(target_known) { i = LichNextNearbyAI(i,len,target_pos,9.0f); if(i == len) break; }
+                MovementObject@ char = ReadCharacter(i);
+                if(char.GetID() != my_id &&
+                        !char.controlled &&
+                        (!target_known || distance_squared(char.position, target_pos) < 9.0) &&"#),
+    ] },
+    Group { name: b"aschar.as", label: "sight rays", rules: &[
+        (br#"    float length = distance(start, end);
+    int num_segments = max(1, min(int(length / 5), 10));
+    vec3 hit;
+
+    for(int i = 0; i < num_segments; ++i) {
+        vec3 temp_end = mix(start, end, (i + 1) / float(num_segments));
+        hit = col.GetRayCollision(mix(start, end, i / float(num_segments)), temp_end);
+
+        if(hit != temp_end) {
+            break;
+        }
+    }
+
+    LeaveTelemetryZone();  // GetRayCollision"#,
+         b"    vec3 hit = col.GetSightRayCollision(start, end);\n    LeaveTelemetryZone();  // GetRayCollision\n\n\n\n\n\n\n\n\n\n\n\n"),
+    ] },
+    Group { name: b"threatcheck.as", label: "threat count", rules: &[
+        (br#"    int num = GetNumCharacters();
+    int num_threats = 0;
+    for(int i=0; i<num; ++i){
+        MovementObject@ char = ReadCharacter(i);
+        if(ReadObjectFromID(char.GetID()).GetEnabled() && char.GetIntVar("knocked_out") == _awake && !player_char.OnSameTeam(char))
+        {
+            ++num_threats;
+        }
+    }
+    return num_threats;"#,
+         b"    return CountAwakeEnemies(player_char, _awake);\n\n\n\n\n\n\n\n\n"),
+    ] },
     // Challenge screens capture gameplay input until a reset. A local knockout
     // while another player is fighting only starts spectating.
     Group { name: b"challengelevel.as", label: "co-op challenge outcome", rules: &[

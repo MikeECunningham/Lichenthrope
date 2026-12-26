@@ -141,6 +141,7 @@ struct Pair {
     debug: Context,
     flat: bool,
 }
+#[inline]
 unsafe fn support_point(shape: &SupportMap, pose: &Transform, dir: V) -> V {
     let matrix = rows(&pose.basis);
     let local = apply(transpose(matrix), dir);
@@ -270,7 +271,10 @@ unsafe fn solve(
         catch_degenerate: this.catch,
     };
     let mut result = Result::default();
-    let contact = q.contact(&mut result);
+    let contact = q.contact(
+        &mut result,
+        state.a.is_primitive() && state.b.is_primitive(),
+    );
     this.axis = Vector::new(result.axis);
     this.cached_distance = result.cached_distance;
     this.iterations = result.iterations;

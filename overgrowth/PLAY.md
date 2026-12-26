@@ -58,6 +58,14 @@ Under **Map**, choose **Generated arena** for a new field between matches. Round
 
 The host selects a seed when the match starts. Each computer uses its own Overgrowth installation to build the same map. The level name in a save or replay identifies that exact layout. You can clear the generated cache between sessions without losing the map.
 
+### PvP objectives
+
+The PvP and PvP Weapons variants use the same base and zone locations on built-in maps. Saved builds inherit those placements and check them against the edited terrain and obstacles. On generated landscapes the game picks dry ground near the route. In Abandoned Field it stays inside the fence. Other maps use navigation and ground checks. Automatic placements avoid deep or lethal water, spikes and active death volumes. Use **Build** to place markers for a jump course, a custom water effect or a specific attack route. Your markers take priority.
+
+### Survival on high ground
+
+Waves keep at least 10 metres clear of the defending team. Raiders can approach from another elevation, including the foot of a spire. If **Move to open ground** appears, the remaining enemies need room to arrive. Move toward a wider path or platform.
+
 ### Insane AI
 
 Select **Insane** in the lobby to put Overhaul tactics on top of Expert rules. Tune skill variation, aerial combat, jump kicks, weapon throws and feints under **Insane AI**. A bot can inherit the room difficulty or have its own. Its last two training upgrades are **Insane** for tactics (10,000 XP) and **Scaling** for automatic stat training (15,000 XP).
@@ -69,6 +77,12 @@ With AI scaling enabled, the director can improve judgment, feints, jump kicks, 
 **Mods** groups your local mods, installed Steam Workshop items and any extra folders. Subscribe through Overgrowth's Workshop in Steam. Once Steam finishes downloading, choose **Mods → Sources → Rescan** and enable the mods you want.
 
 To add another source, paste the full path to one mod or a directory of mods in **Sources** and choose **Add folder**. Removing a source leaves its files in place. When copies share an ID, the local copy takes priority, followed by Workshop and then the extra folders. Enable the same gameplay mods on every computer in a session.
+
+## Recording a game
+
+**Settings → Game → Local Replay Checks** controls how often your recording saves a checksum of the simulated world. **Every 8 ticks** is the default. **Every tick** helps diagnose a replay that goes wrong. **Off** still records your inputs, but playback cannot tell you when the simulation drifted. You can still save, rewind and take over.
+
+Command Link keeps its own multiplayer checks. The game checks each recording for file corruption before playing it and compares the world checks that were saved with it.
 
 ## Watching together
 
@@ -126,4 +140,4 @@ If the folder includes `lichenthrope-software`, it can independently check a rec
 ./lichenthrope-software --verify "/path/to/recording.lct" --disable-rendering --step-batch 11
 ```
 
-Use the same game data and mods as the original session. A successful check reports the number of ticks with matching observations. The software build takes longer because it evaluates game and physics arithmetic with integers. Use `lichenthrope-client` for normal play.
+Use the same game data and mods as the original session. A successful check reports how many world checks matched. Verification requires at least one recorded check in the selected interval. The software build takes longer because it evaluates game and physics arithmetic with integers. Use `lichenthrope-client` for normal play.

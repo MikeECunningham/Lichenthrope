@@ -52,8 +52,6 @@ copied! {
     objects::movementobject => anonymous_namespace_c_update_eye_look_impl(mo: Ptr, time: f32, eye_dir: Ptr, eye_look_target: Ptr => 12, eye_offset: Ptr, eye_offset_time: Ptr, species: u32, knocked_out: i32, ik_chain_elements: Ptr, ik_chain_start_index: Ptr, skeleton_bind_transforms: Ptr);
     online::match_score => match_score_anonymous_namespace_order_bot(seat: Ptr, dest: Ptr => 12, rush: bool);
     online::match_score => match_score_draw_round_scores(draw: Ptr, screen: Ptr => 8);
-    online::match_score => objective_sites_project(this: Ptr, p: Ptr => 12, height: f32);
-    online::match_score => objective_sites_reachable(this: Ptr, point: Ptr => 12, ground: Ptr) -> bool;
     user_input::keycommands => key_command_handle_key_down_event(keyboard: Ptr, key_value: Ptr => 16);
 }
 

@@ -1,6 +1,7 @@
 // Altered Rust port of btGjkEpa2 and btGjkEpaPenetrationDepthSolver.
 // Copyright Erwin Coumans, Nathanael Presson and contributors. Zlib license.
 use super::*;
+use super::super::shapes::api::SupportMap;
 
 type Shape = *const c_void;
 #[repr(C)]
@@ -25,6 +26,14 @@ pub(in super::super) extern "C" fn support(shape: Shape, d: &V, with_margin: boo
         }
     };
     *out = [x, y, z];
+}
+
+// The solver can try multiple directions and then walk the polytope.
+// Decode a pair of local shape views only once for that whole operation.
+// No points or margins survive beyond the call, even on separating paths.
+extern "C" fn cached_support(p: Shape, d: &V, with_margin: bool, out: &mut V) {
+    // SAFETY: passed only the addresses of the two SupportMaps in solve.
+    *out = unsafe { (&*p.cast::<SupportMap>()).sample(*d, with_margin) };
 }
 #[unsafe(export_name = "_ZN15btGjkEpaSolver220StackSizeRequirementEv")]
 extern "C" fn stack_size() -> i32 {
@@ -123,7 +132,15 @@ pub(in super::super) unsafe extern "C" fn solve(
         normal: MaybeUninit::uninit(),
         distance: MaybeUninit::uninit(),
     };
-    let ok = lich_bt_epa_depth(a, wa, b, wb, support, reset, solver, &mut result);
+    let (left, right) = unsafe { (SupportMap::new(a), SupportMap::new(b)) };
+    let ok = if left.is_primitive() && right.is_primitive() {
+        lich_bt_epa_depth(
+            (&raw const left).cast(), wa, (&raw const right).cast(), wb,
+            cached_support, reset, solver, &mut result,
+        )
+    } else {
+        lich_bt_epa_depth(a, wa, b, wb, support, reset, solver, &mut result)
+    };
     // Even a separating fallback supplies both witnesses and a normal.
     unsafe {
         let [first, second] = result.witnesses.assume_init();

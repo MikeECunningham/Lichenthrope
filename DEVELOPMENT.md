@@ -139,7 +139,13 @@ The host has the only remote at first. Grant one to any human viewer to let them
 
 Automatic recordings archive the previous chapter when changing levels or retrying a lobby match. To record multiple consecutive campaign levels in one file from the command line, add `--follow-levels` to `--campaign` and `--record`.
 
-A `.lct` recording stores the setup, human commands and per-tick checksums. New local recordings include the public outfit and weapon skin choices needed to reproduce each character, without saving the player’s private profile in the recording. By default the client caches a local checkpoint every 1,200 simulation ticks (10 seconds at normal speed). Only the current timeline format is accepted. Losing that cache means more simulation work on the next seek. Keep the matching scripts, mods and game data available when moving a recording to another computer.
+A `.lct` recording stores the setup, human commands for every tick and optional world checksums. New local recordings include the public outfit and weapon skin choices needed to reproduce each character, without saving the player’s private profile in the recording. By default the client caches a local checkpoint every 1,200 simulation ticks (10 seconds at normal speed). Only the current timeline format is accepted. Losing that cache means more simulation work on the next seek. Keep the matching scripts, mods and game data available when moving a recording to another computer.
+
+**Settings → Game → Local Replay Checks** controls which world states a new local recording includes for comparison. The default samples the first tick and every eighth tick (15 Hz). A fixed-length run also samples its final tick. Choose **Every tick** to find the earliest divergence, or **Off** to keep the inputs without those samples. The command-line override `--checksum-every N` accepts any positive interval in ticks or `0` for Off. Changing it during a game affects future recorded ticks only.
+
+Command Link always checks the first tick, every 120 ticks and the end of a fixed-length session. Peers record those same checks regardless of their local settings. Playback and loading compare the checks the recording actually contains. `--verify` stops at the first differing sample and reports an error if the interval contains no world checks. A difference that resolves between samples can go undetected. To investigate one, reproduce it with `--checksum-every 1`. Adding `--trace FILE` collects diagnostics every tick, even on a sparse replay.
+
+The complete file, gameplay environment and checkpoint data are checked independently. Changing the sampling interval leaves input timing, prediction, checkpoint frequency, seeking and camera updates alone.
 
 | During playback | Keyboard and mouse | Controller |
 | --- | --- | --- |
@@ -199,7 +205,7 @@ Actors, script-spawned objects and triggers stay live. Grouped objects
 use the full placement check.
 
 The declaration only describes placement and collision. Gameplay, visual
-effects and tick checksums still run. If an opted-in prop changes, the
+effects and scheduled world checks still run. If an opted-in prop changes, the
 recorder keeps the changed page for the rest of the chapter. Earlier
 checkpoints can still load the original placement. Use
 `LICH_CHECK_PLACEMENTS=1` during development to compare the cached and

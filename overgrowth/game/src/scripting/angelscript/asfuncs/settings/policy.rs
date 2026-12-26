@@ -69,6 +69,7 @@ pub(in crate::scripting::angelscript::asfuncs) fn shared(key: &[u8]) -> bool {
                 | b"particle_field"
                 | b"particle_field_simple"
                 | b"renderer"
+                | b"replay_checks"
                 | b"screenheight"
                 | b"screenwidth"
                 | b"simple_fog"
@@ -116,6 +117,7 @@ fn graphics_reload(key: &[u8]) -> bool {
                 | b"invert_y_mouse_look"
                 | b"language"
                 | b"last_ip"
+                | b"replay_checks"
                 | b"master_volume"
                 | b"motion_blur_amount"
                 | b"mouse_sensitivity"
@@ -169,6 +171,9 @@ mod tests {
         assert!(!match_setting(b"auto_ledge_grab"));
         assert!(shared(b"auto_ledge_grab"));
         assert!(!graphics_reload(b"auto_ledge_grab"));
+        assert!(shared(b"replay_checks"));
+        assert!(!match_setting(b"replay_checks"));
+        assert!(!graphics_reload(b"replay_checks"));
         assert!(!match_setting(b"steam_workshop_mods"));
         assert!(shared(b"steam_workshop_mods"));
         assert!(!graphics_reload(b"steam_workshop_mods"));

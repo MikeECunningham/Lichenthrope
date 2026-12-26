@@ -22,6 +22,8 @@ include!(concat!(env!("OUT_DIR"), "/checkpoint_views.rs"));
 
 use lichenthrope_game::{object_id as id, parameters};
 
+const PARAMETER_BYTES: usize = 1 << 20;
+
 impl parameters::Archive for Archive {
     fn reading(&self) -> bool {
         self.reading
@@ -30,7 +32,7 @@ impl parameters::Archive for Archive {
         self.word(input)
     }
     fn string(&mut self, input: &[u8]) -> Result<&[u8]> {
-        let size = self.size(input.len(), 1 << 20)?;
+        let size = self.size(input.len(), PARAMETER_BYTES)?;
         let range = self.range(size)?;
         if !self.reading {
             self.bytes.extend_from_slice(input);
@@ -39,7 +41,75 @@ impl parameters::Archive for Archive {
     }
 }
 
+// The checksum visits thousands of strings every tick. Specialize the
+// same table visitor for output so it can drop the entire restore path.
+// Always read live entries, including edits made through a mod's handles.
+struct ParameterWriter<'a>(&'a mut Vec<u8>);
+
+impl parameters::Archive for ParameterWriter<'_> {
+    fn reading(&self) -> bool {
+        false
+    }
+    #[inline]
+    fn word(&mut self, value: u32) -> Result<u32> {
+        if self.0.len() > LIMIT - 4 {
+            return Err("checkpoint exceeds budget");
+        }
+        self.0.extend_from_slice(&value.to_le_bytes());
+        Ok(value)
+    }
+    #[inline]
+    fn string(&mut self, value: &[u8]) -> Result<&[u8]> {
+        if value.len() > PARAMETER_BYTES {
+            return Err("invalid container length");
+        }
+        if self.0.len() > LIMIT - 4 - value.len() {
+            return Err("checkpoint exceeds budget");
+        }
+        self.0
+            .extend_from_slice(&(value.len() as u32).to_le_bytes());
+        let start = self.0.len();
+        if !value.is_empty() {
+            self.0.extend_from_slice(value);
+        }
+        Ok(&self.0[start..])
+    }
+}
+
+#[test]
+fn parameter_witness_matches_the_checkpoint_encoding() {
+    use parameters::Archive as _;
+    fn visit(a: &mut impl parameters::Archive) -> Result<()> {
+        for text in [b"".as_slice(), b"Teams", b"blue\0red", &[0xff; 256]] {
+            a.word(0xff00_abcd)?;
+            assert_eq!(a.string(text)?, text);
+        }
+        Ok(())
+    }
+    let mut regular = Archive::default();
+    let mut direct = Vec::new();
+    visit(&mut regular).unwrap();
+    visit(&mut ParameterWriter(&mut direct)).unwrap();
+    assert_eq!(regular.bytes, direct);
+    let too_long = vec![0; PARAMETER_BYTES + 1];
+    assert_eq!(
+        regular.string(&too_long).unwrap_err(),
+        ParameterWriter(&mut direct).string(&too_long).unwrap_err()
+    );
+}
+
 impl Archive {
+    pub(super) unsafe fn witness_parameters(&mut self) -> Result<()> {
+        debug_assert!(!self.reading && self.cursor == self.bytes.len());
+        let result = unsafe {
+            lichenthrope_game::SceneReference::observe_parameters(&mut ParameterWriter(
+                &mut self.bytes,
+            ))
+        };
+        self.cursor = self.bytes.len();
+        result
+    }
+
     fn ok(&self) -> Result<()> {
         self.failure.map_or(Ok(()), Err)
     }

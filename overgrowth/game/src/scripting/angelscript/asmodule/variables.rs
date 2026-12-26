@@ -1,9 +1,9 @@
 // Copyright 2022 Wolfire Games LLC and Overgrowth Online contributors.
 // SPDX-License-Identifier: Apache-2.0
-//! Read and write globals from a different script context. Script names
-//! and indices are data. Validate the declaration and resolve the storage
-//! again on every access because a restore can replace a script object.
-//! The cache holds only indices and declaration flags, never VM addresses.
+//! Cross-context reads and writes. A compiled global owns the inline storage
+//! of its primitive value. Restoring the game overwrites that value in place.
+//! For arrays, vectors and other objects the VM may instead replace the value
+//! itself. Always follow the declaration index for these types.
 use super::*;
 use crate::scripting::angelscript::ascontext::AS_CONTEXT_MODULE;
 use std::{cell::RefCell, collections::BTreeMap};
@@ -18,7 +18,7 @@ enum Format {
 
 #[derive(Clone, Copy)]
 struct Slot {
-    index: u32,
+    symbol: Symbol,
     format: Format,
     constant: bool,
 }
@@ -74,29 +74,82 @@ impl Format {
     }
 }
 
-unsafe fn resolve(script: Ptr, name: Ptr) -> Option<Slot> {
-    unsafe {
-        let ordinal = ffi::as_i_script_module_get_global_var_index_by_name(
-            script,
-            view::characters(name).first,
-        );
-        let index = u32::try_from(ordinal).ok()?;
-        let mut id = -1_i32;
-        let mut constant = false;
-        if ffi::as_i_script_module_get_global_var(
-            script,
-            index,
-            NULL,
-            NULL,
-            (&raw mut id).cast(),
-            (&raw mut constant).cast(),
-        ) < 0
-        {
+#[derive(Clone, Copy)]
+pub(crate) struct Symbol {
+    slot: i32,
+    ty: u32,
+    scalar: Ptr,
+}
+
+impl Symbol {
+    const MISSING: Self = Self {
+        slot: -1,
+        ty: 0,
+        scalar: NULL,
+    };
+
+    pub(crate) unsafe fn find(module: Ptr, name: &std::ffi::CStr) -> Self {
+        unsafe { Self::lookup(module, name.as_ptr().cast_mut().cast()) }
+            .map_or(Self::MISSING, |(symbol, _)| symbol)
+    }
+
+    unsafe fn lookup(module: Ptr, name: Ptr) -> Option<(Self, bool)> {
+        if module.is_null() {
             return None;
         }
+        unsafe {
+            let slot = ffi::as_i_script_module_get_global_var_index_by_name(module, name);
+            let index = u32::try_from(slot).ok()?;
+            let mut id = -1_i32;
+            let mut constant = false;
+            if ffi::as_i_script_module_get_global_var(
+                module,
+                index,
+                NULL,
+                NULL,
+                (&raw mut id).cast(),
+                (&raw mut constant).cast(),
+            ) < 0
+            {
+                return None;
+            }
+            let ty = u32::try_from(id).ok()?;
+            let scalar = if Format::scalar(ty).is_some() {
+                ffi::as_i_script_module_get_address_of_global_var(module, index)
+            } else {
+                NULL
+            };
+            Some((Self { slot, ty, scalar }, constant))
+        }
+    }
+
+    // Resolve only while the module is live, without callbacks.
+    // ASModule calls forget_layout before recompiling, replacing or
+    // releasing its globals, even if the replacement has the same length.
+    #[inline]
+    pub(crate) unsafe fn resolve(self, module: Ptr) -> Option<(u32, Ptr)> {
+        if self.slot < 0 || module.is_null() {
+            return None;
+        }
+        let current = || unsafe {
+            ffi::as_i_script_module_get_address_of_global_var(module, self.slot as u32)
+        };
+        let p = if self.scalar.is_null() {
+            current()
+        } else {
+            debug_assert_eq!(self.scalar, current());
+            self.scalar
+        };
+        (!p.is_null()).then_some((self.ty, p))
+    }
+}
+
+unsafe fn resolve(script: Ptr, name: Ptr) -> Option<Slot> {
+    unsafe {
+        let (symbol, constant) = Symbol::lookup(script, view::characters(name).first)?;
         Some(Slot {
-            index,
-            format: Format::of(script, id)?,
+            symbol,
+            format: Format::of(script, symbol.ty as i32)?,
             constant,
         })
     }
@@ -142,8 +195,11 @@ pub(crate) unsafe fn variable(context: Ptr, name: Ptr) -> Variable {
             });
             slot
         };
-        let address = ffi::as_i_script_module_get_address_of_global_var(script, slot.index);
-        Variable((!address.is_null()).then_some((slot, address)))
+        Variable(
+            slot.symbol
+                .resolve(script)
+                .map(|(_, address)| (slot, address)),
+        )
     }
 }
 
@@ -228,7 +284,7 @@ mod tests {
     fn bool_read_as_integer_does_not_touch_its_neighbors() {
         let mut bytes = [1, 0xfa, 0xfb, 0xfc];
         let slot = Slot {
-            index: 42,
+            symbol: Symbol::MISSING,
             constant: false,
             format: Format::Bool,
         };

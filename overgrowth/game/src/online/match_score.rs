@@ -5,6 +5,7 @@
 #[path = "match_score/checkpoint.rs"]
 pub(crate) mod checkpoint;
 mod lookup;
+pub(crate) mod sites;
 pub(crate) mod storage;
 use crate::objectives::{self, Blade, Defeat, Event, Frame, Zone};
 #[rustfmt::skip]
@@ -91,13 +92,7 @@ const STATE_NEXT_ALPHA: usize = 720;
 const OBJECTIVES_ALPHAS: usize = 432;
 const LOBBY_SLOT_TEAM_RESERVED: usize = 76;
 const PLAYER_STATE_LOCAL_INDEX: usize = 8;
-const OBJECTIVE_SITES_GRAPH: usize = 0;
 const SCENE_GRAPH_BULLET_WORLD: usize = 33400;
-const OBJECTIVE_SITES_START: usize = 16;
-const OBJECTIVE_SITES_NAV: usize = 8;
-const OBJECTIVE_SITES_SAMPLES: usize = 72;
-const OBJECTIVE_SITES_MID: usize = 44;
-const OBJECTIVE_SITES_EXTENT: usize = 56;
 const ZONE_POS: usize = 0;
 const ZONE_OWNER: usize = 12;
 const ZONE_RADIUS: usize = 24;
@@ -105,7 +100,6 @@ const PAIR_SECOND_6: usize = 8;
 const ZONE_CLAIMANT: usize = 16;
 const ZONE_PROGRESS: usize = 20;
 const ZONE_LOCKED: usize = 28;
-const OBJECTIVE_SITES_ORIGIN: usize = 32;
 const OBJECT_OBJ_FILE: usize = 144;
 const BLADE_ID: usize = 24;
 const BLADE_CARRIER: usize = 32;
@@ -2633,797 +2627,62 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_set_up_teams_cal
     }
 }
 
-// MatchScore::(anonymous namespace)::ObjectiveSites::Reachable
-pub(crate) unsafe extern "C" fn objective_sites_reachable(
-    this: Ptr,
-    point: Ptr,
-    ground: Ptr,
-) -> bool {
-    unsafe {
-        let standing_storage = std::pin::pin!(Storage::<12>::new(None));
-        let standing = standing_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_4 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_5 = std::pin::pin!(Storage::<12>::new(None));
-            !(ffi::online_find_safe_spot(
-                ffi::match_score_anonymous_namespace_net(),
-                tmp_2.create(|dst| {
-                    view::Components::<3>::load(point)
-                        .add(view::Components::<3>::load(tmp.create(|dst| {
-                            (view::Components::<3>([(0i32 as f32), 0.9_f32, (0i32 as f32)]))
-                                .store(dst);
-                        })))
-                        .store(dst);
-                }),
-                tmp_3.create(|dst| {
-                    (view::Components::<3>([(0i32 as f32), (0i32 as f32), 1_f32])).store(dst);
-                }),
-                0i32,
-                standing,
-            )) || (ffi::bullet_world_check_ray_collision(
-                *((*this.add(OBJECTIVE_SITES_GRAPH).cast::<Ptr>()).add(SCENE_GRAPH_BULLET_WORLD))
-                    .cast::<Ptr>(),
-                standing,
-                tmp_5.create(|dst| {
-                    view::Components::<3>::load(standing)
-                        .sub(view::Components::<3>::load(tmp_4.create(|dst| {
-                            (view::Components::<3>([(0i32 as f32), 2_f32, (0i32 as f32)]))
-                                .store(dst);
-                        })))
-                        .store(dst);
-                }),
-                ground,
-            ))
-            .is_null()
-        } {
-            return false;
-        }
-        if !(ffi::nav_point_is_success(this.add(OBJECTIVE_SITES_START))) {
-            return true;
-        }
-        let dest_storage = std::pin::pin!(Storage::<16>::new(None));
-        let dest = dest_storage.create(|dst| {
-            ffi::nav_mesh_get_nav_point(dst, *this.add(OBJECTIVE_SITES_NAV).cast::<Ptr>(), ground);
-        });
-        if {
-            let tmp_6 = std::pin::pin!(Storage::<12>::new(None));
-            !ffi::nav_point_is_success(dest)
-                || (view::Components::<3>::load(tmp_6.create(|dst| {
-                    ffi::nav_point_get_point(dst, dest);
-                }))
-                .sub(view::Components::<3>::load(ground))
-                .length_squared()
-                    > 3.0f32)
-        } {
-            return false;
-        }
-        let route_storage = std::pin::pin!(Storage::<8>::new(None));
-        let route = route_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = this;
-            };
-        });
-        {
-            let tmp_7 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_8 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_9 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_10 = std::pin::pin!(Storage::<12>::new(None));
-            objective_sites_reachable_route(
-                route,
-                tmp_7.create(|dst| {
-                    ffi::nav_point_get_point(dst, this.add(OBJECTIVE_SITES_START));
-                }),
-                tmp_8.create(|dst| {
-                    ffi::nav_point_get_point(dst, dest);
-                }),
-            ) && objective_sites_reachable_route(
-                route,
-                tmp_9.create(|dst| {
-                    ffi::nav_point_get_point(dst, dest);
-                }),
-                tmp_10.create(|dst| {
-                    ffi::nav_point_get_point(dst, this.add(OBJECTIVE_SITES_START));
-                }),
-            )
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn objective_sites_reachable_route(
-    environment: Ptr,
-    from: Ptr,
-    to: Ptr,
-) -> bool {
-    unsafe {
-        let this = *environment.cast::<Ptr>();
-        navmesh::path_gap_sq(
-            *this.add(OBJECTIVE_SITES_NAV).cast::<Ptr>(),
-            from.cast::<spawn::Point>().read(),
-            to.cast::<spawn::Point>().read(),
-        ) < 4.
-    }
-}
-
-// MatchScore::(anonymous namespace)::ObjectiveSites::Project
-pub(crate) unsafe extern "C" fn objective_sites_project(this: Ptr, p: Ptr, height: f32) {
-    unsafe {
-        let ground_storage = std::pin::pin!(Storage::<12>::new(None));
-        let ground = ground_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_4 = std::pin::pin!(Storage::<12>::new(None));
-            !(ffi::bullet_world_check_ray_collision(
-                *((*this.add(OBJECTIVE_SITES_GRAPH).cast::<Ptr>()).add(SCENE_GRAPH_BULLET_WORLD))
-                    .cast::<Ptr>(),
-                tmp_2.create(|dst| {
-                    view::Components::<3>::load(p)
-                        .add(view::Components::<3>::load(tmp.create(|dst| {
-                            (view::Components::<3>([(0i32 as f32), height, (0i32 as f32)]))
-                                .store(dst);
-                        })))
-                        .store(dst);
-                }),
-                tmp_4.create(|dst| {
-                    view::Components::<3>::load(p)
-                        .sub(view::Components::<3>::load(tmp_3.create(|dst| {
-                            (view::Components::<3>([(0i32 as f32), height, (0i32 as f32)]))
-                                .store(dst);
-                        })))
-                        .store(dst);
-                }),
-                ground,
-            ))
-            .is_null()
-        } {
-            ffi::vector_push_back_4(this.add(OBJECTIVE_SITES_SAMPLES), ground);
-        }
-    }
-}
-
-// MatchScore::(anonymous namespace)::ObjectiveSites::ObjectiveSites
-pub(crate) unsafe extern "C" fn initialize_objective_sites_objective_sites(
-    this: Ptr,
-    scene: Ptr,
-    entry: Ptr,
-) {
-    unsafe {
-        // No navmesh is legal on a number of the original maps. Begin
-        // with an invalid NavPoint and an empty sample vector.
-        this.write_bytes(0, 96);
-        ffi::init_nav_point(this.add(OBJECTIVE_SITES_START));
-        copy_bytes(entry, this.add(OBJECTIVE_SITES_ORIGIN), 12);
-        *this.add(OBJECTIVE_SITES_GRAPH).cast::<Ptr>() = scene;
-        *this.add(OBJECTIVE_SITES_NAV).cast::<Ptr>() = ffi::scene_graph_get_nav_mesh(scene);
-        if !(*this.add(OBJECTIVE_SITES_NAV).cast::<Ptr>()).is_null() {
-            {
-                let tmp = std::pin::pin!(Storage::<16>::new(None));
-                ffi::nav_point_assign(
-                    this.add(OBJECTIVE_SITES_START),
-                    tmp.create(|dst| {
-                        ffi::nav_mesh_get_nav_point(
-                            dst,
-                            *this.add(OBJECTIVE_SITES_NAV).cast::<Ptr>(),
-                            entry,
-                        );
-                    }),
-                );
-            }
-        }
-        let edge_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_5)));
-        let edge = edge_storage.create(|dst| {
-            ffi::competitive_spawn_perimeter(
-                dst,
-                *this.add(OBJECTIVE_SITES_GRAPH).cast::<Ptr>(),
-                entry,
-                this.add(OBJECTIVE_SITES_MID),
-                this.add(OBJECTIVE_SITES_EXTENT),
-            );
-        });
-        if view::elements::<12>(edge).is_empty() {
-            // For maps without navigation, sample several radial bands so a
-            // failed distant probe can fall back to a closer, safer landing.
-            view::Components::<3>::load(entry).store(this.add(OBJECTIVE_SITES_MID));
-            {
-                let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
-                view::Components::<3>::load(tmp_2.create(|dst| {
-                    (view::Components::<3>([100.0f32, 0.0f32, 100.0f32])).store(dst);
-                }))
-                .store(this.add(OBJECTIVE_SITES_EXTENT));
-            }
-            {
-                let mut i: i32 = 0i32;
-                while i < 32i32 {
-                    {
-                        let angle: f32 = ((i as f32) * 6.283_185_5_f32) / 32_f32;
-                        let axis_storage = std::pin::pin!(Storage::<12>::new(None));
-                        let axis = axis_storage.create(|dst| {
-                            (view::Components::<3>([
-                                ffi::std_cos(angle),
-                                (0i32 as f32),
-                                ffi::std_sin(angle),
-                            ]))
-                            .store(dst);
-                        });
-                        {
-                            let tmp_3 = std::pin::pin!(Storage::<24>::new(None));
-                            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-                            let range4: Ptr = tmp_4.create(|dst| {
-                                {
-                                    let items = tmp_3.create(|dst| {
-                                        {
-                                            zero_bytes(dst, 24);
-                                            *dst.add(0).cast::<f32>() = 90.0f32;
-                                            *dst.add(4).cast::<f32>() = 64.0f32;
-                                            *dst.add(8).cast::<f32>() = 40.0f32;
-                                            *dst.add(12).cast::<f32>() = 24.0f32;
-                                            *dst.add(16).cast::<f32>() = 12.0f32;
-                                            *dst.add(20).cast::<f32>() = 6.0f32;
-                                        };
-                                    });
-                                    *dst.cast::<Ptr>() = items;
-                                    *dst.add(8).cast::<usize>() = 6;
-                                };
-                            });
-                            let mut begin4: Ptr = ffi::initializer_list_begin_2(range4);
-                            let end4: Ptr = ffi::initializer_list_end_2(range4);
-                            while begin4 != end4 {
-                                {
-                                    let radius: f32 = *begin4.cast::<f32>();
-                                    {
-                                        {
-                                            let tmp_5 = std::pin::pin!(Storage::<12>::new(None));
-                                            let tmp_6 = std::pin::pin!(Storage::<12>::new(None));
-                                            ffi::objective_sites_project(
-                                                this,
-                                                 tmp_6.create(|dst|{
-                                                    view::Components::<3>::load(entry).add(view::Components::<3>::load(
-                                                        tmp_5.create(|dst|{
-                                                            view::Components::<3>::load(axis).mul(view::Components::<3>::splat(radius)).store(dst);
-                                                        })
-                                                    )).store(dst);
-                                                }),
-                                                 crate::math::scalar::minimum::<f32>(24.0f32, radius)
-                                            );
-                                        }
-                                    }
-                                }
-                                begin4 = begin4.wrapping_offset((1i32 as isize) * 4);
-                            }
-                        }
-                    }
-                    i = i.wrapping_add(1i32);
-                }
-            }
-        } else {
-            {
-                let range3: Ptr = edge;
-                let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin3 = begin3_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<12>(range3).first);
-                });
-                let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end3 = end3_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<12>(range3).last);
-                });
-                while view::cursor(begin3) != view::cursor(end3) {
-                    {
-                        let p_storage = std::pin::pin!(Storage::<12>::new(None));
-                        let p = p_storage.create(|dst| {
-                            copy_bytes(view::cursor(begin3), dst, 12);
-                        });
-                        {
-                            ffi::vector_push_back_4(this.add(OBJECTIVE_SITES_SAMPLES), p);
-                            {
-                                let tmp_8 = std::pin::pin!(Storage::<16>::new(None));
-                                let tmp_9 = std::pin::pin!(Storage::<16>::new(None));
-                                let range4_2: Ptr = tmp_9.create(|dst| {
-                                    {
-                                        let items = tmp_8.create(|dst| {
-                                            {
-                                                zero_bytes(dst, 16);
-                                                *dst.add(0).cast::<f32>() = 0.75f32;
-                                                *dst.add(4).cast::<f32>() = 0.5f32;
-                                                *dst.add(8).cast::<f32>() = 0.25f32;
-                                                *dst.add(12).cast::<f32>() = 0.1_f32;
-                                            };
-                                        });
-                                        *dst.cast::<Ptr>() = items;
-                                        *dst.add(8).cast::<usize>() = 4;
-                                    };
-                                });
-                                let mut begin4_2: Ptr = ffi::initializer_list_begin_2(range4_2);
-                                let end4_2: Ptr = ffi::initializer_list_end_2(range4_2);
-                                while begin4_2 != end4_2 {
-                                    {
-                                        let t: f32 = *begin4_2.cast::<f32>();
-                                        {
-                                            {
-                                                let tmp_10 =
-                                                    std::pin::pin!(Storage::<12>::new(None));
-                                                let tmp_11 =
-                                                    std::pin::pin!(Storage::<12>::new(None));
-                                                let tmp_12 =
-                                                    std::pin::pin!(Storage::<12>::new(None));
-                                                ffi::objective_sites_project(
-                                                    this,
-                                                     tmp_12.create(|dst|{
-                                                        view::Components::<3>::load(this.add(OBJECTIVE_SITES_MID)).add(view::Components::<3>::load(
-                                                            tmp_11.create(|dst|{
-                                                                ffi::star(
-                                                                    dst,
-                                                                     tmp_10.create(|dst|{
-                                                                        view::Components::<3>::load(p).sub(view::Components::<3>::load(this.add(OBJECTIVE_SITES_MID))).store(dst);
-                                                                    }),
-                                                                     t
-                                                                );
-                                                            })
-                                                        )).store(dst);
-                                                    }),
-                                                     *this.add(OBJECTIVE_SITES_EXTENT).wrapping_add(4).cast::<f32>() + 4.0f32
-                                                );
-                                            }
-                                        }
-                                    }
-                                    begin4_2 = begin4_2.wrapping_offset((1i32 as isize) * 4);
-                                }
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin3, 12);
-                }
-            }
-            {
-                let tmp_13 = std::pin::pin!(Storage::<12>::new(None));
-                ffi::objective_sites_project(
-                    this,
-                    tmp_13.create(|dst| {
-                        copy_bytes(this.add(OBJECTIVE_SITES_MID), dst, 12);
-                    }),
-                    *this
-                        .add(OBJECTIVE_SITES_EXTENT)
-                        .wrapping_add(4)
-                        .cast::<f32>()
-                        + 4.0f32,
-                );
-            }
-        }
-        {
-            let tmp_14 = std::pin::pin!(Storage::<12>::new(None));
-            ffi::objective_sites_project(
-                this,
-                tmp_14.create(|dst| {
-                    copy_bytes(entry, dst, 12);
-                }),
-                4.0f32,
-            );
-        }
-    }
-}
-
-// No zones reserved yet. Borrow a read-only, empty zone range for this
-// call, just as for the alternate path that supplies explicit exclusions.
-unsafe fn unrestricted_locations(output: Ptr, sites: Ptr, count: i32, center: bool, bases: bool) {
-    let mut empty = [NULL; 3];
-    unsafe {
-        objective_sites_locations(
-            output,
-            sites,
-            count,
-            center,
-            bases,
-            empty.as_mut_ptr().cast(),
-        );
-    }
-}
-
-// MatchScore::(anonymous namespace)::ObjectiveSites::Locations
-pub(crate) unsafe extern "C" fn objective_sites_locations(
+// The map editor can define active zones and owners explicitly. Automatic
+// placement only fills in missing sites or reserves the opposing approaches.
+unsafe fn objective_sites_locations(
     output: Ptr,
-    this: Ptr,
+    graph: Ptr,
+    entry: spawn::Point,
     count: i32,
-    center: bool,
     bases: bool,
-    keep_clear: Ptr,
-) -> Ptr {
+    keep_clear: &[Zone],
+) {
+    // The editor's markers describe bases in Assault and goals in the
+    // other modes. Never treat a goal as an opening deployment point.
     unsafe {
-        let points_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
-        let points = points_storage.create(|dst| {
-            ffi::init_vector_8(dst);
-        });
-        if if !(ffi::match_score_anonymous_namespace_mode(c_text(c"assault"))) {
-            center
-        } else {
-            bases
-        } {
-            {
-                let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-                let range3: Ptr = tmp.create(|dst| {
-                    ffi::scene_graph_get_objects_of_type(
-                        dst,
-                        *this.add(OBJECTIVE_SITES_GRAPH).cast::<Ptr>(),
-                        HOTSPOT_OBJECT,
-                    );
-                });
-                let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin3 = begin3_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<8>(range3).first);
-                });
-                let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end3 = end3_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<8>(range3).last);
-                });
-                'cycle_1: while view::cursor(begin3) != view::cursor(end3) {
-                    'body_1: {
-                        let marker: Ptr = *view::cursor(begin3).cast::<Ptr>();
-                        {
-                            let params: Ptr = ffi::object_get_script_params(marker);
-                            if {
-                                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                !(*marker.add(OBJECT_ENABLED).cast::<bool>())
-                                    || !(ffi::script_params_has_param(
-                                        params,
-                                        tmp_2.create(|dst| {
-                                            ffi::init_basic_string(dst, c_text(c"PvP zone radius"));
-                                        }),
-                                    ))
-                            } {
-                                break 'body_1;
-                            }
-                            let zone_storage = std::pin::pin!(Storage::<32>::new(None));
-                            let zone = zone_storage.create(|dst| {
-                                ffi::init_zone(dst);
-                            });
-                            view::Components::<3>::load(ffi::object_get_translation(marker))
-                                .store(zone.add(ZONE_POS));
-                            {
-                                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                *zone.add(ZONE_OWNER).cast::<i32>() = ffi::script_params_as_get_int(
-                                    params,
-                                    tmp_3.create(|dst| {
-                                        ffi::init_basic_string(dst, c_text(c"Team"));
-                                    }),
-                                );
-                            }
-                            {
-                                let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                *zone.add(ZONE_RADIUS).cast::<f32>() =
-                                    crate::math::scalar::minimum::<f32>(
-                                        20.0f32,
-                                        crate::math::scalar::maximum::<f32>(
-                                            0.5f32,
-                                            ffi::script_params_as_get_float(
-                                                params,
-                                                tmp_6.create(|dst| {
-                                                    ffi::init_basic_string(
-                                                        dst,
-                                                        c_text(c"PvP zone radius"),
-                                                    );
-                                                }),
-                                            ),
-                                        ),
-                                    );
-                            }
-                            ffi::vector_push_back_5(points, zone);
-                            if view::elements::<32>(points).len() >= (32i32 as u64) {
-                                break 'cycle_1;
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin3, 8);
+        ffi::init_vector_8(output);
+        let assault = match_score_anonymous_namespace_mode(c_text(c"assault"));
+        let mut occupied: Vec<_> = keep_clear.iter().map(Zone::position).collect();
+        if assault == bases {
+            let markers = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
+            let list = markers.create(|dst| {
+                ffi::scene_graph_get_objects_of_type(dst, graph, HOTSPOT_OBJECT);
+            });
+            let radius = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let radius = radius.create(|dst| crate::text::from_c(dst, c_text(c"PvP zone radius")));
+            let team = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let team = team.create(|dst| crate::text::from_c(dst, c_text(c"Team")));
+            for &marker in view::elements::<8>(list).read_slice::<Ptr>() {
+                if marker.is_null() || !marker.add(OBJECT_ENABLED).cast::<bool>().read() {
+                    continue;
                 }
-            }
-        }
-        if !(view::elements::<32>(points).is_empty())
-            && !(ffi::match_score_anonymous_namespace_mode(c_text(c"assault")))
-        {
-            ffi::init_vector_9(output, points);
-            return output;
-        }
-        let clearance_storage = std::pin::pin!(Storage::<16>::new(None));
-        let clearance = clearance_storage.create(|dst| {
-            {
-                zero_bytes(dst, 16);
-                *dst.add(0).cast::<Ptr>() = points;
-                *dst.add(8).cast::<Ptr>() = keep_clear;
-            };
-        });
-        // Lay the two approaches perpendicular to the line of control points.
-        // Offset staging locations between hills on a four-hill circuit.
-        let mut bearing: f32 = if *this
-            .add(OBJECTIVE_SITES_EXTENT)
-            .wrapping_add(0)
-            .cast::<f32>()
-            >= *this
-                .add(OBJECTIVE_SITES_EXTENT)
-                .wrapping_add(8)
-                .cast::<f32>()
-        {
-            0.0f32
-        } else {
-            1.570_796_3_f32
-        };
-        if bases && (view::elements::<32>(keep_clear).len() >= (3i32 as u64)) {
-            bearing = bearing
-                + (if view::elements::<32>(keep_clear).len() == (3i32 as u64) {
-                    1.570_796_3_f32
-                } else {
-                    0.785_398_2_f32
-                });
-        }
-        {
-            let mut n: i32 = if center { 1i32.wrapping_neg() } else { 0i32 };
-            while n < count {
-                {
-                    let angle: f32 = {
-                        bearing
-                            + (((crate::math::scalar::maximum::<i32>(0i32, n) as f32)
-                                * 6.283_185_5_f32)
-                                / (crate::math::scalar::maximum::<i32>(1i32, count) as f32))
-                    };
-                    let scale: f32 = if n < 0i32 {
-                        0.0f32
-                    } else {
-                        if bases { 0.86_f32 } else { 0.63_f32 }
-                    };
-                    let target_storage = std::pin::pin!(Storage::<12>::new(None));
-                    let target = {
-                        let tmp_10 = std::pin::pin!(Storage::<12>::new(None));
-                        let tmp_11 = std::pin::pin!(Storage::<12>::new(None));
-                        target_storage.create(|dst| {
-                            view::Components::<3>::load(this.add(OBJECTIVE_SITES_MID))
-                                .add(view::Components::<3>::load(tmp_11.create(|dst| {
-                                    ffi::star(
-                                        dst,
-                                        tmp_10.create(|dst| {
-                                            (view::Components::<3>([
-                                                (*this
-                                                    .add(OBJECTIVE_SITES_EXTENT)
-                                                    .wrapping_add(0)
-                                                    .cast::<f32>()
-                                                    * ffi::std_cos(angle)),
-                                                (0i32 as f32),
-                                                (*this
-                                                    .add(OBJECTIVE_SITES_EXTENT)
-                                                    .wrapping_add(8)
-                                                    .cast::<f32>()
-                                                    * ffi::std_sin(angle)),
-                                            ]))
-                                            .store(dst);
-                                        }),
-                                        scale,
-                                    );
-                                })))
-                                .store(dst);
-                        })
-                    };
-                    let ranked_storage =
-                        std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_7)));
-                    let ranked = ranked_storage.create(|dst| {
-                        ffi::init_vector_10(dst);
-                    });
-                    {
-                        let mut i: u64 = 0i32 as u64;
-                        while i < view::elements::<12>(this.add(OBJECTIVE_SITES_SAMPLES)).len() {
-                            {
-                                let p: Ptr =
-                                    view::elements::<12>(this.add(OBJECTIVE_SITES_SAMPLES)).get(i);
-                                let separation: f32 = {
-                                    let tmp_12 = std::pin::pin!(Storage::<12>::new(None));
-                                    objective_sites_locations_clearance(
-                                        clearance,
-                                        tmp_12.create(|dst| {
-                                            copy_bytes(p, dst, 12);
-                                        }),
-                                    )
-                                };
-                                let mut cost: f32 = {
-                                    ffi::competitive_spawn_horizontal_distance(p, target)
-                                        + (3.0f32
-                                            * crate::math::scalar::maximum::<f32>(
-                                                0.0f32,
-                                                16.0f32 - separation,
-                                            ))
-                                };
-                                ffi::vector_emplace_back_3(
-                                    ranked,
-                                    (&raw mut cost).cast::<u8>(),
-                                    (&raw mut i).cast::<u8>(),
-                                );
-                            }
-                            i = i.wrapping_add(1u64);
-                        }
-                    }
-                    {
-                        let tmp_15 = std::pin::pin!(Storage::<8>::new(None));
-                        let tmp_16 = std::pin::pin!(Storage::<8>::new(None));
-                        ffi::std_sort_2(
-                            tmp_15.create(|dst| {
-                                view::set_pointer(dst, view::elements::<16>(ranked).first);
-                            }),
-                            tmp_16.create(|dst| {
-                                view::set_pointer(dst, view::elements::<16>(ranked).last);
-                            }),
-                        );
-                    }
-                    {
-                        let range3_2: Ptr = ranked;
-                        let begin3_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let begin3_2 = begin3_2_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<16>(range3_2).first);
-                        });
-                        let end3_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                        let end3_2 = end3_2_storage.create(|dst| {
-                            view::set_pointer(dst, view::elements::<16>(range3_2).last);
-                        });
-                        'cycle_4: while view::cursor(begin3_2) != view::cursor(end3_2) {
-                            'body_4: {
-                                let pick: Ptr = view::cursor(begin3_2);
-                                {
-                                    let ground_storage = std::pin::pin!(Storage::<12>::new(None));
-                                    let ground = ground_storage.create(|dst| {
-                                        (view::Components::<3>::splat(0.0)).store(dst);
-                                    });
-                                    if {
-                                        let tmp_17 = std::pin::pin!(Storage::<12>::new(None));
-                                        let tmp_18 = std::pin::pin!(Storage::<12>::new(None));
-                                        !(ffi::objective_sites_reachable(
-                                            this,
-                                            tmp_17.create(|dst| {
-                                                copy_bytes(
-                                                    view::elements::<12>(
-                                                        this.add(OBJECTIVE_SITES_SAMPLES),
-                                                    )
-                                                    .get(*pick.add(PAIR_SECOND_6).cast::<u64>()),
-                                                    dst,
-                                                    12,
-                                                );
-                                            }),
-                                            ground,
-                                        )) || (objective_sites_locations_clearance(
-                                            clearance,
-                                            tmp_18.create(|dst| {
-                                                copy_bytes(ground, dst, 12);
-                                            }),
-                                        ) < 8.0f32)
-                                    } {
-                                        break 'body_4;
-                                    }
-                                    {
-                                        let tmp_19 = std::pin::pin!(Storage::<32>::new(None));
-                                        ffi::vector_push_back_6(
-                                            points,
-                                            tmp_19.create(|dst| {
-                                                {
-                                                    zero_bytes(dst, 32);
-                                                    copy_bytes(ground, dst.add(ZONE_POS), 12);
-                                                    *dst.add(ZONE_OWNER).cast::<i32>() = 0i32;
-                                                    *dst.add(ZONE_CLAIMANT).cast::<i32>() = 0i32;
-                                                    *dst.add(ZONE_PROGRESS).cast::<f32>() =
-                                                        0i32 as f32;
-                                                    *dst.add(ZONE_RADIUS).cast::<f32>() = 4_f32;
-                                                    *dst.add(ZONE_LOCKED).cast::<bool>() = false;
-                                                };
-                                            }),
-                                        );
-                                    }
-                                    break 'cycle_4;
-                                }
-                            }
-                            view::advance_cursor(begin3_2, 16);
-                        }
-                    }
+                let params = ffi::object_get_script_params(marker);
+                if !ffi::script_params_has_param(params, radius) {
+                    continue;
                 }
-                n = n.wrapping_add(1i32);
-            }
-        }
-        if view::elements::<32>(points).is_empty() && center {
-            {
-                let tmp_20 = std::pin::pin!(Storage::<32>::new(None));
-                ffi::vector_push_back_6(
-                    points,
-                    tmp_20.create(|dst| {
-                        {
-                            zero_bytes(dst, 32);
-                            copy_bytes(this.add(OBJECTIVE_SITES_ORIGIN), dst.add(ZONE_POS), 12);
-                            *dst.add(ZONE_OWNER).cast::<i32>() = 0i32;
-                            *dst.add(ZONE_CLAIMANT).cast::<i32>() = 0i32;
-                            *dst.add(ZONE_PROGRESS).cast::<f32>() = 0i32 as f32;
-                            *dst.add(ZONE_RADIUS).cast::<f32>() = 4_f32;
-                            *dst.add(ZONE_LOCKED).cast::<bool>() = false;
-                        };
-                    }),
+                let pos = view::Components::<3>::load(ffi::object_get_translation(marker)).0;
+                let mut zone = Zone::authored(
+                    pos,
+                    ffi::script_params_as_get_int(params, team),
+                    ffi::script_params_as_get_float(params, radius),
                 );
+                ffi::vector_push_back_5(output, std::ptr::from_mut(&mut zone).cast());
+                occupied.push(pos);
+                if view::elements::<32>(output).len() >= 32 {
+                    break;
+                }
+            }
+            if !assault && !view::elements::<32>(output).is_empty() {
+                return;
             }
         }
-        ffi::init_vector_9(output, points);
-        output
-    }
-}
-pub(crate) unsafe extern "C" fn objective_sites_locations_clearance(
-    environment: Ptr,
-    p: Ptr,
-) -> f32 {
-    unsafe {
-        let points = *environment.add(0).cast::<Ptr>();
-        let keep_clear = *environment.add(8).cast::<Ptr>();
-        {
-            let mut nearest: f32 = 1.0E+9f32;
-            {
-                let range3: Ptr = points;
-                let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin3 = begin3_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range3).first);
-                });
-                let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end3 = end3_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range3).last);
-                });
-                while view::cursor(begin3) != view::cursor(end3) {
-                    {
-                        let zone: Ptr = view::cursor(begin3);
-                        {
-                            {
-                                let tmp = std::pin::pin!(Storage::<4>::new(None));
-                                nearest = *(ffi::std_min(
-                                    (&raw mut nearest).cast::<u8>(),
-                                    tmp.put(ffi::competitive_spawn_horizontal_distance(
-                                        p,
-                                        zone.add(ZONE_POS),
-                                    )),
-                                ))
-                                .cast::<f32>();
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin3, 32);
-                }
-            }
-            {
-                let range3_2: Ptr = keep_clear;
-                let begin3_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin3_2 = begin3_2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range3_2).first);
-                });
-                let end3_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end3_2 = end3_2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<32>(range3_2).last);
-                });
-                while view::cursor(begin3_2) != view::cursor(end3_2) {
-                    {
-                        let zone_2: Ptr = view::cursor(begin3_2);
-                        {
-                            {
-                                let tmp_2 = std::pin::pin!(Storage::<4>::new(None));
-                                nearest = *(ffi::std_min(
-                                    (&raw mut nearest).cast::<u8>(),
-                                    tmp_2.put(ffi::competitive_spawn_horizontal_distance(
-                                        p,
-                                        zone_2.add(ZONE_POS),
-                                    )),
-                                ))
-                                .cast::<f32>();
-                            }
-                        }
-                    }
-                    view::advance_cursor(begin3_2, 32);
-                }
-            }
-            nearest
+        let mut locations = sites::plan(graph, entry, &occupied, bases, count);
+        if !bases && locations.is_empty() {
+            locations.push(entry);
+        }
+        for point in locations {
+            let mut zone = Zone::neutral(point);
+            ffi::vector_push_back_5(output, std::ptr::from_mut(&mut zone).cast());
         }
     }
 }
@@ -3789,23 +3048,10 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_start_objectives
                 .cast::<i32>(),
             )
         };
-        let origin_storage = std::pin::pin!(Storage::<12>::new(None));
-        let origin = origin_storage.create(|dst| {
-            copy_bytes(first.add(MOVEMENT_OBJECT_POSITION), dst, 12);
-        });
-        let sites_storage = std::pin::pin!(Storage::<96>::new(Some(ffi::drop_objective_sites)));
-        let sites = {
-            let tmp_11 = std::pin::pin!(Storage::<12>::new(None));
-            sites_storage.create(|dst| {
-                ffi::init_objective_sites(
-                    dst,
-                    graph,
-                    tmp_11.create(|dst| {
-                        copy_bytes(origin, dst, 12);
-                    }),
-                );
-            })
-        };
+        let origin = first
+            .add(MOVEMENT_OBJECT_POSITION)
+            .cast::<spawn::Point>()
+            .read();
         if restored
             && (!(view::elements::<32>(g.add(OBJECTIVES_ZONES)).is_empty())
                 || !(view::elements::<60>(g.add(OBJECTIVES_BLADES)).is_empty()))
@@ -3815,7 +3061,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_start_objectives
                 let count: i32 = ffi::map_size(teams) as i32;
                 let spots_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
                 let spots = spots_storage.create(|dst| {
-                    unrestricted_locations(dst, sites, count, false, true);
+                    objective_sites_locations(dst, graph, origin, count, true, &[]);
                 });
                 // Reserve explicit team markers first, then distribute remaining bases
                 // across the perimeter. Also gives attackers a spawn in one-sided play.
@@ -4045,7 +3291,14 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_start_objectives
                         let tmp_30 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
                         view::Components::<3>::load(
                             (view::elements::<32>(tmp_30.create(|dst| {
-                                unrestricted_locations(dst, sites, 0i32, true, false);
+                                objective_sites_locations(
+                                    dst,
+                                    graph,
+                                    origin,
+                                    1,
+                                    false,
+                                    view::elements::<32>(g.add(OBJECTIVES_ZONES)).read_slice(),
+                                );
                             }))
                             .first)
                                 .add(ZONE_POS),
@@ -4064,7 +3317,7 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_start_objectives
                         let tmp_31 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
                         view::Components::<3>::load(
                             (view::elements::<32>(tmp_31.create(|dst| {
-                                unrestricted_locations(dst, sites, 0i32, true, false);
+                                objective_sites_locations(dst, graph, origin, 1, false, &[]);
                             }))
                             .first)
                                 .add(ZONE_POS),
@@ -4088,18 +3341,20 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_start_objectives
                             ffi::vector_assign(
                                 g.add(OBJECTIVES_ZONES),
                                 tmp_33.create(|dst| {
-                                    unrestricted_locations(
+                                    let count = if match_score_anonymous_namespace_mode(c_text(
+                                        c"territories",
+                                    )) {
+                                        3
+                                    } else {
+                                        5
+                                    };
+                                    objective_sites_locations(
                                         dst,
-                                        sites,
-                                        if ffi::match_score_anonymous_namespace_mode(c_text(
-                                            c"territories",
-                                        )) {
-                                            2i32
-                                        } else {
-                                            4i32
-                                        },
-                                        true,
+                                        graph,
+                                        origin,
+                                        count,
                                         false,
+                                        &[],
                                     );
                                 }),
                             );
@@ -4191,13 +3446,13 @@ pub(crate) unsafe extern "C" fn match_score_anonymous_namespace_start_objectives
             }
             let positions_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_6)));
             let positions = positions_storage.create(|dst| {
-                ffi::objective_sites_locations_2(
+                objective_sites_locations(
                     dst,
-                    sites,
+                    graph,
+                    origin,
                     ffi::map_size(teams) as i32,
-                    false,
                     true,
-                    avoid,
+                    view::elements::<32>(avoid).read_slice(),
                 );
             });
             if view::elements::<32>(positions).len() == ffi::map_size(teams) {

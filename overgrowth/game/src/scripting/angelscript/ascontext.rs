@@ -1651,7 +1651,7 @@ pub(crate) unsafe extern "C" fn as_context_register_object_behaviour(
     func_pointer: Ptr,
     call_conv: u32,
     comment: Ptr,
-) {
+) -> i32 {
     unsafe {
         let r: i32 = ffi::as_i_script_engine_register_object_behaviour(
             *this.add(AS_CONTEXT_ENGINE).cast::<Ptr>(),
@@ -1683,6 +1683,7 @@ pub(crate) unsafe extern "C" fn as_context_register_object_behaviour(
             ffi::format_string_2(doc_buf, buf_size, c_text(c"    %s;\x0a"), declaration);
         }
         ffi::basic_string_add_assign(this.add(AS_CONTEXT_DOCUMENTATION), doc_buf);
+        r
     }
 }
 

@@ -184,6 +184,7 @@ Data/Mods/og-online-ctf/Data/Scripts/hotspots/ctf_combined.as
 Data/Mods/og-online-ctf/Data/Scripts/hotspots/ctf_point.as
 Data/Mods/og-online-ctf/mod.xml
 Data/Mods/og-online-deathmatch/Data/Images/deathmatch.jpg
+Data/Mods/og-online-deathmatch/Data/PvP/layouts.txt
 Data/Mods/og-online-deathmatch/Data/Scripts/deathmatch.as
 Data/Mods/og-online-deathmatch/mod.xml
 Data/Mods/og-online-progression/Data/Images/og-online-progression.jpg
@@ -429,6 +430,7 @@ Data/Scripts/multiplayer_menu_connecting.as
 Data/Scripts/multiplayer_menu_style.as
 Data/Scripts/multiplayer_mods.as
 Data/Scripts/music_load.as
+Data/Scripts/navigation_gap.as
 Data/Scripts/object_dissapear_charcheck.as
 Data/Scripts/online_arena.as
 Data/Scripts/particle_system.as

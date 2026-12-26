@@ -275,8 +275,25 @@ unsafe extern "C-unwind" fn lich_as_reserve(ctx: Ptr, words: u32) -> bool {
 }
 
 pub(super) unsafe fn prepare(ctx: Ptr, s: &Slots, f: Ptr) {
+    unsafe { enter(ctx, s, lich_as_code(f)) }
+}
+
+pub(super) unsafe fn direct(ctx: Ptr, id: i32) {
     unsafe {
-        let code = lich_as_code(f);
+        let s = lich_as_slots(ctx);
+        let code = lichenthrope_language::binding::bytecode(field(ctx, sdk::ENGINE), id, || {
+            lich_as_code(lich_as_function(ctx, id))
+        });
+        debug_assert_eq!(code.function, lich_as_function(ctx, id));
+        if save(ctx, &s) {
+            enter(ctx, &s, code)
+        }
+    }
+}
+
+unsafe fn enter(ctx: Ptr, s: &Slots, code: Bytecode) {
+    unsafe {
+        let f = code.function;
         let r = s.regs;
         *s.current = f;
         (*r).program = code.program;
@@ -291,8 +308,12 @@ pub(super) unsafe fn prepare(ctx: Ptr, s: &Slots, f: Ptr) {
         (*r).frame = fp;
         // Only object handles allocated on the heap start null. Value
         // objects and primitive local variables are initialized by bytecode.
-        for n in (0..code.heap as usize).rev() {
-            let pos = code.objects.add(n).read();
+        let offsets = if code.heap as usize <= code.inline.len() {
+            &code.inline[..code.heap as usize]
+        } else {
+            std::slice::from_raw_parts(code.objects, code.heap as usize)
+        };
+        for &pos in offsets.iter().rev() {
             fp.offset(-(pos as isize))
                 .cast::<Ptr>()
                 .write_unaligned(NULL);

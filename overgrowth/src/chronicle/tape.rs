@@ -19,6 +19,23 @@ pub(super) const WITNESS: u8 = 45;
 const MAGIC: &[u8; 8] = b"LICH\0\x01\r\n";
 const MAX_PACKET: usize = 1 << 20;
 const FOOTER: u64 = 40;
+// Even a tick with no input changes has a length and an encoded empty list.
+const MIN_TICK: u64 = 4 + 1;
+// Command lengths have plenty of spare bits. Use one to omit the observation,
+// keeping a real all-zero digest distinct from an unchecked tick. Histories
+// transferred during a party resume use the same flag on their wire lengths.
+const INPUTS_ONLY: u32 = 1 << 31;
+
+pub(super) fn row_length(bytes: usize, checked: bool) -> [u8; 4] {
+    debug_assert!(bytes < INPUTS_ONLY as usize);
+    (bytes as u32 | if checked { 0 } else { INPUTS_ONLY }).to_le_bytes()
+}
+
+pub(super) fn read_length(length: [u8; 4]) -> (usize, bool) {
+    let raw = u32::from_le_bytes(length);
+    ((raw & !INPUTS_ONLY) as usize, raw & INPUTS_ONLY == 0)
+}
+
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 pub(super) struct Header {
     pub level: String,
@@ -73,18 +90,19 @@ fn invalid(reason: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason.to_string())
 }
 
-fn encode<W: Write, T: Serialize + ?Sized>(out: &mut W, value: &T) -> io::Result<()> {
+fn encode<W: Write, T: Serialize + ?Sized>(
+    out: &mut W,
+    value: &T,
+    checked: bool,
+) -> io::Result<()> {
     let data = rmp_serde::to_vec(value).map_err(invalid)?;
     if data.len() > MAX_PACKET {
         return Err(invalid("timeline packet too big"));
     }
-    out.write_all(&(data.len() as u32).to_le_bytes())?;
+    out.write_all(&row_length(data.len(), checked))?;
     out.write_all(&data)
 }
-fn decode<T: DeserializeOwned>(src: &mut impl Read) -> io::Result<T> {
-    let mut size = [0; 4];
-    src.read_exact(&mut size)?;
-    let size = u32::from_le_bytes(size) as usize;
+fn decode<T: DeserializeOwned>(src: &mut impl Read, size: usize) -> io::Result<T> {
     if size == 0 || size > MAX_PACKET {
         return Err(invalid("bad timeline packet length"));
     }
@@ -129,7 +147,7 @@ impl Writer {
         recovery::target(&path);
         let mut result = Self::empty(path)?;
         result.write_all(MAGIC)?;
-        encode(&mut result, header)?;
+        encode(&mut result, header, true)?;
         // Save snapshots copy an already recorded prefix via empty(), so
         // they never create their own live-recovery journal.
         if result.path.extension().is_some_and(|x| x == "lct") {
@@ -167,6 +185,9 @@ impl Writer {
     /// A save card has an immutable, independently verifiable past. Copy
     /// only complete, confirmed commands, without moving the live cursor.
     pub fn snapshot(&mut self, path: &Path) -> io::Result<Option<(u64, [u8; 32])>> {
+        if !self.complete {
+            return Err(invalid("incomplete recording"));
+        }
         if self.count == 0 {
             return Ok(None);
         }
@@ -181,10 +202,17 @@ impl Writer {
         snapshot.count = self.count;
         Ok(Some((self.count, snapshot.commit()?)))
     }
-    pub fn push(&mut self, changes: &[Change], hash: Digest) -> io::Result<()> {
+    pub fn push(&mut self, changes: &[Change], hash: Option<Digest>) -> io::Result<()> {
+        // A failed deferred write may surface during a save request. Never
+        // append after a partial row, even if that caller handled the error.
+        if !self.complete {
+            return Err(invalid("incomplete recording"));
+        }
         self.complete = false;
-        encode(self, changes)?;
-        self.write_all(&hash)?;
+        encode(self, changes, hash.is_some())?;
+        if let Some(hash) = hash {
+            self.write_all(&hash)?;
+        }
         self.count += 1;
         if self.journal.is_some() && (self.count == 1 || self.count.is_multiple_of(120)) {
             self.mark()?;
@@ -322,10 +350,12 @@ impl Reader {
         if &magic != MAGIC {
             return Err(invalid("unknown timeline format"));
         }
-        let header: Header = decode(&mut file)?;
+        let mut header_size = [0; 4];
+        file.read_exact(&mut header_size)?;
+        let header: Header = decode(&mut file, u32::from_le_bytes(header_size) as usize)?;
         header.validate_recording().map_err(invalid)?;
         let end = size - FOOTER;
-        if count == 0 || count > end.saturating_sub(file.stream_position()?) / 21 {
+        if count == 0 || count > end.saturating_sub(file.stream_position()?) / MIN_TICK {
             return Err(invalid("invalid tick count"));
         }
         Ok(Self {
@@ -390,13 +420,21 @@ impl Reader {
         self.file.seek(SeekFrom::Start(position))?;
         Ok(())
     }
-    pub fn next(&mut self, tick: u64) -> io::Result<(Vec<Change>, Digest)> {
+    pub fn next(&mut self, tick: u64) -> io::Result<(Vec<Change>, Option<Digest>)> {
         if tick >= self.count {
             return Err(invalid("read past last tick"));
         }
-        let changes: Vec<Change> = decode(&mut self.file)?;
-        let mut hash = [0; 16];
-        self.file.read_exact(&mut hash)?;
+        let mut size = [0; 4];
+        self.file.read_exact(&mut size)?;
+        let (size, checked) = read_length(size);
+        let changes: Vec<Change> = decode(&mut self.file, size)?;
+        let hash = if checked {
+            let mut digest = [0; 16];
+            self.file.read_exact(&mut digest)?;
+            Some(digest)
+        } else {
+            None
+        };
         if tick + 1 == self.count && self.file.stream_position()? != self.end {
             return Err(invalid("unexpected trailing timeline data"));
         }
@@ -425,32 +463,35 @@ mod tests {
         let record = |start: u8| {
             let mut writer = Writer::create(path.clone(), &header).unwrap();
             for n in start..start + 4 {
-                writer.push(&[], [n; 16]).unwrap();
+                writer.push(&[], (n != 2).then_some([n; 16])).unwrap();
             }
             writer.commit().unwrap();
         };
         record(1);
         let mut viewer = Reader::open(&path).unwrap();
-        assert_eq!(viewer.next(0).unwrap().1, [1; 16]);
+        assert_eq!(viewer.next(0).unwrap().1, Some([1; 16]));
         let cursor = viewer.offset().unwrap();
         assert!(viewer.branch(path.clone(), &header, 1).is_err());
         assert!(viewer.branch(dst.clone(), &header, 0).is_err());
         assert!(viewer.branch(dst.clone(), &header, 5).is_err());
         let mut branch = viewer.branch(dst.clone(), &header, 2).unwrap();
-        branch.push(&[], [99; 16]).unwrap();
+        branch.push(&[], Some([99; 16])).unwrap();
         let id = branch.commit().unwrap();
         assert_eq!(viewer.offset().unwrap(), cursor);
         let mut replay = Reader::open(&dst).unwrap();
         assert_eq!(replay.count, 3);
-        for (i, n) in [1, 2, 99].into_iter().enumerate() {
-            assert_eq!(replay.next(i as u64).unwrap().1, [n; 16]);
+        for (i, hash) in [Some([1; 16]), None, Some([99; 16])]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(replay.next(i as u64).unwrap().1, hash);
         }
         // A different, correctly sealed timeline now occupies the old
         // filename. Neither the viewer nor the branch should change.
         record(10);
         assert!(viewer.branch(dst.clone(), &header, 2).is_err());
         assert_eq!(viewer.offset().unwrap(), cursor);
-        assert_eq!(viewer.next(1).unwrap().1, [2; 16]);
+        assert_eq!(viewer.next(1).unwrap().1, None);
         assert_eq!(Reader::open(&dst).unwrap().id, id);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -470,11 +511,11 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let mut tape = Writer::create(path.clone(), &header).unwrap();
         assert!(!path.exists());
-        tape.push(&[], [7; 16]).unwrap();
+        tape.push(&[], Some([7; 16])).unwrap();
         tape.commit().unwrap();
         let mut reader = Reader::open(&path).unwrap();
         assert_eq!(reader.header, header);
-        assert_eq!(reader.next(0).unwrap(), (vec![], [7; 16]));
+        assert_eq!(reader.next(0).unwrap(), (vec![], Some([7; 16])));
         assert!(reader.next(1).is_err());
         let mut bytes = std::fs::read(&path).unwrap();
         for n in [0, bytes.len() / 2, bytes.len() - 1] {
@@ -501,12 +542,12 @@ mod tests {
         };
         let mut w = Writer::create(path.clone(), &header).unwrap();
         assert!(w.snapshot(&snap).unwrap().is_none());
-        w.push(&[], [1; 16]).unwrap();
+        w.push(&[], Some([1; 16])).unwrap();
         let (count, id) = w.snapshot(&snap).unwrap().unwrap();
-        w.push(&[], [2; 16]).unwrap();
+        w.push(&[], Some([2; 16])).unwrap();
         let mut r = Reader::open(&snap).unwrap();
         assert_eq!((count, id), (r.count, r.id));
-        assert_eq!(r.next(0).unwrap().1, [1; 16]);
+        assert_eq!(r.next(0).unwrap().1, Some([1; 16]));
         assert!(r.next(1).is_err());
         assert_ne!(id, w.commit().unwrap());
         let mut full = Reader::open(&path).unwrap();
@@ -515,7 +556,7 @@ mod tests {
         assert_eq!(full.prefix_id(2).unwrap(), full.id);
         assert!(full.prefix_id(0).is_err());
         assert!(full.prefix_id(3).is_err());
-        assert_eq!(full.next(0).unwrap().1, [1; 16]);
+        assert_eq!(full.next(0).unwrap().1, Some([1; 16]));
         assert_eq!(Reader::open(&snap).unwrap().id, id);
         std::fs::remove_file(snap).unwrap();
         std::fs::remove_file(path).unwrap();
@@ -539,7 +580,7 @@ mod tests {
         for generation in 1..=4100 {
             let order = Order::new(255, 255, generation, "buy", "bone").unwrap();
             let action = Action(0, order.encode(0).unwrap());
-            tape.push(&[Change(action, PULSE)], [7; 16]).unwrap();
+            tape.push(&[Change(action, PULSE)], Some([7; 16])).unwrap();
         }
         let expected = tape.commit().unwrap();
         let mut reader = Reader::open(&path).unwrap();

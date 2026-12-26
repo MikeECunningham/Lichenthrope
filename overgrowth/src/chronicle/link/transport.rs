@@ -229,7 +229,7 @@ impl Group {
                     Ok(pair) => pair,
                     // A mistyped code or an unrelated connection must not
                     // remove admitted players or close an open invitation.
-                    Err(_) if ours.starts_with(b"LCHROOM5") => {
+                    Err(_) if ours.starts_with(ROOM_PROTOCOL) => {
                         attempt.check()?;
                         continue;
                     }

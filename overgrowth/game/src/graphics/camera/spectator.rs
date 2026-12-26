@@ -282,7 +282,7 @@ pub(crate) fn display_phase() -> Option<f32> {
     VIEWS.with_borrow(|a| (!a.views.is_empty()).then_some(a.output_phase))
 }
 
-pub fn observe(frame: u64, actors: &[crate::ActorSample]) {
+pub fn observe(frame: u64, actors: impl Iterator<Item = (i32, [f32; 3])>) {
     VIEWS.with_borrow_mut(|a| {
         if !a.views.is_empty() {
             a.tracks.observe(frame, actors);

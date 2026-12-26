@@ -15,6 +15,7 @@ from threading import Event, Thread
 from time import monotonic
 
 from replay import pin_client, pin_executable, PROJECT, drive, instance, point, scenarios
+from replay_checks import rows as recorded_rows
 from shop_replay import settings, receipts
 from ogmp.mode_settings_suite import _probe
 
@@ -86,8 +87,11 @@ def verify_banner(screen, policy):
         # 800x480 and crop away the upper 30 rows of the actual overlay.
         assert shot.size == (800, 450)
         rgb = shot.convert("RGB")
-        stripe = sum(max(abs(a - b) for a, b in zip(rgb.getpixel((242, y)), (255, 105, 83))) < 4
-                     for y in range(57, 96))
+        # The centered panel's left edge moves when the label or width changes.
+        # Look for the tall solid stripe, avoiding a dependency on one X pixel.
+        stripe = max(sum(max(abs(a - b) for a, b in zip(rgb.getpixel((x, y)), (255, 105, 83))) < 4
+                         for y in range(57, 96))
+                     for x in range(shot.width // 4, shot.width // 2))
         assert (stripe >= 36 if policy == "warn" else stripe < 4), (screen, stripe)
 
 
@@ -188,8 +192,12 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
                             for j in range(seats[i]))
         path.with_suffix(".json").write_text(json.dumps(commands))
         flags = ["--command-join" if i else "--command-host", endpoint, "--local-seats", seats[i],
-                 "--ticks", ticks, "--trace", path.with_suffix(".trace"),
+                 "--ticks", ticks,
                  "--step-batch", 8 if i else 3, "--record", path.with_suffix(".lct")]
+        # The host trace lets us check movement. Keep a real guest on the
+        # fast path so diagnostics cannot hide skipped-tick errors.
+        if i == 0 or fault:
+            flags.extend(["--trace", path.with_suffix(".trace")])
         if match:
             flags.extend(["--match", match, "--bots", bots])
         if shop:
@@ -202,6 +210,9 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
         if not i:
             flags.extend(["--seed", 157, "--command-delay", delay, "--command-peers", len(seats)-1])
         clients.append(instance.Instance(role,index=65+i,mods=mods,keys={"jobs": str((4*i)%7),
+                                  # Opposite local check preferences must give identical
+                                  # linked tapes, including through prediction and saves.
+                                  "replay_checks": "1" if i else "2",
                                   "game_difficulty":"0.3" if i else "0.8",
                                   "auto_ledge_grab":"true" if i else "false"}, level=level,
                                          extra_args=shlex.join(map(str, flags))))
@@ -404,6 +415,10 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
     assert sorted(n for r in ownership for n in r) == list(range(sum(seats))), ownership
     tape = directory / "host.lct"
     expected = tape.read_bytes()
+    observations = recorded_rows(tape)
+    assert len(observations) == ticks
+    checks = {i for i, (_, h) in enumerate(observations, 1) if h is not None}
+    assert checks == {1, ticks, *range(120, ticks + 1, 120)}, checks
     for provider in providers:
         assert provider.encode() in expected, f"{provider} missing from recorded environment"
     for name in roles[1:]:

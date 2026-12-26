@@ -35,6 +35,7 @@ use crate::{
         tree_ops,
     },
 };
+pub(super) use library::mounted_parent;
 use library::{Library, alias};
 use serde_json::{Value as J, json};
 use std::{

@@ -215,9 +215,20 @@ impl Machine {
                     COPY => {
                         let dst = Self::checked(self.pop())?;
                         let src = Self::checked(self.top())?;
-                        ptr::copy(src, dst, self.count() * 4);
-                        self.sp.cast::<Ptr>().write_unaligned(dst);
-                        2
+                        // Most copies are a three-word vector. Use the
+                        // exact size even at the end of the stack and keep
+                        // memmove semantics for overlapping operands.
+                        match self.count() {
+                            3 => ptr::copy(src, dst, 12),
+                            words => ptr::copy(src, dst, words * 4),
+                        }
+                        if self.operand::<u8>(2) == PopPtr as u8 {
+                            self.sp = self.sp.wrapping_add(2);
+                            3
+                        } else {
+                            self.sp.cast::<Ptr>().write_unaligned(dst);
+                            2
+                        }
                     }
                     PshC8 | OBJTYPE | PGA | FuncPtr => {
                         self.push(self.constant::<u64>());
@@ -260,8 +271,29 @@ impl Machine {
                         1
                     }
                     PshRPtr => {
-                        self.push(self.value::<Ptr>());
-                        1
+                        // Follow an indexed access straight through the
+                        // field offset or load. Nulls still reach the
+                        // failing instruction with the original PC and stack.
+                        let base = self.value::<Ptr>();
+                        let next = self.operand::<u8>(1);
+                        if next == ADDSi as u8
+                            && !base.is_null()
+                            && self.operand::<u8>(3) == PopRPtr as u8
+                        {
+                            self.result(base.wrapping_offset(isize::from(self.short(2))));
+                            4
+                        } else {
+                            self.push(base);
+                            self.pc = self.pc.wrapping_add(1);
+                            if next == RDR4 as u8 {
+                                self.set(Self::checked(base)?.cast::<u32>().read_unaligned());
+                                self.pc = self.pc.wrapping_add(1);
+                            } else if next == RDR1 as u8 {
+                                self.set(u32::from(Self::checked(base)?.read()));
+                                self.pc = self.pc.wrapping_add(1);
+                            }
+                            continue;
+                        }
                     }
                     STR => 1,
                     CALLSYS | Thiscall1 => {
@@ -274,6 +306,12 @@ impl Machine {
                     }
                     SUSPEND => {
                         self.line()?;
+                        // Native spans often hand back the first host
+                        // method of a statement. Its PC is already current.
+                        let next = self.operand::<u8>(0);
+                        if next == CALLSYS as u8 || next == Thiscall1 as u8 {
+                            self.system(next == Thiscall1 as u8)?;
+                        }
                         continue;
                     }
                     ALLOC => {

@@ -3,6 +3,7 @@
 //! empty publications and the opaque award deduplication nonce. Never send
 //! checkpoint bytes, private mod state or a player's campaign save.
 use super::{Header, Point};
+use lichenthrope_game::timeline::PROGRESSION_RUN_VERSION;
 use serde_json::{Value, json};
 
 fn neutral(provider: &str, publication: &Value) -> bool {
@@ -35,7 +36,8 @@ fn neutral(provider: &str, publication: &Value) -> bool {
                     "loop":false, "match_completed":false, "ms_left":-1, "open":false,
                     "players":[], "profile_completion":0, "profile_event":"",
                     "profile_run":id, "ready":[], "reward_generation":0,
-                    "round_completed":false, "shop":0, "teams":[], "v":3, "xp_scales":[]
+                    "round_completed":false, "shop":0, "teams":[],
+                    "v":PROGRESSION_RUN_VERSION, "xp_scales":[]
                 })
             }
             _ => return false,

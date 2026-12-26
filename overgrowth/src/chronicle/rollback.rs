@@ -3,7 +3,7 @@
 //! commands and do not touch physical devices, the sender or the tape.
 //! Never speculate past a heartbeat or the end of the recording.
 pub(crate) mod probe;
-use super::{Change, Digest, Keys, Session, checkpoint::Archive, link};
+use super::{Change, Keys, Session, checkpoint::Archive, link, reduce::Check};
 use crate::host_abi::Handle;
 use lichenthrope_game::timeline::persistence;
 
@@ -19,7 +19,7 @@ pub(crate) enum Gate {
 }
 pub(super) struct Outcome {
     pub changes: Vec<Change>,
-    pub hash: Digest,
+    pub hash: Check,
     pub trace: Vec<u8>,
     pub rewards: crate::profiles::PendingAwards,
 }
@@ -342,7 +342,7 @@ mod tests {
     fn result(b: u8) -> Outcome {
         Outcome {
             changes: vec![],
-            hash: [b; 16],
+            hash: Check::Ready(Some([b; 16])),
             trace: vec![],
             rewards: Default::default(),
         }
@@ -373,7 +373,10 @@ mod tests {
         w.keep(9, &Keys::new(), result(3)).unwrap();
         assert_eq!(w.repeated, 2);
         assert_eq!(w.predictions, 2);
-        assert_eq!(w.run.unwrap().rows[1].result.hash, [3; 16]);
+        assert_eq!(
+            w.run.unwrap().rows[1].result.hash.immediate().unwrap(),
+            Some([3; 16])
+        );
     }
     #[test]
     fn full_window_collects_late_rows_but_never_commits_the_old_result() {
@@ -402,7 +405,7 @@ mod tests {
         assert_eq!(run.correction(false), Some(Gate::Restore));
         for (n, row) in run.rows.iter().enumerate() {
             assert_eq!(row.input, sample(n as i32 + 1));
-            assert_eq!(row.result.hash, [n as u8; 16]);
+            assert_eq!(row.result.hash.immediate().unwrap(), Some([n as u8; 16]));
         }
     }
 

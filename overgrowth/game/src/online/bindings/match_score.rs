@@ -188,8 +188,6 @@ pub(super) use crate::online::match_score::match_score_anonymous_namespace_roste
 pub(super) use crate::online::match_score::match_score_anonymous_namespace_teams as match_score_anonymous_namespace_teams;
 pub(super) use crate::ai::navmesh::nav_mesh_get_nav_point as nav_mesh_get_nav_point;
 pub(super) use crate::ai::navmesh::nav_point_get_point as nav_point_get_point;
-pub(super) use crate::online::match_score::competitive_spawn_perimeter as competitive_spawn_perimeter;
-pub(super) use crate::online::match_score::objective_sites_locations as objective_sites_locations_2;
 pub(super) use crate::online::match_score::match_score_anonymous_namespace_occupants as match_score_anonymous_namespace_occupants;
 pub(super) use crate::online::pvp_settings::pv_p_rules_title as pv_p_rules_title;
 pub(super) use crate::objects::itemobject::item_object_get_physics_position as item_object_get_physics_position;
@@ -197,7 +195,6 @@ pub(super) use crate::online::pvp_rules::pv_p_rules_save_timers as pv_p_rules_sa
 pub(super) use crate::online::lobby::online_get_lobby_slots as online_get_lobby_slots;
 pub(super) use crate::online::online::online_get_peers as online_get_peers;
 pub(super) use crate::online::lobby::online_lobby_team_color as online_lobby_team_color;
-pub(super) use crate::math::values::scale as star;
 pub(super) use crate::math::values::distance as distance;
 pub(super) use crate::objects::object::copy_name as object_get_name;
 pub(super) use crate::objects::object::id as object_get_id;
@@ -338,9 +335,6 @@ pub(super) use crate::view::owners::tree as init_map;
 pub(super) use crate::view::owners::free as drop_vector_5;
 pub(super) use crate::view::owners::free as drop_vector_6;
 pub(super) use crate::view::owners::vector as init_vector_8;
-pub(super) use crate::view::owners::take as init_vector_9;
-pub(super) use crate::view::owners::free as drop_vector_7;
-pub(super) use crate::view::owners::vector as init_vector_10;
 pub(super) use crate::view::owners::free as drop_vector_8;
 pub(super) use crate::view::owners::vector as init_vector_13;
 pub(super) use crate::view::owners::clear as vector_clear_3;
@@ -430,7 +424,6 @@ pub(super) use crate::view::deque_ops::online_match_score_reverse_iterator_next 
 pub(super) use crate::view::deque::begin_iter as deque_rend;
 pub(super) use crate::view::deque_ops::online_match_score_reverse_iterator_get as reverse_iterator_get;
 pub(super) use crate::view::order_ops::online_match_score_std_sort as std_sort;
-pub(super) use crate::view::order_ops::online_match_score_std_sort_2 as std_sort_2;
 pub(super) use crate::view::order_ops::online_match_score_std_stable_sort as std_stable_sort;
 pub(super) use crate::view::order_ops::online_match_score_std_sort_3 as std_sort_3;
 pub(super) use crate::view::scan::word as std_find;
@@ -464,8 +457,6 @@ pub(super) use crate::dispatch::object::set_parent as object_set_parent;
 pub(super) use crate::dispatch::object::set_translation as object_set_translation;
 pub(super) use crate::dispatch::object::set_enabled as object_set_enabled;
 pub(super) use crate::online::match_score::match_score_anonymous_namespace_new_juggernaut as match_score_anonymous_namespace_new_juggernaut_2;
-pub(super) use crate::calls::copied::objective_sites_project as objective_sites_project;
-pub(super) use crate::calls::copied::objective_sites_reachable as objective_sites_reachable;
 pub(super) use crate::online::match_score::match_score_anonymous_namespace_best as match_score_anonymous_namespace_best_2;
 pub(super) use crate::online::match_score::match_score_anonymous_namespace_advance_blade as match_score_anonymous_namespace_advance_blade;
 pub(super) use crate::calls::copied::match_score_anonymous_namespace_order_bot as match_score_anonymous_namespace_order_bot_2;
@@ -476,7 +467,6 @@ pub(super) use crate::online::match_score::match_score_anonymous_namespace_score
 pub(super) use crate::calls::copied::match_score_draw_round_scores as match_score_draw_round_scores;
 pub(super) use crate::calls::defaults::match_score_anonymous_namespace_best_default1 as match_score_anonymous_namespace_best;
 pub(super) use crate::calls::defaults::match_score_anonymous_namespace_new_juggernaut_default1 as match_score_anonymous_namespace_new_juggernaut;
-pub(super) use crate::calls::defaults::online_find_safe_spot_default1 as online_find_safe_spot;
 pub(super) use crate::calls::defaults::match_score_anonymous_namespace_marker_default4 as match_score_anonymous_namespace_marker;
 pub(super) use crate::calls::defaults::match_score_anonymous_namespace_marker_default1 as match_score_anonymous_namespace_marker_3;
 pub(super) use crate::calls::defaults::match_score_anonymous_namespace_marker_default2 as match_score_anonymous_namespace_marker_4;
@@ -503,11 +493,6 @@ pub(super) use crate::gui::imgui::table_setup_column_2 as im_gui_table_setup_col
 pub(super) use crate::gui::imgui::table_next_row as im_gui_table_next_row;
 pub(super) use crate::gui::imgui::begin_table_2 as im_gui_begin_table;
 pub(super) use crate::gui::imgui::table_set_bg_color as im_gui_table_set_bg_color;
-pub(super) use crate::view::release::objective_sites as drop_objective_sites;
 pub(super) use crate::view::initial::objective_zone as init_zone;
 pub(super) use crate::view::initial::blade as init_blade;
 pub(super) use crate::online::match_score::storage::state as global_state;
-pub(super) use super::initialize_objective_sites_objective_sites as init_objective_sites;
-
-pub(super) use crate::precision::cosf as std_cos;
-pub(super) use crate::precision::sinf as std_sin;

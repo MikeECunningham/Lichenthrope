@@ -345,14 +345,6 @@ pub(crate) unsafe extern "C" fn online_match_score_std_sort(first: Ptr, last: Pt
     }
 }
 
-pub(crate) unsafe extern "C" fn online_match_score_std_sort_2(first: Ptr, last: Ptr) {
-    unsafe {
-        crate::view::records::PAIR_WORDS.order(cursor(first), cursor(last), false, |a, b| {
-            pair::<f32, u64>(a, b)
-        });
-    }
-}
-
 pub(crate) unsafe extern "C" fn online_match_score_std_sort_3(
     first: Ptr,
     last: Ptr,

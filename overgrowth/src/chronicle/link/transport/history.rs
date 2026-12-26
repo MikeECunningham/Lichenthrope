@@ -5,6 +5,7 @@ use super::{Attempt, Group, Header, Keys, LEVEL, Peer, RETURN, describe, inputs,
 use crate::chronicle::{
     Reader, Writer,
     resume::{Point, Resolved},
+    tape,
 };
 use std::path::Path;
 
@@ -97,13 +98,13 @@ fn send(
     for tick in 0..ticks {
         attempt.check()?;
         let (delta, hash) = reader.next(tick).map_err(describe)?;
-        wire::encode(&delta, Some(hash), &mut frame).map_err(describe)?;
+        wire::encode(&delta, hash, &mut frame).map_err(describe)?;
         remaining = remaining.checked_sub(frame.len() + 4).ok_or(LOCAL)?;
         if buffer.len() + frame.len() + 4 > CHUNK {
             write(&buffer)?;
             buffer.clear();
         }
-        buffer.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        buffer.extend_from_slice(&tape::row_length(frame.len(), hash.is_some()));
         buffer.extend_from_slice(&frame);
     }
     write(&buffer)
@@ -127,11 +128,12 @@ fn receive(
         remaining = remaining.checked_sub(bytes.len()).ok_or(BAD)?;
         let mut src = bytes.as_slice();
         while !src.is_empty() {
-            let n = u32::from_le_bytes(src.split_off(..4).ok_or(BAD)?.try_into().unwrap()) as usize;
+            let (n, checked) =
+                tape::read_length(src.split_off(..4).ok_or(BAD)?.try_into().unwrap());
             if n > wire::MAX_FRAME || tick == point.ticks {
                 return Err(BAD.into());
             }
-            let packet = wire::decode(src.split_off(..n).ok_or(BAD)?, true).map_err(describe)?;
+            let packet = wire::decode(src.split_off(..n).ok_or(BAD)?, checked).map_err(describe)?;
             if packet
                 .delta
                 .iter()
@@ -141,7 +143,7 @@ fn receive(
             }
             inputs::patch(&mut held, packet.delta.clone())?;
             writer
-                .push(&packet.delta, packet.checksum.ok_or(BAD)?)
+                .push(&packet.delta, packet.checksum)
                 .map_err(describe)?;
             tick += 1;
         }
@@ -239,7 +241,7 @@ mod tests {
         let header = test_header();
         let mut point = Point {
             players: 2,
-            ticks: 15_000,
+            ticks: 24_000,
             header: [0; 32],
             digest: [0; 32],
         };
@@ -248,7 +250,9 @@ mod tests {
         let source = point.stage(&root).unwrap();
         let mut writer = Writer::create(source.path.clone(), &header).unwrap();
         for i in 0..=point.ticks {
-            writer.push(&[], [i as u8; 16]).unwrap();
+            writer
+                .push(&[], i.is_multiple_of(2).then_some([i as u8; 16]))
+                .unwrap();
         }
         writer.commit().unwrap();
         let mut reader = Reader::open(&source.path).unwrap();

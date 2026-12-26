@@ -525,6 +525,7 @@ fn preserve_chapter(root: &Path, prior: &mut Session, linked: bool) -> Result<()
     let Some(writer) = prior.writer.take() else {
         return Ok(());
     };
+    let writer = writer.finish().map_err(|e| e.to_string())?;
     if writer.confirmed().is_none() {
         return Ok(());
     }
@@ -901,7 +902,7 @@ mod tests {
             },
         )
         .unwrap();
-        writer.push(&[], [15; 16]).unwrap();
+        writer.push(&[], Some([15; 16])).unwrap();
         fs::write(dir.join("bad.lct"), b"bad").unwrap();
         assert!(catalog(&root).is_empty());
         let id = writer.commit().unwrap();

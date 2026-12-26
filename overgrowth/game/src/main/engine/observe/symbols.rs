@@ -1,52 +1,13 @@
-//! Resolve actor observations once per compiled module. Only slot numbers
-//! and declared type IDs survive between ticks. Never keep a cell address
-//! here, since restoring a checkpoint can replace an object in a live slot.
-use super::{AS_CONTEXT_MODULE, CStr, DECISIONS, Ptr, ffi, intent};
+//! Resolve observations once per compiled module. Combat queries and the
+//! tick observer use the same rules for scalar and replaceable globals.
+use super::{AS_CONTEXT_MODULE, DECISIONS, Ptr, intent};
 use crate::script_state::{lich_ck_id, lich_ck_type};
+pub(super) use crate::scripting::angelscript::asmodule::variables::Symbol;
 use std::{
     cell::{OnceCell, RefCell},
     collections::BTreeMap,
     rc::Rc,
 };
-
-#[derive(Clone, Copy)]
-pub(super) struct Symbol {
-    pub slot: i32,
-    pub ty: u32,
-}
-
-impl Symbol {
-    const MISSING: Self = Self { slot: -1, ty: 0 };
-
-    pub unsafe fn find(module: Ptr, name: &CStr) -> Self {
-        if module.is_null() {
-            return Self::MISSING;
-        }
-        unsafe {
-            let slot = ffi::as_i_script_module_get_global_var_index_by_name(
-                module,
-                name.as_ptr().cast_mut().cast(),
-            );
-            let mut ty = -1_i32;
-            if slot < 0
-                || ffi::as_i_script_module_get_global_var(
-                    module,
-                    slot as u32,
-                    crate::NULL,
-                    crate::NULL,
-                    (&raw mut ty).cast(),
-                ) < 0
-                || ty < 0
-            {
-                return Self::MISSING;
-            }
-            Self {
-                slot,
-                ty: ty as u32,
-            }
-        }
-    }
-}
 
 pub(super) struct Symbols {
     module: usize,

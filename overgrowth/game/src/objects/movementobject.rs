@@ -21548,6 +21548,36 @@ pub(crate) mod arrays;
 pub(crate) mod equipment;
 mod focus;
 
+// These queries replace reads of AngelScript's position, velocity and
+// controlled properties. Use the live values, including changes made by
+// earlier callbacks in this tick, just as direct property access does.
+pub(crate) unsafe extern "C" fn motion_valid(actor: Ptr) -> bool {
+    if actor.is_null() {
+        return false;
+    }
+    // The script checks v != v. Infinities are self-equal.
+    [MOVEMENT_OBJECT_POSITION, MOVEMENT_OBJECT_VELOCITY]
+        .into_iter()
+        .all(|offset| {
+            let v = unsafe { crate::view::Components::<3>::load(actor.add(offset)) };
+            !v.0.into_iter().any(f32::is_nan)
+        })
+}
+
+pub(crate) unsafe fn nearby_ai(
+    actor: Ptr,
+    center: crate::view::Components<3>,
+    radius_sq: f32,
+) -> bool {
+    unsafe {
+        !actor.add(MOVEMENT_OBJECT_CONTROLLED).cast::<bool>().read()
+            && crate::view::Components::load(actor.add(MOVEMENT_OBJECT_POSITION))
+                .sub(center)
+                .length_squared()
+                < radius_sq
+    }
+}
+
 pub(crate) unsafe fn lich_cut_queue(actor: Ptr, packet: Ptr) {
     unsafe {
         crate::online::online::data_queue::append_packet(

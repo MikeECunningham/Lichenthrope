@@ -3,6 +3,7 @@
 //! Never keep a JsonCpp value or engine reference across an update boundary.
 use super::{Ptr, SAVE, Storage, c_text, ffi, view};
 use crate::online::escorts;
+pub use crate::online::friendly_progression::PROGRESSION_RUN_VERSION;
 use std::cell::RefCell;
 
 pub mod slot;

@@ -169,15 +169,12 @@ unsafe fn triple(
     unsafe { get(object).0.map(f32::to_bits) }
 }
 
+#[inline]
+unsafe fn field(module: Ptr, name: Symbol) -> Option<(u32, Ptr)> {
+    unsafe { name.resolve(module) }
+}
 // Mods can change global types. Read a primitive only, never follow a
 // script handle or read four bytes from a single-byte boolean.
-unsafe fn field(module: Ptr, Symbol { slot, ty }: Symbol) -> Option<(u32, Ptr)> {
-    if slot < 0 || module.is_null() {
-        return None;
-    }
-    let value = unsafe { ffi::as_i_script_module_get_address_of_global_var(module, slot as u32) };
-    (!value.is_null()).then_some((ty, value))
-}
 unsafe fn decision(module: Ptr, name: Symbol) -> u32 {
     unsafe {
         match field(module, name) {
@@ -378,6 +375,24 @@ unsafe fn world(out: &mut Vec<BodySample>, domain: i32, physics: Ptr) {
         }
     }
 }
+// Spectator interpolation still needs consecutive centers on input-only
+// ticks. Read just movement objects, with no script, item or rig inspection.
+pub(super) unsafe fn track(graph: Ptr, frame: u64) {
+    if graph.is_null() {
+        crate::spectator::observe(frame, std::iter::empty());
+        return;
+    }
+    unsafe {
+        let actors = objects(graph, SCENE_GRAPH_MOVEMENT_OBJECTS)
+            .filter(|p| !p.is_null())
+            .map(|actor| {
+                let m = motion(actor);
+                (m.id, m.position)
+            });
+        crate::spectator::observe(frame, actors);
+    }
+}
+
 pub(super) unsafe fn sample(graph: Ptr, out: &mut Measurements) {
     if graph.is_null() {
         out.placements.clear();

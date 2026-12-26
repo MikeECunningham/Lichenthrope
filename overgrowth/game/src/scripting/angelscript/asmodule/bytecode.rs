@@ -237,9 +237,11 @@ pub(super) unsafe fn remember(module: Ptr, key: Key, script: Ptr) {
     }
 }
 
+// Earlier compilers emitted unconditional destructors for skipped operands.
+const VERSION: u32 = 11;
 const HEADER: usize = 4 + 512 + 8;
 fn compatible(header: &[u8; HEADER], build: &[u8], hash: u64) -> bool {
-    header[..4] == 10u32.to_ne_bytes()
+    header[..4] == VERSION.to_ne_bytes()
         && header[516..] == hash.to_ne_bytes()
         && header[4..516].split(|&c| c == 0).next() == Some(build)
 }
@@ -325,13 +327,13 @@ mod tests {
             assert_eq!(&result[LIMIT - 4..], &data);
         }
         let mut header = [0u8; HEADER];
-        header[..4].copy_from_slice(&10u32.to_ne_bytes());
+        header[..4].copy_from_slice(&VERSION.to_ne_bytes());
         header[4..8].copy_from_slice(b"test");
         assert!(!compatible(&header, b"test", 117));
         header[516..].copy_from_slice(&117u64.to_ne_bytes());
         assert!(compatible(&header, b"test", 117));
         assert!(!compatible(&header, b"test2", 117));
-        header[0] ^= 1;
+        header[..4].copy_from_slice(&10u32.to_ne_bytes());
         assert!(!compatible(&header, b"test", 117));
     }
 }

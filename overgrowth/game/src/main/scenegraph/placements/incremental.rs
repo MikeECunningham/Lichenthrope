@@ -9,8 +9,7 @@ use std::{collections::HashMap, ops::Range, sync::OnceLock};
 struct Journal {
     generation: u64,
     changes: Vec<usize>,
-    // The observer drains changes every tick. A checkpoint can be seconds
-    // later, or be taken before observation for a network prediction.
+    // Observation and checkpoint capture run on independent schedules.
     pages: std::collections::BTreeSet<usize>,
     owner: u64,
 }
@@ -65,7 +64,15 @@ pub(crate) fn touched(object: Ptr) {
     if ACTIVE.load(Ordering::Acquire) || RECORDING.load(Ordering::Acquire) {
         let mut journal = JOURNAL.lock().unwrap_or_else(|e| e.into_inner());
         if ACTIVE.load(Ordering::Relaxed) {
-            journal.changes.push(object.addr());
+            // A user may turn checks off for an arbitrary length of time.
+            // Bound the observer backlog and rebuild on the next sample.
+            // The independent checkpoint page set must still see every edit.
+            if journal.changes.len() >= 65_536 {
+                journal.changes.clear();
+                ACTIVE.store(false, Ordering::Release);
+            } else {
+                journal.changes.push(object.addr());
+            }
         }
         if RECORDING.load(Ordering::Relaxed) {
             journal.pages.insert(object.addr());
@@ -194,7 +201,7 @@ impl PlacementRows {
         }
         let large = unsafe { view::elements::<8>(graph.add(SCENE_GRAPH_OBJECTS)).len() >= 1024 };
         if !large {
-            // Small levels still do a full observation each tick. Leave
+            // Small levels still do a full walk on each observation. Leave
             // the independent checkpoint journal active for an explicitly
             // declared prop that can move and return between captures.
             ACTIVE.store(false, Ordering::Release);
@@ -210,7 +217,7 @@ impl PlacementRows {
             && self.generation == journal.generation
             && self.scene == graph.addr()
             && self.length == out.len();
-        // Triggers lack mesh dirty notifications. Re-read them on every tick.
+        // Triggers lack mesh dirty notifications. Read them on every sample.
         journal.changes.extend_from_slice(&self.triggers);
         let next = journal.generation.wrapping_add(1);
         let reused = valid

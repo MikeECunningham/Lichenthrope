@@ -77,6 +77,8 @@ python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client /path/to
 python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --no-checkpoints /path/to/match.lct
 python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --checkpoint-every 120 --seek 1407 /path/to/match.lct
 python3 -B overgrowth/match_replay.py --scenery
+python3 -B overgrowth/match_replay.py --script-tiers --pvp-sites
+python3 -B overgrowth/match_replay.py --script-tiers --crowd "/path/to/Overgrowth/Data/Levels/Project60/4_red_hills.xml"
 python3 -B overgrowth/match_replay.py wave-queue
 python3 -B overgrowth/spawn_comparison.py --render --passes 2
 python3 -B overgrowth/spawn_comparison.py --passes 2
@@ -92,6 +94,8 @@ Use `--survival N` to add N allied bots on a generated landscape. The DirectX te
 
 The tick comparison runs without rendering and verifies every recorded tick, including warmup. It reports mean and percentile costs in microseconds for the whole tick and each stage in `timing.json`. Supply several recordings to compare different modes. Leave the CPU idle during measurements.
 
+Run `python3 -B overgrowth/replay_checks.py` in the private loopback namespace to compare serial and threaded recordings, the local settings, command-line overrides, corrupt files, mixed-cadence branches and full per-tick traces. The test requires the installed game data. Use `--checksum-every 1` when recording a diagnostic run that must check every tick.
+
 The default tick comparison includes the client's usual checkpoint work, every 1,200 ticks in current builds. Use `--no-checkpoints` to isolate simulation. This moves the first checkpoint beyond the recording and rejects any run with a capture or a published index.
 
 For a recording longer than 1,407 ticks, the `--checkpoint-every 120 --seek 1407` comparison measures one checkpoint per second. It reports first and subsequent capture costs separately, measures the finished on-disk index, then opens it in a fresh process. It requires a restore at tick 1,320 and verifies playback to the end.
@@ -105,6 +109,14 @@ The command link test uses the same terrain with six bots and two local processe
 For separate correctness checks, set `LICH_CHECK_PLACEMENTS=1` during playback to compare incremental scenery and cached physics against a full capture and verify the full tick checksum, or `LICH_CHECK_CULLING=1` during rendering to compare visibility with the scalar path. The comparison tools turn these extra checks off while timing. In the checkpoint measurements, `stationary_hits` counts full fixed-tree reuse and `tree_updates` counts captures that rewrote the tree while reusing the fixed body and proxy tables.
 
 ### Spawn and draw diagnostics
+
+The crowd test makes a temporary level from the installed Red Hills player
+template. Two teams of 48 fighters meet in front of a neutral player. The
+test checks that damage actually occurs, then verifies the 1,440-tick
+recording with forced rollbacks and a seek from tick 1,200. Use
+`--script-tiers` to exercise the interpreter, native code and automatic
+tiering in separate processes. The PvP sites test covers Scrubby Hills CTF
+and Territories on a generated landscape.
 
 The wave queue test orders 12 fighters with weapons, loads a mod controller
 and creates three unannounced wolves in one tick. It checks the order count,

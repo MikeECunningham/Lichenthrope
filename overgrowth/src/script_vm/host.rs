@@ -131,14 +131,7 @@ pub(super) struct Slots {
     pub line: *mut bool,
     pub exhausted: *mut bool,
 }
-#[repr(C)]
-pub(super) struct Bytecode {
-    pub program: Word,
-    pub objects: *const i32,
-    pub heap: u32,
-    pub locals: u32,
-    pub needed: i32,
-}
+pub(super) use lichenthrope_language::binding::Bytecode;
 #[repr(C)]
 pub(super) struct Blocks {
     pub data: *mut Word,

@@ -39,6 +39,9 @@ const REGIONS: [&std::ffi::CStr; 9] = [
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
 use crate::{economy, online::races};
 
+/// Current run format, including the empty publication for a new party.
+pub const PROGRESSION_RUN_VERSION: i32 = 5;
+
 const RUN_COMPLETED_ROUNDS: usize = 304;
 const RUN_COMPETITIVE_FREE_ONLY: usize = 363;
 const ONLINE_ONLINE_SESSION: usize = 2736;
@@ -11959,7 +11962,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_snapshot(
             ffi::value_assign(
                 ffi::value_at_2(j, c_text(c"v")),
                 tmp_6.create(|dst| {
-                    ffi::init_value_7(dst, 5i32);
+                    ffi::init_value_7(dst, PROGRESSION_RUN_VERSION);
                 }),
             );
         }
@@ -13118,7 +13121,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_restore(j: Ptr, validate_on
         if ((((((((((((((!ffi::value_is_object(j)
             || !(ffi::value_is_int(ffi::value_at(j, c_text(c"v")))))
             || (ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) < 1i32))
-            || (ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) > 5i32))
+            || (ffi::value_as_int(ffi::value_at(j, c_text(c"v"))) > PROGRESSION_RUN_VERSION))
             || !(ffi::value_is_array(ffi::value_at(j, c_text(c"players")))))
             || (ffi::value_size(ffi::value_at(j, c_text(c"players"))) > (8192i32 as u32)))
             || !(ffi::value_is_array(ffi::value_at(j, c_text(c"teams")))))

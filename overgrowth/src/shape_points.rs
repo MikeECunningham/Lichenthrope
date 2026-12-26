@@ -236,6 +236,12 @@ pub(in crate::physics) mod multi {
     bt_class!("18btMultiSphereShape","32btConvexInternalAabbCachingShape";23,internal_cache::SLOTS;
         0=>drop_self,1=>free,8=>inertia,9=>name,13=>bytes::<72>,14=>serialize,17=>point,19=>points);
     label!(c"MultiSphere");
+    /// Limbs and the character collider use this exact class. Another class
+    /// may advertise the same Bullet proxy type but override its support
+    /// function. Never infer its storage or reorder those callbacks.
+    pub(in crate::physics::shapes::api) unsafe fn builtin(p: Object) -> Option<Shape> {
+        unsafe { (p.cast::<*const ()>().read() == VIRTUALS).then(|| shape(p)) }
+    }
     unsafe extern "C" fn drop_self(p: Raw) {
         unsafe {
             (*field::<Array<f32>>(p, 136)).clear();

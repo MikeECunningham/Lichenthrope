@@ -238,19 +238,57 @@ pub(in super::super) struct SupportMap {
 }
 impl SupportMap {
     pub(in super::super) unsafe fn new(object: Object) -> Self {
-        Self {
-            object,
-            geometry: unsafe { primitive(object) },
+        // Multi-spheres have their own virtual bounds and inertia. Only
+        // specialize the support query, not the general shape classifier.
+        let geometry = unsafe {
+            let basic = primitive(object);
+            if basic.kind < 0 && shape_type(object) == 9 {
+                points::multi::builtin(object).unwrap_or(basic)
+            } else {
+                basic
+            }
+        };
+        Self { object, geometry }
+    }
+
+    /// Only these maps answer from immutable geometry. Custom support
+    /// callbacks may be stateful and must see every original probe in order.
+    pub(in super::super) fn is_primitive(&self) -> bool {
+        self.geometry.kind >= 0
+    }
+
+    /// Same normalization and margin application as convex::support.
+    /// Query the margin by its original virtual route on custom shapes.
+    #[inline]
+    pub(in super::super) unsafe fn sample(&self, d: V, with_margin: bool) -> V {
+        if !with_margin {
+            return unsafe { self.vertex(d) };
         }
+        let dir = margin_direction(d);
+        let point = unsafe { self.vertex(dir) };
+        let margin = match self.geometry.kind {
+            SPHERE | MULTI | BOX | TRIANGLE | CYLINDER | CAPSULE => self.geometry.margin,
+            _ => unsafe { convex::margin(self.object) },
+        };
+        add(point, scale(dir, margin))
     }
 
     /// The shape and its vertex arrays must still be live and unchanged.
     #[inline]
     pub(in super::super) unsafe fn vertex(&self, d: V) -> V {
-        if self.geometry.kind < 0 {
-            unsafe { method::<SupportFn>(self.object, 17)(self.object, &vector(d)).0 }
-        } else {
-            unsafe { self.geometry.support(d, NONVIRTUAL).point }
+        let s = &self.geometry;
+        match s.kind {
+            // Repeated triangle and hull queries need only the witness.
+            // Avoid dispatching through the batch/virtual shape interface.
+            SPHERE => ZERO,
+            TRIANGLE => triangle(unsafe { s.points() }, d),
+            HULL | CLOUD => hull(unsafe { s.points() }, s.params, d, false).point,
+            MULTI if s.count > 0 => {
+                let radii = unsafe { slice::from_raw_parts(s.radii, s.count as usize) };
+                multi_sphere(unsafe { s.points() }, radii, s.params, s.margin, d, false).point
+            }
+            ..0 => unsafe { method::<SupportFn>(self.object, 17)(self.object, &vector(d)).0 },
+            _ => unsafe { s.support(d, NONVIRTUAL).point },
         }
     }
 }

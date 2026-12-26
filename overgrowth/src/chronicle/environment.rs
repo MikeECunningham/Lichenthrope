@@ -40,7 +40,7 @@ const WEIGHTED: u32 = 1 << FLAGS.len();
 // map-specific terrain, collision and navigation inputs.
 const RULE_VERSION: u32 = 4;
 const OFFER_SIZE: usize = 32 + 4 * (6 + insane::SCALES.len());
-const GROUPS: [&str; 9] = [
+const GROUPS: [&str; 10] = [
     "Scripts",
     "Attacks",
     "Characters",
@@ -50,6 +50,9 @@ const GROUPS: [&str; 9] = [
     "Objects",
     "Materials",
     "Prefabs",
+    // Layout coordinates select bases, scoring zones and team starts.
+    // A .txt under this mount can change the very first simulated tick.
+    "PvP",
 ];
 const SOLO: u32 = u32::MAX;
 static ASSIST: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
@@ -659,7 +662,7 @@ impl Session {
                     .prefix(source, n)
                     .map_err(|e| format!("Failed to copy recording prefix: {e}"))?;
             }
-            self.writer = Some(writer)
+            self.writer = Some(writer.into())
         }
         Ok(())
     }
@@ -826,6 +829,16 @@ pub(super) mod tests {
         fs::write(roots[1].join("Data/Scripts/a.as"), b"fn(){abc()}").unwrap();
         assert_eq!(content(&roots).unwrap(), expected);
         assert_ne!(content(&roots[1..]).unwrap(), expected);
+        for root in &roots {
+            fs::create_dir_all(root.join("Data/PvP")).unwrap();
+            fs::write(root.join("Data/PvP/layouts.txt"), b"base 10 20 30").unwrap();
+        }
+        let placed = content(&roots).unwrap();
+        assert_ne!(placed, expected);
+        fs::write(roots[1].join("Data/PvP/layouts.txt"), b"base 20 20 30").unwrap();
+        assert_eq!(content(&roots).unwrap(), placed);
+        fs::write(roots[0].join("Data/PvP/layouts.txt"), b"base 30 20 30").unwrap();
+        assert_ne!(content(&roots).unwrap(), placed);
         fs::remove_dir_all(dir).unwrap();
     }
 

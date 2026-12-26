@@ -111,7 +111,8 @@ const HELP: &str = "Lichenthrope · Overgrowth
       --follow-levels       Keep an offline campaign recording open across map changes
       --rollback-check SPEC Test --verify with rollbacks at START:DEPTH[:INTERVAL]
       --replay FILE         Play a recorded session, reporting divergence
-      --verify FILE         Exit with an error on the first divergent tick
+      --verify FILE         Fail at the first divergent recorded observation
+      --checksum-every N    Local replay checks every N ticks (0 off, 1 every tick)
       --ticks N             Stop after N simulation ticks
       --resume FILE         Take control at the end or --seek N, optionally --record a new branch
       --seek N              Start viewing or playing after N simulation ticks
@@ -170,9 +171,9 @@ impl Options {
                     )
                 }
                 "--match" | "--bots" | "--players" | "--teams" | "--layout" | "--setting"
-                | "--resume" | "--seek" | "--checkpoint-every" | "--checkpoint-cache"
-                | "--campaign" | "--record" | "--replay" | "--verify" | "--ticks"
-                | "--step-batch" | "--commands" | "--trace" | "--command-host"
+                | "--resume" | "--seek" | "--checksum-every" | "--checkpoint-every"
+                | "--checkpoint-cache" | "--campaign" | "--record" | "--replay" | "--verify"
+                | "--ticks" | "--step-batch" | "--commands" | "--trace" | "--command-host"
                 | "--command-join" | "--command-peers" | "--local-seats" | "--command-delay"
                 | "--prediction" | "--rollback-check" => o.timeline.option(key, value()?)?,
                 "--test-bridge" => {

@@ -230,8 +230,12 @@ pub(super) fn parent_xml(root: &Path, path: &str) -> Option<Vec<u8>> {
     if !level(path) || map_name(path).is_none() || root.as_os_str().is_empty() {
         return None;
     }
+    read_parent_xml(&root.join(path))
+}
+
+fn read_parent_xml(file: &Path) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
-    File::open(root.join(path))
+    File::open(file)
         .ok()?
         .take(8192)
         .read_to_end(&mut bytes)
@@ -244,8 +248,17 @@ pub(super) fn parent_xml(root: &Path, path: &str) -> Option<Vec<u8>> {
 }
 
 pub(super) fn parent(root: &Path, path: &str) -> Option<String> {
-    let bytes = parent_xml(root, path)?;
-    let content = std::str::from_utf8(&bytes)
+    parent_name(&parent_xml(root, path)?)
+}
+
+// Resolve the exact file loaded by the scene, including mod and peer maps.
+// A same-named private build on this machine may have a different parent.
+pub(crate) fn mounted_parent(file: &Path) -> Option<String> {
+    parent_name(&read_parent_xml(file)?)
+}
+
+fn parent_name(bytes: &[u8]) -> Option<String> {
+    let content = std::str::from_utf8(bytes)
         .ok()?
         .strip_prefix("<VariantOf>")?
         .strip_suffix("</VariantOf>")?

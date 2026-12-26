@@ -56,6 +56,8 @@ pub enum EngineOp {
     BeginTick(Option<u64>),
     Capture,
     SeatCount,
+    ReplayChecks,
+    TrackSpectators(u64),
     Inject,
     FlushCharacters,
     Checkpoint,

@@ -135,7 +135,11 @@ def standalone_vm(folder):
     (source / "class.rs").symlink_to(PORT / "game/src/class.rs")
     (source / "lib.rs").write_text(
         "#![allow(unused_macros,unused_imports,dead_code)]\n"
-        "mod class; mod script_vm;\n")
+        "mod class; mod script_vm;\n"
+        "#[unsafe(no_mangle)] pub extern \"C\" fn borrow_literals(factory: &'static u8) {\n"
+        "    lichenthrope_language::binding::interned_literals(factory);\n}\n"
+        "#[unsafe(no_mangle)] pub unsafe extern \"C\" fn mark_copy(engine: *mut u8, id: i32, bytes: usize) {\n"
+        "    unsafe { lichenthrope_language::binding::plain_copy(engine, id, bytes) }\n}\n")
     (source / "Cargo.toml").write_text(f"""
 [workspace]
 [package]

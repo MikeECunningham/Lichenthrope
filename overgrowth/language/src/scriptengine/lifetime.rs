@@ -121,6 +121,7 @@ crate::class::derived_class!("15asCScriptEngine","15asIScriptEngine"; @table 87,
 #[unsafe(export_name = "_ZN15asCScriptEngineC1Ev")]
 pub(crate) unsafe extern "C" fn new(this: Ptr) {
     unsafe {
+        crate::binding::init_engine(this);
         this.cast::<*const ()>().write(VIRTUALS);
         as_memory::init(this.add(AS_C_SCRIPT_ENGINE_MEMORY_MGR));
         object::new(this.add(AS_C_SCRIPT_ENGINE_SCRIPT_TYPE_BEHAVIOURS));
@@ -224,6 +225,7 @@ pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
         object::drop_members(this.add(AS_C_SCRIPT_ENGINE_FUNCTION_BEHAVIOURS));
         object::drop_members(this.add(AS_C_SCRIPT_ENGINE_SCRIPT_TYPE_BEHAVIOURS));
         as_memory::destroy(this.add(AS_C_SCRIPT_ENGINE_MEMORY_MGR));
+        crate::binding::drop_engine(this);
     }
 }
 #[unsafe(export_name = "_ZN15asCScriptEngineD2Ev")]
@@ -234,6 +236,6 @@ unsafe extern "C" fn drop_base(this: Ptr) {
 unsafe extern "C" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);
-        crate::interfaces::delete(this, 5656);
+        crate::interfaces::delete(this, crate::binding::ENGINE_ALLOCATION as usize);
     }
 }

@@ -3609,6 +3609,33 @@ pub(crate) unsafe extern "C" fn attach_matrix_funcs(context: Ptr) {
     }
 }
 
+// Keep the normal constructor for host calls and existing bytecode. Script
+// calls can use COPY only for these explicitly registered plain vectors.
+unsafe fn vector_copy<T: Copy>(
+    context: Ptr,
+    name: &'static std::ffi::CStr,
+    declaration: &'static std::ffi::CStr,
+) {
+    use super::ascontext;
+    let (mut callback, mode) = HostCall::ObjectLast(operand::copy::<T> as *const ()).descriptor();
+    unsafe {
+        let id = ascontext::as_context_register_object_behaviour(
+            context,
+            c_text(name),
+            AS_BEHAVE_CONSTRUCT,
+            c_text(declaration),
+            callback.as_ptr(),
+            mode,
+            NULL,
+        );
+        let engine = context
+            .add(ascontext::AS_CONTEXT_ENGINE)
+            .cast::<Ptr>()
+            .read();
+        lichenthrope_language::binding::plain_copy(engine, id, size_of::<T>());
+    }
+}
+
 // AttachVec3Funcs
 pub(crate) unsafe extern "C" fn attach_vec3_funcs(context: Ptr) {
     unsafe {
@@ -3647,13 +3674,7 @@ pub(crate) unsafe extern "C" fn attach_vec3_funcs(context: Ptr) {
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(operand::copy::<[f32; 3]> as *const ()).behaviour(
-            context,
-            c"vec3",
-            AS_BEHAVE_CONSTRUCT,
-            c"void f(const vec3 &in)",
-            None,
-        );
+        vector_copy::<[f32; 3]>(context, c"vec3", c"void f(const vec3 &in)");
         HostCall::ObjectLast(operand::triple::<f32> as *const ()).behaviour(
             context,
             c"vec3",
@@ -3833,13 +3854,7 @@ pub(crate) unsafe extern "C" fn attach_vec2_funcs(context: Ptr) {
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(operand::copy::<[f32; 2]> as *const ()).behaviour(
-            context,
-            c"vec2",
-            AS_BEHAVE_CONSTRUCT,
-            c"void f(const vec2 &in)",
-            None,
-        );
+        vector_copy::<[f32; 2]>(context, c"vec2", c"void f(const vec2 &in)");
         HostCall::ObjectLast(operand::pair::<f32> as *const ()).behaviour(
             context,
             c"vec2",
@@ -4021,13 +4036,7 @@ pub(crate) unsafe extern "C" fn attach_vec4_funcs(context: Ptr) {
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(operand::copy::<[f32; 4]> as *const ()).behaviour(
-            context,
-            c"vec4",
-            AS_BEHAVE_CONSTRUCT,
-            c"void f(const vec4 &in)",
-            None,
-        );
+        vector_copy::<[f32; 4]>(context, c"vec4", c"void f(const vec4 &in)");
         HostCall::ObjectLast(operand::quad::<f32> as *const ()).behaviour(
             context,
             c"vec4",
@@ -4097,13 +4106,7 @@ pub(crate) unsafe extern "C" fn attach_i_vec2_funcs(context: Ptr) {
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(operand::copy::<[i32; 2]> as *const ()).behaviour(
-            context,
-            c"ivec2",
-            AS_BEHAVE_CONSTRUCT,
-            c"void f(const ivec2 &in)",
-            None,
-        );
+        vector_copy::<[i32; 2]>(context, c"ivec2", c"void f(const ivec2 &in)");
         HostCall::ObjectLast(operand::pair::<i32> as *const ()).behaviour(
             context,
             c"ivec2",
@@ -4208,13 +4211,7 @@ pub(crate) unsafe extern "C" fn attach_i_vec3_funcs(context: Ptr) {
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(operand::copy::<[i32; 3]> as *const ()).behaviour(
-            context,
-            c"ivec3",
-            AS_BEHAVE_CONSTRUCT,
-            c"void f(const ivec3 &in)",
-            None,
-        );
+        vector_copy::<[i32; 3]>(context, c"ivec3", c"void f(const ivec3 &in)");
         HostCall::ObjectLast(operand::triple::<i32> as *const ()).behaviour(
             context,
             c"ivec3",
@@ -4272,13 +4269,7 @@ pub(crate) unsafe extern "C" fn attach_i_vec4_funcs(context: Ptr) {
             c"void f()",
             None,
         );
-        HostCall::ObjectLast(operand::copy::<[i32; 4]> as *const ()).behaviour(
-            context,
-            c"ivec4",
-            AS_BEHAVE_CONSTRUCT,
-            c"void f(const ivec4 &in)",
-            None,
-        );
+        vector_copy::<[i32; 4]>(context, c"ivec4", c"void f(const ivec4 &in)");
         HostCall::ObjectLast(operand::quad::<i32> as *const ()).behaviour(
             context,
             c"ivec4",
@@ -8806,6 +8797,56 @@ pub(crate) unsafe extern "C" fn as_get_num_characters() -> i32 {
     }
 }
 
+// Resolve the awake state and teams at the point of the query. A previous
+// actor can change either in this same tick, so only batch the iteration.
+unsafe extern "C" fn awake_enemies(player: Ptr, awake: i32) -> i32 {
+    use crate::objects::movementobject::{
+        movement_object_as_get_int_var, movement_object_as_on_same_team,
+    };
+    if player.is_null() {
+        return -1;
+    }
+    unsafe {
+        let key = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        let key = key.create(|p| {
+            crate::text::from_c(p, c_text(c"knocked_out"));
+        });
+        let actors = view::elements::<8>(script_scene().add(SCENE_GRAPH_MOVEMENT_OBJECTS));
+        let mut count = 0;
+        for i in 0..actors.len() {
+            let actor = actors.get(i).cast::<Ptr>().read();
+            if *actor.add(OBJECT_ENABLED).cast::<bool>()
+                && movement_object_as_get_int_var(actor, key) == awake
+                && !movement_object_as_on_same_team(player, actor)
+            {
+                count += 1;
+            }
+        }
+        count
+    }
+}
+
+// Skip the pure distance and control rejections in a squad search. Stop
+// before a script may run. It can move other candidates or edit the scene,
+// so a later call resumes from the next index in the original iteration.
+unsafe extern "C" fn next_nearby_ai(start: i32, end: i32, target: Ptr, radius_sq: f32) -> i32 {
+    if start < 0 || start >= end || target.is_null() {
+        return end;
+    }
+    unsafe {
+        let center = view::Components::<3>::load(target);
+        let actors = view::elements::<8>(script_scene().add(SCENE_GRAPH_MOVEMENT_OBJECTS));
+        let count = u64::min(end as u64, actors.len());
+        for i in start as u64..count {
+            let actor = actors.get(i).cast::<Ptr>().read();
+            if crate::objects::movementobject::nearby_ai(actor, center, radius_sq) {
+                return i as i32;
+            }
+        }
+        end
+    }
+}
+
 // ASGetNumHotspots
 pub(crate) unsafe extern "C" fn as_get_num_hotspots() -> i32 {
     unsafe {
@@ -9496,6 +9537,21 @@ pub(crate) unsafe extern "C" fn attach_scenegraph(context: Ptr, scenegraph: Ptr)
             context,
             c"MovementObject@ ReadCharacter(int index)",
             Some(c"e.g. first character in scene"),
+        );
+        HostCall::Cdecl(awake_enemies as *const ()).function(
+            context,
+            c"int CountAwakeEnemies(MovementObject@ player, int awake)",
+            None,
+        );
+        HostCall::Cdecl(next_nearby_ai as *const ()).function(
+            context,
+            c"int LichNextNearbyAI(int start, int end, const vec3 &in target, float radius_sq)",
+            None,
+        );
+        HostCall::Cdecl(crate::objects::movementobject::motion_valid as *const ()).function(
+            context,
+            c"bool LichMotionValid(MovementObject@ actor)",
+            None,
         );
         HostCall::Cdecl(self::as_read_character_id as *const ()).function(
             context,
@@ -12800,6 +12856,37 @@ pub(crate) unsafe extern "C" fn as_get_reachable_nav_perimeter(
     }
 }
 
+unsafe extern "C" fn as_competitive_base_sites(
+    origin: view::Components<3>,
+    count: i32,
+    reserved: Ptr,
+) -> Ptr {
+    unsafe {
+        let engine = ffi::as_i_script_context_get_engine(ffi::as_get_active_context());
+        let ty = ffi::as_i_script_engine_get_type_info_by_decl(engine, c_text(c"array<vec3>"));
+        let array = ffi::c_script_array_create(ty, 0);
+        let occupied: Vec<_> = (0..ffi::c_script_array_get_size(reserved))
+            .map(|i| {
+                ffi::c_script_array_at(reserved, i)
+                    .cast::<[f32; 3]>()
+                    .read()
+            })
+            .collect();
+        let points = crate::online::match_score::sites::plan(
+            script_scene(),
+            origin.0,
+            &occupied,
+            true,
+            count,
+        );
+        ffi::c_script_array_reserve(array, points.len() as u32);
+        for mut point in points {
+            ffi::c_script_array_insert_last(array, point.as_mut_ptr().cast());
+        }
+        array
+    }
+}
+
 // NavPathConstructor
 pub(crate) unsafe extern "C" fn nav_path_constructor(memory: Ptr) {
     unsafe {
@@ -13091,6 +13178,11 @@ pub(crate) unsafe extern "C" fn attach_nav_mesh(context: Ptr) {
         HostCall::Cdecl(self::as_get_reachable_nav_perimeter as *const ()).function(
             context,
             c"array<vec3>@ GetReachableNavPerimeter(vec3 origin, vec3 &out center, vec3 &out half_extent)",
+            None,
+        );
+        HostCall::Cdecl(self::as_competitive_base_sites as *const ()).function(
+            context,
+            c"array<vec3>@ CompetitiveBaseSites(vec3 origin, int count, const array<vec3> &in reserved)",
             None,
         );
         HostCall::Cdecl(self::as_get_nav_point_pos as *const ()).function(

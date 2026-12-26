@@ -10,7 +10,11 @@ macro_rules! sdk {
     };
 }
 
+// Rust appends its dispatch table directly after the public engine record.
+const _: () = assert!(ENGINE_BYTES.is_multiple_of(align_of::<usize>()));
+
 sdk! {
+    ENGINE_BYTES: usize = 5656 => "sizeof(asCScriptEngine)";
     OBJECT_BYTES: usize = 32 => "sizeof(asCScriptObject)";
     OBJECT_REFS: usize = 16 => "offsetof(asCScriptObject, refCount)+offsetof(asCAtomic, value)";
     OBJECT_STATE: usize = 20 => "offsetof(asCScriptObject, refCount)+sizeof(asCAtomic)";

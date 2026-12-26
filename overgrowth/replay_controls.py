@@ -10,6 +10,7 @@ import tempfile
 from time import sleep
 
 from replay import drive, pin_client, instance, PROJECT, scenarios
+from replay_checks import rows as recorded_rows
 
 
 def check(tape, out, takeover, scrub):
@@ -18,8 +19,9 @@ def check(tape, out, takeover, scrub):
         source = tape
         tape = out / "private copy.lct"
         shutil.copyfile(source, tape)
-    opts = ["--replay", tape.absolute(), "--trace", out/"events.jsonl",
-            "--checkpoint-cache", out/"cache"]
+    # A trace requests full actor samples every tick. Exercise the camera's
+    # real position-only path between the recording's world checks.
+    opts = ["--replay", tape.absolute(), "--checkpoint-cache", out/"cache"]
     if takeover:
         opts += ["--ticks", 1080]
     if scrub:
@@ -187,14 +189,19 @@ def check(tape, out, takeover, scrub):
             assert status() == at
             assert c.capture(str(out / "scrub.png"))
             pointer(w - 1, False, y - 50)
-            b.wait(lambda: status() >= (1079 - .1) / 120, 90, what="right edge")
-            assert key(",") == 1079, controls()
-            b.wait(lambda: abs(status() - 1078 / 120) < .002, 30, what="edge frame step")
+            # Only takeover uses a fixed 1080-tick playhead limit.
+            with tape.open("rb") as f:
+                f.seek(-40, 2)
+                length, = struct.unpack("<Q", f.read(8))
+            end = min(length, 1080) if takeover else length
+            b.wait(lambda: status() >= (end - 1.1) / 120, 90, what="right edge")
+            assert key(",") == end - 1, controls()
+            b.wait(lambda: abs(status() - (end - 2) / 120) < .002, 30, what="edge frame step")
             pointer(w // 3, True)
             pointer(w // 2, False)
-            b.wait(lambda: abs(status() - 540 / 120) < .002, 30, what="midpoint")
+            tick = end // 2
+            b.wait(lambda: abs(status() - tick / 120) < .002, 30, what="midpoint")
             assert b.call("pointer", enabled=False)["ok"]
-            tick = 540
             at = status()
             print("Dragged beyond track, stepped, scrubbed to midpoint", at)
         if takeover:
@@ -223,12 +230,18 @@ def check(tape, out, takeover, scrub):
                 # Before returning to the midpoint we played past 600.
                 # That anchor belongs to the original, never to the fork.
                 cache = ["--checkpoint-cache", out / "cache", "--step-batch", 11]
+                samples = recorded_rows(tape)
                 for name, start, end, expected in (("original", 633, 852, 600),
                                                    ("extend", 851, 900, 840)):
-                    result = drive(name, ["--verify", tape, "--seek", start, "--ticks", end,
+                    checked = any(check is not None for _, check in samples[expected:end])
+                    mode = "--verify" if checked else "--replay"
+                    result = drive(name, [mode, tape, "--seek", start, "--ticks", end,
                                           "--checkpoint-every", 120, *cache], 2)
                     assert f"Restored tick {expected}." in result, result[-800:]
-                    assert f"Replayed {end} ticks with matching observations" in result
+                    if checked:
+                        assert f"Replayed {end} ticks with matching observations" in result
+                    else:
+                        assert f"Replayed {end} ticks. File integrity checked, no world samples" in result
                 print("Retained and extended the original's partial checkpoint index")
             for workers, seek in ((0, []), (4, ["--seek", tick])):
                 result = drive(f"check-{workers}", ["--verify", branch,
@@ -247,8 +260,12 @@ def check(tape, out, takeover, scrub):
         assert c.process.wait(timeout=180) == 0
         assert not scenarios.script_errors(c)
         text = (Path(c.dir)/"console.log").read_text(errors="replace")
-        assert "matching observations" in text, text[-1200:]
-        print("Verified through end of timeline after interactive seeks")
+        if "File integrity checked, no world samples" in text:
+            assert all(check is None for _, check in recorded_rows(tape))
+            print("Played the input-only timeline to the end after interactive seeks")
+        else:
+            assert "matching observations" in text, text[-1200:]
+            print("Verified through end of timeline after interactive seeks")
     finally:
         c.stop()
 

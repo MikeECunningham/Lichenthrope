@@ -15,7 +15,7 @@ struct Group {
 
 const GROUPS: &[Group] = include!("scripts/groups.rs");
 const SURVIVAL: Group = include!("scripts/survival.rs");
-const SURVIVAL_DIGEST: &str = "ec385e78427228040e0c2ec8de3b4f1cda730ef24f22394f80116119c0c7fb1e";
+const SURVIVAL_DIGEST: &str = "2df0885178d1b2ef8c3cfbac045599257236304f7aa0d098e78125f1828adcfc";
 
 // Compare the source *before* applying any edits. Custom versions and
 // differently formatted overrides must retain their original behavior.
@@ -86,6 +86,22 @@ impl Group {
 pub fn adapt(path: &Path, core: bool, mut text: Vec<u8>, log: &mut dyn FnMut(&[u8])) -> Vec<u8> {
     if core && crate::chronicle::active() && command_link::bind(path, &mut text) {
         log(b"Command Link menu bound")
+    }
+    if core && path.ends_with("Data/Scripts/settings.as") {
+        let checks = Group {
+            name: b"settings.as",
+            label: "local replay checks",
+            rules: &[(
+                br#"AddCheckBox("Automatic Ledge Grab", settings_content, "auto_ledge_grab");"#,
+                br#"AddCheckBox("Automatic Ledge Grab", settings_content, "auto_ledge_grab");
+        array<int> replay_check_modes = { 0, 1, 2 };
+        array<string> replay_check_names = { "Every 8 ticks", "Every tick", "Off" };
+        AddDropDown("Local Replay Checks", settings_content, DropdownConfiguration(replay_check_modes, replay_check_names, "replay_checks"));"#,
+            )],
+        };
+        if checks.bind(&mut text) {
+            log(b"Local replay checks menu bound");
+        }
     }
     if core && path.ends_with("Data/Scripts/mainmenu.as") {
         let films=Group{name:b"mainmenu.as",label:"replay library",rules:&[
@@ -183,7 +199,13 @@ mod tests {
             // A source-only Rust checkout has no matching script distribution.
             return;
         }
-        for name in ["aschar.as", "situationawareness.as", "enemycontrol.as"] {
+        for name in [
+            "aschar.as",
+            "situationawareness.as",
+            "enemycontrol.as",
+            "threatcheck.as",
+            "ledgegrab.as",
+        ] {
             let path = root.join("Data/Scripts").join(name);
             let mut text = std::fs::read_to_string(path)
                 .unwrap()

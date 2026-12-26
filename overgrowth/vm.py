@@ -74,6 +74,10 @@ def test(folder, root, sdk):
             run(cxx, *objects, *runtime, "-lpthread", "-ldl", "-o", binary)
 
         link(app, probe, array)
+        if vm:
+            arguments = folder / "arguments"
+            link(arguments, *flags, HERE / "tests/vm_arguments.cpp")
+            run(arguments)
         lexer = folder / ("scanner-" + name)
         link(lexer, scanner)
         scanned.append(subprocess.check_output([lexer, *scripts], cwd=folder, timeout=30))

@@ -114,7 +114,7 @@ pub(crate) unsafe fn object_behaviour(
     unsafe {
         ascontext::as_context_register_object_behaviour(
             context, class, behavior, signature, callback, convention, NULL,
-        )
+        );
     }
 }
 

@@ -431,6 +431,24 @@ fn emit(out: &mut Assembler, labels: &mut Labels, i: &Instruction) -> bool {
             }
             code!(sub r8, 4 ; mov [r8], eax);
         }
+        COPY if (1..=4).contains(&i.args[0]) => {
+            // The stack has [destination, source]. Return to the checked VM
+            // on null, before touching either slot. Read the entire value
+            // first for overlapping operands. A vec3 has no fourth word.
+            code!(mov rax, [r8] ; test rax, rax);
+            bail!(je);
+            code!(mov r10, [r8+8] ; test r10, r10);
+            bail!(je);
+            match i.args[0] {
+                1 => code!(mov r11d, [r10] ; mov [rax], r11d),
+                2 => code!(mov r11, [r10] ; mov [rax], r11),
+                3 => code!(mov r11, [r10] ; mov r10d, [r10+8]
+                    ; mov [rax], r11 ; mov [rax+8], r10d),
+                4 => code!(movdqu xmm0, [r10] ; movdqu [rax], xmm0),
+                _ => unreachable!(),
+            }
+            code!(add r8, 8 ; mov [r8], rax);
+        }
         PopPtr => code!(add r8, 8),
         PopRPtr => code!(mov rax, [r8] ; add r8, 8 ; mov [rdx+24], rax),
         SwapPtr => code!(mov rax, [r8] ; mov r10, [r8+8] ; mov [r8], r10 ; mov [r8+8], rax),

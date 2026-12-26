@@ -1,7 +1,6 @@
 //! Render-space samples only. The camera and a character on screen must
 //! agree both on the point in the tick and on how far the eye just moved.
 use super::{V, VIEWS};
-use crate::ActorSample;
 
 type Matrix = [f32; 16];
 
@@ -19,19 +18,16 @@ fn sample(rows: &[(i32, V)], id: i32) -> Option<V> {
 }
 
 impl Tracks {
-    pub(super) fn observe(&mut self, frame: u64, actors: &[ActorSample]) {
+    pub(super) fn observe(&mut self, frame: u64, actors: impl Iterator<Item = (i32, V)>) {
         std::mem::swap(&mut self.current, &mut self.last);
         self.current.clear();
         if self.frame.and_then(|n| n.checked_add(1)) != Some(frame) {
             self.last.clear();
         }
         self.frame = Some(frame);
-        for actor in actors {
-            if actor.codes[1] == 0 {
-                let mut center = std::array::from_fn(|i| f32::from_bits(actor.bits[i]));
-                center[1] += 0.35;
-                self.current.push((actor.codes[0], center));
-            }
+        for (id, mut center) in actors {
+            center[1] += 0.35;
+            self.current.push((id, center));
         }
         self.current.sort_unstable_by_key(|(id, _)| *id);
     }
@@ -120,7 +116,7 @@ mod tests {
         assert_eq!(tracks.center(2, [33., 0., 0.], 0.1), [33., 0., 0.]);
         tracks.current[0].1 = [33., 0., 0.];
         assert_eq!(tracks.center(2, [33., 0., 0.], 0.1), [33., 0., 0.]);
-        tracks.observe(100, &[]);
+        tracks.observe(100, std::iter::empty());
         assert!(tracks.last.is_empty());
     }
     #[test]

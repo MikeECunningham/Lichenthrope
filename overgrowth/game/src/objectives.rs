@@ -13,6 +13,24 @@ pub(crate) struct Zone {
     radius: f32,
     locked: bool,
 }
+impl Zone {
+    pub(crate) fn neutral(pos: [f32; 3]) -> Self {
+        Self::authored(pos, 0, 4.)
+    }
+
+    pub(crate) fn authored(pos: [f32; 3], owner: i32, radius: f32) -> Self {
+        Self {
+            pos,
+            owner,
+            radius: radius.max(0.5).min(20.),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn position(&self) -> [f32; 3] {
+        self.pos
+    }
+}
 const _: () = assert!(size_of::<Zone>() == 32);
 
 pub(crate) const PRESSURE: i32 = 1;

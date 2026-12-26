@@ -1,11 +1,14 @@
-//! Pure work at the tick barrier. Only owned values cross threads. The Bevy
-//! schedule declares input encoding independent of scene updates and
-//! actor hashing independent of rule capture. Finalization joins the two
-//! streams in wire order, independently of optional diagnostic encoding.
-//! Live handles, scripts and the transport stay on the game thread.
+//! Command changes are captured on every tick. World measurements are
+//! optional and only ever constructed on the scene owner. Local recordings
+//! move the finished buffers to a worker without cloning a world or the VM.
+mod cadence;
+mod recording;
 use super::{Change, Digest, Keys, Session, digest_actors, finish_digest, inputs, rollback, with};
 use bevy_ecs::prelude::*;
+use cadence::Plan;
+pub(super) use cadence::override_interval;
 use lichenthrope_game::Measurements;
+pub(super) use recording::{Check, Recording};
 use std::mem::swap;
 
 #[derive(Resource, Default)]
@@ -31,33 +34,105 @@ impl Commands {
 
 #[derive(Resource, Default)]
 pub(crate) struct Observation {
+    plan: Plan,
+    sample: Option<Box<Sample>>,
+}
+
+pub(crate) enum Request<'a> {
+    Measure(&'a mut Measurements),
+    Camera(u64),
+    Skip,
+}
+
+impl Observation {
+    pub(crate) fn begin(&mut self, preference: i32) -> Request<'_> {
+        self.plan = Plan::Skip;
+        let camera = with(|s| {
+            let plan = match Plan::for_tick(s, preference) {
+                Ok(plan) => plan,
+                Err(reason) => {
+                    s.error = Some(reason);
+                    return None;
+                }
+            };
+            if plan == Plan::Skip {
+                return s.viewer.is_some().then_some(s.frame);
+            }
+            if let Some(w) = &mut s.writer {
+                match w.recycle() {
+                    Ok(Some(buffers)) => self.sample = Some(buffers),
+                    Ok(None) => (),
+                    Err(e) => {
+                        s.error = Some(e.to_string());
+                        return None;
+                    }
+                }
+            }
+            self.plan = plan;
+            let sample = self.sample.get_or_insert_with(Default::default);
+            sample.frame = s.frame;
+            sample.trace = s.trace.is_some();
+            sample.trace_bodies = s.trace_bodies;
+            sample.rows.inspect = s.inspect;
+            None
+        });
+        if self.plan != Plan::Skip {
+            Request::Measure(self.sample.as_mut().unwrap().buffer())
+        } else if let Some(frame) = camera {
+            Request::Camera(frame)
+        } else {
+            Request::Skip
+        }
+    }
+
+    pub(crate) fn capture(&mut self, reports: &lichenthrope_game::Reports) {
+        self.sample.as_mut().unwrap().capture(reports);
+    }
+
+    pub(crate) fn capture_rules(&mut self) {
+        if self.plan != Plan::Skip {
+            self.sample.as_mut().unwrap().rules.capture();
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Sample {
+    rules: Rules,
+    scenery: SceneryWorkers,
     frame: u64,
     rows: Measurements,
     trace: bool,
     trace_bodies: super::diagnostics::Bodies,
     game: Vec<u8>,
 }
-impl Observation {
-    pub(crate) fn buffer(&mut self) -> &mut Measurements {
+impl Sample {
+    fn buffer(&mut self) -> &mut Measurements {
         self.rows.observed.clear();
         // PlacementRows reuses unchanged scenery in the previous tick’s buffer.
         self.rows.bodies.clear();
         self.rows.fields.clear();
-        with(|s| {
-            self.rows.inspect = s.inspect;
-            self.rows.equipment = true;
-            self.rows.actions.reset(true);
-        });
+        self.rows.equipment = true;
+        self.rows.actions.reset(true);
         &mut self.rows
     }
     /// Collect after the last actor and constraint have been advanced.
-    pub(crate) fn capture(&mut self, reports: &lichenthrope_game::Reports) {
+    fn capture(&mut self, reports: &lichenthrope_game::Reports) {
         with(|s| {
-            self.frame = s.frame;
-            self.trace = s.trace.is_some();
-            self.trace_bodies = s.trace_bodies;
             if s.viewer.is_some() {
-                lichenthrope_game::spectator::observe(s.frame, &self.rows.observed);
+                lichenthrope_game::spectator::observe(
+                    s.frame,
+                    self.rows
+                        .observed
+                        .iter()
+                        .filter(|row| row.codes[1] == 0)
+                        .map(|row| {
+                            (
+                                row.codes[0],
+                                std::array::from_fn(|i| f32::from_bits(row.bits[i])),
+                            )
+                        }),
+                );
             }
             self.game.clear();
             super::mod_sync::witness(&mut self.game);
@@ -133,12 +208,12 @@ impl Observation {
     }
 }
 
-#[derive(Resource, Default)]
-pub(crate) struct Rules(Vec<u8>, super::diagnostics::Sections);
+#[derive(Default)]
+struct Rules(Vec<u8>, super::diagnostics::Sections);
 impl Rules {
     // Must run on the session owner before EndTick. The separate buffer
     // can retain capacity between ticks without borrowing live VM state.
-    pub(crate) fn capture(&mut self) {
+    fn capture(&mut self) {
         self.0.clear();
         self.1.clear();
         with(|s| {
@@ -155,11 +230,9 @@ impl Rules {
         });
     }
 }
-#[derive(Resource, Default)]
-pub(crate) struct ActorDigest(blake3::Hasher);
 
 #[derive(Default)]
-pub(crate) struct SceneryWorkers {
+struct SceneryWorkers {
     #[cfg(target_endian = "little")]
     cache: super::scenery::Cache,
     workers: Option<rayon_core::ThreadPool>,
@@ -167,7 +240,6 @@ pub(crate) struct SceneryWorkers {
 }
 
 impl SceneryWorkers {
-    // The checksum runs at the end of the tick, after the scene jobs join.
     // Avoid Rayon's machine-wide default pool and leave small maps serial.
     fn prepare(&mut self, rows: &Measurements) -> Option<super::PlacementPass<'_>> {
         if cfg!(target_endian = "big") || size_of_val(rows.placements.as_slice()) < 1024 * 1024 {
@@ -197,29 +269,28 @@ impl SceneryWorkers {
     }
 }
 
-pub(crate) fn actors(mut read: ResMut<Observation>, mut prefix: ResMut<ActorDigest>) {
-    // Split the fields once outside Bevy's change-detection wrapper.
-    let sample = &mut *read;
-    sample
-        .rows
-        .observed
-        .sort_unstable_by_key(|s| (s.codes[0], s.codes[1]));
-    digest_actors(&sample.rows, &mut prefix.0);
-    if sample.trace {
-        for (actor, motion, intent) in sample.rows.actions.records() {
+impl Sample {
+    fn sort(&mut self) {
+        self.rows
+            .observed
+            .sort_unstable_by_key(|s| (s.codes[0], s.codes[1]));
+    }
+
+    fn action_fields(&mut self) {
+        for (actor, motion, intent) in self.rows.actions.records() {
             for (name, bytes) in [("motion", motion), ("intent", intent)] {
-                if sample.rows.inspect == actor {
+                if self.rows.inspect == actor {
                     for (i, word) in bytes.chunks(8).enumerate() {
                         let mut raw = [0u8; 8];
                         raw[..word.len()].copy_from_slice(word);
-                        sample.rows.fields.insert(
+                        self.rows.fields.insert(
                             format!("@{name}:{actor}:byte{:04}", 8 * i),
                             (word.len() as i32, u64::from_le_bytes(raw)),
                         );
                     }
                 }
                 let h = blake3::hash(bytes);
-                sample.rows.fields.insert(
+                self.rows.fields.insert(
                     format!("@{name}:{actor}"),
                     (
                         bytes.len() as i32,
@@ -229,73 +300,89 @@ pub(crate) fn actors(mut read: ResMut<Observation>, mut prefix: ResMut<ActorDige
             }
         }
     }
+
+    fn checksum(&mut self) -> Digest {
+        self.sort();
+        let mut prefix = blake3::Hasher::new();
+        digest_actors(&self.rows, &mut prefix);
+        static VERIFY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let reference = (!self.rows.placements.is_empty()
+            && *VERIFY.get_or_init(|| std::env::var_os("LICH_CHECK_PLACEMENTS").is_some()))
+        .then(|| {
+            finish_digest(
+                &mut prefix.clone(),
+                &self.rows,
+                &self.game,
+                &self.rules.0,
+                None,
+            )
+        });
+        let sum = finish_digest(
+            &mut prefix,
+            &self.rows,
+            &self.game,
+            &self.rules.0,
+            self.scenery.prepare(&self.rows),
+        );
+        if let Some(reference) = reference {
+            assert_eq!(
+                sum, reference,
+                "scenery checksum differs at tick {}",
+                self.frame
+            );
+        }
+        sum
+    }
 }
 
 #[derive(Resource, Default)]
 pub(crate) struct Changes(Vec<Change>);
 #[derive(Resource, Default)]
-pub(crate) struct Heartbeat(Digest);
-#[derive(Resource, Default)]
-pub(crate) struct Trace(Option<Result<Vec<u8>, String>>);
+pub(crate) struct Output {
+    check: Option<Check>,
+    trace: Option<Result<Vec<u8>, String>>,
+}
 
 pub(crate) fn encode_commands(keys: Res<Commands>, mut changes: ResMut<Changes>) {
     if keys.recording {
         changes.0 = inputs::difference(&keys.current, &keys.previous);
     }
 }
-pub(crate) fn checksum(
-    read: Res<Observation>,
-    mut prefix: ResMut<ActorDigest>,
-    rules: Res<Rules>,
-    mut sum: ResMut<Heartbeat>,
-    mut pool: Local<SceneryWorkers>,
-) {
-    static VERIFY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let reference = (!read.rows.placements.is_empty()
-        && *VERIFY.get_or_init(|| std::env::var_os("LICH_CHECK_PLACEMENTS").is_some()))
-    .then(|| {
-        finish_digest(
-            &mut prefix.0.clone(),
-            &read.rows,
-            &read.game,
-            &rules.0,
-            None,
-        )
+pub(crate) fn seal(mut observation: ResMut<Observation>, mut output: ResMut<Output>) {
+    let obs = &mut *observation;
+    output.trace = None;
+    output.check = Some(match obs.plan {
+        Plan::Skip => Check::Ready(None),
+        Plan::Defer => Check::Deferred(obs.sample.take().unwrap()),
+        plan => {
+            let sample = obs.sample.as_mut().unwrap();
+            let digest = if plan == Plan::Immediate {
+                Some(sample.checksum())
+            } else {
+                sample.sort();
+                None
+            };
+            if sample.trace {
+                sample.action_fields();
+                output.trace = Some(super::diagnostics::encode(
+                    sample.frame,
+                    &sample.rows,
+                    &sample.game,
+                    &sample.rules.0,
+                    &sample.rules.1,
+                    sample.trace_bodies,
+                ));
+            }
+            Check::Ready(digest)
+        }
     });
-    sum.0 = finish_digest(
-        &mut prefix.0,
-        &read.rows,
-        &read.game,
-        &rules.0,
-        pool.prepare(&read.rows),
-    );
-    if let Some(reference) = reference {
-        assert_eq!(
-            sum.0, reference,
-            "scenery checksum differs at tick {}",
-            read.frame
-        );
-    }
-}
-pub(crate) fn trace(read: Res<Observation>, rules: Res<Rules>, mut result: ResMut<Trace>) {
-    if read.trace {
-        result.0 = Some(super::diagnostics::encode(
-            read.frame,
-            &read.rows,
-            &read.game,
-            &rules.0,
-            &rules.1,
-            read.trace_bodies,
-        ));
-    }
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(crate) struct Results<'w> {
     commands: ResMut<'w, Commands>,
     changes: ResMut<'w, Changes>,
-    heartbeat: Res<'w, Heartbeat>,
-    trace: ResMut<'w, Trace>,
+    output: ResMut<'w, Output>,
 }
 
 impl Results<'_> {
@@ -304,8 +391,8 @@ impl Results<'_> {
     pub(super) fn finish(&mut self, s: &mut Session) -> Result<rollback::Outcome, String> {
         self.commands.exchange(s);
         let changes = std::mem::take(&mut self.changes.0);
-        let hash = self.heartbeat.0;
-        let trace = self.trace.0.take().transpose()?.unwrap_or_default();
+        let hash = self.output.check.take().ok_or("Missing timeline result")?;
+        let trace = self.output.trace.take().transpose()?.unwrap_or_default();
         Ok(rollback::Outcome {
             changes,
             hash,
@@ -319,10 +406,7 @@ pub(crate) fn register(world: &mut World) {
     world.init_resource::<Commands>();
     world.init_resource::<Observation>();
     world.init_resource::<Changes>();
-    world.init_resource::<Rules>();
-    world.init_resource::<ActorDigest>();
-    world.init_resource::<Heartbeat>();
-    world.init_resource::<Trace>();
+    world.init_resource::<Output>();
 }
 
 #[cfg(test)]

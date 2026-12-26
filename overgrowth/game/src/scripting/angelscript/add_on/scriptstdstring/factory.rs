@@ -17,6 +17,8 @@ crate::class::derived_class!("14LiteralFactory", "16asIStringFactory";
 
 pub(super) fn address() -> Ptr {
     static FACTORY: Words<1> = Words([VIRTUALS]);
+    #[cfg(not(lich_addon_fixture))]
+    lichenthrope_language::binding::interned_literals(&FACTORY);
     (&raw const FACTORY).cast_mut().cast()
 }
 

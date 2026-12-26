@@ -771,8 +771,14 @@ extern "C" fn lich_checkpoint(scene: Handle) {
                 a.unsupported
             );
         }
-        let offset = if let Some(w) = &s.writer {
-            w.offset()
+        let offset = if let Some(w) = &mut s.writer {
+            match w.ready() {
+                Ok(tape) => tape.offset(),
+                Err(error) => {
+                    s.error = Some(error.to_string());
+                    return;
+                }
+            }
         } else if let Some(Ok(n)) = s.reader.as_mut().map(|r| r.offset()) {
             n
         } else {
@@ -923,7 +929,7 @@ pub(super) fn witness(
             part("arena", &a);
         }
         {
-            lichenthrope_game::SceneReference::observe_parameters(&mut a)?;
+            a.witness_parameters()?;
             part("parameters", &a);
         }
     }

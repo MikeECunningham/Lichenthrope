@@ -83,7 +83,7 @@ impl Mark {
         }
         let len = u64::from_le_bytes(buf[8..16].try_into().unwrap());
         let ticks = u64::from_le_bytes(buf[16..24].try_into().unwrap());
-        if len > max || ticks == 0 || ticks > len / 21 {
+        if len > max || ticks == 0 || ticks > len / MIN_TICK {
             return None;
         }
         Some(Self {
@@ -258,7 +258,9 @@ mod tests {
             )
             .unwrap();
             for tick in 0..275 {
-                writer.push(&[], [tick as u8; 16]).unwrap();
+                writer
+                    .push(&[], (tick % 8 == 0).then_some([tick as u8; 16]))
+                    .unwrap();
             }
             writer.flush().unwrap();
             writer
@@ -353,7 +355,10 @@ mod tests {
         let mut replay = Reader::open(&films[0]).unwrap();
         assert_eq!(replay.count, 240);
         for i in 0..240 {
-            assert_eq!(replay.next(i).unwrap().1, [i as u8; 16]);
+            assert_eq!(
+                replay.next(i).unwrap().1,
+                (i % 8 == 0).then_some([i as u8; 16])
+            );
         }
         assert!(!part.exists() && !marker.exists());
         assert_eq!(Reader::open(&dir.path()).unwrap().id, old);
