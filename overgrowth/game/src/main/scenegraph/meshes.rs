@@ -9,6 +9,7 @@ mod gather;
 mod issue;
 
 mod visibility;
+pub(crate) use visibility::in_draw_range;
 use visibility::{Instance, LateBounds, PAGE};
 pub use visibility::{MeshInput, MeshPage};
 

@@ -150,6 +150,7 @@ impl Scene {
         models: Ptr,
         env: &[Ptr],
         eye: V,
+        blend: bool,
         time: f32,
     ) {
         unsafe {
@@ -168,6 +169,20 @@ impl Scene {
                     continue;
                 }
                 let file = ffi::asset_ref_get(obj.add(ENV_OBJECT_OFR));
+                // Shadows and reflections can come from behind the camera.
+                // Reject out-of-range LODs before preparing their materials.
+                let center = obj.add(ENV_OBJECT_SPHERE_CENTER).cast::<V>().read();
+                let radius = obj.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>().read();
+                let limits = crate::asset::asset::objectfile::draw_range(file);
+                if !crate::main::scenegraph::meshes::in_draw_range(
+                    eye,
+                    center,
+                    radius,
+                    limits.map(|d| d * d),
+                    blend,
+                ) {
+                    continue;
+                }
                 let shader = match last_shader {
                     Some((prev, shader)) if prev == file => shader,
                     _ => {
@@ -229,8 +244,6 @@ impl Scene {
                     });
                 }
                 if shader.plant || shader.waterfall {
-                    let center = obj.add(ENV_OBJECT_SPHERE_CENTER).cast::<V>().read();
-                    let radius = obj.add(ENV_OBJECT_SPHERE_RADIUS).cast::<f32>().read();
                     let deform = distance(eye, center) - radius < range;
                     let plant = obj.add(ENV_OBJECT_PLANT_COMPONENT).cast::<Ptr>().read();
                     let active = !plant.is_null() && ffi::plant_component_is_active(plant);
@@ -340,8 +353,10 @@ impl Scene {
         unsafe {
             let models = ffi::models_instance();
             let env = pointers(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES));
+            let blend = crate::main::scenegraph::generated_scenery(scene)
+                && boolean("custom_level_shaders");
             vk_rt::extract(|out| {
-                self.environment(out, models, env, eye, time);
+                self.environment(out, models, env, eye, blend, time);
                 let mut terrains = smallvec::SmallVec::<[Ptr; 1]>::new();
                 for &obj in pointers(scene.add(SCENE_GRAPH_OBJECTS)) {
                     if !visible(obj) {

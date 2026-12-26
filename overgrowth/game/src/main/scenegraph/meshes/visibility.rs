@@ -17,22 +17,35 @@ pub(super) struct Instance {
 
 impl Instance {
     pub(super) fn in_range(&self, eye: [f32; 3], blend: bool) -> bool {
-        use crate::generated::{HIDE_SMALL, LOD_BAND};
-        let [mut start, mut end] = self.distance_squared;
-        if start == 0. && end == 0. {
-            if !blend {
-                return true;
-            }
-            end = (self.radius * HIDE_SMALL).powi(2);
-        }
-        if blend {
-            start *= (1. - LOD_BAND).powi(2);
-            end *= (1. + LOD_BAND).powi(2);
-        }
-        let [x, y, z] = std::array::from_fn(|i| self.center[i] - eye[i]);
-        let d = x * x + y * y + z * z;
-        d >= start && (end == 0. || d < end)
+        in_draw_range(eye, self.center, self.radius, self.distance_squared, blend)
     }
+}
+
+/// The depth, colour and ray passes select the same levels of detail.
+/// During a crossfade both meshes are eligible, even outside the frustum.
+#[inline]
+pub(crate) fn in_draw_range(
+    eye: [f32; 3],
+    center: [f32; 3],
+    radius: f32,
+    distance_squared: [f32; 2],
+    blend: bool,
+) -> bool {
+    use crate::generated::{HIDE_SMALL, LOD_BAND};
+    let [mut start, mut end] = distance_squared;
+    if start == 0. && end == 0. {
+        if !blend {
+            return true;
+        }
+        end = (radius * HIDE_SMALL).powi(2);
+    }
+    if blend {
+        start *= (1. - LOD_BAND).powi(2);
+        end *= (1. + LOD_BAND).powi(2);
+    }
+    let [x, y, z] = std::array::from_fn(|i| center[i] - eye[i]);
+    let d = x * x + y * y + z * z;
+    d >= start && (end == 0. || d < end)
 }
 
 /// Copyable data, consumed by the render sub-app after script pre-draw.

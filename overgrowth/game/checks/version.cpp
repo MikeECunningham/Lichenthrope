@@ -21,7 +21,7 @@ static std::string make() {
         "00", "01", "01b", "0", "12", "999", "-", "a", "a-", "A", "_",
         std::string(180, '4'), std::string("\x00\x80", 2), "", "RC"
     };
-    std::string text = "0.45.0";
+    std::string text = "0.45.1";
     if (!draw(4)) text = std::to_string(draw(4)) + ".45." + part[draw(15)];
     if (draw(2)) {
         text += "-" + part[draw(15)];
