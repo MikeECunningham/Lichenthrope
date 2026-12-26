@@ -36,11 +36,15 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(lich_nrd)");
     println!("cargo:rerun-if-env-changed=OVERDONE_SOURCE");
     println!("cargo:rerun-if-changed=../source_paths.rs");
-    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    // A shared target directory can reuse this build script across source
+    // exports. Resolve the active crate when Cargo runs it.
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    let project = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap())
         .join("../..")
         .canonicalize()
         .unwrap();
-    let mapgen = source_paths::overrides(&project).join("Source/MapGen/generator");
+    let source = source_paths::overrides(&project);
+    let mapgen = source.join("Source/MapGen/generator");
     let module = mapgen.join("mod.rs").canonicalize().unwrap_or_else(|_| {
         panic!(
             "Missing map generator at {}. Set OVERDONE_SOURCE to an up-to-date Overdone checkout.",
@@ -65,8 +69,6 @@ fn main() {
         Some(value) if value.is_empty() => return,
         Some(value) => PathBuf::from(value),
         None => {
-            let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let source = source_paths::overrides(project.parent().unwrap().parent().unwrap());
             let sdk = source_paths::dependencies(&source).join("NRD");
             if !sdk.join("Include/NRD.h").is_file() {
                 return;

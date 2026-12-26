@@ -16,7 +16,10 @@ fn main() {
 }
 
 fn configure() {
-    let project = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    // A shared target directory can reuse this build script across source
+    // exports. Resolve the active crate when Cargo runs it.
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    let project = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let root = source_paths::overrides(project.parent().unwrap());
     let package_tag = source_paths::package_tag(env::var("LICH_RELOCATABLE").ok().as_deref());
     println!(
