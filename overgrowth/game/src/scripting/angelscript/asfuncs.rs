@@ -7123,6 +7123,14 @@ pub(crate) unsafe extern "C" fn as_deploy_survival_object(id: i32, position: Ptr
         } {
             return false;
         }
+        if ffi::object_get_type(object) == MOVEMENT_OBJECT {
+            let offset = view::Components::<3>::load(position)
+                .sub(view::Components::load(ffi::object_get_translation(object)));
+            crate::objects::riggedobject::place_staged_pose(
+                ffi::movement_object_rigged_object(object),
+                offset.into(),
+            );
+        }
         ffi::object_set_translation(object, position);
         ffi::set_survival_staged(object, false);
         true

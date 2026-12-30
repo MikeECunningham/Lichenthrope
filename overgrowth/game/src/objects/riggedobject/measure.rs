@@ -32,6 +32,22 @@ unsafe fn position(b: Ptr) -> Vec3 {
     unsafe { body::bullet_object_get_position(b).into() }
 }
 
+/// Move the previous animation sample with a parked character. Otherwise the
+/// first pose after deployment turns the spawn distance into ragdoll velocity.
+/// The caller owns this inactive character until the enable callback runs.
+pub(crate) unsafe fn place_staged_pose(rig: Ptr, offset: Vec3) {
+    unsafe {
+        if rig.is_null() || rig.add(RIGGED_OBJECT_ANIMATED).read() == 0 {
+            return;
+        }
+        for (_, _, b) in physical(rig) {
+            let mut origin = position(b) + offset;
+            body::bullet_object_set_position(b, (&raw mut origin).cast());
+            body::bullet_object_fix_discontinuity(b);
+        }
+    }
+}
+
 pub(super) unsafe fn average_position(rig: Ptr) -> Vec3 {
     // Display positions include detached bodies.
     unsafe { ragdoll::position(physical(rig).map(|(_, _, b)| position(b))) }

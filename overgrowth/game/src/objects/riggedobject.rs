@@ -408,7 +408,7 @@ mod fur;
 mod items;
 mod lod;
 mod measure;
-pub(crate) use measure::checkpoint;
+pub(crate) use measure::{checkpoint, place_staged_pose};
 mod pose;
 pub(crate) mod preload;
 pub(crate) mod skin;
