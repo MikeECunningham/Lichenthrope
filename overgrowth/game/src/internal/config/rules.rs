@@ -46,7 +46,9 @@ impl Parser {
         // Both a new configuration and Reset to Defaults need a concrete
         // entry for the renderer dropdown. A saved choice wins above.
         let value = match (key, value) {
-            (b"renderer", b"default") if cfg!(windows) => &b"d3d12"[..],
+            (b"renderer", b"default") if cfg!(windows) => &b"vulkan"[..],
+            // Migrate saved Windows preferences before the renderer menu reads them.
+            (b"renderer", b"d3d11" | b"d3d12" | b"dx11" | b"dx12") => &b"vulkan"[..],
             (b"renderer", b"default") => &b"gl"[..],
             _ => value,
         };
@@ -279,13 +281,17 @@ mod tests {
         assert_eq!(
             default,
             if cfg!(windows) {
-                &b"d3d12"[..]
+                &b"vulkan"[..]
             } else {
                 &b"gl"[..]
             }
         );
         assert!(parser.decode(line, |key| key == b"renderer").is_none());
-        for renderer in ["gl", "vulkan", "d3d11", "d3d12"] {
+        for renderer in ["dx11", "dx12", "d3d11", "d3d12"] {
+            let line = format!("renderer: {renderer}");
+            assert_eq!(parser.decode(line.as_bytes(), |_| false).unwrap().1, b"vulkan");
+        }
+        for renderer in ["gl", "vulkan"] {
             let line = format!("renderer: {renderer}");
             assert_eq!(
                 parser.decode(line.as_bytes(), |_| false).unwrap().1,

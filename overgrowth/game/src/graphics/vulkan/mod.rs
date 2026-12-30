@@ -12,5 +12,3 @@ pub(crate) mod vk_nrd;
 pub(crate) mod vk_programs;
 pub(crate) mod vk_queries;
 pub(crate) mod vk_rt;
-#[cfg(windows)]
-pub(super) use overdone_direct3d::driver::api as dx;

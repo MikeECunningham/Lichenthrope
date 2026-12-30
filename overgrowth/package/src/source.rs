@@ -42,6 +42,8 @@ fn wanted(path: &Path) -> bool {
         || matches!(path.extension().and_then(|s| s.to_str()), Some("rs"))
         || (path.starts_with("game/src/graphics/vulkan/vk_ffx/shaders")
             && path.extension().is_some_and(|s| s == "glsl"))
+        || path == Path::new("game/src/generated/NOTICE.txt")
+        || path == Path::new("game/src/graphics/vulkan/vk_ngx/ngx/parameters.txt")
         || path == Path::new("package/overrides.txt")
         || path == Path::new("src/chronicle/checkpoint/views.def")
         || (path.parent() == Some(Path::new("src/chronicle"))
@@ -69,12 +71,6 @@ fn visit(
     }
     Ok(())
 }
-
-const SHARED: [&str; 3] = [
-    "Source/Graphics/Direct3D/src/ngx",
-    "Source/Graphics/Direct3D/src/driver",
-    "Source/MapGen/generator",
-];
 
 fn language(path: &Path) -> Option<&'static str> {
     Some(
@@ -115,11 +111,6 @@ pub(super) fn languages(project: &Path, source: &Path) -> Result<()> {
         Path::new(""),
         &mut |path, _| add(path, true),
     )?;
-    for module in SHARED {
-        visit(&source.join(module), Path::new(""), &mut |path, _| {
-            add(path, false)
-        })?;
-    }
     for path in overrides()? {
         add(&regular(source, path)?, false)?;
     }
@@ -155,6 +146,7 @@ pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
         "LICENSE",
         "README.md",
         "DEVELOPMENT.md",
+        "content/README.md",
         "Cargo.lock",
         ".gitignore",
         ".cargo/config.toml",
@@ -175,18 +167,8 @@ pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
         Path::new(""),
         &mut |source, rel| copy(source, &out.join("overgrowth").join(rel)),
     )?;
-    for module in SHARED {
-        visit(&source.join(module), Path::new(""), &mut |file, rel| {
-            copy(file, &out.join("sdk/overdone").join(module).join(rel))
-        })?;
-    }
-    for p in overrides()?.into_iter().chain([
-        Path::new("LICENSE"),
-        Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt"),
-        Path::new("Source/Graphics/Direct3D/src/ngx/parameters.txt"),
-        Path::new("Source/MapGen/NOTICE.txt"),
-    ]) {
-        copy(&regular(source, p)?, &out.join("sdk/overdone").join(p))?;
+    for path in overrides()?.into_iter().chain([Path::new("LICENSE")]) {
+        copy(&regular(source, path)?, &out.join("content").join(path))?;
     }
     // Retire unused optional packages of the independent prototype. Cargo
     // may only prune the lock file, never add packages or change checksums.
@@ -228,8 +210,9 @@ mod tests {
             "Cargo.toml",
             "language/LICENSE",
             "game/build/nrd.rs",
-            "direct3d/build.rs",
-            "direct3d/src/lib.rs",
+            "game/src/generated/NOTICE.txt",
+            "game/src/generated/generator/mod.rs",
+            "game/src/graphics/vulkan/vk_ngx/ngx/parameters.txt",
             "game/src/graphics/vulkan/vk_ffx/shaders/upsample.glsl",
             "src/chronicle/link/transport.rs",
             "transport/tests/loopback.rs",

@@ -233,11 +233,7 @@ pub(crate) unsafe extern "C" fn draw_billboard(
         {
             let _p127 = crate::graphics::frame_timers::gpu_zone(c"DrawArrays");
             use super::drivers::api as gl;
-            if crate::globals::direct3d() {
-                ffi::graphics_draw_arrays(graphics, gl::TRIANGLE_STRIP, 0, 4);
-            } else {
-                ffi::graphics_draw_arrays(graphics, gl::POINTS, 0, 1);
-            }
+            ffi::graphics_draw_arrays(graphics, gl::POINTS, 0, 1);
         }
         ffi::graphics_end_vertex_layout(graphics);
         if *graphics

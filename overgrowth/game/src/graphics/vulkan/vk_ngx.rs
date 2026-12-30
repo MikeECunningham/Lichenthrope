@@ -7,7 +7,7 @@ use ash::vk;
 use std::ffi::CString;
 
 #[cfg(lich_dlss)]
-include!(concat!(env!("OUT_DIR"), "/ngx.rs"));
+pub(crate) mod ngx;
 #[cfg(lich_dlss)]
 use ngx::api;
 #[cfg(lich_dlss)]
@@ -16,8 +16,6 @@ use std::ffi::CStr;
 pub const PROJECT: &CStr = c"481e7eb8-449f-48a9-90a6-d5162aa58f05";
 #[cfg(lich_dlss)]
 pub const ENGINE: &CStr = c"1.0";
-#[cfg(all(windows, lich_dlss))]
-use overdone_direct3d::driver;
 #[cfg(lich_dlss)]
 mod discovery;
 #[cfg(lich_dlss)]
@@ -57,19 +55,13 @@ pub(crate) unsafe fn vk_ngx_dlss_available() -> bool {
         if crate::globals::use_vulkan() {
             return session::supported(false);
         }
-        let direct = crate::globals::direct3d();
-        if !direct && !crate::graphics::drivers::gl_current() {
-            return false;
-        }
-        #[cfg(windows)]
-        if direct && super::dx::dx_vendor() != 0x10de {
+        if !crate::graphics::drivers::gl_current() {
             return false;
         }
         use crate::internal::{config::lookup, filesystem};
         use lichenthrope_storage::OsStrExt;
         let path = std::ffi::OsStr::from_bytes(filesystem::write_dir().to_bytes());
         ngx::available(
-            direct,
             std::path::Path::new(path),
             lookup::boolean("dlss_log"),
             |symbol| lichenthrope_platform::window::with(|w| w.proc(symbol).cast()),

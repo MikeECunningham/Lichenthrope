@@ -177,7 +177,7 @@ pub fn roots() -> Vec<PathBuf> {
     if let Some(paths) = std::env::var_os("LICHENTHROPE_MODS") {
         roots.extend(std::env::split_paths(&paths))
     }
-    roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../overgrowth-online/Data/Mods"));
+    roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("content/Data/Mods"));
     if let Some(data) = crate::scenery::data() {
         roots.push(data.join("Mods"));
         if let Some(steamapps) = data.ancestors().nth(3) {

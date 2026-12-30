@@ -3892,19 +3892,13 @@ pub(crate) unsafe extern "C" fn graphics_init_screen(this: Ptr) {
 }
 pub(crate) unsafe extern "C" fn graphics_init_screen_callback() {
     unsafe {
-        save_renderer_fallback(crate::globals::renderer().fallback(), false);
+        save_renderer_fallback();
     }
 }
 
-unsafe fn save_renderer_fallback(next: crate::globals::Renderer, still_starting: bool) {
+unsafe fn save_renderer_fallback() {
     unsafe {
-        use crate::globals::Renderer;
-        let value = match next {
-            Renderer::Gl => c"gl",
-            Renderer::D3d11 => c"d3d11",
-            Renderer::D3d12 => c"d3d12",
-            Renderer::Vulkan => c"vulkan",
-        };
+        let value = c"gl";
         let renderer = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
         ffi::string_variant_assign(
             ffi::config_get_ref(ffi::global_config(), c_text(c"renderer")),
@@ -3918,8 +3912,7 @@ unsafe fn save_renderer_fallback(next: crate::globals::Renderer, still_starting:
             path.create(|dst| {
                 ffi::get_config_path(dst);
             }),
-        ) && !still_starting
-        {
+        ) {
             // A saved fallback must not veto the next deliberate renderer change.
             retire_vulkan_start_guard();
         }

@@ -19,7 +19,7 @@ use crate::{Ptr, globals::explicit_renderer};
 /// resources, and even querying the graphics singleton is too late.
 pub(super) fn live() -> bool {
     if explicit_renderer() {
-        crate::globals::direct3d() || super::vulkan::vk_backend::ready()
+        super::vulkan::vk_backend::ready()
     } else {
         super::drivers::gl_current()
     }

@@ -72,22 +72,11 @@ pub(crate) static PERFORM_OCCLUSION_QUERY: crate::switch::Switch = crate::switch
 pub(crate) enum Renderer {
     Gl = 0,
     Vulkan = 1,
-    D3d11 = 11,
-    D3d12 = 12,
 }
 impl Renderer {
-    pub fn fallback(self) -> Self {
-        match self {
-            Self::D3d12 => Self::D3d11,
-            _ => Self::Gl,
-        }
-    }
-
     pub fn from_config(value: &[u8]) -> Self {
         match value {
             b"vulkan" | b"auto" => Self::Vulkan,
-            b"d3d11" | b"dx11" if cfg!(windows) => Self::D3d11,
-            b"d3d12" | b"dx12" if cfg!(windows) => Self::D3d12,
             _ => Self::Gl,
         }
     }
@@ -95,17 +84,7 @@ impl Renderer {
         match self {
             Self::Gl => "OpenGL",
             Self::Vulkan => "Vulkan",
-            Self::D3d11 => "Direct3D 11",
-            Self::D3d12 => "Direct3D 12",
         }
-    }
-}
-
-#[test]
-fn renderer_recovery_is_bounded() {
-    assert_eq!(Renderer::D3d12.fallback(), Renderer::D3d11);
-    for renderer in [Renderer::Gl, Renderer::D3d11, Renderer::Vulkan] {
-        assert_eq!(renderer.fallback(), Renderer::Gl);
     }
 }
 
@@ -117,8 +96,6 @@ pub(crate) fn select_renderer(renderer: Renderer) {
 pub(crate) fn renderer() -> Renderer {
     match RENDERER.load(std::sync::atomic::Ordering::Relaxed) {
         1 => Renderer::Vulkan,
-        11 => Renderer::D3d11,
-        12 => Renderer::D3d12,
         _ => Renderer::Gl,
     }
 }
@@ -126,15 +103,8 @@ pub(crate) fn renderer() -> Renderer {
 pub(crate) fn use_vulkan() -> bool {
     renderer() == Renderer::Vulkan
 }
-#[inline]
-pub(crate) fn direct3d() -> bool {
-    cfg!(windows) && matches!(renderer(), Renderer::D3d11 | Renderer::D3d12)
-}
-/// The non-GL backends use engine-side state tracking and linked SPIR-V.
-#[inline]
-pub(crate) fn explicit_renderer() -> bool {
-    renderer() != Renderer::Gl
-}
+/// Vulkan uses engine-side state tracking and linked SPIR-V.
+pub(crate) use use_vulkan as explicit_renderer;
 pub(crate) static S3TC_DXT5_SUPPORT: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(crate) static S3TC_DXT5_TEXTURES: crate::switch::Switch = crate::switch::Switch::new(true);
 pub(crate) static SIMPLE_SHADOWS: crate::switch::Switch = crate::switch::Switch::new(true);

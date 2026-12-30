@@ -1,13 +1,9 @@
-//! Runtime GLSL compilation for Vulkan and Direct3D. The shipped and local cache keys are
+//! Runtime GLSL compilation for Vulkan. The shipped and local cache keys are
 //! part of Overdone's file format, including the trailing NUL on every input.
 // Portions copyright Wolfire Games LLC and Overgrowth Online contributors.
 // SPDX-License-Identifier: Apache-2.0
 
 mod compiler;
-#[cfg(windows)]
-pub(super) fn available() -> bool {
-    compiler::load().is_some()
-}
 mod spirv;
 
 use crate::{Ptr, Storage, globals, internal::filesystem, text};
@@ -80,7 +76,7 @@ pub(crate) fn program(name: &[u8], sources: &[Option<&CStr>; 5]) -> Option<PathB
     sources[0]?;
     sources[4]?;
     let driver = compiler::load()?;
-    let key = cache_key(&driver.version, sources);
+    let key = cache_key(compiler::VERSION, sources);
     if let Some(folder) = shipped() {
         let dir = folder.join(&key);
         if dir.join("program.txt").is_file() {
@@ -150,7 +146,7 @@ pub(crate) unsafe extern "C" fn vk_compile_shipped_dir(output: Ptr) -> Ptr {
 
 pub(super) fn compile_compute(code: &CStr) -> Result<Vec<u32>, String> {
     compiler::load()
-        .ok_or_else(|| "no glslang".to_owned())
+        .ok_or_else(|| "glslang initialization failed".to_owned())
         .and_then(|api| api.compute(code))
 }
 

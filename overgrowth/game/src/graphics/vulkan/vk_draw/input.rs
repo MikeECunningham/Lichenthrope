@@ -43,11 +43,6 @@ impl VertexInput {
         for (slot, d) in self.divisors.iter_mut().zip(divisors) {
             *slot = d;
         }
-        // D3D builds its own descriptor. Only Vulkan consumes this key.
-        #[cfg(windows)]
-        if crate::globals::direct3d() {
-            return;
-        }
         self.hash = match *cache {
             Some((previous, hash)) if previous == active => hash,
             _ => {
@@ -60,17 +55,9 @@ impl VertexInput {
 }
 thread_local! {pub(super) static INPUT:RefCell<Option<VertexInput>>=const{RefCell::new(None)};}
 pub(crate) fn vk_draw_set_vertex_input(input: VertexInput) {
-    #[cfg(windows)]
-    if crate::globals::direct3d() {
-        return super::direct::input(input);
-    }
     INPUT.set(Some(input));
 }
 pub(crate) fn vk_draw_clear_vertex_input() {
-    #[cfg(windows)]
-    if crate::globals::direct3d() {
-        return super::direct::input(VertexInput::default());
-    }
     INPUT.set(None);
 }
 

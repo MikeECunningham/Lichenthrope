@@ -73,7 +73,7 @@ impl Gl {
         let (window, config) = {
             use glutin::display::{Display, DisplayApiPreference};
             // DisplayBuilder's picker must return a Config, even if the driver
-            // offered none. Allow this window to be dropped and DirectX tried.
+            // offered none. Report failure cleanly and let this window be dropped.
             let window = el.create_window(attrs)?;
             let raw = window.window_handle()?.as_raw();
             let preference = DisplayApiPreference::WglThenEgl(Some(raw));

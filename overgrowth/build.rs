@@ -11,7 +11,6 @@ fn main() {
     println!("cargo:rustc-cfg=lich_client");
     println!("cargo:rustc-check-cfg=cfg(lich_bullet_reference)");
     println!("cargo:rerun-if-env-changed=LICH_RELOCATABLE");
-    println!("cargo:rerun-if-env-changed=OVERDONE_SOURCE");
     configure();
 }
 
@@ -20,7 +19,12 @@ fn configure() {
     // exports. Resolve the active crate when Cargo runs it.
     println!("cargo:rerun-if-changed=Cargo.toml");
     let project = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let root = source_paths::build_overrides(project.parent().unwrap());
+    let root = project.parent().unwrap().join("content");
+    println!("cargo:rerun-if-changed=../content/Data/Scripts/multiplayer_lobby.as");
+    assert!(
+        root.join("Data/Scripts/multiplayer_lobby.as").is_file(),
+        "Restore the content directory from the Lichenthrope checkout"
+    );
     let package_tag = source_paths::package_tag(env::var("LICH_RELOCATABLE").ok().as_deref());
     println!(
         "cargo:rustc-env=LICH_BUILD_KIND={}",
@@ -32,7 +36,7 @@ fn configure() {
     } else {
         root.canonicalize().unwrap_or_else(|_| root.clone())
     };
-    println!("cargo:rustc-env=OVERDONE_ROOT={}", data_root.display());
+    println!("cargo:rustc-env=LICH_CONTENT_ROOT={}", data_root.display());
     println!("cargo:rerun-if-env-changed=LICH_CONFIGURED_CONTENT");
     let assets = if relocatable {
         String::new()
@@ -51,14 +55,4 @@ fn configure() {
         return;
     }
     println!("cargo:rustc-link-arg=-Wl,-z,defs");
-    if relocatable {
-        println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN/lib");
-    } else {
-        println!(
-            "cargo:rustc-link-arg=-Wl,-rpath,{}",
-            source_paths::dependencies(&root)
-                .join("gpu/runtime")
-                .display()
-        );
-    }
 }

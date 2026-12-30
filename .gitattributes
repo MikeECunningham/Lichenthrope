@@ -1,3 +1,5 @@
 * text=auto eol=lf
 # Exact script fragments include whitespace from the matching Overdone sources.
 overgrowth/src/scripts/groups.rs whitespace=-trailing-space
+# Preserve the exact bytes used for gameplay and replay fingerprints.
+content/Data/** -text whitespace=-trailing-space,-space-before-tab

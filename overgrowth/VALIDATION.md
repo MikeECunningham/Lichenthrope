@@ -6,7 +6,7 @@ The original port checks used Linux x86-64 and Overdone based on `b7892bb1e8f8`.
 
 The inventory classifies 477 original source entries. Rust implements 416 active entries. Five Rust implementations are test fixtures, 25 entries are inactive and 31 belong to the original reference tests. The normal executable excludes 258 game and 20 script SDK layout checks. No C++ game wrapper definitions remain. The stage tool measured 98.52% Rust by source bytes in the exported workspace and 89.03% with the runtime overrides, including AngelScript and shaders. These percentages exclude dependencies.
 
-The Linux release client imports ALSA, udev, libgcc, libm, libc and the Linux loader. The unstripped ELF contains no C++-mangled definitions. The Windows build uses SPIRV-Cross for Direct3D shader translation. This list excludes code compiled into dependencies and libraries loaded at runtime. Some dependencies use C or assembly. Graphics drivers, glslang and optional vendor runtimes are separate. Many translated scene and scripting routines still rely on unsafe Rust and fixed layouts. See the [build boundary](PORT.md#build-boundary) and [physics inventory](BULLET-STATUS.md).
+The game logic and renderer are Rust. Cargo builds glslang (C++17) for Vulkan and links it into the executable. Some dependencies also use C or assembly. Linux requires ALSA and udev. Graphics drivers and optional vendor runtimes are separate. Many translated scene and scripting routines still rely on unsafe Rust and fixed layouts. See the [build boundary](PORT.md#build-boundary) and [physics inventory](BULLET-STATUS.md).
 
 Compared with 0.1.1, the Rust sources under `overgrowth/` went from 155 mutable static declarations to zero and from 21 explicit unsafe trait implementations to six. This count excludes the `native` and `tests` directories. It measures two kinds of unsafe state and sharing. Raw pointers and unsafe functions still need review individually.
 
@@ -101,7 +101,7 @@ On an RTX 4070 with driver 620.73.04, the GPU tests exercised the built-in filte
 
 On Linux, OpenGL and Vulkan reached gameplay with DLSS on the RTX 4070. The OpenGL test checked rendered pixels with Quality, DLAA and Performance, including a resolution change and a fresh session.
 
-The x64 MSVC builds of both games reached Wolfire Survivors on Red Hills under Wine with DLSS enabled on Direct3D 11, Direct3D 12 and Vulkan, including Vulkan Ray Reconstruction. The Direct3D pixel tests also passed on both APIs. Under Wine 10, OpenGL lacked `glImportMemoryWin32HandleEXT` and both clients continued with full-resolution temporal AA. Proton 11 exposed the Win32 memory and semaphore extensions. The Windows OpenGL test passed its pixel checks there. Both games also saved a 256 × 144 gameplay thumbnail on the first autosave with DLSS active and no OpenGL driver errors, on Linux and under Proton 11. Native Windows still needs a separate hardware run. The shared graphics tests are described in [Overdone’s build guide](https://github.com/MikeECunningham/Overdone/blob/main/COMPILING.md#checking-the-upscalers).
+Earlier x64 MSVC builds, before Lichenthrope removed DirectX, reached Wolfire Survivors on Red Hills under Wine with DLSS enabled on Direct3D 11, Direct3D 12 and Vulkan, including Vulkan Ray Reconstruction. The Direct3D pixel tests also passed on both APIs. Under Wine 10, OpenGL lacked `glImportMemoryWin32HandleEXT` and both clients continued with full-resolution temporal AA. Proton 11 exposed the Win32 memory and semaphore extensions. The Windows OpenGL test passed its pixel checks there. Both games also saved a 256 × 144 gameplay thumbnail on the first autosave with DLSS active and no OpenGL driver errors, on Linux and under Proton 11. Native Windows still needs a separate hardware run. The shared graphics tests are described in [Overdone’s build guide](https://github.com/MikeECunningham/Overdone/blob/main/COMPILING.md#checking-the-upscalers).
 
 The local opt-in test used [DLSS SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16). Ray Reconstruction produced two synchronization diagnostics in each enabled test, at native resolution and at Quality. Validation identified a write-after-write hazard on an internal `nv.ngx.dlssd.resource` clear inside a single evaluation. [The Vulkan callback](game/src/graphics/vulkan/vk_backend/validation.rs) reports these separately. No application-side validation errors were observed in this run. The normal release omits the DLSS SDK and its libraries.
 
@@ -115,7 +115,7 @@ Run these inside the same loopback-only test environment. Both clients must unde
 
 ```sh
 python3 -B overgrowth/frame_comparison.py --baseline /path/to/old-client --generated land2
-LICH_TEST_CLIENT=/path/to/current-windows-launcher python3 -B overgrowth/frame_comparison.py --baseline /path/to/old-windows-launcher --generated land6 --survival 2 --renderer d3d12 --width 1920 --height 1001
+LICH_TEST_CLIENT=/path/to/current-windows-launcher python3 -B overgrowth/frame_comparison.py --baseline /path/to/old-windows-launcher --generated land6 --survival 2 --renderer vulkan --width 1920 --height 1001
 python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client /path/to/match.lct
 python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --no-checkpoints /path/to/match.lct
 python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --checkpoint-every 120 --seek 1407 /path/to/match.lct
@@ -135,7 +135,7 @@ python3 -B overgrowth/command_link.py --match deathmatch --level Data/Levels/_ge
 
 For generated maps, `timing.json` also lists the seconds from lobby start to level readiness under `loads`. Measure this separately from frame time. Map generation, collision setup and navigation can be expensive even on a map that renders quickly. The frame samples start after the shader warmup and use the same fixed view for every launch.
 
-Use `--survival N` to add N allied bots on a generated landscape. The DirectX test takes two launchers that run the Windows clients from their own package directories and translate Linux paths to the Windows test prefix. Use `--renderer d3d11` for DirectX 11. The comparison rejects renderer fallback, reported DirectX errors and runs that fall behind real time. Measurements under Proton include translation overhead and do not predict native Windows frame rates.
+Use `--survival N` to add N allied bots on a generated landscape. For Windows comparisons, use launchers that run each client from its package directory and translate Linux paths to the test prefix. The comparison rejects a renderer fallback and runs that fall behind real time. Measurements under Proton include translation overhead and do not predict native Windows frame rates.
 
 The tick comparison runs without rendering and verifies every recorded tick, including warmup. It reports mean and percentile costs in microseconds for the whole tick and each stage in `timing.json`. Supply several recordings to compare different modes. Leave the CPU idle during measurements.
 

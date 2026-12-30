@@ -10,12 +10,10 @@ Install Overgrowth through Steam and extract the complete archive into its own f
 To change renderers, go to **Settings → Screen → Renderer** and restart.
 Choose **Vulkan** for ray tracing or FSR.
 
-If you can't reach the menu on Windows, try a different renderer in
-`%LOCALAPPDATA%\Lichenthrope\Data\config.txt`. For example, change
-`renderer: gl` to `renderer: d3d12` or `renderer: d3d11` if the driver
-rejects OpenGL 4.6. The Direct3D folder beside that file contains
-`startup.txt` and, after a fallback, `startup-dx12.txt`. Include both
-if you report a launch problem.
+On Windows, Vulkan is the default. Older DirectX preferences switch to Vulkan
+automatically. If Vulkan fails to start, the game tries OpenGL 4.6. To select
+OpenGL manually, set `renderer: gl` in
+`%LOCALAPPDATA%\Lichenthrope\Data\config.txt`.
 
 For a rendering error, copy **logfile.txt** from this folder before launching again. On Windows, paste `%LOCALAPPDATA%\Lichenthrope` into File Explorer. Include the map and your Steam branch. For an OpenGL buffer error, keep the nearby lines with the buffer number and the operation that used it.
 

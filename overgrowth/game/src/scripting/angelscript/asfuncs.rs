@@ -16446,8 +16446,9 @@ pub(crate) unsafe extern "C" fn as_get_monitor_count() -> i32 {
     ffi::sdl_get_num_video_displays()
 }
 
+// Keep the query for third-party settings scripts built for Overdone.
 extern "C" fn supports_direct3d() -> bool {
-    cfg!(windows)
+    false
 }
 
 // Probe only the requested effect. 0 absent, 1 unavailable, 2 ready.

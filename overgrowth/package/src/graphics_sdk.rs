@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Explicit local developer setup. Building, staging and exporting source never
-//! invoke this code. Keep the SDK and compiler outside both checkouts.
+//! invoke this code. Keep the optional SDK outside the checkout.
 use super::{Result, run};
 use std::{
     env,
@@ -14,11 +14,6 @@ const NGX: Repository = Repository {
     url: "https://github.com/NVIDIA/DLSS.git",
     tag: "v310.9.16",
     commit: "9981c6350dc58c0ce21f024fd65e31e851c31689",
-};
-const SHADERS: Repository = Repository {
-    url: "https://github.com/KhronosGroup/glslang.git",
-    tag: "16.2.0",
-    commit: "f0bd0257c308b9a26562c1a30c4748a0219cc951",
 };
 
 struct Repository {
@@ -74,12 +69,7 @@ fn cache() -> Result<PathBuf> {
     Ok(base
         .filter(|p| p.is_absolute())
         .ok_or("No per-user cache directory")?
-        // Both Windows source builds can use the same verified download.
-        .join(if cfg!(windows) {
-            "Overdone/SDK"
-        } else {
-            "Lichenthrope/SDK"
-        }))
+        .join("Lichenthrope/SDK"))
 }
 
 /// Publish only a completed installation. Never overwrite an existing SDK tree.
@@ -151,71 +141,15 @@ fn sdk(windows: bool) -> Result<PathBuf> {
     Ok(dest)
 }
 
-fn windows_shaders() -> Result<PathBuf> {
-    let complete = |dir: &Path| {
-        ["glslang.dll", "glslang-default-resource-limits.dll"]
-            .iter()
-            .all(|name| dir.join("Bin").join(name).is_file())
-    };
-    if let Some(dir) = env::var_os("VULKAN_SDK")
-        .map(PathBuf::from)
-        .filter(|p| complete(p))
-    {
-        return Ok(dir);
-    }
-    let dest = cache()?.join(format!("glslang-{}-x64", SHADERS.tag));
-    install(&dest, |temp| {
-        let source = temp.join("source");
-        let build = temp.join("build");
-        SHADERS.checkout(&source, &["."])?;
-        run(Command::new("cmake")
-            .arg("-S")
-            .arg(&source)
-            .arg("-B")
-            .arg(&build)
-            .args([
-                "-A",
-                "x64",
-                "-DBUILD_SHARED_LIBS=ON",
-                "-DGLSLANG_TESTS=OFF",
-                "-DENABLE_HLSL=OFF",
-                "-DENABLE_OPT=OFF",
-                "-DENABLE_GLSLANG_BINARIES=OFF",
-                "-DGLSLANG_ENABLE_INSTALL=OFF",
-            ])
-            .arg(format!(
-                "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE={}",
-                temp.join("Bin").display()
-            )))?;
-        run(Command::new("cmake").arg("--build").arg(&build).args([
-            "--config",
-            "Release",
-            "--parallel",
-            "4",
-        ]))?;
-        if !complete(temp) {
-            return Err("glslang build did not produce both x64 runtime libraries".into());
-        }
-        fs::copy(source.join("LICENSE.txt"), temp.join("LICENSE.txt"))?;
-        fs::remove_dir_all(build)?;
-        fs::remove_dir_all(source)?;
-        Ok(())
-    })?;
-    if !complete(&dest) {
-        return Err(format!("Incomplete Vulkan shader runtime at {}", dest.display()).into());
-    }
-    Ok(dest)
-}
-
 const USAGE: &str =
-    "Use --setup-dlss [--windows] or --play-dlss [--renderer gl|vulkan|d3d11|d3d12] [-- GAME_ARGS]";
+    "Use --setup-dlss [--windows] or --play-dlss [--renderer gl|vulkan] [-- GAME_ARGS]";
 
 struct Launch<'a> {
     renderer: Option<&'static str>,
     game_args: &'a [OsString],
 }
 
-fn launch(args: &[OsString], windows: bool) -> Result<Launch<'_>> {
+fn launch(args: &[OsString]) -> Result<Launch<'_>> {
     let (options, game_args) = match args.iter().position(|a| a == "--") {
         Some(n) => (&args[..n], &args[n + 1..]),
         None => (args, &[][..]),
@@ -223,7 +157,7 @@ fn launch(args: &[OsString], windows: bool) -> Result<Launch<'_>> {
     let custom_config = game_args.iter().any(|a| a == "-c" || a == "--config");
     let renderer = match options {
         [] if custom_config => None,
-        [] => Some(if windows { "d3d12" } else { "vulkan" }),
+        [] => Some("vulkan"),
         [flag, value] if flag == "--renderer" => {
             if custom_config {
                 return Err(
@@ -233,11 +167,6 @@ fn launch(args: &[OsString], windows: bool) -> Result<Launch<'_>> {
             Some(match value.to_str() {
                 Some("gl" | "opengl") => "gl",
                 Some("vulkan") => "vulkan",
-                Some("d3d11" | "dx11") if windows => "d3d11",
-                Some("d3d12" | "dx12") if windows => "d3d12",
-                Some("d3d11" | "dx11" | "d3d12" | "dx12") => {
-                    return Err("DirectX requires Windows. Choose gl or vulkan.".into());
-                }
                 _ => return Err(USAGE.into()),
             })
         }
@@ -251,7 +180,7 @@ fn launch(args: &[OsString], windows: bool) -> Result<Launch<'_>> {
 
 pub(super) fn command(project: &Path, args: Vec<OsString>) -> Result<()> {
     let play = match args.first().and_then(|value| value.to_str()) {
-        Some("--play-dlss") => Some(launch(&args[1..], cfg!(windows))?),
+        Some("--play-dlss") => Some(launch(&args[1..])?),
         Some("--setup-dlss") if args.len() == 1 || (args.len() == 2 && args[1] == "--windows") => {
             None
         }
@@ -274,10 +203,6 @@ pub(super) fn command(project: &Path, args: Vec<OsString>) -> Result<()> {
     }
     let sdk = sdk(windows)?;
     println!("DLSS_SDK={}", sdk.display());
-    let shaders = cfg!(windows).then(windows_shaders).transpose()?;
-    if let Some(path) = &shaders {
-        println!("VULKAN_SDK={}", path.display());
-    }
     let Some(launch) = play else {
         return Ok(());
     };
@@ -286,9 +211,6 @@ pub(super) fn command(project: &Path, args: Vec<OsString>) -> Result<()> {
         .current_dir(project)
         .env("DLSS_SDK", sdk)
         .env_remove("LICH_RELOCATABLE");
-    if let Some(path) = shaders {
-        cargo.env("VULKAN_SDK", path);
-    }
     cargo.args([
         "run",
         "--locked",
@@ -311,20 +233,18 @@ mod tests {
 
     #[test]
     fn local_renderer_selection_is_checked_before_sdk_setup() {
-        assert_eq!(launch(&[], true).unwrap().renderer, Some("d3d12"));
-        assert_eq!(launch(&[], false).unwrap().renderer, Some("vulkan"));
-        for backend in ["gl", "vulkan", "d3d11", "d3d12"] {
+        assert_eq!(launch(&[]).unwrap().renderer, Some("vulkan"));
+        for backend in ["gl", "vulkan"] {
             let args =
                 ["--renderer", backend, "--", "--game-data", "game path"].map(OsString::from);
-            let choice = launch(&args, true).unwrap();
+            let choice = launch(&args).unwrap();
             assert_eq!(choice.renderer, Some(backend));
             assert_eq!(choice.game_args, &args[3..]);
-            assert_eq!(launch(&args, false).is_ok(), !backend.starts_with("d3d"));
         }
         let overrides = ["--renderer", "gl", "--", "-c", "renderer: vulkan"].map(OsString::from);
-        assert!(launch(&overrides, false).is_err());
-        assert!(launch(&overrides[2..], false).unwrap().renderer.is_none());
-        assert!(launch(&["--renderer".into(), "invalid".into()], true).is_err());
+        assert!(launch(&overrides).is_err());
+        assert!(launch(&overrides[2..]).unwrap().renderer.is_none());
+        assert!(launch(&["--renderer".into(), "invalid".into()]).is_err());
     }
 
     #[test]

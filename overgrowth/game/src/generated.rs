@@ -4,7 +4,7 @@
 use crate::internal::filesystem::{mounts, write_dir};
 use std::path::{Path, PathBuf};
 
-include!(concat!(env!("OUT_DIR"), "/generator.rs"));
+mod generator;
 
 pub(crate) use generator::{fixed_scenery, objectives, simplify};
 

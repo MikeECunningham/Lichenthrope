@@ -24,17 +24,15 @@ const WIN64: &str = "x86_64-pc-windows-gnu";
 const HELP: &str = "cargo run --locked -p lichenthrope-stage -- [OUTPUT] [options]
   --setup-dlss          Install the pinned NVIDIA SDK for local use (see DEVELOPMENT.md)
   --play-dlss           Set up, build and play with DLSS. Pass game arguments after --
-  --renderer API        With --play-dlss, use gl or vulkan, or d3d11 or d3d12 on Windows
+  --renderer API        With --play-dlss, use gl or vulkan
   --languages           Count source bytes in the export, with and without game overrides
   --sources             Export a detached Rust workspace (requires OUTPUT)
-  --source DIR          Overdone checkout or exported content root
+  --source DIR          Optional replacement for the bundled content folder
   --target-dir DIR      Cargo build tree for the movable client
-  --windows             Build a Windows x64 MinGW package, including from Linux
+  --windows             Build a Windows x64 package (MinGW when cross-compiling from Linux)
   --windows-client EXE  Stage an existing relocatable Windows x64 client
   -j, --jobs N          Rust compilation jobs
   --nrd                 Include an installed local NRD SDK runtime and license
-  --shader-runtime DIR  Include local glslang libraries and copyright
-  --system-shaders      Use glslang from the system on the target machine
   --verifier FILE       Include an independently built software verifier
   --check               Validate the input file list without building";
 
@@ -46,7 +44,6 @@ struct Options {
     target: PathBuf,
     jobs: usize,
     nrd: bool,
-    shaders: Option<PathBuf>,
     verifier: Option<PathBuf>,
     check: bool,
     sources: bool,
@@ -55,7 +52,7 @@ struct Options {
 impl Options {
     fn parse(project: &Path, mut args: impl Iterator<Item = OsString>) -> Result<Self> {
         let mut output = None;
-        let mut source = source_paths::overrides(project);
+        let mut source = project.join("content");
         let mut target = None;
         let mut windows = cfg!(windows);
         let mut windows_client = None;
@@ -63,8 +60,6 @@ impl Options {
             .map_or(2, usize::from)
             .min(6);
         let mut nrd = false;
-        let mut system = false;
-        let mut shaders = None;
         let mut verifier = None;
         let mut check = false;
         let mut sources = false;
@@ -93,8 +88,6 @@ impl Options {
                         .get()
                 }
                 Some("--nrd") => nrd = true,
-                Some("--shader-runtime") => shaders = Some(PathBuf::from(next()?).canonicalize()?),
-                Some("--system-shaders") => system = true,
                 Some("--verifier") => verifier = Some(PathBuf::from(next()?).canonicalize()?),
                 Some("--languages") => languages = true,
                 Some("--sources") => sources = true,
@@ -111,32 +104,16 @@ impl Options {
                 "Use --windows-client without --sources, --languages or --target-dir".into(),
             );
         }
-        if languages
-            && (sources
-                || check
-                || nrd
-                || shaders.is_some()
-                || system
-                || verifier.is_some()
-                || output.is_some())
-        {
+        if languages && (sources || check || nrd || verifier.is_some() || output.is_some()) {
             return Err("Use --languages by itself or with --source DIR".into());
         }
-        if sources && (nrd || shaders.is_some() || system || verifier.is_some() || output.is_none())
-        {
+        if sources && (nrd || verifier.is_some() || output.is_none()) {
             return Err("Use --sources OUTPUT without binary options".into());
-        }
-        if system && shaders.is_some() {
-            return Err("Choose one shader runtime".into());
         }
         if windows && (nrd || verifier.is_some()) {
             return Err("The NRD and software verifier packages are Linux-only".into());
         }
         let source = source.canonicalize()?;
-        let default = source_paths::dependencies(&source).join("gpu/runtime");
-        if !sources && !system && shaders.is_none() && !windows && default.is_dir() {
-            shaders = Some(default);
-        }
         let target = target.unwrap_or_else(|| {
             project.join(if windows {
                 "target/windows-runtime"
@@ -154,7 +131,6 @@ impl Options {
             target: std::path::absolute(target)?,
             jobs,
             nrd,
-            shaders,
             verifier,
             check,
             sources,
@@ -293,34 +269,24 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
         regular(&opt.source, p)?;
     }
     regular(&opt.source, Path::new("LICENSE"))?;
-    regular(&opt.source, Path::new("Source/MapGen/generator/mod.rs"))?;
-    let map_notice = regular(&opt.source, Path::new("Source/MapGen/NOTICE.txt"))?;
-    if opt.windows || opt.sources {
-        regular(
-            &opt.source,
-            Path::new("Source/Graphics/Direct3D/src/driver/mod.rs"),
-        )?;
-        regular(
-            &opt.source,
-            Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt"),
-        )?;
-    }
+    let game = project.join("overgrowth");
+    regular(&game, Path::new("game/src/generated/generator/mod.rs"))?;
+    let map_notice = regular(&game, Path::new("game/src/generated/NOTICE.txt"))?;
     if opt.sources {
-        for path in ["mod.rs", "parameters.txt"] {
+        for file in ["mod.rs", "parameters.txt"] {
             regular(
-                &opt.source,
-                &Path::new("Source/Graphics/Direct3D/src/ngx").join(path),
+                &game,
+                &Path::new("game/src/graphics/vulkan/vk_ngx/ngx").join(file),
             )?;
         }
     }
     let nrd = if opt.nrd {
-        let root = env::var_os("NRD_SDK")
-            .filter(|v| !v.is_empty())
-            .map_or_else(
-                || source_paths::dependencies(&opt.source).join("NRD"),
-                PathBuf::from,
-            )
-            .canonicalize()?;
+        let root = PathBuf::from(
+            env::var_os("NRD_SDK")
+                .filter(|v| !v.is_empty())
+                .ok_or("Set NRD_SDK to the local NRD directory when using --nrd")?,
+        )
+        .canonicalize()?;
         for path in ["Include/NRD.h", "_Bin/libNRD.so", "LICENSE.txt"] {
             regular(&root, Path::new(path))?;
         }
@@ -328,22 +294,6 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
     } else {
         None
     };
-    let runtime = if opt.windows {
-        ["glslang.dll", "glslang-default-resource-limits.dll"]
-    } else {
-        ["libglslang.so", "libglslang-default-resource-limits.so"]
-    };
-    if let Some(dir) = &opt.shaders {
-        for name in runtime {
-            let path = regular(dir, Path::new(name))?;
-            if opt.windows {
-                require_win64(&path)?;
-            }
-        }
-        regular(dir, Path::new("glslang-copyright.txt"))?;
-    } else if !opt.sources {
-        println!("The renderer will look for glslang on the target machine.");
-    }
     println!(
         "Checked {} overrides under {}",
         paths.len(),
@@ -373,9 +323,9 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
             .arg(opt.jobs.to_string())
             .env_remove("DLSS_SDK")
             .env("LICH_RELOCATABLE", "1")
-            .env("OVERDONE_SOURCE", &opt.source)
             .env("NRD_SDK", nrd.as_deref().unwrap_or(Path::new("")));
-        if opt.windows {
+        // A native Windows build can use the installed Rust toolchain and linker.
+        if opt.windows && !cfg!(windows) {
             build
                 .args(["--target", WIN64])
                 .env("CXXSTDLIB_STATIC_x86_64_pc_windows_gnu", "1")
@@ -424,7 +374,6 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
                 copy(&regular(&opt.source, p)?, &out.join(p))?;
             }
             let notices = out.join("notices");
-            let game = project.join("overgrowth");
             copy(&game.join("PLAY.md"), &out.join("PLAY.md"))?;
             copy(&opt.source.join("LICENSE"), &notices.join("Overdone.txt"))?;
             copy(&project.join("LICENSE"), &notices.join("Lichenthrope.txt"))?;
@@ -436,36 +385,19 @@ fn stage(opt: Options, project: &Path) -> Result<()> {
             for folder in [game.clone(), game.join("game")] {
                 for entry in fs::read_dir(folder)? {
                     let entry = entry?;
-                    if entry
-                        .file_name()
-                        .to_string_lossy()
-                        .ends_with("-LICENSE.txt")
+                    let name = entry.file_name();
+                    if !opt.windows
+                        && matches!(
+                            name.to_str(),
+                            Some("MinGW-w64-LICENSE.txt" | "GCC-runtime-LICENSE.txt")
+                        )
                     {
+                        continue;
+                    }
+                    if name.to_string_lossy().ends_with("-LICENSE.txt") {
                         copy(&entry.path(), &notices.join(entry.file_name()))?;
                     }
                 }
-            }
-            if opt.windows {
-                let dx = Path::new("Source/Graphics/Direct3D/THIRD_PARTY.txt");
-                copy(&regular(&opt.source, dx)?, &notices.join("Direct3D.txt"))?;
-            }
-            if let Some(dir) = &opt.shaders {
-                for name in runtime {
-                    copy(&dir.join(name), &out.join(name))?;
-                }
-                // The cross-build runtime prepared by Overdone includes
-                // notices for the static MinGW C++ runtime as well.
-                if opt.windows {
-                    for name in ["MinGW-w64.txt", "GCC-runtime.txt"] {
-                        if dir.join(name).is_file() {
-                            copy(&regular(dir, Path::new(name))?, &notices.join(name))?;
-                        }
-                    }
-                }
-                copy(
-                    &dir.join("glslang-copyright.txt"),
-                    &notices.join("glslang.txt"),
-                )?;
             }
             if let Some(dir) = &nrd {
                 copy(&dir.join("_Bin/libNRD.so"), &out.join("libNRD.so"))?;
@@ -556,17 +488,35 @@ mod tests {
         }
     }
     #[test]
-    fn reviewed_list_covers_scripts_in_the_reference_checkout() {
-        let project = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let source = source_paths::overrides(project);
-        // A detached source export only contains the reviewed files.
-        if !source.join(".git").exists() {
-            return;
+    fn bundled_content_matches_the_release_manifest() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+        regular(&root, Path::new("LICENSE")).unwrap();
+        let mut listed = overrides().unwrap().into_iter().collect::<HashSet<_>>();
+        let mut pending = vec![PathBuf::from("Data")];
+        while let Some(folder) = pending.pop() {
+            for entry in fs::read_dir(root.join(&folder)).unwrap() {
+                let entry = entry.unwrap();
+                let path = folder.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    pending.push(path);
+                } else {
+                    regular(&root, &path).unwrap();
+                    assert!(listed.remove(path.as_path()), "Unlisted {}", path.display());
+                }
+            }
         }
+        assert!(listed.is_empty(), "Missing content files: {listed:?}");
+    }
+
+    #[test]
+    fn reviewed_list_covers_scripts_in_the_reference_checkout() {
+        // Comparing with another project is an explicit, optional test.
+        let Some(source) = env::var_os("OVERDONE_SOURCE")
+            .map(PathBuf::from)
+            .filter(|dir| dir.join(".git").exists())
+        else {
+            return;
+        };
         let tracked = Command::new("git")
             .current_dir(&source)
             .args([

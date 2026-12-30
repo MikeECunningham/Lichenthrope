@@ -22,7 +22,7 @@ impl Texture {
     }
     pub(super) unsafe fn make(&mut self, size: Size, format: u32, name: &'static CStr) {
         if !self.valid() {
-            if crate::globals::use_vulkan() || crate::globals::direct3d() {
+            if crate::globals::use_vulkan() {
                 vkgl_next_texture_writable();
             }
             unsafe { self.raster(size, format, name) }

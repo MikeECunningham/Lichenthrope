@@ -62,7 +62,7 @@ const HELP: &str = "Lichenthrope · Overgrowth
   -l, --level PATH          Load a level directly
   -c, --config TEXT         Apply Overgrowth config entries
       --game-data PATH      Steam installation or its Data/ directory (auto-detected)
-      --working-dir PATH    Game root containing Overdone scripts and mods
+      --working-dir PATH    Game root containing Lichenthrope scripts and mods
       --write-dir PATH      Save, settings and cache directory
       --seed N              Pin clock and gameplay RNGs for comparison
       --match MODE          Run the mode in a private local simulation on --level
@@ -226,9 +226,9 @@ fn content_root(explicit: Option<OsString>) -> Result<PathBuf, String> {
     {
         return Ok(dir.to_path_buf());
     }
-    match env!("OVERDONE_ROOT") {
+    match env!("LICH_CONTENT_ROOT") {
         "" => Err("Missing Data/Scripts/multiplayer_lobby.as beside the client. Restore the game folder or provide --working-dir.".into()),
-        root => directory(root.into(), "Overdone checkout"),
+        root => directory(root.into(), "Lichenthrope content"),
     }
 }
 

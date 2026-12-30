@@ -561,7 +561,7 @@ unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr, size: i
         let indices = view::elements::<4>(model.add(MODEL_FACES));
         let draw = || ffi::graphics_draw_elements(graphics, 4, indices.len() as u32, 5125, NULL);
         let gl = !crate::globals::explicit_renderer();
-        if crate::globals::direct3d() || (cfg!(windows) && gl) {
+        if cfg!(windows) && gl {
             // One full face runs up to 4 million cloud rays with 72 steps
             // and nested lighting samples. Keep the Windows driver from
             // combining all six faces into a single, uninterruptible job.
@@ -572,13 +572,9 @@ unsafe fn natural_face(sky: Ptr, graph: Ptr, projection: Ptr, view: Ptr, size: i
                 draw();
                 #[cfg(windows)]
                 {
-                    if gl {
-                        // This is a loading-time bake. Wait for completion
-                        // here so the next strip starts a fresh GPU batch.
-                        super::drivers::gl(|api| api.Finish());
-                    } else {
-                        super::vulkan::dx::dx_wait();
-                    }
+                    // This is a loading-time bake. Wait for completion
+                    // here so the next strip starts a fresh GPU batch.
+                    super::drivers::gl(|api| api.Finish());
                     lichenthrope_platform::window::pump_pending();
                 }
             }

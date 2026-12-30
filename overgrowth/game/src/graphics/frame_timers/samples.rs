@@ -209,8 +209,7 @@ pub(super) struct Sampler {
     pub log_count: u8,
     pub debug: bool,
     pub enabled: bool,
-    /// Keep frame intervals and CPU submission zones on renderers such as
-    /// Direct3D 11 that do not supply a GPU timestamp clock.
+    /// Keep frame intervals and CPU submission zones without a GPU timestamp clock.
     pub cpu_only: bool,
 }
 

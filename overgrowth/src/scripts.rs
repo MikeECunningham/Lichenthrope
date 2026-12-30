@@ -186,11 +186,7 @@ mod tests {
     }
     #[test]
     fn stock_combat_hooks_still_bind() {
-        let root = Path::new(env!("OVERDONE_ROOT"));
-        if root.as_os_str().is_empty() || !root.join("Data/Scripts/aschar.as").is_file() {
-            // A source-only Rust checkout has no matching script distribution.
-            return;
-        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         for name in [
             "aschar.as",
             "situationawareness.as",

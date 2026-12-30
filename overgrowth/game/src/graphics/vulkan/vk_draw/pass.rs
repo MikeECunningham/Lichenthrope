@@ -318,34 +318,7 @@ pub(super) fn begin(read_only: bool) -> Option<Surface> {
     Some(surface)
 }
 
-#[cfg(windows)]
-pub(super) fn direct_target() -> super::super::dx::Target {
-    use super::super::dx;
-    let t = REQUESTED.get().resolve();
-    let convert = |a: Attachment| dx::Attachment {
-        texture: a.texture,
-        mip: a.level,
-        layer: a.layer,
-    };
-    dx::Target {
-        colors: t.colors.map(convert),
-        count: t.count.min(DRAW_COUNT.get() as usize) as u32,
-        depth: convert(t.depth),
-    }
-}
-
 pub(crate) fn vk_draw_clear(color: Option<[f32; 4]>, depth: bool, clip: Option<[i32; 4]>) {
-    #[cfg(windows)]
-    if crate::globals::direct3d() {
-        return super::super::dx::dx_clear(
-            &direct_target(),
-            color.is_some().into(),
-            depth.into(),
-            &color.unwrap_or_default(),
-            clip.is_some().into(),
-            &clip.unwrap_or_default(),
-        );
-    }
     if depth && active().is_some_and(|s| s.read_only) {
         end();
     }
@@ -390,18 +363,6 @@ pub(crate) fn vk_draw_clear(color: Option<[f32; 4]>, depth: bool, clip: Option<[
 }
 
 pub(crate) fn vk_draw_present() -> bool {
-    #[cfg(windows)]
-    if crate::globals::direct3d() {
-        use super::super::dx::{PresentResult, dx_present};
-        let mut window = Window::get();
-        let result = dx_present(window.color, window.depth);
-        if result == PresentResult::Recreate {
-            // Retire both names at the next Window::get, even without a resize.
-            window.size = [-1; 2];
-            WINDOW.set(window);
-        }
-        return result != PresentResult::Stop;
-    }
     unsafe { backend::present(WINDOW.get().color) }
     true
 }

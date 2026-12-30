@@ -273,10 +273,7 @@ mod tests {
 
     #[test]
     fn stock_menu_and_session_bindings_are_complete() {
-        let root = Path::new(env!("OVERDONE_ROOT"));
-        if root.as_os_str().is_empty() || !root.join("Data/Scripts/game_setup.as").is_file() {
-            return;
-        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../content");
         let scripts = root.join("Data/Scripts");
         for group in [&MENU, &SETUP, &CARDS, &PERSONAL, &PLAY, &REQUESTS] {
             let name = std::str::from_utf8(group.name).unwrap();

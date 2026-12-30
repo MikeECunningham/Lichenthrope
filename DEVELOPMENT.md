@@ -12,12 +12,16 @@ for alternate Steam libraries, multiplayer and replay controls.
 
 ## Build from source
 
-Use **Rust 1.100 or newer** and Git. On Windows x64, install Rustup and
+Use **Rust 1.100 or newer**. The Git checkout and the source archive both contain
+the client, scripts, mods and map generator. If you downloaded the source archive,
+skip the Git commands and open a terminal in the extracted folder. The game reads
+the original assets from your Steam installation of Overgrowth.
+
+On Windows x64, install Rustup and
 Visual Studio 2022 with **Desktop development with C++** and the Windows SDK.
 Run these commands in Developer PowerShell.
 
 ~~~powershell
-git clone --depth 1 https://github.com/MikeECunningham/Overdone.git
 git clone https://github.com/MikeECunningham/Lichenthrope.git
 cd Lichenthrope
 rustup toolchain install stable-x86_64-pc-windows-msvc
@@ -36,44 +40,34 @@ rustup target add x86_64-pc-windows-gnu
 cargo build --release --locked --target x86_64-pc-windows-gnu
 ~~~
 
-For Linux, you need an x86-64 desktop, a recent stable Rust toolchain, a system C compiler and linker, pkg-config, ALSA and udev development files. Some Cargo dependencies build C or assembly. The ordinary client builds with Cargo alone. No C++ SDK, Python, CMake or prebuilt game libraries are required.
+For Linux x86-64, use a C/C++ toolchain with C++17, pkg-config and the ALSA
+and udev development files. Cargo builds the shader compiler from the locked
+dependencies.
 
 On Debian or Ubuntu, install the system packages and use your Rust toolchain of choice.
 
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev libudev-dev git
-git clone --depth 1 https://github.com/MikeECunningham/Overdone.git
 git clone https://github.com/MikeECunningham/Lichenthrope.git
 cd Lichenthrope
 cargo run --release --locked
 ```
 
-The client uses Overdone’s scripts, mods, Windows renderer and Rust map generator alongside your installed game data.
-If you already have the matching Overdone checkout, place it beside Lichenthrope
-under `Overdone`, `overdone` or `overgrowth-online`, or set `OVERDONE_SOURCE`
-to its full path. The **-source.tar.gz** release asset includes the required
-overrides in `sdk/overdone`. In that export, skip both clones and run Cargo
-from the extracted folder.
+Windows starts with Vulkan. Linux starts with OpenGL. Change **Settings → Screen → Renderer** and restart, or use `cargo run --release --locked -- -c "renderer: vulkan"`. Vulkan needs a compatible graphics driver. Cargo links glslang into the client, so the Vulkan SDK and separate shader compiler libraries are unnecessary.
 
-Windows supports DirectX 11 and 12 alongside OpenGL and Vulkan. Use **Settings → Screen → Renderer** and restart, or launch with `-c "renderer: d3d11"` or `-c "renderer: d3d12"`. The Windows build compiles the Rust Direct3D renderer from Overdone and uses a C++ compiler for SPIRV-Cross.
-
-To isolate Windows display startup from loading game content, run `cargo run --locked --release -p lichenthrope-game --example directx_window`. It opens and resizes the client window with DirectX 12, switches to DirectX 11 and returns to DirectX 12. Set `OVERDONE_D3D_WARP=1` to use Microsoft's software adapter. For a hang in the full client, check `Data\Direct3D\startup.txt` under the game's write directory.
-
-Vulkan and DirectX use glslang to compile shaders. On Windows, put the glslang 16.2.0 libraries `glslang.dll` and `glslang-default-resource-limits.dll` beside the executable or install the matching Vulkan SDK. DirectX uses the Windows graphics runtime. Use Vulkan for ray tracing or FSR. On Linux, a configured NRD SDK at `NRD_SDK` or in Overdone’s `Build/Dependencies/NRD` enables the optional denoiser. Set `NRD_SDK=` to build without it.
-
-The Vulkan renderer includes AMD FidelityFX Super Resolution 3.1.4. Legacy VR is disabled.
+Use Vulkan for ray tracing and AMD FidelityFX Super Resolution 3.1.4. To enable the optional NRD denoiser on Linux, set `NRD_SDK` to a local NRD installation before building. Legacy VR is disabled.
 
 ### Local DLSS builds
 
-For a compatible NVIDIA RTX GPU, read [NVIDIA’s DLSS SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt) before proceeding. The following optional command downloads the pinned SDK directly from NVIDIA, builds a local client and starts it with DLSS Quality. The launcher uses DirectX 12 on Windows and Vulkan on Linux. Use it only if you agree to NVIDIA’s terms.
+For a compatible NVIDIA RTX GPU, read [NVIDIA’s DLSS SDK terms](https://github.com/NVIDIA/DLSS/blob/v310.9.16/LICENSE.txt) before proceeding. The following optional command downloads the pinned SDK directly from NVIDIA, builds a local client and starts it with DLSS Quality. The launcher uses Vulkan on both platforms. Use it only if you agree to NVIDIA’s terms.
 
-**Windows x64** requires CMake in addition to the MSVC setup above. If the Vulkan SDK does not supply the two glslang DLLs, the first run builds them from Khronos glslang 16.2.0.
+**Windows x64** uses the MSVC toolchain above.
 
 ~~~powershell
 cargo +stable-x86_64-pc-windows-msvc run --locked -p lichenthrope-stage -- --play-dlss
 ~~~
 
-**Linux x86-64** requires the Vulkan driver and glslang shared libraries. If you use a local Vulkan SDK, set `VULKAN_SDK` to its installation directory.
+**Linux x86-64** requires a Vulkan driver.
 
 ```sh
 cargo run --locked -p lichenthrope-stage -- --play-dlss
@@ -85,11 +79,10 @@ To select a renderer at launch, add `--renderer` after `--play-dlss`. For exampl
 | --- | --- | --- |
 | `vulkan` | Linux and Windows | Super Resolution, DLAA, Ray Reconstruction with ray tracing |
 | `gl` | Linux and Windows | Super Resolution and DLAA through GPU texture sharing with Vulkan |
-| `d3d11` or `d3d12` | Windows | Super Resolution and DLAA on the active DirectX device |
 
-OpenGL shares GPU textures and semaphores with Vulkan on the same device. If a Windows compatibility layer lacks `GL_EXT_memory_object_win32` or `GL_EXT_semaphore_win32`, use DirectX or Vulkan. If DLSS cannot start, the game falls back to native resolution with temporal anti-aliasing. The screen settings show whether the current build and GPU can run DLSS.
+OpenGL shares GPU textures and semaphores with Vulkan on the same device. If a Windows compatibility layer lacks `GL_EXT_memory_object_win32` or `GL_EXT_semaphore_win32`, use Vulkan. If DLSS cannot start, the game falls back to native resolution with temporal anti-aliasing. The screen settings show whether the current build and GPU can run DLSS.
 
-Use `--setup-dlss` in place of `--play-dlss` to download and print the paths without starting the game. To reuse your own [SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16), set `DLSS_SDK` to its root. The Windows cache is shared with Overdone under `%LOCALAPPDATA%\Overdone\SDK`. Linux uses `$XDG_CACHE_HOME/Lichenthrope/SDK`, normally `~/.cache/Lichenthrope/SDK`. Subsequent launches reuse the cache. Append `--` and any game arguments. Supplying `-c` or `--config` replaces the launcher’s graphics overrides. If you supply a custom config, set `renderer` there and omit `--renderer`.
+Use `--setup-dlss` in place of `--play-dlss` to download and print the paths without starting the game. To reuse your own [SDK 310.9.16](https://github.com/NVIDIA/DLSS/releases/tag/v310.9.16), set `DLSS_SDK` to its root. The Windows cache is under `%LOCALAPPDATA%\Lichenthrope\SDK`. Linux uses `$XDG_CACHE_HOME/Lichenthrope/SDK`, normally `~/.cache/Lichenthrope/SDK`. Subsequent launches reuse the cache. Append `--` and any game arguments. Supplying `-c` or `--config` replaces the launcher’s graphics overrides. If you supply a custom config, set `renderer` there and omit `--renderer`.
 
 The standard build runs without the SDK. Source exports and staged releases omit NVIDIA DLSS components, even when you have an SDK installed. Keep the enabled executable and runtime libraries local. NVIDIA has separate requirements for distribution. Ray Reconstruction currently produces a Vulkan synchronization diagnostic inside the SDK. See the [graphics test results](overgrowth/VALIDATION.md#graphics-and-performance).
 
@@ -103,21 +96,16 @@ cargo run --locked -p lichenthrope-stage -- target/Lichenthrope
 cargo run --locked -p lichenthrope-stage -- --sources target/Lichenthrope-source
 ```
 
-For a standalone Windows package, build the shared shader runtime on a Linux
-build host and pass it to the staging tool. This uses the same reviewed game
-files as the Linux package. If the client falls back from DirectX 12 to
-DirectX 11, it keeps the first attempt's log in
-`Data\Direct3D\startup-dx12.txt`. If OpenGL context creation fails, the
-Windows client can try DirectX before any game resources are allocated.
+On Windows the staging tool uses your Rust toolchain. To cross-compile the
+Windows release on Linux, install the MinGW-w64 tools described above and run
 
 ~~~sh
-bash ../Overdone/Tools/package/windows_runtime.sh /tmp/overdone-x64-runtime
-cargo run --locked -p lichenthrope-stage -- --windows --shader-runtime /tmp/overdone-x64-runtime target/Lichenthrope-Windows
+cargo run --locked -p lichenthrope-stage -- --windows target/Lichenthrope-Windows
 ~~~
 
-To package a native Windows build, compile it with `LICH_RELOCATABLE=1` and replace `--windows` with `--windows-client path/to/lichenthrope-client.exe`. The packager checks the target architecture and release marker before staging the executable with the same scripts and notices.
+To package an existing native Windows build, compile it with `LICH_RELOCATABLE=1` and replace `--windows` with `--windows-client path/to/lichenthrope-client.exe`. The packager checks the target architecture and release marker before staging the executable with the same scripts and notices.
 
-Launch `target/Lichenthrope/lichenthrope-client` or run Cargo in the exported workspace. See the [play guide](overgrowth/PLAY.md). Add `--nrd` to the binary export to include a configured NRD runtime and its license. Use `--help` for optional shader runtime packaging.
+Launch `target/Lichenthrope/lichenthrope-client` or run Cargo in the exported workspace. See the [play guide](overgrowth/PLAY.md). Add `--nrd` to the binary export to include a configured NRD runtime and its license.
 
 Both exports use an explicit list of runtime overrides. Steam assets, personal map builds, navigation caches, user profiles and separately installed AI mods stay on your machine. The scaling adapters can use compatible local mods. Editor saves may contain complete maps, so review their contents and rights before sharing.
 
@@ -313,7 +301,7 @@ unshare -Urn sh -ec 'ip link set lo up
 
 ## Simulation and networking
 
-Bevy schedules the live 120 Hz game loop and supplies the worker pool. The client uses Rust implementations of engine systems, the Bullet 2.89 paths used by the game, and the [AngelScript compiler and virtual machine](overgrowth/language/README.md). A Bevy render app extracts the views and prepares visible geometry for the OpenGL, Vulkan and Direct3D backends. The render graph uses their existing shader and presentation paths. Rendering and audio are presentation, outside the command stream.
+Bevy schedules the live 120 Hz game loop and supplies the worker pool. The client uses Rust implementations of engine systems, the Bullet 2.89 paths used by the game, and the [AngelScript compiler and virtual machine](overgrowth/language/README.md). A Bevy render app extracts the views and prepares visible geometry for the OpenGL and Vulkan backends. The render graph uses their existing shader and presentation paths. Rendering and audio are presentation, outside the command stream.
 
 Command Link sends authenticated input changes over TCP. The host chooses the playout delay, four ticks by default. Each peer can predict up to six ticks by default and roll back on a correction. A late input never authorizes a client to send a position, hit, bot decision or score. A checksum exchange at startup and every 120 ticks checks whether peers still agree. Set `LICHENTHROPE_DESYNC` to `warn` (default), `log` or `crash`. The command-line interface also supports `--command-host`, `--command-join`, `--command-delay` and `--prediction`. A non-loopback CLI session needs a common `LICHENTHROPE_LINK_KEY` of at least 16 bytes on every computer.
 
@@ -436,7 +424,7 @@ cargo test --release --locked --workspace
 
 ### Development checks
 
-The development checkout includes comparison tools, game scenarios and an early standalone prototype documented in `docs/PROTOTYPE.md`. The export omits them. The scenarios use separate temporary profiles and a private loopback network. They require a graphical session, Steam data, Overdone’s test dependencies and the `ip` command from iproute2.
+Only optional comparisons with Overdone need a separate Overdone checkout. Set `OVERDONE_SOURCE` for those harnesses. The development checkout includes comparison tools, game scenarios and an early standalone prototype documented in `docs/PROTOTYPE.md`. The export omits them. The scenarios use separate temporary profiles and a private loopback network. They require a graphical session, Steam data, Overdone’s test dependencies and the `ip` command from iproute2.
 
 ```sh
 python3 -B overgrowth/port_inventory.py

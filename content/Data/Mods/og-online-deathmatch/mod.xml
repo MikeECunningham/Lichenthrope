@@ -1,0 +1,44 @@
+<Mod>
+    <Id>og-online-deathmatch</Id>
+    <Name>Competitive modes</Name>
+    <Author>Overgrowth Online</Author>
+    <Description>Deathmatch, Heavenly Blade, King of the Hill, Big Bad Wolf, Infection, VIP, Territories and Assault.</Description>
+    <Thumbnail>Data/Images/deathmatch.jpg</Thumbnail>
+    <Category>Gameplay</Category><Version>1.0</Version><SupportedVersion>0.41.36</SupportedVersion>
+    <EnabledByDefault>true</EnabledByDefault><SupportsOnline>true</SupportsOnline><NeedsRestart>false</NeedsRestart>
+    <Item category="PvP" title="Objective zone" path="Data/Objects/pvp/zone.xml" thumbnail="Data/Images/deathmatch.jpg"/>
+    <Item category="PvP" title="Powerup" path="Data/Objects/pvp/powerup.xml" thumbnail="Data/Images/deathmatch.jpg"/>
+    <Session feature="deathmatch" network_version="4" save_version="1">
+        <!-- Declare map preparations. Each pickup pool is ordered by rank, then
+             category ID. The high shelf gets the first item, the rest spread out. -->
+        <Rule key="map_clean" value="1"/>
+        <Rule key="map_weapon_sites" value="5"/>
+        <Rule key="map_high_sword" value="1"/>
+        <Rule key="map_high_spear" value="2"/>
+        <Rule key="map_high_broadsword" value="3"/>
+        <Rule key="map_high_glaive" value="4"/>
+        <Rule key="map_middle_staff" value="1"/>
+        <Rule key="map_common_dagger" value="1"/>
+        <Rule key="map_common_stick" value="2"/>
+        <Rule key="map_common_throwing_knife" value="3"/>
+        <Rule key="map_common_flint_knife" value="4"/>
+        <LobbySetting key="og-online-deathmatch.limit" label="Kills to win a round" modes="deathmatch" default="2">
+            <Choice>5</Choice><Choice>10</Choice><Choice>25</Choice><Choice>50</Choice><Choice>100</Choice>
+        </LobbySetting>
+        <LobbySetting key="og-online-deathmatch.lives" label="Death budget" modes="deathmatch" default="0">
+            <Choice>Unlimited</Choice><Choice>1</Choice><Choice>2</Choice><Choice>3</Choice><Choice>5</Choice><Choice>10</Choice>
+        </LobbySetting>
+        <LobbySetting key="og-online-deathmatch.rounds" label="Rounds per match" modes="deathmatch" default="0">
+            <Choice>1</Choice><Choice>3</Choice><Choice>5</Choice><Choice>7</Choice>
+        </LobbySetting>
+        <LobbySetting key="og-online-deathmatch.ffa" label="Free for all" default="0" modes="deathmatch">
+            <Choice>Off</Choice><Choice>On</Choice>
+        </LobbySetting>
+        <LobbySetting key="og-online-deathmatch.convert" modes="infection" placement="team" label="Can convert" default="0">
+            <Choice>Inherit</Choice><Choice>No</Choice><Choice>Yes</Choice>
+        </LobbySetting>
+        <LobbySetting key="og-online-deathmatch.convertible" modes="infection" placement="team" label="Can be converted" default="0">
+            <Choice>Inherit</Choice><Choice>No</Choice><Choice>Yes</Choice>
+        </LobbySetting>
+    </Session>
+</Mod>

@@ -110,10 +110,6 @@ impl Ring {
             )
         };
         fill(dst);
-        #[cfg(windows)]
-        if crate::globals::direct3d() {
-            super::super::vulkan::dx::dx_written(map.buffer, offset as usize, bytes as usize);
-        }
         Allocation {
             buffer: map.buffer,
             offset,

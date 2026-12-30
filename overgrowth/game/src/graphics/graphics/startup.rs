@@ -15,22 +15,12 @@ use crate::{
     text, view,
 };
 
-fn candidates(requested: Renderer, windows: bool, interrupted: bool) -> &'static [Renderer] {
+fn candidates(requested: Renderer, interrupted: bool) -> &'static [Renderer] {
     use Renderer::*;
-    let order: &[Renderer] = match (requested, windows) {
-        (D3d12, true) => &[D3d12, D3d11, Gl],
-        (D3d11, true) => &[D3d11, Gl],
-        (Gl, true) => &[Gl, D3d12, D3d11],
-        (Vulkan, true) => &[Vulkan, Gl, D3d12, D3d11],
+    match (requested, interrupted) {
         (Vulkan, false) => &[Vulkan, Gl],
+        // An unfinished Vulkan startup must not loop or skip a deliberate GL choice.
         _ => &[Gl],
-    };
-    // The startup marker is set only for Vulkan and Direct3D. An old
-    // marker must never skip a deliberate choice of OpenGL.
-    if interrupted && order[0] != Gl {
-        &order[1..]
-    } else {
-        order
     }
 }
 
@@ -45,9 +35,6 @@ pub(super) unsafe fn open(graphics: Ptr, monitor: i32, flags: u32) -> bool {
         }))
         .first;
         let interrupted = requested != Renderer::Gl && ffi::fileexists(guard) == 0;
-        #[cfg(windows)]
-        let interrupted =
-            interrupted || (requested == Renderer::D3d12 && vulkan::dx::dx_retrying());
         if interrupted {
             Line::new(ERROR, b"__", b"startup.rs", line!() as i32)
                 .bytes(requested.name().as_bytes())
@@ -61,14 +48,9 @@ pub(super) unsafe fn open(graphics: Ptr, monitor: i32, flags: u32) -> bool {
         let context = graphics.add(GRAPHICS_GL_CONTEXT).cast::<Ptr>();
         window.write(NULL);
         context.write(NULL);
-        for &api in candidates(requested, cfg!(windows), interrupted) {
+        for &api in candidates(requested, interrupted) {
             let explicit = api != Renderer::Gl;
             select_renderer(api);
-            if api != requested && (requested != Renderer::Vulkan || interrupted || explicit) {
-                // Keep first-frame recovery (including a DX11 relaunch)
-                // pointed at the device we are about to initialize.
-                save_renderer_fallback(api, explicit);
-            }
             Line::new(INFO, b"__", b"startup.rs", line!() as i32)
                 .bytes(b"Starting ")
                 .bytes(api.name().as_bytes())
@@ -88,7 +70,6 @@ pub(super) unsafe fn open(graphics: Ptr, monitor: i32, flags: u32) -> bool {
             let api_flags = match api {
                 Renderer::Gl => SDL_WINDOW_OPENGL,
                 Renderer::Vulkan => SDL_WINDOW_VULKAN,
-                _ => 0,
             };
             let handle = ffi::sdl_create_window(
                 c_text(c"Lichenthrope"),
@@ -122,6 +103,9 @@ pub(super) unsafe fn open(graphics: Ptr, monitor: i32, flags: u32) -> bool {
                 let gl = ffi::sdl_gl_create_context(handle);
                 if !gl.is_null() && drivers::attach_gl() && ffi::global_gl_version_4_6() {
                     context.write(gl);
+                    if requested != api {
+                        save_renderer_fallback();
+                    }
                     return true;
                 }
                 drivers::detach_gl();
@@ -129,7 +113,6 @@ pub(super) unsafe fn open(graphics: Ptr, monitor: i32, flags: u32) -> bool {
                     .bytes(b"OpenGL 4.6 core is unavailable on this display")
                     .newline();
             }
-            // A failed flip-model swap chain can still own its HWND.
             ffi::sdl_destroy_window(handle);
             window.write(NULL);
         }
@@ -143,24 +126,10 @@ mod tests {
     use super::{Renderer::*, candidates};
 
     #[test]
-    fn failed_gl_window_can_use_either_directx_backend() {
-        assert_eq!(candidates(Gl, true, false), [Gl, D3d12, D3d11]);
-        assert_eq!(candidates(Gl, true, true), [Gl, D3d12, D3d11]);
-        assert_eq!(candidates(Gl, false, false), [Gl]);
-        assert_eq!(candidates(Vulkan, false, false), [Vulkan, Gl]);
-    }
-
-    #[test]
-    fn failed_directx_never_cycles_back_through_gl() {
-        assert_eq!(candidates(D3d12, true, false), [D3d12, D3d11, Gl]);
-        assert_eq!(candidates(D3d12, true, true), [D3d11, Gl]);
-        assert_eq!(candidates(D3d11, true, true), [Gl]);
-        assert_eq!(candidates(Vulkan, true, true), [Gl, D3d12, D3d11]);
-        for api in [D3d12, D3d11, Gl, Vulkan] {
-            let order = candidates(api, true, false);
-            for (i, entry) in order.iter().enumerate() {
-                assert!(!order[..i].contains(entry));
-            }
-        }
+    fn only_fall_back_to_gl_once() {
+        assert_eq!(candidates(Vulkan, false), [Vulkan, Gl]);
+        assert_eq!(candidates(Vulkan, true), [Gl]);
+        assert_eq!(candidates(Gl, false), [Gl]);
+        assert_eq!(candidates(Gl, true), [Gl]);
     }
 }

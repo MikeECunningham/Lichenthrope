@@ -38,6 +38,8 @@ radsort = "0.1.1"
 half = {version = "2.7.1", default-features = false}
 gpu-allocator = {version = "0.28.0", default-features = false, features = ["std", "vulkan"]}
 rspirv = "0.13"
+glslang = "=0.9.1"
+glslang-sys = "=0.9.2"
 libloading = "0.8.9"
 libc = "0.2"
 image = { version = "0.25.10", default-features = false, features = ["dds","png","jpeg","tga","bmp","hdr","gif","pnm","tiff"] }
@@ -61,5 +63,4 @@ gl_generator = "0.14.0"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_reference_abi)', 'cfg(lich_dispatch_fixture)', 'cfg(lich_addon_fixture)', 'cfg(lich_value_fixture)', 'cfg(lich_snapshot_fixture)'] }
 
 [target.'cfg(windows)'.dependencies]
-overdone-direct3d = { path = "../direct3d" }
 windows-sys = { version = "0.61.2", features = ["Win32_System_Threading", "Win32_System_Kernel", "Win32_Storage_FileSystem", "Win32_System_Registry"] }

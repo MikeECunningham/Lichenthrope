@@ -37,7 +37,7 @@ The [math boundary](game/src/math/precision.rs) selects pinned routines at simul
 
 The game, physics and script libraries call each other through Rust modules. The C++ layout fixtures and reference headers belong to the comparison harness. It enables selected foreign entry points with `lich_reference_abi` or a separate physics build without the `game` feature. The standalone source package omits those fixtures.
 
-The Linux executable uses ALSA and udev. Some dependencies compile C and assembly. Vulkan and Direct3D load glslang at runtime. On Windows the [Direct3D crate](direct3d/Cargo.toml) also builds SPIRV-Cross through `spirv-cross2` to translate shaders to HLSL. Optional graphics SDKs and system drivers have their own native dependencies.
+The Linux executable uses ALSA and udev. Some Cargo dependencies compile C, C++ or assembly. The Vulkan renderer links glslang through Cargo on Linux and Windows. Optional graphics SDKs and system drivers have their own native dependencies.
 
 Use `cargo run --locked -p lichenthrope-stage -- --languages` in either workspace to measure the exported source. The development checkout also has `python3 -B overgrowth/port_inventory.py --languages` to inspect the reference inventory and dynamic imports after a release build.
 
@@ -59,7 +59,7 @@ The mixer receives [owned commands](game/src/sound/threaded_sound_wrapper/queue.
 
 ## Render pipeline
 
-The [Bevy render app](src/frame/renderer.rs) extracts one view entity per screen. [Mesh extraction](src/frame/geometry.rs) applies additions, movement and retirement to a persistent geometry resource. Queueing and culling operate on owned data. The render graph submits ordered views and presents once. The renderer has exclusive access to the graphics context until it hands the runtime back to the app. The OpenGL, Vulkan and Direct3D backends handle draw calls, post-processing, ray tracing and vendor features. There is no extra wgpu swapchain or second scene copy.
+The [Bevy render app](src/frame/renderer.rs) extracts one view entity per screen. [Mesh extraction](src/frame/geometry.rs) applies additions, movement and retirement to a persistent geometry resource. Queueing and culling operate on owned data. The render graph submits ordered views and presents once. The renderer has exclusive access to the graphics context until it hands the runtime back to the app. The OpenGL and Vulkan backends handle draw calls, post-processing, ray tracing and vendor features. There is no extra wgpu swapchain or second scene copy.
 
 [Particle entities](game/src/graphics/particles/cloud.rs) live in a Bevy world owned by their scene. Workers integrate independent motion and project sprites, then the owner applies contacts and script effects in a stable order. A particle’s video uses the [Rust Ogg and Theora reader](game/src/asset/asset/animationeffect/playback.rs). Only a visible frame needs decoded pixels.
 
@@ -69,7 +69,7 @@ The [sampler cache](game/src/graphics/textures/sampler.rs) owns the context’s 
 
 Each view owns its camera and temporal history. Seeking, changing target and changing the viewport invalidate the affected history. [Clustered lighting](game/src/main/scenegraph/lighting.rs) builds flat lists for the active view. [Probe updates](game/src/graphics/raytrace/probes.rs) submit immutable jobs and discard results that lost a race with an edit. [Terrain weights](game/src/images/colour.rs) use a precomputed palette and independent pixel batches. [CPU texture reads](game/src/images/texture_data/readback.rs) reproduce the legacy DXT palette and alpha rounding while GPU uploads retain the compressed image.
 
-The Vulkan backend runs [FSR 3.1.4](game/src/graphics/vulkan/vk_ffx.rs), [NRD](game/src/graphics/vulkan/vk_nrd.rs) and optional [DLSS](game/src/graphics/vulkan/vk_ngx.rs) on the graphics device. The optional SDK build also supports Super Resolution and DLAA on the Direct3D 11 and 12 devices, or through OpenGL textures shared with Vulkan. These paths share the NGX bindings and driver code in the Overdone source tree. See the [validation notes](VALIDATION.md) for an outstanding SDK diagnostic with Ray Reconstruction. The legacy VR backend is disabled.
+The Vulkan backend runs [FSR 3.1.4](game/src/graphics/vulkan/vk_ffx.rs), [NRD](game/src/graphics/vulkan/vk_nrd.rs) and optional [DLSS](game/src/graphics/vulkan/vk_ngx.rs) on the graphics device. For OpenGL, the optional SDK uses textures shared with Vulkan for Super Resolution and DLAA. The [NGX bindings](game/src/graphics/vulkan/vk_ngx/ngx/mod.rs) live in this repository. See the [validation notes](VALIDATION.md) for an outstanding SDK diagnostic with Ray Reconstruction. The legacy VR backend is disabled.
 
 For a diagnostic build, set `LICH_CHECK_CULLING=1` to compare incremental extraction against full scene extraction. For fixed tick phase times set `LICH_TRACE_TICK_TIME=1`. Neither trace is required in normal play. Frame pacing measures from the start of the last frame and keeps pumping controls and simulation between draws.
 
@@ -372,7 +372,7 @@ The comparison against the original Recast library covered 8,192 generated scene
 
 Run `cargo test --release --locked --workspace` in either workspace. The comparison scripts and reference builds below require the development checkout.
 
-The [build and run instructions](../DEVELOPMENT.md) use the same Overdone checkout as the tests. Run these from the Cargo workspace. Use a working graphical session. The harness hides the test windows and uses separate profiles under `target/`. The original reference tests additionally need the full sibling CMake build, including Bullet. Run live tests in a private network namespace as shown in the [verification guide](../DEVELOPMENT.md#verification).
+The [client build](../DEVELOPMENT.md#build-from-source) uses the bundled scripts. Only the optional reference comparisons need Overdone. Run these from the Cargo workspace. Use a working graphical session. The harness hides the test windows and uses separate profiles under `target/`. The original reference tests additionally need the full sibling CMake build, including Bullet. Run live tests in a private network namespace as shown in the [verification guide](../DEVELOPMENT.md#verification).
 
 | Check | Command or arguments | What it checks |
 | --- | --- | --- |

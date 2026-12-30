@@ -108,13 +108,10 @@ fn prototype_matches_session_versions_as_pairs() {
 }
 
 #[test]
-fn check_bundled_session_versions_when_overdone_is_available() {
+fn check_bundled_session_versions() {
     // This check needs no Steam install or campaign assets. Keep it in the
     // normal suite so a change to a shipped mod cannot go unnoticed.
-    let root = Path::new("../overgrowth-online/Data/Mods");
-    if !root.is_dir() {
-        return;
-    }
+    let root = Path::new("content/Data/Mods");
     for name in ["progression", "scaling", "survival", "deathmatch", "ctf"] {
         let path = root.join(format!("og-online-{name}/mod.xml"));
         let mut pack = manifest::inspect(&path).unwrap();
@@ -125,13 +122,8 @@ fn check_bundled_session_versions_when_overdone_is_available() {
 }
 
 #[test]
-#[ignore = "requires the sibling Overdone package set"]
 fn overdone_session_packages_are_versioned_and_bound() {
-    let dir = Path::new("../overgrowth-online/Data/Mods");
-    if !dir.is_dir() {
-        eprintln!("Skipping optional Overdone reference packages");
-        return;
-    }
+    let dir = Path::new("content/Data/Mods");
     let catalog = manifest::discover(&[dir.into()]);
     let mut included = 0;
     for (file, pack) in catalog {

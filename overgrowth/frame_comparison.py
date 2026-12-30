@@ -93,7 +93,7 @@ def require_rendered_scene(game):
 
 def sample(bridge, game, camera, paused, windows, renderer="vulkan"):
     bridge.call("view", **camera, pause=paused)
-    counter = "vk_frames" if renderer == "vulkan" else "dx_frames"
+    counter = "vk_frames"
     start_frame = bridge.status()[counter]
     bridge.wait(lambda: bridge.status()[counter] >= start_frame + 250, 120,
                 what="scene and shader warmup")
@@ -109,8 +109,6 @@ def sample(bridge, game, camera, paused, windows, renderer="vulkan"):
     frames = end[counter] - start[counter]
     if end["renderer"] != renderer:
         raise RuntimeError("Renderer changed during the sample")
-    if renderer != "vulkan" and end["dx_problems"]:
-        raise RuntimeError(f"DirectX reported {end['dx_problems']} problems during launch or playback")
     simulated = end["game_time"] - start["game_time"]
     if start["paused"] != paused or end["paused"] != paused:
         raise RuntimeError("The pause state changed during the sample")
@@ -233,7 +231,7 @@ if __name__ == "__main__":
                            help="Run a local free-for-all on Magma Arena with this many bots")
     selection.add_argument("--generated", metavar="MAP",
                            help="arena, field, land, land0 through land8 or a generated level path")
-    parser.add_argument("--renderer", default="vulkan", choices=("vulkan", "d3d11", "d3d12"))
+    parser.add_argument("--renderer", default="vulkan", choices=("vulkan",))
     parser.add_argument("--survival", type=int, metavar="BOTS",
                         help="Play Survival on --generated with this many allied bots")
     parser.add_argument("--seed", type=int, help="Fix the gameplay seed for two Lichenthrope builds")
