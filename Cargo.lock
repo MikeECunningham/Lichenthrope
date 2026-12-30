@@ -4087,7 +4087,7 @@ dependencies = [
 
 [[package]]
 name = "lichenthrope"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "bevy",
  "bevy_ecs",
@@ -5082,7 +5082,7 @@ dependencies = [
 
 [[package]]
 name = "overgrowth-port"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "bevy_app",
  "bevy_diagnostic",
