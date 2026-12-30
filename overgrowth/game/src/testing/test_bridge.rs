@@ -13,10 +13,6 @@ const SCENE_GRAPH_MOVEMENT_OBJECTS: usize = 13336;
 const PLAYER_STATE_OBJECT_ID: usize = 56;
 const ENGINE_NUM_AVATARS: usize = 20568;
 const ENGINE_AVATAR_IDS: usize = 20584;
-const TEST_BRIDGE_RUNNING: usize = 88;
-const TEST_BRIDGE_PORT: usize = 296;
-const TEST_BRIDGE_LEVEL_MESSAGES: usize = 0;
-const TEST_BRIDGE_FRAME: usize = 304;
 const ENGINE_CURRENT_MENU_PLAYER: usize = 88;
 const ENGINE_WAITING_FOR_INPUT: usize = 6648;
 const ENGINE_PAUSED: usize = 47;
@@ -447,221 +443,129 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_my_avatar(engine: Ptr) -> i3
     }
 }
 
-// TestBridgePointerState
-pub(crate) unsafe extern "C" fn test_bridge_pointer_state(x: Ptr, y: Ptr, buttons: Ptr) -> bool {
-    let Some(([px, py], mask)) = input::state() else {
-        return false;
-    };
-    unsafe {
-        if !ffi::test_bridge_running(ffi::test_bridge_instance()) {
-            return false;
-        }
-        x.cast::<i32>().write(px);
-        y.cast::<i32>().write(py);
-        buttons.cast::<u32>().write(mask);
-    }
-    true
-}
-
-// TestBridge::Instance
-pub(crate) unsafe extern "C" fn test_bridge_instance() -> Ptr {
-    unsafe {
-        static ONCE_BRIDGE: OnceValue<312> = OnceValue::new(Some(ffi::drop_test_bridge));
-        let bridge = ONCE_BRIDGE.get(|dst| {
-            ffi::init_test_bridge(dst);
-        });
-        bridge
-    }
-}
-
-// TestBridge::Start
-pub(crate) unsafe extern "C" fn test_bridge_start(this: Ptr, port: i32) -> bool {
-    unsafe {
-        if (ffi::atomic_as_bool(this.add(TEST_BRIDGE_RUNNING)) || (port <= 0i32))
-            || (port > 65535i32)
-        {
-            return false;
-        }
-        // A failed listen may already have cleared running. It still owns
-        // a thread handle, which must be joined before reusing the bridge.
-        crate::workers::BRIDGE.join();
-        *this.add(TEST_BRIDGE_PORT).cast::<i32>() = port;
-        ffi::atomic_assign(this.add(TEST_BRIDGE_RUNNING), true);
-        if !crate::workers::BRIDGE.start_owner(this, test_bridge_thread_main) {
-            ffi::atomic_assign(this.add(TEST_BRIDGE_RUNNING), false);
-            return false;
-        }
-        {
-            crate::logging::Line::new(INFO, b"__", b"director_bridge.cpp", 247)
-                .bytes(b"Test bridge listening on port ")
-                .number((port) as i32)
-                .newline();
-        }
-        true
-    }
-}
-
-// TestBridge::Stop
-pub(crate) unsafe extern "C" fn test_bridge_stop(this: Ptr) {
-    unsafe {
-        input::reset();
-        ffi::atomic_assign(this.add(TEST_BRIDGE_RUNNING), false);
-        if crate::workers::BRIDGE.join() {
-            ffi::anonymous_namespace_clear_virtual_pads();
-        }
-    }
-}
-
 mod input;
 mod transport;
 mod ui;
 
-// The worker owns all sockets and buffers. Only port and stop state cross
-// the engine boundary; the owner always joins the worker before disposal.
-pub(crate) unsafe extern "C" fn test_bridge_thread_main(this: Ptr) {
-    let port = unsafe { this.add(TEST_BRIDGE_PORT).cast::<i32>().read() } as u16;
-    if let Err(e) = transport::serve(port, || unsafe { is_running(this) }) {
-        eprintln!("Test bridge could not listen on localhost:{port} ({e})");
-    }
-    unsafe {
-        ffi::atomic_assign(this.add(TEST_BRIDGE_RUNNING), false);
-    }
+use crate::json::jsoncpp::{Value, reader, writer};
+use std::collections::VecDeque;
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static MESSAGES: Mutex<VecDeque<Vec<u8>>> = Mutex::new(VecDeque::new());
+
+fn running() -> bool {
+    RUNNING.load(Ordering::Acquire)
 }
 
-// TestBridge::NoteLevelMessage
-pub(crate) unsafe extern "C" fn test_bridge_note_level_message(this: Ptr, msg: Ptr) {
-    unsafe {
-        if !(ffi::atomic_as_bool(this.add(TEST_BRIDGE_RUNNING)))
-            || (ffi::basic_string_compare(msg, 0i32 as u64, 8i32 as u64, c_text(c"tutorial"))
-                == 0i32)
-        {
-            return;
-        }
-        ffi::deque_push_back_2(this.add(TEST_BRIDGE_LEVEL_MESSAGES), msg);
-        while ffi::deque_size(this.add(TEST_BRIDGE_LEVEL_MESSAGES)) > (400i32 as u64) {
-            ffi::deque_pop_front(this.add(TEST_BRIDGE_LEVEL_MESSAGES));
-        }
-    }
+pub(crate) fn test_bridge_pointer_state() -> Option<([i32; 2], u32)> {
+    if running() { input::state() } else { None }
 }
 
-// TestBridge::Pump
-pub(crate) unsafe extern "C" fn test_bridge_pump(this: Ptr, engine: Ptr) {
-    unsafe {
-        if !(ffi::atomic_as_bool(this.add(TEST_BRIDGE_RUNNING))) {
+pub(crate) fn test_bridge_note_level_message(msg: &[u8]) {
+    if !running() || msg.starts_with(b"tutorial") {
+        return;
+    }
+    let mut messages = MESSAGES.lock().unwrap();
+    if messages.len() == 400 {
+        messages.pop_front();
+    }
+    messages.push_back(msg.to_owned());
+}
+
+fn take_messages(prefix: &[u8]) -> Value {
+    let messages = std::mem::take(&mut *MESSAGES.lock().unwrap());
+    let mut matches = Value::array();
+    for message in messages {
+        if message.starts_with(prefix) {
+            matches.push(Value::string(&message));
+        }
+    }
+    matches
+}
+
+/// The main thread owns frames and virtual pads. The worker receives
+/// only a port and communicates through the transport's request channels.
+pub(crate) struct Bridge {
+    frame: u64,
+    _local: std::marker::PhantomData<*mut ()>,
+}
+
+impl Bridge {
+    /// # Safety
+    /// Called once during platform startup, before any virtual input and
+    /// dropped by Runtime on the same thread before input manager teardown.
+    pub(crate) unsafe fn start(port: u16) -> Option<Self> {
+        if port == 0 || crate::workers::BRIDGE.joinable() {
+            return None;
+        }
+        RUNNING.store(true, Ordering::Release);
+        if !crate::workers::BRIDGE.start(move || {
+            if let Err(e) = transport::serve(port, running) {
+                eprintln!("Test bridge could not listen on localhost:{port} ({e})");
+            }
+            RUNNING.store(false, Ordering::Release);
+        }) {
+            RUNNING.store(false, Ordering::Release);
+            return None;
+        }
+        crate::logging::Line::new(INFO, b"__", b"test_bridge.rs", line!() as i32)
+            .bytes(b"Test bridge listening on port ")
+            .number(i32::from(port))
+            .newline();
+        Some(Self { frame: 0, _local: std::marker::PhantomData })
+    }
+
+    /// # Safety
+    /// The engine must be live and exclusively held for command processing.
+    pub(crate) unsafe fn pump(&mut self, engine: Ptr) {
+        if !running() {
             return;
         }
-        {
-            let place = this.add(TEST_BRIDGE_FRAME);
-            *place.cast::<u64>() = (*place.cast::<u64>()).wrapping_add(1u64);
-        };
+        self.frame = self.frame.wrapping_add(1);
         transport::pump(|request| {
-            let line_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let line = line_storage.create(|dst| {
-                ffi::init_basic_string(dst);
-                crate::text::assign_n(dst, request.as_ptr().cast_mut(), request.len() as u64);
-            });
-            let response_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let response = response_storage.create(|dst| {
-                ffi::test_bridge_handle(dst, this, line, engine);
-            });
-            crate::text::bytes(response).to_owned()
+            handle(request, |cmd, req, out| {
+                // SAFETY: dispatch borrows the aligned, owned JSON roots
+                // synchronously. Neither root is retained after this call.
+                unsafe {
+                    dispatch(self.frame, cmd, std::ptr::from_mut(req).cast(),
+                             std::ptr::from_mut(out).cast(), engine);
+                }
+            })
         });
     }
 }
 
-// TestBridge::Handle
-pub(crate) unsafe extern "C" fn test_bridge_handle(
-    output: Ptr,
-    this: Ptr,
-    line: Ptr,
-    engine: Ptr,
-) -> Ptr {
-    unsafe {
-        let req_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let req = req_storage.create(|dst| {
-            ffi::init_value_4(dst);
-        });
-        let out_value_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let out_value = out_value_storage.create(|dst| {
-            ffi::init_value(dst, OBJECT_VALUE);
-        });
-        if !ffi::reader_parse(line, req) || !ffi::value_is_object(req) {
-            {
-                let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at(out_value, c_text(c"ok")),
-                    tmp.create(|dst| {
-                        ffi::init_value_5(dst, false);
-                    }),
-                );
-            }
-            {
-                let tmp_2 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at(out_value, c_text(c"error")),
-                    tmp_2.create(|dst| {
-                        ffi::init_value_6(dst, c_text(c"bad json"));
-                    }),
-                );
-            }
-        } else {
-            {
-                let tmp_3 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                let tmp_4 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at(out_value, c_text(c"id")),
-                    tmp_4.create(|dst| {
-                        ffi::value_get(
-                            dst,
-                            req,
-                            c_text(c"id"),
-                            tmp_3.create(|dst| {
-                                ffi::init_value_4(dst);
-                            }),
-                        );
-                    }),
-                );
-            }
-            let cmd_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let cmd = {
-                let tmp_5 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                let tmp_6 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                cmd_storage.create(|dst| {
-                    ffi::value_as_string(
-                        dst,
-                        tmp_6.create(|dst| {
-                            ffi::value_get(
-                                dst,
-                                req,
-                                c_text(c"cmd"),
-                                tmp_5.create(|dst| {
-                                    ffi::init_value_6(dst, c_text(c""));
-                                }),
-                            );
-                        }),
-                    );
-                })
-            };
-            {
-                let tmp_7 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at(out_value, c_text(c"ok")),
-                    tmp_7.create(|dst| {
-                        ffi::init_value_5(dst, true);
-                    }),
-                );
-            }
-            ffi::test_bridge_dispatch(this, cmd, req, out_value, engine);
-        }
-        ffi::fast_writer_write(output, out_value);
-        output
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        RUNNING.store(false, Ordering::Release);
+        crate::workers::BRIDGE.join();
+        input::reset();
+        MESSAGES.lock().unwrap().clear();
+        // SAFETY: the bridge is main-thread bound and destroyed while the
+        // runtime still owns the input manager.
+        unsafe { anonymous_namespace_clear_virtual_pads() }
     }
 }
 
-// TestBridge::Dispatch
-pub(crate) unsafe extern "C" fn test_bridge_dispatch(
-    this: Ptr,
-    cmd: Ptr,
+fn handle(line: &[u8], dispatch: impl FnOnce(&[u8], &mut Value, &mut Value)) -> Vec<u8> {
+    let mut request = Value::default();
+    let mut response = Value::object();
+    if reader::decode(line, &mut request, true).is_err() || !request.is_object() {
+        *response.member(b"ok") = Value::boolean(false);
+        *response.member(b"error") = Value::string(b"bad json");
+    } else {
+        *response.member(b"id") = request.field(b"id").clone();
+        *response.member(b"ok") = Value::boolean(true);
+        let command = request.field(b"cmd").bytes().unwrap_or_default().to_vec();
+        dispatch(&command, &mut request, &mut response);
+    }
+    writer::encode(&response, false)
+}
+
+unsafe fn dispatch(
+    frame: u64,
+    cmd: &[u8],
     req: Ptr,
     out_value: Ptr,
     engine: Ptr,
@@ -670,13 +574,13 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
         let sg: Ptr = ffi::engine_get_scene_graph(engine);
         let loaded: bool = ffi::engine_is_level_loaded(engine) && (sg != NULL);
         let mut online: Ptr = ffi::online_instance();
-        if ffi::std_equal_2(cmd, c_text(c"ping")) {
+        if cmd == b"ping" {
             {
                 let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                 ffi::value_assign(
                     ffi::value_at(out_value, c_text(c"frame")),
                     tmp.create(|dst| {
-                        ffi::init_value_7(dst, *this.add(TEST_BRIDGE_FRAME).cast::<u64>());
+                        ffi::init_value_7(dst, frame);
                     }),
                 );
             }
@@ -690,13 +594,13 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                 );
             }
         } else {
-            if ffi::std_equal_2(cmd, c_text(c"status")) {
+            if cmd == b"status" {
                 {
                     let tmp_3 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                     ffi::value_assign(
                         ffi::value_at(out_value, c_text(c"frame")),
                         tmp_3.create(|dst| {
-                            ffi::init_value_7(dst, *this.add(TEST_BRIDGE_FRAME).cast::<u64>());
+                            ffi::init_value_7(dst, frame);
                         }),
                     );
                 }
@@ -1226,15 +1130,8 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                         false,
                     );
                 }
-                {
-                    let tmp_53 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                    ffi::value_assign(
-                        ffi::value_at(o, c_text(c"mode_settings")),
-                        tmp_53.create(|dst| {
-                            ffi::online_lobby_mode_settings(dst, online);
-                        }),
-                    );
-                }
+                let field = ffi::online_lobby_mode_settings(online);
+                *(*o.cast::<crate::json::jsoncpp::Value>()).member(b"mode_settings") = field;
                 {
                     let tmp_54 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                     ffi::value_assign(
@@ -2229,7 +2126,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                     }
                 }
             } else {
-                if ffi::std_equal_2(cmd, c_text(c"session_slots")) {
+                if cmd == b"session_slots" {
                     let actor: u32 = {
                         let tmp_129 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                         let tmp_130 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -2524,17 +2421,10 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                             }
                         }
                     }
-                    {
-                        let tmp_154 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                        ffi::value_assign(
-                            ffi::value_at(out_value, c_text(c"saved")),
-                            tmp_154.create(|dst| {
-                                ffi::online_save_lobby_slots(dst, online);
-                            }),
-                        );
-                    }
+                    let field = ffi::online_save_lobby_slots(online);
+                    *(*out_value.cast::<crate::json::jsoncpp::Value>()).member(b"saved") = field;
                 } else {
-                    if ffi::std_equal_2(cmd, c_text(c"progression")) {
+                    if cmd == b"progression" {
                         let actor_2: u32 = {
                             let tmp_155 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                             let tmp_156 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -2649,7 +2539,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                             );
                         }
                     } else {
-                        if ffi::std_equal_2(cmd, c_text(c"state")) {
+                        if cmd == b"state" {
                             {
                                 let tmp_168 =
                                     std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -5520,7 +5410,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                 }
                             }
                         } else {
-                            if ffi::std_equal_2(cmd, c_text(c"virtual_pad")) {
+                            if cmd == b"virtual_pad" {
                                 let action_2_storage = std::pin::pin!(Storage::<32>::new(Some(
                                     ffi::drop_basic_string
                                 )));
@@ -6189,7 +6079,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                     }
                                 }
                             } else {
-                                if ffi::std_equal_2(cmd, c_text(c"exec")) {
+                                if cmd == b"exec" {
                                     if {
                                         let tmp_390 = std::pin::pin!(Storage::<32>::new(Some(
                                             ffi::drop_basic_string
@@ -6683,7 +6573,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                         }
                                     }
                                 } else {
-                                    if ffi::std_equal_2(cmd, c_text(c"input")) {
+                                    if cmd == b"input" {
                                         // Keys for one local player (default controller 0), applied every 120 Hz step
                                         // after the real devices (Input::ApplyInjectedInput)
                                         let input_2: Ptr = ffi::input_instance();
@@ -6947,7 +6837,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                             );
                                         }
                                     } else {
-                                        if ffi::std_equal_2(cmd, c_text(c"load_level")) {
+                                        if cmd == b"load_level" {
                                             if {
                                                 let tmp_431 = std::pin::pin!(Storage::<24>::new(
                                                     Some(ffi::drop_value)
@@ -7007,7 +6897,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                 );
                                             }
                                         } else {
-                                            if ffi::std_equal_2(cmd, c_text(c"host")) {
+                                            if cmd == b"host" {
                                                 // Host first, then load: hosting inside a loaded level hands the
                                                 // host's own character to the first client (Phase 0 finding)
                                                 if ffi::value_is_member(req, c_text(c"port")) {
@@ -7089,7 +6979,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                     );
                                                 }
                                             } else {
-                                                if ffi::std_equal_2(cmd, c_text(c"connect")) {
+                                                if cmd == b"connect" {
                                                     if ffi::value_is_member(req, c_text(c"port")) {
                                                         ffi::string_variant_assign(
                                                             ffi::config_get_ref(
@@ -7151,14 +7041,11 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                         );
                                                     }
                                                 } else {
-                                                    if ffi::std_equal_2(cmd, c_text(c"disconnect"))
+                                                    if cmd == b"disconnect"
                                                     {
                                                         ffi::online_queue_stop_multiplayer(online);
                                                     } else {
-                                                        if ffi::std_equal_2(
-                                                            cmd,
-                                                            c_text(c"start_session"),
-                                                        ) {
+                                                        if cmd == b"start_session" {
                                                             // What the host's "press any key" after loading does
                                                             let ready:bool=(!ffi::online_is_active(online) || !ffi::online_is_hosting(online)) || ffi::online_all_clients_ready(online);
                                                             if ready {
@@ -7188,10 +7075,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                 );
                                                             }
                                                         } else {
-                                                            if ffi::std_equal_2(
-                                                                cmd,
-                                                                c_text(c"profile"),
-                                                            ) {
+                                                            if cmd == b"profile" {
                                                                 // then the hottest native and script functions
                                                                 if ffi::value_is_member(
                                                                     req,
@@ -7346,19 +7230,13 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                     }
                                                                 }
                                                             } else {
-                                                                if ffi::std_equal_2(
-                                                                    cmd,
-                                                                    c_text(c"perf"),
-                                                                ) {
+                                                                if cmd == b"perf" {
                                                                     crate::graphics::frame_timers::report(
                                                                         &*req.cast::<crate::json::jsoncpp::Value>(),
                                                                         &mut *out_value.cast::<crate::json::jsoncpp::Value>(),
                                                                     );
                                                                 } else {
-                                                                    if ffi::std_equal_2(
-                                                                        cmd,
-                                                                        c_text(c"view"),
-                                                                    ) {
+                                                                    if cmd == b"view" {
                                                                         // Overgrowth Online: a fixed view for screenshot comparisons: {"pos": [x, y, z],
                                                                         // "target": [x, y, z], "fov": degrees} holds the camera there with the game
                                                                         // paused; {"clear": true} lets go
@@ -7538,10 +7416,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                             );
                                                                         }
                                                                     } else {
-                                                                        if ffi::std_equal_2(
-                                                                            cmd,
-                                                                            c_text(c"shader_check"),
-                                                                        ) {
+                                                                        if cmd == b"shader_check" {
                                                                             // Overgrowth Online (GL 4.6 stage 3.1): compile and link these programs
                                                                             // ({"programs": [[optional_shaders, name], ...]}), every failure back
                                                                             let shaders:Ptr=ffi::shaders_instance();
@@ -7684,12 +7559,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                                 fails,
                                                                             );
                                                                         } else {
-                                                                            if ffi::std_equal_2(
-                                                                                cmd,
-                                                                                c_text(
-                                                                                    c"gl_problems",
-                                                                                ),
-                                                                            ) {
+                                                                            if cmd == b"gl_problems" {
                                                                                 // Overgrowth Online: the GL debug output's problems, each message with its count
                                                                                 if {
                                                                                     let tmp_497=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -7709,7 +7579,7 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch(
                                                                                 }
                                                                                 crate::graphics::driver_debug::snapshot(&mut *out_value.cast::<crate::json::jsoncpp::Value>());
                                                                             } else {
-                                                                                if ffi::std_equal_2(cmd, c_text(c"texture_stats")) {
+                                                                                if cmd == b"texture_stats" {
 // Overgrowth Online (stage 5.5 checks): a texture by its name, level 0's first channel
 let mut w:i32=0i32;
                                                                                     let mut h:i32=0i32;
@@ -7796,7 +7666,7 @@ let mut w:i32=0i32;
                                                                                         );
                                                                                     }
                                                                                 } else {
-                                                                                    if ffi::std_equal_2(cmd, c_text(c"editor_item")) {
+                                                                                    if cmd == b"editor_item" {
 // A map editor ribbon item, as clicking it ("calculateao" bakes the light probes)
 if !loaded {
                                                                                             loop{
@@ -7870,7 +7740,7 @@ if !loaded {
                                                                                             );
                                                                                         }
                                                                                     } else {
-                                                                                        if ffi::std_equal_2(cmd, c_text(c"light_probes")) {
+                                                                                        if cmd == b"light_probes" {
 // The light probes' baked colours (six per probe) and the bake queue (Vulkan
 // against OpenGL: stage 5.6)
 if !loaded {
@@ -7982,7 +7852,7 @@ if !loaded {
                                                                                             }
                                                                                             ffi::value_assign(ffi::value_at(out_value, c_text(c"probes")), probes);
                                                                                         } else {
-                                                                                            if ffi::std_equal_2(cmd, c_text(c"texture_list")) {
+                                                                                            if cmd == b"texture_list" {
                                                                                                 let names_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
                                                                                                 let names=names_storage.create(|dst|{ffi::init_vector(dst);});
                                                                                                 ffi::textures_list_named(ffi::textures_instance(), names);
@@ -8011,7 +7881,7 @@ if !loaded {
                                                                                                 }
                                                                                                 ffi::value_assign(ffi::value_at(out_value, c_text(c"textures")), list_4);
                                                                                             } else {
-                                                                                                if ffi::std_equal_2(cmd, c_text(c"texture_dump")) {
+                                                                                                if cmd == b"texture_dump" {
 // (a texture by its name: level 0 as raw floats, for comparing two renderers)
 let mut w_2:i32=0i32;
                                                                                                     let mut h_2:i32=0i32;
@@ -8078,7 +7948,7 @@ let mut w_2:i32=0i32;
                                                                                                         );
                                                                                                     }
                                                                                                 } else {
-                                                                                                    if ffi::std_equal_2(cmd, c_text(c"texture_digest")) {
+                                                                                                    if cmd == b"texture_digest" {
 // Overgrowth Online (GL 4.6 stage 5.3): each texture loaded from a file, read
 // back and hashed by its name: OpenGL and Vulkan must agree (vk_textures)
 let list_5_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8257,19 +8127,19 @@ let list_5_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                                                                                                             }
                                                                                                         }
                                                                                                     } else {
-                                                                                                        if ffi::std_equal_2(cmd, c_text(c"pointer")) {
+                                                                                                        if cmd == b"pointer" {
                                                                                                             input::pointer(&*req.cast(), &mut *out_value.cast());
                                                                                                         } else {
-                                                                                                            if ffi::std_equal_2(cmd, c_text(c"text")) {
+                                                                                                            if cmd == b"text" {
                                                                                                                 input::text(&*req.cast(), &mut *out_value.cast());
                                                                                                             } else {
-                                                                                                                if ffi::std_equal_2(cmd,c_text(c"ui_state")){
+                                                                                                                if cmd == b"ui_state"{
                                                                                                                     ui::snapshot(&mut *out_value.cast::<crate::json::jsoncpp::Value>());
                                                                                                                 }else{
-                                                                                                                    if ffi::std_equal_2(cmd, c_text(c"key")) {
+                                                                                                                    if cmd == b"key" {
                                                                                                                         input::key(&*req.cast(), &mut *out_value.cast());
                                                                                                                     } else {
-                                                                                                                        if ffi::std_equal_2(cmd, c_text(c"screenshot")) {
+                                                                                                                        if cmd == b"screenshot" {
                                                                                                                             let g:Ptr=ffi::graphics_instance();
                                                                                                                             {
                                                                                                                                 let tmp_598=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8296,7 +8166,7 @@ let list_5_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                                                                                                                             *g.add(GRAPHICS_PRE_SCREENSHOT_MEDIA_MODE_STATE).cast::<bool>() = ffi::graphics_media_mode(g);
                                                                                                                             *g.add(GRAPHICS_QUEUED_SCREENSHOT).cast::<i32>() = 1i32;
                                                                                                                         } else {
-                                                                                                                            if ffi::std_equal_2(cmd, c_text(c"menu")) {
+                                                                                                                            if cmd == b"menu" {
 // A menu script, as a menu button opens it ("multiplayer_menu.as")
 {
                                                                                                                                     let tmp_601=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8320,7 +8190,7 @@ let list_5_storage=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                                                                                                                                     );
                                                                                                                                 }
                                                                                                                             } else {
-                                                                                                                                if ffi::std_equal_2(cmd, c_text(c"forge")) {
+                                                                                                                                if cmd == b"forge" {
 // A guest's attack on the host, as a crafted message would be (test of the checks)
 let kind_storage=std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                                                                                                                                     let kind={
@@ -8599,7 +8469,7 @@ let kind_storage=std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string))
                                                                                                                                         }
                                                                                                                                     }
                                                                                                                                 } else {
-                                                                                                                                    if ffi::std_equal_2(cmd, c_text(c"crash")) {
+                                                                                                                                    if cmd == b"crash" {
                                                                                                                                         {
                                                                                                                                             let tmp_638=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                                                                                                                                             let tmp_639=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8643,7 +8513,7 @@ let kind_storage=std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string))
                                                                                                                                             );
                                                                                                                                         }
                                                                                                                                     } else {
-                                                                                                                                        if ffi::std_equal_2(cmd, c_text(c"camera_rays")) {
+                                                                                                                                        if cmd == b"camera_rays" {
 // The camera's screen <-> world conventions (reversed-Z, stage 4a): the ray
 // through the screen's centre should be the facing; a point ahead projects to
 // the centre with depth in (0, 1]
@@ -8780,7 +8650,7 @@ if !loaded {
                                                                                                                                                 );
                                                                                                                                             }
                                                                                                                                         } else {
-                                                                                                                                            if ffi::std_equal_2(cmd, c_text(c"flares")) {
+                                                                                                                                            if cmd == b"flares" {
 // position, a direction for a distant one)
 {
                                                                                                                                                     let tmp_662=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8859,7 +8729,7 @@ if !loaded {
                                                                                                                                                     }
                                                                                                                                                 }
                                                                                                                                             } else {
-                                                                                                                                                if ffi::std_equal_2(cmd, c_text(c"net_nan")) {
+                                                                                                                                                if cmd == b"net_nan" {
 // Our characters' records go out non-finite for this long (seconds)
 {
                                                                                                                                                         let tmp_667=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8876,7 +8746,7 @@ if !loaded {
                                                                                                                                                         ) * 1000.0f64);
                                                                                                                                                     }
                                                                                                                                                 } else {
-                                                                                                                                                    if ffi::std_equal_2(cmd, c_text(c"net_sim")) && ffi::value_is_member(req, c_text(c"conn_id")) {
+                                                                                                                                                    if cmd == b"net_sim" && ffi::value_is_member(req, c_text(c"conn_id")) {
                                                                                                                                                         let c_3:i32=ffi::value_as_int(ffi::value_at_2(req, c_text(c"conn_id"))) & 255i32;
                                                                                                                                                         {
                                                                                                                                                             let tmp_669=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8913,7 +8783,7 @@ if !loaded {
                                                                                                                                                             );
                                                                                                                                                         }
                                                                                                                                                     } else {
-                                                                                                                                                        if ffi::std_equal_2(cmd, c_text(c"net_sim")) {
+                                                                                                                                                        if cmd == b"net_sim" {
                                                                                                                                                             {
                                                                                                                                                                 let tmp_673=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
                                                                                                                                                                 let tmp_674=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -8966,7 +8836,7 @@ if !loaded {
                                                                                                                                                                 );
                                                                                                                                                             }
                                                                                                                                                         } else {
-                                                                                                                                                            if ffi::std_equal_2(cmd, c_text(c"stick_item")) {
+                                                                                                                                                            if cmd == b"stick_item" {
 // Host: a free item sticks in a character (item=, char= local ids) as a
 // thrown one does when it hits: here, then everyone (ItemHit), and the
 // character's owner takes the hit
@@ -9171,7 +9041,7 @@ if !loaded || ffi::online_is_client(online) {
                                                                                                                                                                     }
                                                                                                                                                                 }
                                                                                                                                                             } else {
-                                                                                                                                                                if ffi::std_equal_2(cmd, c_text(c"armor_fixture")) {
+                                                                                                                                                                if cmd == b"armor_fixture" {
 // Opt-in integration fixtures: attach an exact stock wearable socket,
 // or reproduce a duplicated runtime mesh without bypassing reconciliation.
 let actor_3:Ptr={
@@ -9806,7 +9676,7 @@ let actor_3:Ptr={
                                                                                                                                                                         );
                                                                                                                                                                     }
                                                                                                                                                                 } else {
-                                                                                                                                                                    if ffi::std_equal_2(cmd, c_text(c"spawn")) {
+                                                                                                                                                                    if cmd == b"spawn" {
 // Host (or offline): a character from an object file, replicated to
 // the clients the way the engine adds a hot-joining player
 if !loaded || ffi::online_is_client(online) {
@@ -9923,7 +9793,7 @@ if !loaded || ffi::online_is_client(online) {
                                                                                                                                                                             );
                                                                                                                                                                         }
                                                                                                                                                                     } else {
-                                                                                                                                                                        if ffi::std_equal_2(cmd, c_text(c"player_pose_fault")) {
+                                                                                                                                                                        if cmd == b"player_pose_fault" {
 // Opt-in integration fault injection; never touches a remote actor or
 // ordinary NPC. Keep the source tick delayed so menu recovery, rather
 // than the next normal character update, must initialize the pose.
@@ -10202,7 +10072,7 @@ let mut actor_4:Ptr={
                                                                                                                                                                                 );
                                                                                                                                                                             }
                                                                                                                                                                         } else {
-                                                                                                                                                                            if ffi::std_equal_2(cmd, c_text(c"rig_check")) {
+                                                                                                                                                                            if cmd == b"rig_check" {
 // How well each bone's joint with its parent predicts it right now
 // (the snapshot rig, Online/char_snapshot.h), in mm
 let mo_5:Ptr={
@@ -10483,7 +10353,7 @@ let mo_5:Ptr={
                                                                                                                                                                                     }
                                                                                                                                                                                 }
                                                                                                                                                                             } else {
-                                                                                                                                                                                if ffi::std_equal_2(cmd, c_text(c"nan_scan")) {
+                                                                                                                                                                                if cmd == b"nan_scan" {
 // Objects with a non-finite transform; characters with non-finite bones
 let bad3_storage=std::pin::pin!(Storage::<1>::new(None));
                                                                                                                                                                                     let bad3=bad3_storage.create(|dst|{{zero_bytes(dst,1);};});
@@ -10882,7 +10752,7 @@ let rig_4:Ptr=r.add(RIGGED_OBJECT_NETWORK_RIG);
                                                                                                                                                                                         }
                                                                                                                                                                                     }
                                                                                                                                                                                 } else {
-                                                                                                                                                                                    if ffi::std_equal_2(cmd, c_text(c"build")) {
+                                                                                                                                                                                    if cmd == b"build" {
                                                                                                                                                                                         let online_2:Ptr=ffi::online_instance();
                                                                                                                                                                                         if ffi::value_is_member(req, c_text(c"on")) {
                                                                                                                                                                                             ffi::online_set_build_session(
@@ -11529,7 +11399,7 @@ let rig_4:Ptr=r.add(RIGGED_OBJECT_NETWORK_RIG);
                                                                                                                                                                                             }
                                                                                                                                                                                         }
                                                                                                                                                                                     } else {
-                                                                                                                                                                                        if ffi::std_equal_2(cmd, c_text(c"edit")) {
+                                                                                                                                                                                        if cmd == b"edit" {
 // answers carry each object's shared id too
 let mut online_3:Ptr=ffi::online_instance();
                                                                                                                                                                                             let sg_2:Ptr=ffi::engine_get_scene_graph(ffi::engine_instance());
@@ -11947,7 +11817,7 @@ let mut online_3:Ptr=ffi::online_instance();
                                                                                                                                                                                                 }
                                                                                                                                                                                             }
                                                                                                                                                                                         } else {
-                                                                                                                                                                                            if ffi::std_equal_2(cmd, c_text(c"level_messages")) {
+                                                                                                                                                                                            if cmd == b"level_messages" {
 // Level messages seen since the last call (filter by prefix)
 let prefix_storage=std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                                                                                                                                                                                                 let prefix={
@@ -11967,38 +11837,9 @@ let prefix_storage=std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string
                                                                                                                                                                                                         );
                                                                                                                                                                                                     })
                                                                                                                                                                                                 };
-                                                                                                                                                                                                {
-                                                                                                                                                                                                    let tmp_943=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                                                                                                                                    ffi::value_assign(
-                                                                                                                                                                                                        ffi::value_at(out_value, c_text(c"messages")),
-                                                                                                                                                                                                         tmp_943.create(|dst|{ffi::init_value(dst, ARRAY_VALUE);})
-                                                                                                                                                                                                    );
-                                                                                                                                                                                                }
-                                                                                                                                                                                                {
-                                                                                                                                                                                                    let range47_2:Ptr=this.add(TEST_BRIDGE_LEVEL_MESSAGES);
-                                                                                                                                                                                                    let begin47_2_storage=std::pin::pin!(Storage::<32>::new(None));
-                                                                                                                                                                                                    let begin47_2=begin47_2_storage.create(|dst|{ffi::deque_begin(dst, range47_2);});
-                                                                                                                                                                                                    let end47_2_storage=std::pin::pin!(Storage::<32>::new(None));
-                                                                                                                                                                                                    let end47_2=end47_2_storage.create(|dst|{ffi::deque_end(dst, range47_2);});
-                                                                                                                                                                                                    while ffi::std_different(begin47_2, end47_2){
-                                                                                                                                                                                                        {
-                                                                                                                                                                                                            let msg:Ptr=ffi::deque_iterator_star(begin47_2);
-                                                                                                                                                                                                            if ffi::basic_string_compare_2(msg, 0i32 as u64, view::characters(prefix).len(), prefix) == 0i32 {
-                                                                                                                                                                                                                {
-                                                                                                                                                                                                                    let tmp_944=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                                                                                                                                                    ffi::value_append(
-                                                                                                                                                                                                                        ffi::value_at(out_value, c_text(c"messages")),
-                                                                                                                                                                                                                         tmp_944.create(|dst|{ffi::init_value_10(dst, msg);})
-                                                                                                                                                                                                                    );
-                                                                                                                                                                                                                }
-                                                                                                                                                                                                            }
-                                                                                                                                                                                                        }
-                                                                                                                                                                                                        ffi::deque_iterator_next(begin47_2);
-                                                                                                                                                                                                    }
-                                                                                                                                                                                                }
-                                                                                                                                                                                                ffi::deque_clear(this.add(TEST_BRIDGE_LEVEL_MESSAGES));
+                                                                                                                                                                                                crate::json::jsoncpp::api::replace_slot(ffi::value_at(out_value, c_text(c"messages")), take_messages(crate::text::bytes(prefix)));
                                                                                                                                                                                             } else {
-                                                                                                                                                                                                if ffi::std_equal_2(cmd, c_text(c"track")) {
+                                                                                                                                                                                                if cmd == b"track" {
 // Record these characters every step (clears the previous recording)
 ffi::unordered_map_clear(online.add(ONLINE_TRACK_SAMPLES));
                                                                                                                                                                                                     {
@@ -12022,7 +11863,7 @@ ffi::unordered_map_clear(online.add(ONLINE_TRACK_SAMPLES));
                                                                                                                                                                                                         }
                                                                                                                                                                                                     }
                                                                                                                                                                                                 } else {
-                                                                                                                                                                                                    if ffi::std_equal_2(cmd, c_text(c"track_get")) {
+                                                                                                                                                                                                    if cmd == b"track_get" {
                                                                                                                                                                                                         let t_4:Ptr=ffi::value_at(out_value, c_text(c"tracks"));
                                                                                                                                                                                                         {
                                                                                                                                                                                                             let tmp_946=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
@@ -12150,33 +11991,10 @@ ffi::unordered_map_clear(online.add(ONLINE_TRACK_SAMPLES));
                                                                                                                                                                                                             ffi::unordered_map_clear(online.add(ONLINE_TRACK_SAMPLES));
                                                                                                                                                                                                         }
                                                                                                                                                                                                     } else {
-                                                                                                                                                                                                        if ffi::std_equal_2(cmd, c_text(c"quit")) {*engine.add(ENGINE_QUITTING).cast::<bool>() = true;} else {
-                                                                                                                                                                                                            loop{
-                                                                                                                                                                                                                {
-                                                                                                                                                                                                                    {
-                                                                                                                                                                                                                        let tmp_954=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                                                                                                                                                        ffi::value_assign(
-                                                                                                                                                                                                                            ffi::value_at(out_value, c_text(c"ok")),
-                                                                                                                                                                                                                             tmp_954.create(|dst|{ffi::init_value_5(dst, false);})
-                                                                                                                                                                                                                        );
-                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                    {
-                                                                                                                                                                                                                        let tmp_955=std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                                                                                                                                                                                                                        let tmp_956=std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                                                                                                                                                                                                        ffi::value_assign(
-                                                                                                                                                                                                                            ffi::value_at(out_value, c_text(c"error")),
-                                                                                                                                                                                                                             tmp_956.create(|dst|{
-                                                                                                                                                                                                                                ffi::init_value_10(
-                                                                                                                                                                                                                                    dst,
-                                                                                                                                                                                                                                     tmp_955.create(|dst|{ffi::std_add_3(dst, c_text(c"unknown command: "), cmd);})
-                                                                                                                                                                                                                                );
-                                                                                                                                                                                                                            })
-                                                                                                                                                                                                                        );
-                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                    return;
-                                                                                                                                                                                                                }
-                                                                                                                                                                                                                if !false{break;}
-                                                                                                                                                                                                            }
+                                                                                                                                                                                                        if cmd == b"quit" {*engine.add(ENGINE_QUITTING).cast::<bool>() = true;} else {
+                                                                                                                                                                                                            let error = [b"unknown command: ".as_slice(), cmd].concat();
+                                                                                                                                                                                                            crate::json::jsoncpp::api::replace_slot(ffi::value_at(out_value, c_text(c"ok")), Value::boolean(false));
+                                                                                                                                                                                                            crate::json::jsoncpp::api::replace_slot(ffi::value_at(out_value, c_text(c"error")), Value::string(&error));
                                                                                                                                                                                                         }
                                                                                                                                                                                                     }
                                                                                                                                                                                                 }
@@ -12641,22 +12459,19 @@ pub(crate) unsafe extern "C" fn test_bridge_dispatch_describe_2(
     }
 }
 
-pub(crate) unsafe extern "C" fn is_running(this: Ptr) -> bool {
-    unsafe { ffi::atomic_as_bool(this.add(TEST_BRIDGE_RUNNING)) }
-}
+#[cfg(test)]
+mod request_tests {
+    use super::handle;
 
-unsafe fn init_test_bridge(p: Ptr) {
-    unsafe {
-        p.write_bytes(0, 312);
-        view::records::TEXT.deque_init(p.add(TEST_BRIDGE_LEVEL_MESSAGES));
-    }
-}
-unsafe extern "C" fn drop_test_bridge(p: Ptr) {
-    unsafe {
-        // Stop normally happens at engine shutdown. Also join on early
-        // exit, without reaching into an already destroyed input manager.
-        ffi::atomic_assign(p.add(TEST_BRIDGE_RUNNING), false);
-        crate::workers::BRIDGE.join();
-        view::records::TEXT.deque_release(p.add(TEST_BRIDGE_LEVEL_MESSAGES));
+    #[test]
+    fn request_ids_are_preserved_and_malformed_input_never_dispatches() {
+        for line in [b"no".as_slice(), b"42", b"[]"] {
+            assert_eq!(handle(line, |_,_,_| panic!()), b"{\"error\":\"bad json\",\"ok\":false}\n");
+        }
+        let reply = handle(br#"{"id":9223372036854775809,"cmd":"ping"}"#, |command, req, reply| {
+            assert_eq!(command, b"ping");
+            *reply.member(b"reply") = req.field(b"cmd").clone();
+        });
+        assert_eq!(reply, b"{\"id\":9223372036854775809,\"ok\":true,\"reply\":\"ping\"}\n");
     }
 }

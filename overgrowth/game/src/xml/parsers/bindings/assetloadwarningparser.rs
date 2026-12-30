@@ -1,5 +1,4 @@
 // Imports for XML/Parsers/assetloadwarningparser. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::sdk::drop_ti_xml_document as drop_ti_xml_document;
 pub(super) use crate::sdk::ti_xml_document_load_file as ti_xml_document_load_file;
@@ -15,11 +14,9 @@ pub(super) use crate::xml::nodes::{
     set_text as ti_xml_element_set_attribute,
     sibling as ti_xml_node_next_sibling_element,
 };
-unsafe extern "C" {
-    #[link_name = "_Z11nullAsEmptyPKc"] pub(super) fn null_as_empty(a0: Ptr) -> Ptr;
-    #[link_name = "_Z22string_flags_to_uint32PjPKc"] pub(super) fn string_flags_to_uint32(a0: Ptr, a1: Ptr) -> i32;
-    #[link_name = "_Z15flags_to_stringPcj"] pub(super) fn flags_to_string(a0: Ptr, a1: u32) -> i32;
-}
+pub(super) use crate::byte_text::string as null_as_empty;
+pub(super) use crate::flags::read_flags as string_flags_to_uint32;
+pub(super) use crate::flags::write_flags as flags_to_string;
 pub(super) use crate::view::tree::begin as set_begin;
 pub(super) use crate::view::tree::end as set_end;
 pub(super) use crate::view::tree::next as rb_tree_const_iterator_next;

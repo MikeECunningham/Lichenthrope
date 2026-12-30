@@ -3,7 +3,6 @@ pub(super) use crate::diagnostics::debug_trap as builtin_debugtrap;
 pub(super) use crate::objects::object::is_nan as is_nan;
 pub(super) use crate::objects::object::set_name as object_set_name;
 // Imports for Objects/object. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::editors::save_state::initialize_saved_chunk_saved_chunk as init_saved_chunk;
 pub(super) use crate::editors::save_state::add_chunk_to_history as add_chunk_to_history;
@@ -68,10 +67,8 @@ pub(super) use crate::objects::object::scale as object_get_scale;
 pub(super) use crate::objects::object::translation as object_get_translation;
 pub(super) use crate::services::online_instance;
 pub(super) use crate::math::quaternions::copy_1 as init_quaternion;
-unsafe extern "C" {
-    #[link_name = "_Z6lengthRK4vec4"] pub(super) fn length(a0: Ptr) -> f32;
-    #[link_name = "_Z21CStringFromEntityType10EntityType"] pub(super) fn c_string_from_entity_type(a0: u32) -> Ptr;
-}
+pub(super) use crate::engine_math::spatial_length as length;
+pub(super) use crate::registry::entity as c_string_from_entity_type;
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::different as std_different;
 pub(super) use crate::view::tree::value as rb_tree_const_iterator_get;

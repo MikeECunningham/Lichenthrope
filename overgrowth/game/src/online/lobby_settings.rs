@@ -273,11 +273,9 @@ pub(crate) unsafe extern "C" fn online_mode_setting_available(online: Ptr, modes
 }
 
 // Online::LobbyModeSettings
-pub(crate) unsafe extern "C" fn online_lobby_mode_settings(output: Ptr, online: Ptr) -> Ptr {
-    unsafe {
-        output.cast::<Value>().write(store::snapshot(online));
-    }
-    output
+pub(crate) unsafe fn online_lobby_mode_settings(online: Ptr) -> Value {
+    // SAFETY: the lobby owner holds the two settings maps for this call.
+    unsafe { store::snapshot(online) }
 }
 
 // Online::ReceiveLobbyModeSettings

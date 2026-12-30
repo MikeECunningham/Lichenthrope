@@ -26,7 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/attacks.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, array_element, c_text, view, zero_bytes};
+use crate::{Ptr, Storage, c_text, view};
 
 const ATTACK_UNBLOCKED_ANIM_PATH: usize = 88;
 const ATTACK_BLOCKED_ANIM_PATH: usize = 120;
@@ -48,31 +48,18 @@ const ATTACK_UNBLOCKABLE: usize = 258;
 const ATTACK_FLESH_UNBLOCKABLE: usize = 259;
 const ATTACK_MOBILE: usize = 260;
 const ATTACK_MATERIALEVENT: usize = 376;
-const LICH_ATTACK_PATHS: usize = 0;
 const ATTACK_THROW_ANIM_PATH: usize = 152;
 const ATTACK_THROWN_ANIM_PATH: usize = 184;
 const ATTACK_THROWN_COUNTER_ANIM_PATH: usize = 216;
 const ATTACK_ALTERNATE: usize = 264;
 const ATTACK_SPECIAL: usize = 56;
-const LICH_ATTACK_HEIGHT: usize = 72;
-const LICH_ATTACK_DIRECTION: usize = 76;
-const LICH_ATTACK_FLAGS: usize = 80;
 const ATTACK_AS_LAYER: usize = 261;
-const LICH_ATTACK_HAS_CUT: usize = 86;
-const LICH_ATTACK_HAS_STAB: usize = 87;
-const LICH_ATTACK_CUT_TYPE: usize = 88;
-const LICH_ATTACK_STAB_TYPE: usize = 92;
-const LICH_ATTACK_IMPACT: usize = 96;
-const LICH_ATTACK_CUT: usize = 108;
 const ATTACK_CUT_PLANE: usize = 408;
-const LICH_ATTACK_STAB: usize = 120;
 const ATTACK_STAB_DIR: usize = 432;
-const LICH_ATTACK_RANGES: usize = 132;
 const ASSET_PATH: usize = 16;
 const MEDIUM: u32 = 1u32;
 const FRONT: u32 = 1u32;
 const HEAVY: u32 = 0u32;
-const TIXML_SUCCESS: u32 = 0u32;
 
 // Attack::clear
 pub(crate) unsafe extern "C" fn attack_clear(this: Ptr) {
@@ -84,13 +71,7 @@ pub(crate) unsafe extern "C" fn attack_clear(this: Ptr) {
         *this.add(ATTACK_SWAP_STANCE).cast::<bool>() = false;
         *this.add(ATTACK_SWAP_STANCE_BLOCKED).cast::<bool>() = false;
         ffi::basic_string_clear(this.add(ATTACK_REACTION));
-        {
-            let tmp = std::pin::pin!(Storage::<12>::new(None));
-            view::Components::<3>::load(tmp.create(|dst| {
-                (view::Components::<3>([0.0f32, 0.0f32, 1.0f32])).store(dst);
-            }))
-            .store(this.add(ATTACK_IMPACT_DIR));
-        }
+        this.add(ATTACK_IMPACT_DIR).cast::<[f32;3]>().write([0.,0.,1.]);
         *this.add(ATTACK_HAS_CUT_PLANE).cast::<bool>() = false;
         *this.add(ATTACK_HAS_STAB_DIR).cast::<bool>() = false;
         *this.add(ATTACK_CUT_PLANE_TYPE).cast::<u32>() = HEAVY;
@@ -110,234 +91,74 @@ pub(crate) unsafe extern "C" fn attack_clear(this: Ptr) {
     }
 }
 
-// lich_xml_child
-#[unsafe(export_name = "lich_xml_child")]
-pub(crate) unsafe extern "C" fn lich_xml_child(e: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_node_first_child_element(e) }
-}
-
-// lich_xml_next
-#[unsafe(export_name = "lich_xml_next")]
-pub(crate) unsafe extern "C" fn lich_xml_next(e: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_node_next_sibling_element(e) }
-}
-
-// lich_xml_key
-#[unsafe(export_name = "lich_xml_key")]
-pub(crate) unsafe extern "C" fn lich_xml_key(e: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_node_value(e) }
-}
-
-// lich_xml_text
-#[unsafe(export_name = "lich_xml_text")]
-pub(crate) unsafe extern "C" fn lich_xml_text(e: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_element_get_text(e) }
-}
-
-// lich_xml_get
-#[unsafe(export_name = "lich_xml_get")]
-pub(crate) unsafe extern "C" fn lich_xml_get(e: Ptr, k: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_element_attribute(e, k) }
-}
-
-// lich_xml_float
-#[unsafe(export_name = "lich_xml_float")]
-pub(crate) unsafe extern "C" fn lich_xml_float(e: Ptr, k: Ptr, v: Ptr) -> i32 {
-    unsafe { (ffi::ti_xml_element_query_float_attribute(e, k, v) == (TIXML_SUCCESS as i32)) as i32 }
-}
-
-// lich_xml_int
-#[unsafe(export_name = "lich_xml_int")]
-pub(crate) unsafe extern "C" fn lich_xml_int(e: Ptr, k: Ptr, v: Ptr) -> i32 {
-    unsafe { (ffi::ti_xml_element_query_int_attribute(e, k, v) == (TIXML_SUCCESS as i32)) as i32 }
-}
-
-// lich_xml_first_attr
-#[unsafe(export_name = "lich_xml_first_attr")]
-pub(crate) unsafe extern "C" fn lich_xml_first_attr(e: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_element_first_attribute(e) }
-}
-
-// lich_xml_next_attr
-#[unsafe(export_name = "lich_xml_next_attr")]
-pub(crate) unsafe extern "C" fn lich_xml_next_attr(a: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_attribute_next(a) }
-}
-
-// lich_xml_attr_key
-#[unsafe(export_name = "lich_xml_attr_key")]
-pub(crate) unsafe extern "C" fn lich_xml_attr_key(a: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_attribute_name(a) }
-}
-
-// lich_xml_attr_val
-#[unsafe(export_name = "lich_xml_attr_val")]
-pub(crate) unsafe extern "C" fn lich_xml_attr_val(a: Ptr) -> Ptr {
-    unsafe { ffi::ti_xml_attribute_value(a) }
-}
-
-// lich_xml_attack_test
-#[unsafe(export_name = "lich_xml_attack_test")]
-pub(crate) unsafe extern "C" fn lich_xml_attack_test(text: Ptr, out_value: Ptr) -> bool {
-    unsafe {
-        let doc_storage = std::pin::pin!(Storage::<160>::new(Some(ffi::drop_ti_xml_document)));
-        let doc = doc_storage.create(|dst| {
-            ffi::init_ti_xml_document(dst);
-        });
-        ffi::ti_xml_document_parse(doc, text);
-        if ffi::ti_xml_document_root_element(doc).is_null() {
-            return false;
-        }
-        ffi::lich_attack(ffi::ti_xml_document_root_element(doc), out_value);
-        {
-            let range1: Ptr = out_value.add(LICH_ATTACK_PATHS);
-            let mut begin1: Ptr = range1;
-            let end1: Ptr = range1.wrapping_offset((9i64 as isize) * 8);
-            while begin1 != end1 {
-                {
-                    let path: Ptr = begin1;
-                    {
-                        *path.cast::<Ptr>() = NULL;
-                    }
-                }
-                begin1 = begin1.wrapping_offset((1i32 as isize) * 8);
-            }
-        }
-        true
-    }
-}
-
 // Attack::Load
 pub(crate) unsafe extern "C" fn attack_load(this: Ptr, path: Ptr, _load_flags: u32) -> i32 {
+    // SAFETY: this is a constructed Attack. Its string fields own their
+    // contents and all paths are copied before the document is released.
     unsafe {
-        let doc_storage = std::pin::pin!(Storage::<160>::new(Some(ffi::drop_ti_xml_document)));
-        let doc = doc_storage.create(|dst| {
-            ffi::init_ti_xml_document(dst);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            !(ffi::load_xml_retryable(
-                doc,
-                path,
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"Attack"));
-                }),
-            )) || ffi::ti_xml_document_root_element(doc).is_null()
-        } {
-            return 2i32;
-        }
-        ffi::attack_clear(this);
-        let a_storage = std::pin::pin!(Storage::<168>::new(None));
-        let a = a_storage.create(|dst| {
-            zero_bytes(dst, 168);
-        });
-        ffi::lich_attack(ffi::ti_xml_document_root_element(doc), a);
-        let fields_storage = std::pin::pin!(Storage::<72>::new(None));
-        let fields = fields_storage.create(|dst| {
+        super::reader::asset(path, c"Attack", |root| {
+            ffi::attack_clear(this);
+            let data = crate::assets::attack(root);
+            for (offset, path) in [
+                ATTACK_UNBLOCKED_ANIM_PATH,
+                ATTACK_BLOCKED_ANIM_PATH,
+                ATTACK_THROW_ANIM_PATH,
+                ATTACK_THROWN_ANIM_PATH,
+                ATTACK_THROWN_COUNTER_ANIM_PATH,
+                ATTACK_ALTERNATE,
+                ATTACK_SPECIAL,
+                ATTACK_REACTION,
+                ATTACK_MATERIALEVENT,
+            ]
+            .into_iter()
+            .zip(data.paths)
             {
-                zero_bytes(dst, 72);
-                *dst.add(0).cast::<Ptr>() = this.add(ATTACK_UNBLOCKED_ANIM_PATH);
-                *dst.add(8).cast::<Ptr>() = this.add(ATTACK_BLOCKED_ANIM_PATH);
-                *dst.add(16).cast::<Ptr>() = this.add(ATTACK_THROW_ANIM_PATH);
-                *dst.add(24).cast::<Ptr>() = this.add(ATTACK_THROWN_ANIM_PATH);
-                *dst.add(32).cast::<Ptr>() = this.add(ATTACK_THROWN_COUNTER_ANIM_PATH);
-                *dst.add(40).cast::<Ptr>() = this.add(ATTACK_ALTERNATE);
-                *dst.add(48).cast::<Ptr>() = this.add(ATTACK_SPECIAL);
-                *dst.add(56).cast::<Ptr>() = this.add(ATTACK_REACTION);
-                *dst.add(64).cast::<Ptr>() = this.add(ATTACK_MATERIALEVENT);
-            };
-        });
-        {
-            let mut i: i32 = 0i32;
-            while i < 9i32 {
-                {
-                    if !(*(array_element::<8>(a.add(LICH_ATTACK_PATHS), i as isize)).cast::<Ptr>())
-                        .is_null()
-                    {
-                        ffi::basic_string_assign(
-                            *(array_element::<8>(fields, i as isize)).cast::<Ptr>(),
-                            *(array_element::<8>(a.add(LICH_ATTACK_PATHS), i as isize))
-                                .cast::<Ptr>(),
-                        );
-                    }
+                if let Some(path) = path {
+                    ffi::basic_string_assign(this.add(offset), path.as_ptr().cast_mut().cast());
                 }
-                i = i.wrapping_add(1i32);
             }
-        }
-        *this.add(ATTACK_HEIGHT).cast::<u32>() = *a.add(LICH_ATTACK_HEIGHT).cast::<i32>() as u32;
-        *this.add(ATTACK_DIRECTION).cast::<u32>() =
-            *a.add(LICH_ATTACK_DIRECTION).cast::<i32>() as u32;
-        *this.add(ATTACK_SWAP_STANCE).cast::<bool>() = *a.add(LICH_ATTACK_FLAGS).cast::<bool>();
-        *this.add(ATTACK_SWAP_STANCE_BLOCKED).cast::<bool>() =
-            *a.add(LICH_ATTACK_FLAGS).wrapping_add(1).cast::<bool>();
-        *this.add(ATTACK_UNBLOCKABLE).cast::<bool>() =
-            *a.add(LICH_ATTACK_FLAGS).wrapping_add(2).cast::<bool>();
-        *this.add(ATTACK_FLESH_UNBLOCKABLE).cast::<bool>() =
-            *a.add(LICH_ATTACK_FLAGS).wrapping_add(3).cast::<bool>();
-        *this.add(ATTACK_MOBILE).cast::<bool>() =
-            *a.add(LICH_ATTACK_FLAGS).wrapping_add(4).cast::<bool>();
-        *this.add(ATTACK_AS_LAYER).cast::<bool>() =
-            *a.add(LICH_ATTACK_FLAGS).wrapping_add(5).cast::<bool>();
-        *this.add(ATTACK_HAS_CUT_PLANE).cast::<bool>() = *a.add(LICH_ATTACK_HAS_CUT).cast::<bool>();
-        *this.add(ATTACK_HAS_STAB_DIR).cast::<bool>() = *a.add(LICH_ATTACK_HAS_STAB).cast::<bool>();
-        *this.add(ATTACK_CUT_PLANE_TYPE).cast::<u32>() =
-            *a.add(LICH_ATTACK_CUT_TYPE).cast::<i32>() as u32;
-        *this.add(ATTACK_STAB_TYPE).cast::<u32>() =
-            *a.add(LICH_ATTACK_STAB_TYPE).cast::<i32>() as u32;
-        {
-            let mut i_2: i32 = 0i32;
-            while i_2 < 3i32 {
-                {
-                    *(this
-                        .add(ATTACK_IMPACT_DIR)
-                        .wrapping_offset((i_2 as isize).wrapping_mul(4)))
-                    .cast::<f32>() = *(array_element::<4>(a.add(LICH_ATTACK_IMPACT), i_2 as isize))
-                        .cast::<f32>();
-                    *(this
-                        .add(ATTACK_CUT_PLANE)
-                        .wrapping_offset((i_2 as isize).wrapping_mul(4)))
-                    .cast::<f32>() =
-                        *(array_element::<4>(a.add(LICH_ATTACK_CUT), i_2 as isize)).cast::<f32>();
-                    *(this
-                        .add(ATTACK_STAB_DIR)
-                        .wrapping_offset((i_2 as isize).wrapping_mul(4)))
-                    .cast::<f32>() =
-                        *(array_element::<4>(a.add(LICH_ATTACK_STAB), i_2 as isize)).cast::<f32>();
-                }
-                i_2 = i_2.wrapping_add(1i32);
+            this.add(ATTACK_HEIGHT).cast::<i32>().write(data.height);
+            this.add(ATTACK_DIRECTION)
+                .cast::<i32>()
+                .write(data.direction);
+            this.add(ATTACK_SWAP_STANCE)
+                .cast::<[bool; 6]>()
+                .write(data.flags);
+            this.add(ATTACK_HAS_CUT_PLANE)
+                .cast::<bool>()
+                .write(data.has_cut);
+            this.add(ATTACK_HAS_STAB_DIR)
+                .cast::<bool>()
+                .write(data.has_stab);
+            this.add(ATTACK_CUT_PLANE_TYPE)
+                .cast::<i32>()
+                .write(data.cut_type);
+            this.add(ATTACK_STAB_TYPE)
+                .cast::<i32>()
+                .write(data.stab_type);
+            this.add(ATTACK_IMPACT_DIR)
+                .cast::<[f32; 3]>()
+                .write(data.impact);
+            this.add(ATTACK_CUT_PLANE)
+                .cast::<[f32; 3]>()
+                .write(data.cut);
+            this.add(ATTACK_STAB_DIR)
+                .cast::<[f32; 3]>()
+                .write(data.stab);
+            for (offset, range) in [
+                ATTACK_BLOCK_DAMAGE,
+                ATTACK_SHARP_DAMAGE,
+                ATTACK_DAMAGE,
+                ATTACK_FORCE,
+            ]
+            .into_iter()
+            .zip(data.ranges)
+            {
+                this.add(offset).cast::<[f32; 2]>().write(range);
             }
-        }
-        {
-            let mut i_3: i32 = 0i32;
-            while i_3 < 2i32 {
-                {
-                    *(array_element::<4>(this.add(ATTACK_BLOCK_DAMAGE), i_3 as isize))
-                        .cast::<f32>() =
-                        *(array_element::<4>(a.add(LICH_ATTACK_RANGES), i_3 as isize))
-                            .cast::<f32>();
-                    *(array_element::<4>(this.add(ATTACK_SHARP_DAMAGE), i_3 as isize))
-                        .cast::<f32>() = *(array_element::<4>(
-                        a.add(LICH_ATTACK_RANGES).wrapping_add(8),
-                        i_3 as isize,
-                    ))
-                    .cast::<f32>();
-                    *(array_element::<4>(this.add(ATTACK_DAMAGE), i_3 as isize)).cast::<f32>() =
-                        *(array_element::<4>(
-                            a.add(LICH_ATTACK_RANGES).wrapping_add(16),
-                            i_3 as isize,
-                        ))
-                        .cast::<f32>();
-                    *(array_element::<4>(this.add(ATTACK_FORCE), i_3 as isize)).cast::<f32>() =
-                        *(array_element::<4>(
-                            a.add(LICH_ATTACK_RANGES).wrapping_add(24),
-                            i_3 as isize,
-                        ))
-                        .cast::<f32>();
-                }
-                i_3 = i_3.wrapping_add(1i32);
-            }
-        }
-        0i32
+            0
+        })
+        .unwrap_or(2)
     }
 }
 
@@ -461,7 +282,7 @@ pub(crate) unsafe extern "C" fn attack_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "6Attack", "9AssetInfo", 448;
+    "6Attack", crate::asset::assetinfobase::INFO, 448;
     super::attack_report_load, super::attack_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::attack_return_paths;
     members {
         56 => crate::view::nodes::Text,

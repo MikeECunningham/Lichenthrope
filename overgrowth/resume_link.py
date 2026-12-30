@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import argparse
 import json
+import os
 import re
 import shutil
 import socket
@@ -168,7 +169,7 @@ if __name__ == "__main__":
     parser.add_argument("--mod-input", action="store_true",
                         help="restore a --mod-input party and submit a new mod command")
     args=parser.parse_args()
-    out=Path(tempfile.mkdtemp(dir=PROJECT/"target",prefix="link-"))
+    out=Path(tempfile.mkdtemp(dir=os.environ.get("LICH_TEST_RUN_DIR", PROJECT / "target"), prefix="link-"))
     print("Testing multiplayer takeover in",out,flush=True)
     instance.RUN_DIR=str(out)
     pin_client(out)

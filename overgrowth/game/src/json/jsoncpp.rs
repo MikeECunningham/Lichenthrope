@@ -451,7 +451,7 @@ impl Value {
             _ => 0,
         }
     }
-    fn at(&self, index: u32) -> Option<&Self> {
+    pub(crate) fn at(&self, index: u32) -> Option<&Self> {
         if let Array(a) = &self.data {
             a.get(&index).map(|v| &v.value)
         } else {

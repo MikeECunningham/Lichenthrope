@@ -818,7 +818,7 @@ pub(crate) unsafe extern "C" fn synced_animation_group_new_loader(_this: Ptr) ->
 const NO_GROUND_SPEED: f32 = -1.0;
 
 crate::asset::lifetime::asset!(
-    "20SyncedAnimationGroup", "14AnimationAsset", 120;
+    "20SyncedAnimationGroup", crate::asset::asset::animation::ANIMATION_CLASS, 120;
     super::synced_animation_group_report_load, super::synced_animation_group_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::synced_animation_group_return_paths, super::synced_animation_group_get_matrices_3, super::synced_animation_group_get_frequency, super::synced_animation_group_get_period, super::synced_animation_group_get_ground_speed, super::synced_animation_group_get_active_id, super::synced_animation_group_get_events, super::synced_animation_group_is_looping, super::synced_animation_group_absolute_time_from_normalized;
     members {
         56 => crate::view::nodes::Entries<crate::view::records::assets::Sample>,

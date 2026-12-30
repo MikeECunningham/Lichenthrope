@@ -62,6 +62,64 @@ unsafe fn campaigns<'a>(item: Ptr) -> impl Iterator<Item = &'a [u8]> {
 pub(super) unsafe fn catalog<'a>(loader: Ptr) -> &'a [Ptr] {
     unsafe { view::elements::<8>(loader.add(MOD_LOADING_MODS)).read_slice::<Ptr>() }
 }
+/// Public contracts form part of the recorded environment. Source paths
+/// are local to this machine and never enter a replay or a command packet.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct Provider {
+    pub id: String,
+    pub release: String,
+    pub network: String,
+    pub save: String,
+}
+
+pub struct Sources {
+    pub mods: Vec<Provider>,
+    pub paths: Vec<std::path::PathBuf>,
+    pub level: std::path::PathBuf,
+}
+
+impl Sources {
+    /// # Safety
+    /// Call from the simulation thread during a mount barrier, with the
+    /// mod registry and filesystem initialized. The result owns all data.
+    pub unsafe fn collect(name: &str) -> Result<Self, String> {
+        use crate::internal::filesystem;
+        use lichenthrope_storage::OsStrExt;
+        use std::{ffi::OsStr, path::PathBuf};
+        let path = |bytes: &[u8]| PathBuf::from(OsStr::from_bytes(bytes));
+        let label = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let mut paths = Vec::new();
+        let mut mods = Vec::new();
+        // The active mod order determines precedence for duplicate assets.
+        unsafe {
+            if !crate::session_saves::available_map(name.as_bytes()) {
+                return Err(format!("No active mod declares the map {name}"));
+            }
+            for &item in catalog(mod_loading_instance()) {
+                if !mod_instance_is_active(item) {
+                    continue;
+                }
+                mods.push(Provider {
+                    id: label(field(item, MOD_INSTANCE_ID)),
+                    release: label(field(item, MOD_INSTANCE_VERSION)),
+                    network: label(text::bytes(mod_instance_session_version(item, true))),
+                    save: label(text::bytes(mod_instance_session_version(item, false))),
+                });
+                let root = text::bytes(item.add(MOD_INSTANCE_PATH));
+                if !root.is_empty() {
+                    paths.push(path(root));
+                }
+            }
+        }
+        for root in &filesystem::mounts().data {
+            paths.push(path(root.path.to_bytes()));
+        }
+        let level = filesystem::resolve_file(name.as_bytes(), K_ANY_PATH as i32)
+            .ok_or_else(|| format!("Cannot locate recording level {name}"))?;
+        Ok(Self { mods, paths, level })
+    }
+}
+
 pub(super) unsafe fn active(loader: Ptr, matches: impl Fn(Ptr) -> bool) -> bool {
     unsafe {
         catalog(loader)

@@ -67,14 +67,12 @@ pub(super) use crate::services::shaders_instance;
 pub(super) use crate::services::textures_instance;
 pub(super) use crate::math::mat3::initialize_mat3_mat3_4 as init_mat3;
 pub(super) use crate::internal::path::valid as path_is_valid;
-unsafe extern "C" {
-    #[link_name = "lich_detail_areas"] pub(super) fn anonymous_namespace_lich_detail_areas(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_detail_patches"] pub(super) fn anonymous_namespace_lich_detail_patches(a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr, a4: Ptr);
-    #[link_name = "lich_detail_view"] pub(super) fn anonymous_namespace_lich_detail_view(a0: Ptr, a1: f32, a2: f32, a3: f32, a4: Ptr, a5: Ptr);
-    #[link_name = "lich_detail_range"] pub(super) fn anonymous_namespace_lich_detail_range(a0: Ptr, a1: Ptr, a2: Ptr, a3: f32) -> i32;
-    #[link_name = "lich_detail_expire"] pub(super) fn anonymous_namespace_lich_detail_expire(a0: Ptr, a1: Ptr, a2: f32, a3: f32) -> bool;
-    #[link_name = "lich_detail_batch"] pub(super) fn anonymous_namespace_lich_detail_batch(a0: Ptr, a1: Ptr, a2: u64, a3: Ptr, a4: u64, a5: Ptr) -> f32;
-}
+pub(super) use crate::detail::lich_detail_areas as anonymous_namespace_lich_detail_areas;
+pub(super) use crate::detail::lich_detail_patches as anonymous_namespace_lich_detail_patches;
+pub(super) use crate::detail::lich_detail_view as anonymous_namespace_lich_detail_view;
+pub(super) use crate::detail::lich_detail_range as anonymous_namespace_lich_detail_range;
+pub(super) use crate::detail::lich_detail_expire as anonymous_namespace_lich_detail_expire;
+pub(super) use crate::detail::lich_detail_batch as anonymous_namespace_lich_detail_batch;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::assign as asset_ref_assign;
 pub(super) use crate::asset::assetref::get as asset_ref_get;

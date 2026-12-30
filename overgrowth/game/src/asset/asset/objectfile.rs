@@ -1065,7 +1065,7 @@ pub(crate) unsafe extern "C" fn object_file_new_loader(_this: Ptr) -> Ptr {
 crate::view::nodes::record!(DetailStorage,112,{path:crate::view::nodes::Text,weight:crate::view::nodes::Text,options:crate::view::nodes::Plain<[u32;11]>});
 
 crate::asset::lifetime::asset!(
-    "10ObjectFile", "9AssetInfo", 832;
+    "10ObjectFile", crate::asset::assetinfobase::INFO, 832;
     super::object_file_report_load, super::object_file_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::object_file_return_paths;
     members {
         56 => crate::view::nodes::Text,

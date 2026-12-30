@@ -131,11 +131,6 @@ pub(super) use crate::objects::itemobject::item_object_get_overbright as item_ob
 pub(super) use crate::objects::dynamiclightobject::dynamic_light_object_get_overbright as dynamic_light_object_get_overbright;
 pub(super) use crate::editors::map_editor::map_editor_queue_save_history_state as map_editor_queue_save_history_state;
 pub(super) use crate::main::engine::engine_instance as engine_instance;
-pub(super) use crate::main::engine::engine_get_sound as engine_get_sound;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_sound_handle_count as threaded_sound_get_sound_handle_count;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_sound_instance_count as threaded_sound_get_sound_instance_count;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_layer_gain as threaded_sound_get_layer_gain;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_set_layer_gain as threaded_sound_set_layer_gain;
 pub(super) use crate::scripting::scriptparams::script_params_get_parameter_map as script_params_get_parameter_map;
 pub(super) use crate::scripting::scriptparams::editor_type as editor_type;
 pub(super) use crate::scripting::scriptparams::script_param_get_int as script_param_get_int;
@@ -382,16 +377,6 @@ pub(super) use crate::text::byte_at as basic_string_find;
 pub(super) use crate::view::moved as std_move;
 pub(super) use crate::sdk::std_add_v7 as std_add_7;
 pub(super) use crate::objects::dynamiclightobject::dynamic_light_object_get_tint as dynamic_light_object_get_tint;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_current_sound_sources as threaded_sound_get_current_sound_sources;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_all_handles as threaded_sound_get_all_handles;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_id as threaded_sound_get_id;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_name as threaded_sound_get_name;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_type as threaded_sound_get_type;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_song_name as threaded_sound_get_song_name;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_song_type as threaded_sound_get_song_type;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_layer_names as threaded_sound_get_layer_names;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_next_song_name as threaded_sound_get_next_song_name;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_next_song_type as threaded_sound_get_next_song_type;
 pub(super) use crate::main::scenegraph::color_from_string as color_from_string;
 pub(super) use crate::scripting::scriptparams::script_param_as_string as script_param_as_string;
 pub(super) use crate::objects::object::object_get_rotation_euler as object_get_rotation_euler;
@@ -461,6 +446,9 @@ pub(super) use crate::internal::path::{
     original as path_get_original_path,
     valid as path_is_valid,
 };
+pub(super) use crate::host_time::ticks as sdl_ts_get_ticks;
+pub(super) use crate::engine_math::spatial_length as length;
+pub(super) use crate::registry::type_name as get_asset_type_string;
 unsafe extern "C" {
     #[link_name = "strncmp"] pub(super) fn strncmp(a0: Ptr, a1: Ptr, a2: u64) -> i32;
 
@@ -469,7 +457,6 @@ unsafe extern "C" {
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
     #[link_name = "strcpy"] pub(super) fn strcpy(a0: Ptr, a1: Ptr) -> Ptr;
 
-    #[link_name = "_Z15SDL_TS_GetTicksv"] pub(super) fn sdl_ts_get_ticks() -> u32;
 
 
 
@@ -506,21 +493,12 @@ unsafe extern "C" {
 
 
 
-    #[link_name = "_Z6lengthRK4vec3"] pub(super) fn length(a0: Ptr) -> f32;
-    #[link_name = "_ZN18PrecisionStopwatch5StartEv"] pub(super) fn init_precision_stopwatch(object: Ptr);
-    #[link_name = "_ZN18PrecisionStopwatch24StopAndReportNanosecondsEv"] pub(super) fn precision_stopwatch_stop_and_report_nanoseconds(object: Ptr) -> u64;
-    #[link_name = "_Z18GetAssetTypeString9AssetType"] pub(super) fn get_asset_type_string(a0: u32) -> Ptr;
 
 
 
 
 
 }
-pub(super) use crate::view::tree::begin as map_begin;
-pub(super) use crate::view::tree::post as rb_tree_iterator_next;
-pub(super) use crate::view::tree::end as map_end;
-pub(super) use crate::view::tree::different as std_different;
-pub(super) use crate::view::tree::value as rb_tree_iterator_get;
 pub(super) use crate::view::tree::begin as set_begin;
 pub(super) use crate::view::tree::post as rb_tree_const_iterator_next_2;
 pub(super) use crate::view::tree::end as set_end;
@@ -603,7 +581,6 @@ pub(super) use crate::view::owners::clear as vector_clear_4;
 pub(super) use crate::view::owners::vector as init_vector_9;
 pub(super) use crate::view::owners::vector as init_vector_10;
 pub(super) use crate::view::owners::free as drop_vector_16;
-pub(super) use crate::view::owners::free as drop_vector;
 pub(super) use crate::view::owners::free as drop_vector_5;
 pub(super) use crate::view::owners::vector as init_vector_2;
 pub(super) use crate::view::owners::free as drop_vector_6;
@@ -651,7 +628,6 @@ pub(super) use crate::graphics::camera::active::set as active_cameras_set;
 pub(super) use crate::view::tree::lookup::find_text as map_find;
 pub(super) use crate::view::tree::lookup::find_text as map_find_2;
 pub(super) use crate::view::tree::lookup::find_text as map_find_3;
-pub(super) use crate::view::tree_ops::sdk_drop_map_v8 as drop_map;
 pub(super) use crate::view::tree_ops::sdk_drop_set as drop_set;
 pub(super) use crate::view::tree_ops::sdk_set_insert_v3 as set_insert;
 pub(super) use crate::view::tree_ops::gui_dimgui_dimgui_map_erase as map_erase;

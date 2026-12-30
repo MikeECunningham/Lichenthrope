@@ -429,7 +429,7 @@ pub(crate) mod interface {
         music_xml_parser_clear as clear, music_xml_parser_load as load,
         music_xml_parser_save as save,
     };
-    crate::class::derived_class!("14MusicXMLParser","13XMLParserBase";load,save,clear);
+    crate::class::derived_class!("14MusicXMLParser", crate::xml::parsers::base::INFO;load,save,clear);
     pub(crate) unsafe extern "C" fn create(p: crate::Ptr) {
         unsafe {
             p.write_bytes(0, 32);

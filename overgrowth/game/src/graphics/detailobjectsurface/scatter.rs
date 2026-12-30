@@ -207,7 +207,7 @@ pub(super) unsafe fn draw(
             }
             let center = patch.add(DO_PATCH_SPHERE_CENTER);
             let size = patch.add(DO_PATCH_SPHERE_RADIUS).cast::<f32>().read();
-            let range = ffi::anonymous_namespace_lich_detail_range(view, eye, center, size);
+            let range = ffi::anonymous_namespace_lich_detail_range(&*view.cast(), &*eye.cast(), &*center.cast(), size);
             if range == 0 {
                 continue;
             }

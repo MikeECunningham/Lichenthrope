@@ -91,7 +91,7 @@ unsafe extern "C" fn text_op(op: u32, p: Ptr, q: Ptr, at: u64, n: u64) {
     unsafe {
         match op {
             11 => assert_eq!(insert(p, at, q), p),
-            12 => assert_eq!(insert_c(p, at, q), p),
+            12 => assert_eq!(replace_c(p, at, 0, q), p),
             13 => assert_eq!(replace_c(p, at, n, q), p),
             14 => assert_eq!(erase(p, at, n), p),
             15 => resize(p, n),

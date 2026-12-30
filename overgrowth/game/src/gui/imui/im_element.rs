@@ -2623,7 +2623,7 @@ pub(super) const fn methods() -> [*const (); 95] {
     out
 }
 
-crate::class::derived_class!("9IMElement","15IMEventListener";
+crate::class::derived_class!("9IMElement", crate::gui::imui::im_events::listener::INFO;
     im_element_destroyed_im_element,
     im_element_destroyed_imgui,
     im_element_get_element_type_name,

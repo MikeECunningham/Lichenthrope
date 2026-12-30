@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import socket
 from statistics import mean
 import tempfile
@@ -17,7 +18,7 @@ import time
 
 from render import instance, renderer_at_startup, render_suite, scenarios
 from replay import CLIENT, FORK, PROJECT
-from ogmp.mode_settings_suite import ARENA_MAP, _code, _main_play, _ready, _rows
+from ogmp.mode_settings_suite import ARENA_MAP, _code, _main_play, _probe, _ready, _rows
 
 
 def deathmatch(context, name, settings, width, height, bots):
@@ -50,7 +51,7 @@ def deathmatch(context, name, settings, width, height, bots):
 GENERATED = re.compile(r"Data/Levels/_gen/v1_(?:[af][2-8][0234][01]|l[0-8])_[0-9a-f]{16}_[0-9a-f]{16}\.xml")
 
 
-def generated_map(context, name, settings, width, height, path, survival=None):
+def generated_map(context, name, settings, width, height, path, survival, wave_seed):
     game = context.instance(name, width=width, height=height,
                             keys=dict(settings, limit_fps_in_game="false", vsync="0"))
     _main_play(game)
@@ -59,8 +60,10 @@ def generated_map(context, name, settings, width, height, path, survival=None):
     if survival is not None:
         mode, campaign = "survival", ""
     _code(game, f'LobbySetSelection("{mode}","{campaign}","{path}",false);')
-    if survival:
-        _code(game, 'LobbyAddBot();' * survival)
+    if survival is not None:
+        _code(game, f'LobbySetModeSetting("survival_seed",{wave_seed});' + 'LobbyAddBot();' * survival)
+        if _probe(game, 'LobbyGetModeSetting("survival_seed")') != str(wave_seed):
+            raise RuntimeError("The lobby did not apply the requested Survival seed")
     # Measure lobby launch separately from the warm, fixed-camera samples.
     # Procedural generation, physics construction and navigation all happen
     # before the first playable frame.
@@ -77,6 +80,17 @@ def generated_map(context, name, settings, width, height, path, survival=None):
     return game, actual, elapsed
 
 
+def require_rendered_scene(game):
+    # The swap chain continues to present even when required programs are
+    # missing. Counting those frames would reward rendering an empty scene.
+    failures = ("no SPIR-V build of ", "SPIR-V program ", "Vulkan device lost",
+                "the GPU stopped taking work")
+    with (Path(game.dir) / "console.log").open(errors="replace") as log:
+        for line in log:
+            if any(reason in line for reason in failures):
+                raise RuntimeError(f"Incomplete render in {game.dir}: {line.strip()}")
+
+
 def sample(bridge, game, camera, paused, windows, renderer="vulkan"):
     bridge.call("view", **camera, pause=paused)
     counter = "vk_frames" if renderer == "vulkan" else "dx_frames"
@@ -85,11 +99,13 @@ def sample(bridge, game, camera, paused, windows, renderer="vulkan"):
                 what="scene and shader warmup")
     # Leave at least two complete timer windows after a change of pause state.
     time.sleep(2.25)
+    require_rendered_scene(game)
     start = bridge.status()
     t0 = time.perf_counter()
     metrics = render_suite._sample(game, windows)
     end = bridge.status()
     elapsed = time.perf_counter() - t0
+    require_rendered_scene(game)
     frames = end[counter] - start[counter]
     if end["renderer"] != renderer:
         raise RuntimeError("Renderer changed during the sample")
@@ -108,7 +124,8 @@ def sample(bridge, game, camera, paused, windows, renderer="vulkan"):
                 elapsed_ms_per_frame=1000 * elapsed / frames)
 
 
-def compare(out, level, windows, width, height, bots, baseline=None, renderer="vulkan", survival=None):
+def compare(out, level, windows, width, height, bots, baseline=None, renderer="vulkan",
+            survival=None, seed=None, wave_seed=157):
     instance.RUN_DIR = str(out)
     reference = baseline.resolve() if baseline else (
         Path(os.getenv("OVERDONE_BUILD", FORK / "Build")) / "OvergrowthOnline.bin.x86_64"
@@ -118,6 +135,13 @@ def compare(out, level, windows, width, height, bots, baseline=None, renderer="v
         raise FileNotFoundError(f"Build both {reference} and {CLIENT} first")
     if reference.samefile(CLIENT):
         raise ValueError("Choose two distinct executable files to compare")
+    if seed is not None:
+        # A generated map filename fixes terrain and placements only. Gameplay
+        # and the Survival director have their own random streams.
+        extra = os.environ.get("OGMP_EXTRA", "")
+        if "--seed" in shlex.split(extra):
+            raise ValueError("Specify --seed in only one place")
+        os.environ["OGMP_EXTRA"] = f"{extra} --seed {seed}".strip()
     settings = dict(renderer=renderer, vk_validation="0", test_start_paused="1",
                     jobs="3", frame_timers="1", multisample="1", rt_gi="0",
                     rt_ao="0", rt_shadows="0", rt_reflections="0", rt_rr="0")
@@ -146,7 +170,8 @@ def compare(out, level, windows, width, height, bots, baseline=None, renderer="v
             elif generated:
                 # A generator card rolls a new seed. Replay the first recipe
                 # by its complete filename for every subsequent run.
-                game, level, elapsed = generated_map(context, label, settings, width, height, level, survival)
+                game, level, elapsed = generated_map(
+                    context, label, settings, width, height, level, survival, wave_seed)
                 loads.append(dict(client=name, seconds=elapsed))
                 print(name, level, f"ready in {elapsed:.3f} s", flush=True)
             else:
@@ -154,6 +179,11 @@ def compare(out, level, windows, width, height, bots, baseline=None, renderer="v
                                                      width=width, height=height)
             if renderer_at_startup(game) != renderer:
                 raise RuntimeError(f"{name} fell back to a different renderer")
+            if seed is not None:
+                log = (Path(game.dir) / "console.log").read_text(errors="replace")
+                actual = re.findall(r"Timeline [^\n]+ seed (\d+)", log)
+                if not actual or int(actual[-1]) != seed:
+                    raise RuntimeError(f"Expected gameplay seed {seed}, got {actual[-1:]}")
             if camera is None:
                 if bots:
                     positions = [c["pos"] for c in game.bridge.state()]
@@ -180,6 +210,7 @@ def compare(out, level, windows, width, height, bots, baseline=None, renderer="v
         finally:
             context.close()
     report = dict(level=level, bots=bots, survival=survival, camera=camera, size=[width, height],
+                  seed=seed, survival_seed=wave_seed if survival is not None else None,
                   executables={reference_name: str(reference), "Lichenthrope": str(CLIENT)},
                   settings=settings, runs=results)
     if loads:
@@ -205,6 +236,8 @@ if __name__ == "__main__":
     parser.add_argument("--renderer", default="vulkan", choices=("vulkan", "d3d11", "d3d12"))
     parser.add_argument("--survival", type=int, metavar="BOTS",
                         help="Play Survival on --generated with this many allied bots")
+    parser.add_argument("--seed", type=int, help="Fix the gameplay seed for two Lichenthrope builds")
+    parser.add_argument("--survival-seed", type=int, default=157, help="Survival director seed (default 157)")
     parser.add_argument("--windows", type=int, default=6, help="one-second samples per view")
     parser.add_argument("--width", type=int, default=1920)
     parser.add_argument("--height", type=int, default=1080)
@@ -213,6 +246,10 @@ if __name__ == "__main__":
         parser.error("Run with only the loopback interface visible")
     if min(args.windows, args.width, args.height) < 1:
         parser.error("Expected a positive sample count and dimensions")
+    if args.seed is not None and (not args.baseline or not 0 <= args.seed <= 0xffff_ffff):
+        parser.error("--seed requires --baseline and an unsigned 32-bit gameplay seed")
+    if not 1 <= args.survival_seed <= 0x7fff_ffff:
+        parser.error("Survival seed must be in 1..2147483647")
     if args.deathmatch is not None and args.deathmatch < 1:
         parser.error("Deathmatch needs at least one opponent")
     if args.renderer != "vulkan" and not args.baseline:
@@ -232,4 +269,4 @@ if __name__ == "__main__":
         else:
             parser.error("Expected arena, field, land, land0 through land8 or a generated level path")
     compare(directory, level, args.windows, args.width, args.height, args.deathmatch or 0,
-            args.baseline, args.renderer, args.survival)
+            args.baseline, args.renderer, args.survival, args.seed, args.survival_seed)

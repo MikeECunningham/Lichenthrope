@@ -27,10 +27,6 @@ const _: () = {
     assert!(std::mem::offset_of!(Quantized, bounds) == 40);
 };
 
-unsafe extern "C" {
-    #[link_name = "_ZTIN22btGImpactMeshShapePart23TrimeshPrimitiveManagerE"]
-    static MESH_TYPE: u8;
-}
 unsafe fn source(m: Handle) -> PrimitiveSource {
     unsafe {
         let count = method::<extern "C" fn(Handle) -> i32>(m, 3)(m);
@@ -43,7 +39,7 @@ unsafe fn source(m: Handle) -> PrimitiveSource {
         };
         // A custom manager can override the box method. Its type must match
         // exactly before we borrow the locked triangle streams directly.
-        if read::<*const *const u8>(m, 0).sub(1).read() == &raw const MESH_TYPE {
+        if read::<*const *const u8>(m, 0).sub(1).read() == (&raw const crate::physics::gimpact_shape::api::faces::INFO).cast() {
             input.margin = read(m, 8);
             if read::<i32>(m, 44) > 0 {
                 input.mesh = MeshBuffer {
@@ -82,6 +78,7 @@ extern "C" fn pair(out: Handle, i: i32, j: i32) {
 }
 
 impl Full {
+    #[cfg(not(feature = "game"))]
     fn view(&self) -> FullView {
         FullView {
             nodes: self.nodes.data,
@@ -114,12 +111,14 @@ impl<T> Nodes<T> {
         true
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN12btGImpactBvh14find_collisionEPS_RK11btTransformS0_S3_R9btPairSet")]
 unsafe extern "C" fn pairs(x: &Full, a: &Transform, y: &Full, b: &Transform, out: Handle) {
     if x.count > 0 && y.count > 0 {
         unsafe { lich_gi_full_pairs(&x.view(), a, &y.view(), b, out, pair) }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN12btGImpactBvh5refitEv")]
 unsafe extern "C" fn refit(b: &mut Bvh<Full>) {
     unsafe {
@@ -128,6 +127,7 @@ unsafe extern "C" fn refit(b: &mut Bvh<Full>) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN12btGImpactBvh8buildSetEv")]
 unsafe extern "C" fn build(b: &mut Bvh<Full>) {
     unsafe {
@@ -136,6 +136,7 @@ unsafe extern "C" fn build(b: &mut Bvh<Full>) {
         faces.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN9btBvhTree10build_treeER18GIM_BVH_DATA_ARRAY")]
 unsafe extern "C" fn build_tree(t: &mut Full, faces: &mut Array<Primitive>) {
     unsafe {
@@ -144,6 +145,7 @@ unsafe extern "C" fn build_tree(t: &mut Full, faces: &mut Array<Primitive>) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN9btBvhTree15_build_sub_treeER18GIM_BVH_DATA_ARRAYii")]
 unsafe extern "C" fn subtree(t: &mut Full, faces: &mut Array<Primitive>, start: i32, end: i32) {
     if start < end {
@@ -156,10 +158,12 @@ unsafe extern "C" fn subtree(t: &mut Full, faces: &mut Array<Primitive>, start: 
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN9btBvhTree20_calc_splitting_axisER18GIM_BVH_DATA_ARRAYii")]
 unsafe extern "C" fn split_axis(_p: Object, faces: &Array<Primitive>, a: i32, b: i32) -> i32 {
     unsafe { lich_gi_axis(faces.data.add(a as usize), b - a) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN9btBvhTree30_sort_and_calc_splitting_indexER18GIM_BVH_DATA_ARRAYiii")]
 unsafe extern "C" fn split_index(
     _p: Object,
@@ -170,6 +174,7 @@ unsafe extern "C" fn split_index(
 ) -> i32 {
     unsafe { a + lich_gi_partition(faces.data.add(a as usize), b - a, axis) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK12btGImpactBvh8boxQueryERK6btAABBR20btAlignedObjectArrayIiE")]
 unsafe extern "C" fn box_query(t: &Full, b: &Bounds, out: *mut Array<i32>) -> bool {
     unsafe {
@@ -179,6 +184,7 @@ unsafe extern "C" fn box_query(t: &Full, b: &Bounds, out: *mut Array<i32>) -> bo
         (*out).len > 0
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK12btGImpactBvh8rayQueryERK9btVector3S2_R20btAlignedObjectArrayIiE")]
 unsafe extern "C" fn ray_query(t: &Full, d: &V, o: &V, out: *mut Array<i32>) -> bool {
     unsafe {
@@ -188,7 +194,7 @@ unsafe extern "C" fn ray_query(t: &Full, d: &V, o: &V, out: *mut Array<i32>) -> 
         (*out).len > 0
     }
 }
-#[unsafe(export_name = "_ZN18btQuantizedBvhTree10build_treeER18GIM_BVH_DATA_ARRAY")]
+
 unsafe extern "C" fn quantized_tree(t: &mut Quantized, faces: &mut Array<Primitive>) {
     unsafe {
         if t.list.prepare(faces.len) {
@@ -200,7 +206,7 @@ unsafe extern "C" fn quantized_tree(t: &mut Quantized, faces: &mut Array<Primiti
         }
     }
 }
-#[unsafe(export_name = "_ZN18btQuantizedBvhTree15_build_sub_treeER18GIM_BVH_DATA_ARRAYii")]
+
 unsafe extern "C" fn q_subtree(
     t: &mut Quantized,
     faces: &mut Array<Primitive>,
@@ -220,16 +226,18 @@ unsafe extern "C" fn q_subtree(
         }
     }
 }
-#[unsafe(export_name = "_ZN18btQuantizedBvhTree17calc_quantizationER18GIM_BVH_DATA_ARRAYf")]
+
 unsafe extern "C" fn quantize(t: &mut Quantized, faces: &Array<Primitive>, margin: f32) {
     if faces.len > 0 {
         unsafe { lich_gi_grid(faces.data, faces.len, margin, &mut t.bounds, &mut t.step) }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN18btQuantizedBvhTree20_calc_splitting_axisER18GIM_BVH_DATA_ARRAYii")]
 unsafe extern "C" fn q_split(p: Object, faces: &Array<Primitive>, a: i32, b: i32) -> i32 {
     unsafe { split_axis(p, faces, a, b) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN18btQuantizedBvhTree30_sort_and_calc_splitting_indexER18GIM_BVH_DATA_ARRAYiii")]
 unsafe extern "C" fn q_index(
     p: Object,
@@ -240,7 +248,7 @@ unsafe extern "C" fn q_index(
 ) -> i32 {
     unsafe { split_index(p, faces, a, b, axis) }
 }
-#[unsafe(export_name = "_ZN21btGImpactQuantizedBvh14find_collisionEPKS_RK11btTransformS1_S4_R9btPairSet")]
+
 unsafe extern "C" fn q_pairs(
     x: &Quantized,
     a: &Transform,
@@ -252,7 +260,7 @@ unsafe extern "C" fn q_pairs(
         unsafe { lich_gi_pairs(&x.view(), a, &y.view(), b, out, pair) }
     }
 }
-#[unsafe(export_name = "_ZN21btGImpactQuantizedBvh5refitEv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btGImpactQuantizedBvh5refitEv"))]
 unsafe extern "C" fn q_refit(b: &mut Bvh<Quantized>) {
     unsafe {
         if b.tree.list.count == 0 || !lich_gi_refit(&b.tree.view(), &source(b.manager)) {
@@ -260,7 +268,7 @@ unsafe extern "C" fn q_refit(b: &mut Bvh<Quantized>) {
         }
     }
 }
-#[unsafe(export_name = "_ZN21btGImpactQuantizedBvh8buildSetEv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btGImpactQuantizedBvh8buildSetEv"))]
 unsafe extern "C" fn q_build(b: &mut Bvh<Quantized>) {
     unsafe {
         let mut faces = collect(b.manager);
@@ -268,7 +276,7 @@ unsafe extern "C" fn q_build(b: &mut Bvh<Quantized>) {
         faces.clear()
     }
 }
-#[unsafe(export_name = "_ZNK21btGImpactQuantizedBvh8boxQueryERK6btAABBR20btAlignedObjectArrayIiE")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK21btGImpactQuantizedBvh8boxQueryERK6btAABBR20btAlignedObjectArrayIiE"))]
 unsafe extern "C" fn q_box(t: &Quantized, b: &Bounds, out: *mut Array<i32>) -> bool {
     unsafe {
         if t.list.count > 0 {
@@ -277,7 +285,7 @@ unsafe extern "C" fn q_box(t: &Quantized, b: &Bounds, out: *mut Array<i32>) -> b
         (*out).len > 0
     }
 }
-#[unsafe(export_name = "_ZNK21btGImpactQuantizedBvh8rayQueryERK9btVector3S2_R20btAlignedObjectArrayIiE")]
+
 unsafe extern "C" fn q_ray(t: &Quantized, d: &V, o: &V, out: *mut Array<i32>) -> bool {
     unsafe {
         if t.list.count > 0 {

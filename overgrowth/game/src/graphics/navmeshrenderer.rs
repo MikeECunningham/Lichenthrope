@@ -273,9 +273,9 @@ pub(crate) unsafe extern "C" fn nav_mesh_renderer_draw_nav_mesh(this: Ptr) {
             });
             {
                 let mut i: i32 = 0i32;
-                while i < ffi::dt_nav_mesh_get_max_tiles(mesh) {
+                while i < crate::navigation::capacity(mesh) {
                     'body_1: {
-                        let tile: Ptr = ffi::dt_nav_mesh_get_tile(mesh, i);
+                        let tile: Ptr = crate::navigation::tile_at(mesh, i);
                         if (*tile.add(DT_MESH_TILE_HEADER).cast::<Ptr>()).is_null() {
                             break 'body_1;
                         }

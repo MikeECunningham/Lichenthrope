@@ -1,7 +1,6 @@
 pub(super) use crate::scripting::angelscript::registration::object_type as as_context_register_object_type;
 pub(super) use crate::scripting::angelscript::registration::global_property as as_context_register_global_property;
 // Imports for Game/savefile_script. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::game::savefile::save_file_set_write_file as save_file_set_write_file;
 pub(super) use crate::scripting::angelscript::ascontext::as_context_docs_close_brace as as_context_docs_close_brace;
@@ -27,7 +26,4 @@ pub(super) use crate::view::records::saved::assign_file as save_file_assign;
 
 crate::globals::owned!(global_honour_campaign_save, 64, Some(crate::view::allocations::destroy_save), crate::view::records::saved::init_file);
 
-unsafe extern "C" {
-    #[link_name = "asGetActiveContext"]
-    pub(super) fn as_get_active_context() -> Ptr;
-}
+pub(super) use lichenthrope_language::host::current as as_get_active_context;

@@ -100,22 +100,25 @@ unsafe fn cache(owner: Raw) -> Cache {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN20btPersistentManifoldC1Ev")]
 unsafe extern "C" fn init(p: *mut Manifold) {
     unsafe { Manifold::reset(p, [ptr::null_mut(); 2], 0., 0.) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN20btPersistentManifoldC2Ev")]
 unsafe extern "C" fn base(p: *mut Manifold) {
     unsafe { init(p) }
 }
-#[unsafe(export_name = "_ZN20btPersistentManifold14clearUserCacheER15btManifoldPoint")]
+
 extern "C" fn clear(_p: Raw, pt: *mut Point) {
     unsafe { lich_manifold_destroy(&raw mut (*pt).user, DESTROY.load()) }
 }
-#[unsafe(export_name = "_ZN20btPersistentManifold16addManifoldPointERK15btManifoldPointb")]
+
 pub(in super::super) unsafe extern "C" fn add(p: Raw, pt: *const Point, _predictive: bool) -> i32 {
     unsafe { lich_manifold_insert(&cache(p), pt, THREE.load(crate::physics::tuning::ORDER)) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN20btPersistentManifold16sortCachedPointsERK15btManifoldPoint")]
 unsafe extern "C" fn sort(p: *const Manifold, pt: *const Point) -> i32 {
     unsafe {
@@ -126,7 +129,7 @@ unsafe extern "C" fn sort(p: *const Manifold, pt: *const Point) -> i32 {
         )
     }
 }
-#[unsafe(export_name = "_ZN20btPersistentManifold20refreshContactPointsERK11btTransformS2_")]
+
 pub(in super::super) unsafe extern "C" fn refresh(
     p: Raw,
     a: *const Transform,
@@ -134,7 +137,7 @@ pub(in super::super) unsafe extern "C" fn refresh(
 ) {
     unsafe { lich_manifold_refresh(&cache(p), a, b) }
 }
-#[unsafe(export_name = "_ZNK20btPersistentManifold13getCacheEntryERK15btManifoldPoint")]
+
 extern "C" fn find(p: Raw, pt: *const Point) -> i32 {
     let m = p.cast::<Manifold>();
     unsafe {
@@ -146,6 +149,7 @@ extern "C" fn find(p: Raw, pt: *const Point) -> i32 {
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK20btPersistentManifold27getContactBreakingThresholdEv")]
 extern "C" fn threshold(m: &Manifold) -> f32 {
     m.breaking
@@ -176,11 +180,12 @@ struct Data<T> {
     bodies: [Raw; 2],
 }
 const _: () = assert!(size_of::<Data<f32>>() == 848 && size_of::<Data<f64>>() == 1568);
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK20btPersistentManifold28calculateSerializeBufferSizeEv")]
 extern "C" fn buffer_size(_: Object) -> i32 {
     size_of::<Data<f32>>() as i32
 }
-#[unsafe(export_name = "_ZNK20btPersistentManifold9serializeEPKS_PvP12btSerializer")]
+
 unsafe extern "C" fn serialize(this: &Manifold, m: &Manifold, out: *mut Data<f32>, s: Raw) -> Name {
     unsafe {
         out.write_bytes(0, 1);
@@ -239,6 +244,7 @@ unsafe extern "C" fn serialize(this: &Manifold, m: &Manifold, out: *mut Data<f32
     }
     c"btPersistentManifoldFloatData".as_ptr()
 }
+#[cfg(not(feature = "game"))]
 unsafe fn restore<T: Copy + Into<f64>>(
     m: &mut Manifold,
     d: &Data<T>,
@@ -294,6 +300,7 @@ unsafe fn restore<T: Copy + Into<f64>>(
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN20btPersistentManifold11deSerializeEPK29btPersistentManifoldFloatData")]
 unsafe extern "C" fn floats(m: &mut Manifold, d: &Data<f32>) {
     unsafe {
@@ -302,6 +309,7 @@ unsafe extern "C" fn floats(m: &mut Manifold, d: &Data<f32>) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN20btPersistentManifold11deSerializeEPK30btPersistentManifoldDoubleData")]
 unsafe extern "C" fn doubles(m: &mut Manifold, d: &Data<f64>) {
     unsafe {
@@ -384,34 +392,36 @@ pub(in super::super) type Added =
     unsafe extern "C" fn(*mut u8, *mut u8, i32, i32, *mut u8, i32, i32) -> bool;
 #[unsafe(export_name = "gContactAddedCallback")]
 pub(in super::super) static ADDED: Callback<Added> = unsafe { Callback::new(None) };
-#[unsafe(export_name = "_ZN16btManifoldResult25calculateCombinedFrictionEPK17btCollisionObjectS2_")]
+
 extern "C" fn friction(a: &State, b: &State) -> f32 {
     lich_contact_friction(a.friction, b.friction)
 }
-#[unsafe(export_name = "_ZN16btManifoldResult28calculateCombinedRestitutionEPK17btCollisionObjectS2_")]
+
 extern "C" fn restitution(a: &State, b: &State) -> f32 {
     lich_contact_restitution(a.restitution, b.restitution)
 }
-#[unsafe(export_name = "_ZN16btManifoldResult31calculateCombinedContactDampingEPK17btCollisionObjectS2_")]
+
 extern "C" fn damping(a: &State, b: &State) -> f32 {
     lich_contact_damping(a.contact_damping, b.contact_damping)
 }
-#[unsafe(export_name = "_ZN16btManifoldResult32calculateCombinedRollingFrictionEPK17btCollisionObjectS2_")]
+
 extern "C" fn rolling(a: &State, b: &State) -> f32 {
     lich_contact_resistance(a.rolling, b.rolling, a.friction, b.friction)
 }
-#[unsafe(export_name = "_ZN16btManifoldResult33calculateCombinedContactStiffnessEPK17btCollisionObjectS2_")]
+
 extern "C" fn stiffness(a: &State, b: &State) -> f32 {
     lich_contact_stiffness(a.stiffness, b.stiffness)
 }
-#[unsafe(export_name = "_ZN16btManifoldResult33calculateCombinedSpinningFrictionEPK17btCollisionObjectS2_")]
+
 extern "C" fn spinning(a: &State, b: &State) -> f32 {
     lich_contact_resistance(a.spinning, b.spinning, a.friction, b.friction)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btManifoldResultC1EPK24btCollisionObjectWrapperS2_")]
 unsafe extern "C" fn result(p: *mut Output, a: *const Wrapper, b: *const Wrapper) {
     unsafe { p.write(Output::new(a, b)) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btManifoldResultC2EPK24btCollisionObjectWrapperS2_")]
 unsafe extern "C" fn result_base(p: *mut Output, a: *const Wrapper, b: *const Wrapper) {
     unsafe { result(p, a, b) }
@@ -461,7 +471,7 @@ static API: ResultApi = ResultApi {
     added,
     started,
 };
-#[unsafe(export_name = "_ZN16btManifoldResult15addContactPointERK9btVector3S2_f")]
+
 unsafe extern "C" fn add_point(p: *const Output, n: *const V, q: *const V, d: f32) {
     unsafe {
         let m = (*p).manifold;
@@ -506,7 +516,7 @@ mod base_result {
     use super::*;
     bt_meta!("N36btDiscreteCollisionDetectorInterface6ResultE");
 }
-bt_class!("16btManifoldResult","N36btDiscreteCollisionDetectorInterface6ResultE";5,[];0=>destroy,1=>dispose,2=>id_a,3=>id_b,4=>add_point);
+bt_class!("16btManifoldResult", base_result::INFO;5,[];0=>destroy,1=>dispose,2=>id_a,3=>id_b,4=>add_point);
 
 pub(in super::super) unsafe fn save_single(m: *mut Manifold, s: Raw) {
     unsafe {

@@ -120,8 +120,8 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
     release as c_script_array_release,
 };
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::reserve as c_script_array_reserve;
+pub(super) use lichenthrope_language::host::as_create_script_engine;
 unsafe extern "C" {
-    #[link_name = "asCreateScriptEngine"] pub(super) fn as_create_script_engine(a0: u32) -> Ptr;
     #[link_name = "fwrite"] pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
 }

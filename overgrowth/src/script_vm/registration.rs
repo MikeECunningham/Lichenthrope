@@ -6,7 +6,7 @@ use std::mem::{MaybeUninit, align_of, size_of};
 // SysV passes this aggregate by value on the stack. asSFuncPtr can have
 // padding and never-initialized union bytes. Only the detector reads it.
 #[repr(C)]
-pub(super) struct Function([MaybeUninit<u64>; 5]);
+pub(crate) struct Function([MaybeUninit<u64>; 5]);
 const _: () =
     assert!(size_of::<Function>() == CALLBACK_SIZE && align_of::<Function>() == CALLBACK_ALIGN);
 
@@ -17,8 +17,8 @@ const WRONG_CONVENTION: i32 = -24;
 // Public convention numbers in angelscript.h differ from the internal
 // dispatch numbers. For methods, bit zero of the Itanium member pointer
 // selects a vtable offset. The second word adjusts the receiver.
-#[unsafe(export_name = "_Z23DetectCallingConventionbRK10asSFuncPtriPvP26asSSystemFunctionInterface")]
-pub(super) unsafe extern "C-unwind" fn detect(
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_Z23DetectCallingConventionbRK10asSFuncPtriPvP26asSSystemFunctionInterface"))]
+pub(crate) unsafe extern "C-unwind" fn detect(
     method: bool,
     callback: *const Function,
     convention: i32,
@@ -81,10 +81,8 @@ pub(super) unsafe extern "C-unwind" fn detect(
 
 use super::metadata::Type;
 
-unsafe extern "C-unwind" {
-    fn lich_as_grow_cleanup(table: Ptr, count: u32);
-    fn lich_as_registration_error(f: Ptr, ty: Ptr, engine: Ptr, kind: i32);
-}
+use crate::execution::lich_as_grow_cleanup;
+use crate::diagnostics::lich_as_registration_error;
 
 #[repr(C)]
 pub(super) struct Cleanup {
@@ -231,21 +229,19 @@ unsafe fn arguments(f: Ptr, native: Ptr, engine: Ptr, generic: bool) {
     }
 }
 
-#[unsafe(export_name = "_Z28PrepareSystemFunctionGenericP17asCScriptFunctionP26asSSystemFunctionInterfaceP15asCScriptEngine")]
-unsafe extern "C-unwind" fn prepare_generic(f: Ptr, native: Ptr, engine: Ptr) -> i32 {
+pub(crate) unsafe extern "C-unwind" fn prepare_generic(f: Ptr, native: Ptr, engine: Ptr) -> i32 {
     unsafe {
-        lichenthrope_language::binding::reset(engine, field(f, ID));
-        lichenthrope_language::binding::invalidate(native.cast());
+        crate::binding::reset(engine, field(f, ID));
+        crate::binding::invalidate(native.cast());
         arguments(f, native, engine, true);
     }
     0
 }
 
-#[unsafe(export_name = "_Z21PrepareSystemFunctionP17asCScriptFunctionP26asSSystemFunctionInterfaceP15asCScriptEngine")]
-unsafe extern "C-unwind" fn prepare_native(f: Ptr, native: Ptr, engine: Ptr) -> i32 {
+pub(crate) unsafe extern "C-unwind" fn prepare_native(f: Ptr, native: Ptr, engine: Ptr) -> i32 {
     unsafe {
-        lichenthrope_language::binding::reset(engine, field(f, ID));
-        lichenthrope_language::binding::invalidate(native.cast());
+        crate::binding::reset(engine, field(f, ID));
+        crate::binding::invalidate(native.cast());
         result(f, native, engine);
         arguments(f, native, engine, false);
     }

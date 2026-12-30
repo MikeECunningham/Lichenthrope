@@ -3,7 +3,9 @@
 //! The native actor keeps the typed PCS packets. The state, the order of
 //! outgoing messages and the exact reject/accept decisions are defined here.
 use Action::*;
-use std::{ffi::c_void, marker::PhantomData};
+use std::marker::PhantomData;
+#[cfg(not(lich_client))]
+use std::ffi::c_void;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(i32)]
@@ -60,7 +62,7 @@ enum Action {
 }
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct Field<'a> {
+pub(crate) struct Field<'a> {
     ptr: *const u8,
     len: usize,
     borrow: PhantomData<&'a [u8]>,
@@ -88,7 +90,7 @@ impl<'a> Field<'a> {
     }
 }
 #[repr(C)]
-struct Inputs<'a> {
+pub(crate) struct Inputs<'a> {
     name: Field<'a>,
     remote_version: Field<'a>,
     host_version: Field<'a>,
@@ -251,33 +253,42 @@ impl Inputs<'_> {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_connect_step(
+pub(crate) fn lich_connect_step(
     phase: i32,
     initial: bool,
     inputs: &Inputs,
-    ctx: *mut c_void,
-    emit: extern "C" fn(*mut c_void, i32, Field) -> i32,
+    mut emit: impl FnMut(i32, &str) -> i32,
 ) -> i32 {
     inputs.step(Phase::read(phase), initial, &mut |action, value| {
-        emit(ctx, action as i32, value.into()) != 0
+        emit(action as i32, value) != 0
     }) as i32
 }
 
-#[repr(C)]
-struct PartyMember {
-    local: u32,
-    peer: u8,
-}
-#[unsafe(no_mangle)]
-extern "C" fn lich_connect_initial(
-    reset: bool,
-    park: bool,
-    peer: u8,
-    rows: *const PartyMember,
-    len: usize,
-    primary: &mut usize,
+#[cfg(not(lich_client))]
+#[unsafe(export_name = "lich_connect_step")]
+extern "C" fn fixture_step(
+    phase: i32, initial: bool, inputs: &Inputs, ctx: *mut c_void,
+    emit: extern "C" fn(*mut c_void, i32, Field) -> i32,
 ) -> i32 {
+    lich_connect_step(phase, initial, inputs, |action, value| emit(ctx, action, value.into()))
+}
+
+#[repr(C)]
+pub(crate) struct PartyMember {
+    pub(crate) local: u32,
+    pub(crate) peer: u8,
+}
+#[cfg(not(lich_client))]
+#[unsafe(export_name = "lich_connect_initial")]
+unsafe extern "C" fn fixture_initial(reset:bool, park:bool, peer:u8, rows:*const PartyMember, len:usize,primary:&mut usize) -> i32 {
+    let rows = if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(rows,len) } };
+    lich_connect_initial(reset, park, peer, rows, primary)
+}
+
+pub(crate) fn lich_connect_initial(
+    reset: bool, park: bool, peer: u8, members: &[PartyMember], primary: &mut usize,
+) -> i32 {
+    let len = members.len();
     *primary = len;
     if park {
         return Phase::Lobby as i32;
@@ -285,8 +296,6 @@ extern "C" fn lich_connect_initial(
     if !reset || len == 0 {
         return Phase::CheckVersion as i32;
     }
-    // SAFETY: Rebuild snapshots one entry for every retained player.
-    let members = unsafe { std::slice::from_raw_parts(rows, len) };
     for (i, p) in members.iter().enumerate() {
         if p.peer == peer && (*primary == len || p.local == 0) {
             *primary = i;
@@ -299,7 +308,7 @@ extern "C" fn lich_connect_initial(
         Phase::CheckVersion as i32
     }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_connect_order(peers: *mut u8, len: usize) {
     if len > 1 {
         // SAFETY: manager owns an array with one byte per possible peer.
@@ -451,17 +460,17 @@ mod tests {
         ];
         let mut index = 100;
         assert_eq!(
-            lich_connect_initial(true, false, 4, rows.as_ptr(), 2, &mut index),
+            lich_connect_initial(true, false, 4, &rows, &mut index),
             Phase::Sync as i32
         );
         assert_eq!(index, 1);
         assert_eq!(
-            lich_connect_initial(true, false, 3, rows.as_ptr(), 2, &mut index),
+            lich_connect_initial(true, false, 3, &rows, &mut index),
             Phase::CheckVersion as i32
         );
         assert_eq!(index, 2);
         assert_eq!(
-            lich_connect_initial(true, true, 4, rows.as_ptr(), 2, &mut index),
+            lich_connect_initial(true, true, 4, &rows, &mut index),
             Phase::Lobby as i32
         );
         let mut peers = [4, 10, 1];

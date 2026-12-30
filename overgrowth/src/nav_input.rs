@@ -108,7 +108,7 @@ impl Geometry {
 }
 
 type Store = extern "C" fn(*mut c_void, *const V, i32, *const Face, *const V, i32);
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 unsafe extern "C" fn lich_nav_geometry(
     input: *const u8,
     size: usize,
@@ -162,8 +162,8 @@ fn hit(start: V, end: V, [a, b, c]: [V; 3]) -> Option<f32> {
     Some(t / d)
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_nav_raycast(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_nav_raycast(
     mesh: *const Mesh,
     vertices: *const V,
     n: i32,

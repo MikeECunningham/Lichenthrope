@@ -306,10 +306,6 @@ unsafe extern "C" fn record_defeat(
     }
 }
 
-unsafe extern "C" {
-    fn lich_actor_hit(actor: i32, pool: f32, permanent: f32, damage: f32, flesh: bool) -> Hit;
-}
-
 // Bound to LichHit on the active character's script. The network hint is
 // side-effect free for replay, local play and the command-only transport.
 unsafe extern "C" fn apply_hit(
@@ -321,7 +317,7 @@ unsafe extern "C" fn apply_hit(
 ) -> f32 {
     unsafe {
         let before = pool.read();
-        let hit = lich_actor_hit(actor, before, permanent.read(), damage, flesh);
+        let hit = injuries::hit(actor, before, permanent.read(), damage, flesh);
         pool.write(hit.remaining);
         permanent.write(hit.permanent);
         crate::online::impacts::note(actor, before, hit.remaining);

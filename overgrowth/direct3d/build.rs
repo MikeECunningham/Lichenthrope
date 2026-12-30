@@ -16,7 +16,7 @@ fn main() {
         .join("../..")
         .canonicalize()
         .unwrap();
-    let root = source_paths::overrides(&project).join("Source/Graphics/Direct3D/src/driver");
+    let root = source_paths::build_overrides(&project).join("Source/Graphics/Direct3D/src/driver");
     let module = root.join("mod.rs").canonicalize().unwrap_or_else(|_| {
         panic!(
             "Missing Direct3D renderer at {}. Set OVERDONE_SOURCE to an up-to-date Overdone checkout.",

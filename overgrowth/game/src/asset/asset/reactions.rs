@@ -60,59 +60,24 @@ pub(crate) unsafe extern "C" fn reaction_report_load(_this: Ptr) {
 pub(crate) unsafe extern "C" fn reaction_load(this: Ptr, path: Ptr, _load_flags: u32) -> i32 {
     unsafe {
         *this.add(REACTION_SUB_ERROR).cast::<i32>() = 0i32;
-        let doc_storage = std::pin::pin!(Storage::<160>::new(Some(ffi::drop_ti_xml_document)));
-        let doc = doc_storage.create(|dst| {
-            ffi::init_ti_xml_document(dst);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::load_xml_retryable(
-                doc,
-                path,
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"Reaction"));
-                }),
-            )
-        } {
+        super::reader::asset(path, c"Reaction", |root| {
             ffi::vector_clear(this.add(REACTION_ANIM_PATHS));
-            *this.add(REACTION_MIRRORED).cast::<i32>() = 0i32;
-            let h_doc_storage = std::pin::pin!(Storage::<8>::new(None));
-            let h_doc = h_doc_storage.create(|dst| {
-                ffi::init_ti_xml_handle(dst, doc);
-            });
-            let root: Ptr = {
-                let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::ti_xml_handle_to_element(tmp_2.create(|dst| {
-                    ffi::ti_xml_handle_first_child_element(dst, h_doc);
-                }))
-            };
-            let label_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let label = label_storage.create(|dst| {
-                ffi::init_basic_string(dst, ffi::ti_xml_node_value(root));
-            });
-            if ffi::std_different(label, c_text(c"reaction")) {
+            this.add(REACTION_MIRRORED).cast::<i32>().write(0);
+            if root.name() != b"reaction" {
                 ffi::fatal_error(
                     c_text(c"Error"),
                     c_text(c"Reaction xml has incorrect type: %s"),
-                    view::characters(label).first,
+                    root.key().as_ptr().cast_mut().cast(),
                 );
             }
-            {
-                let _tmp_3 = std::pin::pin!(Storage::<1>::new(None));
-                *this.add(REACTION_MIRRORED).cast::<i32>() =
-                    ffi::lich_reaction(root, this, reaction_load_callback as *const () as Ptr);
-            }
-        } else {
-            return 2i32;
-        }
-        0i32
-    }
-}
-pub(crate) unsafe extern "C" fn reaction_load_callback(r: Ptr, mut path: Ptr) {
-    unsafe {
-        {
-            ffi::vector_emplace_back(r.add(REACTION_ANIM_PATHS), (&raw mut path).cast::<u8>());
-        }
+            let mirror = crate::assets::reaction(root, |name| {
+                let mut path = name.as_ptr();
+                ffi::vector_emplace_back(this.add(REACTION_ANIM_PATHS), (&raw mut path).cast());
+            });
+            this.add(REACTION_MIRRORED).cast::<i32>().write(mirror);
+            0
+        })
+        .unwrap_or(2)
     }
 }
 
@@ -143,10 +108,10 @@ pub(crate) unsafe extern "C" fn reaction_get_anim_path(this: Ptr, severity: f32)
         if view::elements::<32>(this.add(REACTION_ANIM_PATHS)).is_empty() {
             return empty;
         }
-        view::elements::<32>(this.add(REACTION_ANIM_PATHS)).get(ffi::lich_reaction_choice(
+        view::elements::<32>(this.add(REACTION_ANIM_PATHS)).get(ffi::reaction_choice(
             severity,
-            view::elements::<32>(this.add(REACTION_ANIM_PATHS)).len(),
-        ))
+            view::elements::<32>(this.add(REACTION_ANIM_PATHS)).len() as usize,
+        ) as u64)
     }
 }
 
@@ -206,7 +171,7 @@ pub(crate) unsafe extern "C" fn reaction_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "8Reaction", "9AssetInfo", 88;
+    "8Reaction", crate::asset::assetinfobase::INFO, 88;
     super::reaction_report_load, super::reaction_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::reaction_return_paths;
     members {
         56 => crate::view::nodes::Strings,

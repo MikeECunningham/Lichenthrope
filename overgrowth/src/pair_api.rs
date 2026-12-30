@@ -35,7 +35,7 @@ mod root {
 }
 mod base_type {
     use super::*;
-    bt_meta!("22btOverlappingPairCache", "25btOverlappingPairCallback");
+    bt_meta!("22btOverlappingPairCache", super::root::INFO);
 }
 
 unsafe fn accept(filter: Raw, a: P, b: P) -> bool {
@@ -160,7 +160,7 @@ impl Hashed {
     }
 }
 type Cache = *mut Hashed;
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache10growTablesEv")]
+
 unsafe extern "C" fn grow(c: &mut Hashed) {
     let n = c.pairs.cap;
     let old = c.heads.len;
@@ -174,7 +174,7 @@ unsafe extern "C" fn grow(c: &mut Hashed) {
         }
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache15internalAddPairEP17btBroadphaseProxyS1_")]
+
 unsafe extern "C" fn insert(c: Cache, a: P, b: P) -> Link {
     unsafe {
         let table = (*c).view();
@@ -206,11 +206,11 @@ unsafe extern "C" fn add(c: Cache, a: P, b: P) -> Link {
         }
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache19cleanProxyFromPairsEP17btBroadphaseProxyP12btDispatcher")]
+
 unsafe extern "C" fn clean_proxy(c: Raw, p: P, d: Raw) {
     unsafe { filter(c, p, d, false) }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache20cleanOverlappingPairER16btBroadphasePairP12btDispatcher")]
+
 unsafe extern "C" fn clean_pair(_: Raw, p: Link, d: Raw) {
     unsafe { lich_pair_cache_release(p, d, drop_algorithm) }
 }
@@ -224,7 +224,7 @@ extern "C" fn rebuild(ctx: Raw, a: P, b: P, add: i32) {
         }
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache20sortOverlappingPairsEP12btDispatcher")]
+
 unsafe extern "C" fn sort(c: Cache, d: Raw) {
     unsafe {
         let mut ctx = Pass {
@@ -235,7 +235,7 @@ unsafe extern "C" fn sort(c: Cache, d: Raw) {
         lich_pairs_sort(&(*c).view(), (&raw mut ctx).cast(), rebuild)
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache21removeOverlappingPairEP17btBroadphaseProxyS1_P12btDispatcher")]
+
 unsafe extern "C" fn erase(c: Cache, a: P, b: P, d: Raw) -> Raw {
     unsafe {
         let mut t = (*c).view();
@@ -253,7 +253,7 @@ unsafe extern "C" fn erase(c: Cache, a: P, b: P, d: Raw) -> Raw {
         value
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache26processAllOverlappingPairsEP17btOverlapCallbackP12btDispatcher")]
+
 unsafe extern "C" fn all(c: Cache, cb: Raw, d: Raw) {
     unsafe {
         let mut ctx = Pass {
@@ -264,7 +264,7 @@ unsafe extern "C" fn all(c: Cache, cb: Raw, d: Raw) {
         lich_pairs_process(&(*c).view(), 0, (&raw mut ctx).cast(), visit::<true>)
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache26processAllOverlappingPairsEP17btOverlapCallbackP12btDispatcherRK16btDispatcherInfo")]
+
 unsafe extern "C" fn ordered(c: Cache, cb: Raw, d: Raw, info: Object) {
     unsafe {
         if !read::<bool>(info, 48) {
@@ -278,11 +278,11 @@ unsafe extern "C" fn ordered(c: Cache, cb: Raw, d: Raw, info: Object) {
         lich_pairs_process(&(*c).view(), 1, (&raw mut ctx).cast(), visit::<true>)
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache37removeOverlappingPairsContainingProxyEP17btBroadphaseProxyP12btDispatcher")]
+
 unsafe extern "C" fn remove_proxy(c: Raw, p: P, d: Raw) {
     unsafe { filter(c, p, d, true) }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCache8findPairEP17btBroadphaseProxyS1_")]
+
 unsafe extern "C" fn find(c: &Hashed, a: P, b: P) -> Link {
     unsafe {
         let key = lich_pairs_find(&c.view(), a, b);
@@ -293,7 +293,7 @@ unsafe extern "C" fn find(c: &Hashed, a: P, b: P) -> Link {
         }
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCacheC1Ev")]
+
 pub(in super::super) unsafe extern "C" fn init(c: Cache) {
     unsafe {
         c.write(Hashed {
@@ -308,18 +308,19 @@ pub(in super::super) unsafe extern "C" fn init(c: Cache) {
         grow(&mut *c)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN28btHashedOverlappingPairCacheC2Ev")]
 unsafe extern "C" fn base(c: Cache) {
     unsafe { init(c) }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCacheD0Ev")]
+
 unsafe extern "C" fn dispose(c: Cache) {
     unsafe {
         destroy(&mut *c);
         release(c.cast())
     }
 }
-#[unsafe(export_name = "_ZN28btHashedOverlappingPairCacheD1Ev")]
+
 unsafe extern "C" fn destroy(c: &mut Hashed) {
     unsafe {
         c.next.clear();
@@ -327,6 +328,7 @@ unsafe extern "C" fn destroy(c: &mut Hashed) {
         c.pairs.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN28btHashedOverlappingPairCacheD2Ev")]
 unsafe extern "C" fn destroy_base(c: &mut Hashed) {
     unsafe { destroy(c) }
@@ -340,13 +342,13 @@ extern "C" fn deferred(_: Raw) -> bool {
 extern "C" fn ghost(c: &mut Hashed, g: Raw) {
     c.ghost = g
 }
-bt_class!("28btHashedOverlappingPairCache","22btOverlappingPairCache";18,[];
+bt_class!("28btHashedOverlappingPairCache", base_type::INFO;18,[];
     0=>destroy,1=>dispose,2=>add,3=>erase,4=>remove_proxy,5=>data,6=>data,7=>entries,8=>clean_pair,
     9=>count,10=>clean_proxy,11=>set_filter,12=>all,13=>ordered,14=>find,15=>deferred,16=>ghost,17=>sort);
 mod sorted {
     use super::*;
     type S = *mut Sorted;
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache18addOverlappingPairEP17btBroadphaseProxyS1_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache18addOverlappingPairEP17btBroadphaseProxyS1_"))]
     unsafe extern "C" fn add(c: S, a: P, b: P) -> Link {
         unsafe {
             if !accept((*c).filter, a, b) {
@@ -364,17 +366,17 @@ mod sorted {
             (*c).pairs.data.add(i as usize)
         }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache19cleanProxyFromPairsEP17btBroadphaseProxyP12btDispatcher")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache19cleanProxyFromPairsEP17btBroadphaseProxyP12btDispatcher"))]
     unsafe extern "C" fn clean_proxy(c: Raw, p: P, d: Raw) {
         unsafe { filter(c, p, d, false) }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache20cleanOverlappingPairER16btBroadphasePairP12btDispatcher")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache20cleanOverlappingPairER16btBroadphasePairP12btDispatcher"))]
     unsafe extern "C" fn clean_pair(_: Raw, p: Link, d: Raw) {
         unsafe { lich_pair_cache_release(p, d, drop_algorithm) }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache20sortOverlappingPairsEP12btDispatcher")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache20sortOverlappingPairsEP12btDispatcher"))]
     extern "C" fn sort(_: Raw, _: Raw) {}
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache21removeOverlappingPairEP17btBroadphaseProxyS1_P12btDispatcher")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache21removeOverlappingPairEP17btBroadphaseProxyS1_P12btDispatcher"))]
     unsafe extern "C" fn erase(c: S, a: P, b: P, d: Raw) -> Raw {
         unsafe {
             if method::<extern "C" fn(S) -> bool>(c.cast(), 15)(c) {
@@ -394,7 +396,7 @@ mod sorted {
             value
         }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache26processAllOverlappingPairsEP17btOverlapCallbackP12btDispatcher")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache26processAllOverlappingPairsEP17btOverlapCallbackP12btDispatcher"))]
     unsafe extern "C" fn all(c: S, cb: Raw, d: Raw) {
         unsafe {
             let mut ctx = Pass {
@@ -408,11 +410,11 @@ mod sorted {
     unsafe extern "C" fn ordered(c: Raw, cb: Raw, d: Raw, _: Object) {
         unsafe { run(c, cb, d) }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache37removeOverlappingPairsContainingProxyEP17btBroadphaseProxyP12btDispatcher")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache37removeOverlappingPairsContainingProxyEP17btBroadphaseProxyP12btDispatcher"))]
     unsafe extern "C" fn remove_proxy(c: Raw, p: P, d: Raw) {
         unsafe { filter(c, p, d, true) }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCache8findPairEP17btBroadphaseProxyS1_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCache8findPairEP17btBroadphaseProxyS1_"))]
     unsafe extern "C" fn find(c: &Sorted, a: P, b: P) -> Link {
         unsafe {
             if !accept(c.filter, a, b) {
@@ -426,6 +428,7 @@ mod sorted {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN28btSortedOverlappingPairCacheC1Ev")]
     unsafe extern "C" fn init(c: S) {
         unsafe {
@@ -440,21 +443,22 @@ mod sorted {
             (*c).pairs.reserve(2)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN28btSortedOverlappingPairCacheC2Ev")]
     unsafe extern "C" fn base(c: S) {
         unsafe { init(c) }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCacheD0Ev")]
     unsafe extern "C" fn dispose(c: S) {
         unsafe {
             destroy(&mut *c);
             bt_abi::delete(c.cast(), 64)
         }
     }
-    #[unsafe(export_name = "_ZN28btSortedOverlappingPairCacheD1Ev")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN28btSortedOverlappingPairCacheD1Ev"))]
     unsafe extern "C" fn destroy(c: &mut Sorted) {
         unsafe { c.pairs.clear() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN28btSortedOverlappingPairCacheD2Ev")]
     unsafe extern "C" fn destroy_base(c: &mut Sorted) {
         unsafe { destroy(c) }
@@ -468,7 +472,7 @@ mod sorted {
     extern "C" fn ghost(c: &mut Sorted, g: Raw) {
         c.ghost = g
     }
-    bt_class!("28btSortedOverlappingPairCache","22btOverlappingPairCache";18,super::SLOTS;
+    bt_class!("28btSortedOverlappingPairCache", super::base_type::INFO;18,super::SLOTS;
         0=>destroy,1=>dispose,2=>add,3=>erase,4=>remove_proxy,8=>clean_pair,10=>clean_proxy,
         11=>set_filter,12=>all,13=>ordered,14=>find,15=>deferred,16=>ghost,17=>sort);
 }

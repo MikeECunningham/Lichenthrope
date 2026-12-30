@@ -5,7 +5,20 @@
 //! Each allocation has a pointer-sized tail owned by Rust. The native class
 //! prefix stays intact for the VM calling convention and garbage collector.
 //! Boxes keep references returned by opIndex stable as the tree splits.
-use crate::host_abi::{Handle, Text};
+use crate::host_abi::Text;
+#[cfg(not(lich_client))]
+use crate::host_abi::Handle;
+#[cfg(lich_client)]
+use crate::Ptr as Handle;
+#[cfg(lich_client)]
+use crate::scripting::angelscript::add_on::scriptdictionary::scriptdictionary::{
+    lich_dict_key_destroy, lich_dict_error, lich_dict_enum, lich_dict_copy, lich_dict_assign,
+    lich_dict_cast, lich_dict_width, lich_dict_keys, lich_dict_key,
+};
+#[cfg(lich_client)]
+pub use crate::scripting::angelscript::add_on::scriptdictionary::scriptdictionary::{
+    lich_dict_create, lich_dict_release, lich_dict_retain,
+};
 use std::{
     collections::BTreeMap,
     mem::MaybeUninit,
@@ -20,7 +33,7 @@ const INT: i32 = 5;
 const DOUBLE: i32 = 11;
 const BOOL: i32 = 1;
 #[repr(C)]
-pub(crate) struct Dictionary {
+pub struct Dictionary {
     _vptr: MaybeUninit<usize>,
     engine: Handle,
     _native: [MaybeUninit<u8>; 64],
@@ -28,9 +41,9 @@ pub(crate) struct Dictionary {
 }
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
-pub(crate) struct Value {
+pub struct Value {
     data: u64,
-    pub(crate) id: i32,
+    id: i32,
 }
 struct Row {
     key: MaybeUninit<Text>,
@@ -44,6 +57,7 @@ struct Cursor {
     parent: *const Dictionary,
 }
 
+#[cfg(not(lich_client))]
 unsafe extern "C" {
     fn lich_dict_key_destroy(p: *mut Text);
     fn lich_dict_error();
@@ -69,14 +83,18 @@ fn size(id: i32) -> usize {
     }
 }
 impl Value {
-    pub(crate) fn storage(&mut self) -> Handle {
+    pub fn type_id(&self) -> i32 { self.id }
+    pub fn storage(&mut self) -> Handle {
         if self.owned() {
             self.data as Handle
         } else {
             ptr::from_mut(&mut self.data).cast()
         }
     }
-    pub(crate) fn init(&mut self, engine: Handle, id: i32, make: impl FnOnce() -> Handle) -> bool {
+    /// # Safety
+    /// The type and old value belong to this live engine. For a by-value
+    /// object, make must produce a fresh instance of the requested type.
+    pub unsafe fn init(&mut self, engine: Handle, id: i32, make: impl FnOnce() -> Handle) -> bool {
         self.release(engine);
         self.id = id;
         if self.owned() {
@@ -215,17 +233,17 @@ impl Row {
 }
 impl Drop for Row {
     fn drop(&mut self) {
-        unsafe { lich_dict_key_destroy(self.key.as_mut_ptr()) }
+        unsafe { lich_dict_key_destroy(self.key.as_mut_ptr().cast()) }
     }
 }
 impl Dictionary {
-    pub(crate) fn entries(&mut self) -> Vec<(Vec<u8>, *mut Value)> {
+    pub fn entries(&mut self) -> Vec<(Vec<u8>, *mut Value)> {
         unsafe { &mut *self.rows }
             .iter_mut()
             .map(|(k, r)| (k.clone(), ptr::from_mut(&mut r.value)))
             .collect()
     }
-    pub(crate) fn blank(&mut self, key: &[u8]) -> *mut Value {
+    pub fn blank(&mut self, key: &[u8]) -> *mut Value {
         self.insert(key)
     }
     fn data(&self) -> &Rows {
@@ -245,7 +263,7 @@ impl Dictionary {
             .get(key)
             .is_some_and(|r| r.value.get(self.engine, dst, id))
     }
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         let rows = std::mem::take(unsafe { &mut *self.rows });
         for mut row in rows.into_values() {
             row.value.release(self.engine);
@@ -259,12 +277,12 @@ impl Dictionary {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_dictionary_new(p: *mut Dictionary) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_dictionary_new(p: *mut Dictionary) {
     unsafe { ptr::addr_of_mut!((*p).rows).write(Box::into_raw(Box::<Rows>::default())) }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_dictionary_drop(d: &mut Dictionary) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_dictionary_drop(d: &mut Dictionary) {
     d.clear();
     drop(unsafe { Box::from_raw(d.rows) });
 }
@@ -279,8 +297,8 @@ fn int_literal(word: u64, id: i32) -> i64 {
         _ => word as i64,
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_dictionary_list(d: &mut Dictionary, mut buffer: *const u8) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_dictionary_list(d: &mut Dictionary, mut buffer: *const u8) {
     // A compiled AngelScript list pattern. Each key starts on a 4-byte
     // boundary even when the string and the next value require 8 bytes.
     unsafe {
@@ -323,48 +341,48 @@ unsafe extern "C" fn lich_dictionary_list(d: &mut Dictionary, mut buffer: *const
     }
 }
 
-#[unsafe(export_name = "_ZN16CScriptDictValue9FreeValueEP15asIScriptEngine")]
-extern "C" fn release(v: &mut Value, e: Handle) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN16CScriptDictValue9FreeValueEP15asIScriptEngine"))]
+pub(crate) extern "C" fn release(v: &mut Value, e: Handle) {
     v.release(e)
 }
-#[unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEnginePvi")]
-extern "C" fn set_value(v: &mut Value, e: Handle, src: Handle, id: i32) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEnginePvi"))]
+pub(crate) extern "C" fn set_value(v: &mut Value, e: Handle, src: Handle, id: i32) {
     v.set(e, src, id)
 }
-#[unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEngineRS_")]
-extern "C" fn copy_value(v: *mut Value, e: Handle, src: *const Value) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEngineRS_"))]
+pub(crate) extern "C" fn copy_value(v: *mut Value, e: Handle, src: *const Value) {
     if v.cast_const() != src {
         let old = unsafe { *src };
         unsafe { (*v).set(e, old.address(), old.id) }
     }
 }
-#[unsafe(export_name = "_ZNK16CScriptDictValue3GetEP15asIScriptEnginePvi")]
-extern "C" fn get_value(v: &Value, e: Handle, out: Handle, id: i32) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK16CScriptDictValue3GetEP15asIScriptEnginePvi"))]
+pub(crate) extern "C" fn get_value(v: &Value, e: Handle, out: Handle, id: i32) -> bool {
     v.get(e, out, id)
 }
-#[unsafe(export_name = "_ZNK16CScriptDictValue9GetTypeIdEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK16CScriptDictValue9GetTypeIdEv"))]
 extern "C" fn value_id(v: &Value) -> i32 {
     v.id
 }
-#[unsafe(export_name = "_ZNK16CScriptDictValue17GetAddressOfValueEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK16CScriptDictValue17GetAddressOfValueEv"))]
 extern "C" fn address(v: &Value) -> Handle {
     v.address()
 }
 
-#[unsafe(export_name = "_ZN17CScriptDictionary14EnumReferencesEP15asIScriptEngine")]
-extern "C" fn enumerate(d: &Dictionary, e: Handle) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary14EnumReferencesEP15asIScriptEngine"))]
+pub(crate) extern "C" fn enumerate(d: &Dictionary, e: Handle) {
     for row in d.data().values() {
         if row.value.id & OBJECT != 0 {
             unsafe { lich_dict_enum(e, row.value.data as Handle) }
         }
     }
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary20ReleaseAllReferencesEP15asIScriptEngine")]
-extern "C" fn release_all(d: &mut Dictionary, _e: Handle) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary20ReleaseAllReferencesEP15asIScriptEngine"))]
+pub(crate) extern "C" fn release_all(d: &mut Dictionary, _e: Handle) {
     d.clear()
 }
-#[unsafe(export_name = "_ZN17CScriptDictionaryaSERKS_")]
-extern "C" fn assign(d: *mut Dictionary, from: *const Dictionary) -> *mut Dictionary {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionaryaSERKS_"))]
+pub(crate) extern "C" fn assign(d: *mut Dictionary, from: *const Dictionary) -> *mut Dictionary {
     if d.cast_const() != from {
         unsafe {
             (*d).clear();
@@ -375,44 +393,44 @@ extern "C" fn assign(d: *mut Dictionary, from: *const Dictionary) -> *mut Dictio
     }
     d
 }
-#[unsafe(export_name = "_ZN17CScriptDictionaryixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
-extern "C" fn index(d: &mut Dictionary, k: &Text) -> *mut Value {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionaryixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
+pub(crate) extern "C" fn index(d: &mut Dictionary, k: &Text) -> *mut Value {
     d.insert(k.bytes())
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionaryixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
-extern "C" fn lookup(d: &Dictionary, k: &Text) -> *const Value {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionaryixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
+pub(crate) extern "C" fn lookup(d: &Dictionary, k: &Text) -> *const Value {
     if let Some(row) = d.data().get(k.bytes()) {
         return &row.value;
     }
     unsafe { lich_dict_error() }
     ptr::null()
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary3SetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPvi")]
-extern "C" fn set(d: &mut Dictionary, k: &Text, src: Handle, id: i32) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary3SetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPvi"))]
+pub(crate) extern "C" fn set(d: &mut Dictionary, k: &Text, src: Handle, id: i32) {
     d.set(k.bytes(), src, id)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary3GetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPvi")]
-extern "C" fn get(d: &Dictionary, k: &Text, out: Handle, id: i32) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary3GetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEPvi"))]
+pub(crate) extern "C" fn get(d: &Dictionary, k: &Text, out: Handle, id: i32) -> bool {
     d.get(k.bytes(), out, id)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9GetTypeIdERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9GetTypeIdERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
 extern "C" fn type_id(d: &Dictionary, k: &Text) -> i32 {
     d.data().get(k.bytes()).map_or(-1, |r| r.value.id)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary6ExistsERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
-extern "C" fn exists(d: &Dictionary, k: &Text) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary6ExistsERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
+pub(crate) extern "C" fn exists(d: &Dictionary, k: &Text) -> bool {
     d.data().contains_key(k.bytes())
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary7IsEmptyEv")]
-extern "C" fn empty(d: &Dictionary) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary7IsEmptyEv"))]
+pub(crate) extern "C" fn empty(d: &Dictionary) -> bool {
     d.data().is_empty()
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary7GetSizeEv")]
-extern "C" fn len(d: &Dictionary) -> u32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary7GetSizeEv"))]
+pub(crate) extern "C" fn len(d: &Dictionary) -> u32 {
     d.data().len() as u32
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary6DeleteERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
-extern "C" fn delete(d: &mut Dictionary, k: &Text) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary6DeleteERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
+pub(crate) extern "C" fn delete(d: &mut Dictionary, k: &Text) -> bool {
     if let Some(mut row) = unsafe { &mut *d.rows }.remove(k.bytes()) {
         row.value.release(d.engine);
         true
@@ -420,29 +438,29 @@ extern "C" fn delete(d: &mut Dictionary, k: &Text) -> bool {
         false
     }
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary9DeleteAllEv")]
-extern "C" fn delete_all(d: &mut Dictionary) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary9DeleteAllEv"))]
+pub(crate) extern "C" fn delete_all(d: &mut Dictionary) {
     d.clear()
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary7GetKeysEv")]
-extern "C" fn keys(d: &Dictionary) -> Handle {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary7GetKeysEv"))]
+pub(crate) extern "C" fn keys(d: &Dictionary) -> Handle {
     let keys = unsafe { lich_dict_keys(d.engine, len(d)) };
     for (i, k) in d.data().keys().enumerate() {
         unsafe {
-            (*lich_dict_key(keys, i as u32)).set(k);
+            (*lich_dict_key(keys, i as u32).cast::<Text>()).set(k);
         }
     }
     keys
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary5beginEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary5beginEv"))]
 extern "C" fn begin(d: &Dictionary) -> Cursor {
     d.iter(d.data().values().next().map(AsRef::as_ref))
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary3endEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary3endEv"))]
 extern "C" fn end(d: &Dictionary) -> Cursor {
     d.iter(None)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary4findERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary4findERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
 extern "C" fn find(d: &Dictionary, k: &Text) -> Cursor {
     d.iter(d.data().get(k.bytes()).map(AsRef::as_ref))
 }
@@ -455,7 +473,7 @@ impl Cursor {
         self.value().get(unsafe { (*self.parent).engine }, out, id)
     }
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary9CIteratorppEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary9CIteratorppEv"))]
 extern "C" fn next(c: &mut Cursor) {
     if c.row.is_null() {
         return;
@@ -465,77 +483,77 @@ extern "C" fn next(c: &mut Cursor) {
     let after = d.data().range::<[u8], _>((Excluded(now), Unbounded)).next();
     *c = d.iter(after.map(|(_, v)| v.as_ref()))
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary9CIteratorppEi")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary9CIteratorppEi"))]
 extern "C" fn postfix(c: &mut Cursor, _n: i32) {
     next(c)
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary9CIteratordeEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary9CIteratordeEv"))]
 extern "C" fn dereference(c: *mut Cursor) -> *mut Cursor {
     c
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIteratoreqERKS0_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIteratoreqERKS0_"))]
 extern "C" fn equal(a: &Cursor, b: &Cursor) -> bool {
     a.row == b.row
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIteratorneERKS0_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIteratorneERKS0_"))]
 extern "C" fn different(a: &Cursor, b: &Cursor) -> bool {
     !equal(a, b)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIterator6GetKeyB5cxx11Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIterator6GetKeyB5cxx11Ev"))]
 extern "C" fn key(c: &Cursor) -> *const Text {
     unsafe { &*c.row }.key()
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIterator9GetTypeIdEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIterator9GetTypeIdEv"))]
 extern "C" fn iter_id(c: &Cursor) -> i32 {
     c.value().id
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIterator17GetAddressOfValueEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIterator17GetAddressOfValueEv"))]
 extern "C" fn iter_ref(c: &Cursor) -> Handle {
     c.value().address()
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIterator8GetValueEPvi")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIterator8GetValueEPvi"))]
 extern "C" fn iter_get(c: &Cursor, out: Handle, id: i32) -> bool {
     c.get(out, id)
 }
 
-#[unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEngineRKl")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEngineRKl"))]
 extern "C" fn set_int(v: &mut Value, e: Handle, src: Handle) {
     v.set(e, src, INT)
 }
-#[unsafe(export_name = "_ZNK16CScriptDictValue3GetEP15asIScriptEngineRl")]
-extern "C" fn get_int(v: &Value, e: Handle, dst: Handle) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK16CScriptDictValue3GetEP15asIScriptEngineRl"))]
+pub(crate) extern "C" fn get_int(v: &Value, e: Handle, dst: Handle) -> bool {
     v.get(e, dst, INT)
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary3SetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERKl")]
-extern "C" fn put_int(d: &mut Dictionary, k: &Text, src: Handle) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary3SetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERKl"))]
+pub(crate) extern "C" fn put_int(d: &mut Dictionary, k: &Text, src: Handle) {
     d.set(k.bytes(), src, INT)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary3GetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERl")]
-extern "C" fn read_int(d: &Dictionary, k: &Text, dst: Handle) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary3GetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERl"))]
+pub(crate) extern "C" fn read_int(d: &Dictionary, k: &Text, dst: Handle) -> bool {
     d.get(k.bytes(), dst, INT)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIterator8GetValueERl")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIterator8GetValueERl"))]
 extern "C" fn iter_int(c: &Cursor, dst: Handle) -> bool {
     c.get(dst, INT)
 }
 
-#[unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEngineRKd")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN16CScriptDictValue3SetEP15asIScriptEngineRKd"))]
 extern "C" fn set_double(v: &mut Value, e: Handle, src: Handle) {
     v.set(e, src, DOUBLE)
 }
-#[unsafe(export_name = "_ZNK16CScriptDictValue3GetEP15asIScriptEngineRd")]
-extern "C" fn get_double(v: &Value, e: Handle, dst: Handle) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK16CScriptDictValue3GetEP15asIScriptEngineRd"))]
+pub(crate) extern "C" fn get_double(v: &Value, e: Handle, dst: Handle) -> bool {
     v.get(e, dst, DOUBLE)
 }
-#[unsafe(export_name = "_ZN17CScriptDictionary3SetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERKd")]
-extern "C" fn put_double(d: &mut Dictionary, k: &Text, src: Handle) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN17CScriptDictionary3SetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERKd"))]
+pub(crate) extern "C" fn put_double(d: &mut Dictionary, k: &Text, src: Handle) {
     d.set(k.bytes(), src, DOUBLE)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary3GetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERd")]
-extern "C" fn read_double(d: &Dictionary, k: &Text, dst: Handle) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary3GetERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERd"))]
+pub(crate) extern "C" fn read_double(d: &Dictionary, k: &Text, dst: Handle) -> bool {
     d.get(k.bytes(), dst, DOUBLE)
 }
-#[unsafe(export_name = "_ZNK17CScriptDictionary9CIterator8GetValueERd")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK17CScriptDictionary9CIterator8GetValueERd"))]
 extern "C" fn iter_double(c: &Cursor, dst: Handle) -> bool {
     c.get(dst, DOUBLE)
 }

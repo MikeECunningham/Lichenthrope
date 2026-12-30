@@ -183,7 +183,6 @@ const SDL_SCANCODE_KP_ENTER: u32 = 88u32;
 const AS_OBJ_VALUE: u32 = 2u32;
 const AS_BEHAVE_CONSTRUCT: u32 = 0u32;
 const AS_BEHAVE_DESTRUCT: u32 = 2u32;
-const AS_CALL_CDECL: u32 = 0u32;
 
 // (anonymous namespace)::ConstructPlayer
 pub(crate) unsafe extern "C" fn anonymous_namespace_construct_player(memory: Ptr) {
@@ -3705,25 +3704,54 @@ pub(crate) unsafe extern "C" fn update_local_lobby_input() {
     }
 }
 
-unsafe extern "C" {
-    fn lich_session_submit(name: Ptr, player: u32, code: i32, a: i32, b: i32) -> bool;
-    fn lich_session_count(name: Ptr) -> u32;
-    fn lich_session_read(name: Ptr, index: u32, seat: Ptr, code: Ptr, a: Ptr, b: Ptr) -> bool;
-    fn lich_timeline_menu(code: i32) -> bool;
+// Out parameters can refer to the same AngelScript variable. Read the
+// request before writing any outputs, then write them in declaration order.
+unsafe extern "C" fn lich_session_read(
+    name: &crate::text::ScriptText,
+    index: u32,
+    seat: *mut u32,
+    code: *mut i32,
+    a: *mut i32,
+    b: *mut i32,
+) -> bool {
+    let event = crate::timeline::events::read(name, index);
+    let (owner, [kind, first, second]) = event.unwrap_or_default();
+    unsafe {
+        if !seat.is_null() {
+            seat.write_unaligned(owner)
+        }
+        if !code.is_null() {
+            code.write_unaligned(kind)
+        }
+        if !a.is_null() {
+            a.write_unaligned(first)
+        }
+        if !b.is_null() {
+            b.write_unaligned(second)
+        }
+    }
+    event.is_some()
 }
 
 // AttachLobby
 pub(crate) unsafe extern "C" fn attach_lobby(context: Ptr) {
+    use crate::timeline::events::{lich_session_submit, lich_session_count, lich_timeline_menu};
+
     unsafe {
         ffi::waypoint_hud_attach(context);
-        for (declaration,handler) in [
-            (c"bool SessionSubmitInput(const string &in, uint, int, int = 0, int = 0)",lich_session_submit as *const () as Ptr),
-            (c"uint SessionInputCount(const string &in)",lich_session_count as *const () as Ptr),
-            (c"bool SessionReadInput(const string &in, uint, uint &out, int &out, int &out, int &out)",lich_session_read as *const () as Ptr),
-            (c"bool LichRequestMenu(int)",lich_timeline_menu as *const () as Ptr),
+        for (declaration, handler) in [
+            (
+                c"bool SessionSubmitInput(const string &in, uint, int, int = 0, int = 0)",
+                lich_session_submit as *const (),
+            ),
+            (c"uint SessionInputCount(const string &in)", lich_session_count as *const ()),
+            (
+                c"bool SessionReadInput(const string &in, uint, uint &out, int &out, int &out, int &out)",
+                lich_session_read as *const (),
+            ),
+            (c"bool LichRequestMenu(int)", lich_timeline_menu as *const ()),
         ] {
-            let slot=std::pin::pin!(Storage::<40>::new(None));
-            ffi::as_context_register_global_function(context,c_text(declaration),slot.create(|dst|crate::scripting::angelscript::callable::global(dst,handler)),AS_CALL_CDECL);
+            HostCall::Cdecl(handler).function(context, declaration, None);
         }
         ffi::as_context_register_object_type(
             context,
@@ -4360,6 +4388,16 @@ pub(crate) unsafe extern "C" fn attach_lobby(context: Ptr) {
         HostCall::Cdecl(crate::online::lobby_variants::pv_p_rules_delete as *const ()).function(
             context,
             c"bool LobbyDeleteVariant(const string &in)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::lobby_variants::delete_mode_variant as *const ()).function(
+            context,
+            c"bool LobbyDeleteModeVariant(const string &in, const string &in)",
+            None,
+        );
+        HostCall::Cdecl(crate::online::lobby_variants::delete_map_variant as *const ()).function(
+            context,
+            c"bool LobbyDeleteMapVariant(const string &in)",
             None,
         );
         HostCall::Cdecl(crate::online::lobby_variants::pv_p_rules_map_parent as *const ())

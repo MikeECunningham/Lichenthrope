@@ -220,6 +220,48 @@ pub(super) fn map_name(path: &str) -> Option<&str> {
     (!base.is_empty()).then_some(base)
 }
 
+// Match the local saved-level catalogue. Walk from the write directory,
+// never through a mod mount, a symlink or a Windows junction.
+pub(super) fn delete_map(root: &Path, path: &str) -> bool {
+    let Some(relative) = path.strip_prefix("Data/Levels/") else {
+        return false;
+    };
+    if root.as_os_str().is_empty()
+        || path.contains(['\\', ':', '\0'])
+        || map_name(path).is_none()
+        || relative.split_once('/').is_some_and(|(dir, _)| {
+            dir.eq_ignore_ascii_case("_online") || dir.eq_ignore_ascii_case("_gen")
+        })
+    {
+        return false;
+    }
+    let mut file = root.to_owned();
+    let mut parts = path.split('/').peekable();
+    while let Some(part) = parts.next() {
+        if matches!(part, "" | "." | "..") {
+            return false;
+        }
+        file.push(part);
+        let Ok(metadata) = file.symlink_metadata() else {
+            return false;
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if metadata.file_attributes() & 0x400 != 0 {
+                return false;
+            }
+        }
+        if parts.peek().is_none() {
+            return metadata.is_file() && fs::remove_file(file).is_ok();
+        }
+        if !metadata.is_dir() {
+            return false;
+        }
+    }
+    false
+}
+
 fn level(path: &str) -> bool {
     path.starts_with("Data/Levels/") && !path.contains("..") && !path.contains('\0')
 }
@@ -301,6 +343,34 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+    #[test]
+    fn delete_only_local_level_files() {
+        let root = Fixture::new();
+        let levels = root.0.join("Data/Levels");
+        fs::write(root.0.join("Data/other.xml"), "keep").unwrap();
+        for folder in ["_online", "_gen", "My builds"] {
+            fs::create_dir(levels.join(folder)).unwrap();
+            fs::write(levels.join(folder).join("test.xml"), "level").unwrap();
+        }
+        for path in [
+            "Data/Levels/_online/test.xml",
+            "Data/Levels/_gen/test.xml",
+            "Data/Levels/../other.xml",
+            "Data/Levels/./My builds/test.xml",
+            "Data/other.xml",
+        ] {
+            assert!(!delete_map(&root.0, path));
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(levels.join("My builds"), levels.join("link")).unwrap();
+            assert!(!delete_map(&root.0, "Data/Levels/link/test.xml"));
+        }
+        assert!(delete_map(&root.0, "Data/Levels/My builds/test.xml"));
+        assert!(!levels.join("My builds/test.xml").exists());
+        assert!(root.0.join("Data/other.xml").is_file());
+    }
+
     #[test]
     fn presets_keep_legacy_aliases_and_raw_indices() {
         assert_eq!(alias("deathmatch", "Slayer"), "Deathmatch");

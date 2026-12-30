@@ -26,7 +26,7 @@ def main():
         work = Path(folder)
         expected = [SOURCE / "Internal/collisiondetection.cpp"]
         outputs = []
-        for name, sources in [("original", expected), ("game", [game_library(work)])]:
+        for name, sources in [("original", expected), ("game", [game_library(work, reference=True)])]:
             binary = work / name
             subprocess.run([os.environ.get("CXX", "c++"), "-O2", "-std=c++17", "-ffp-contract=off",
                             "-fno-fast-math", "-ffunction-sections", "-fdata-sections", "-I", SOURCE,

@@ -111,11 +111,11 @@ const NONVIRTUAL: i32 = 0;
 const VIRTUAL: i32 = 1;
 const BATCH: i32 = 2;
 
-#[repr(C)]
-struct Shape {
-    points: *const Vector,
-    radii: *const f32,
-    count: i32,
+// The foreign representation ends at the adapter. A search borrows
+// geometry once, not on every direction or simplex iteration.
+struct Shape<'a> {
+    points: &'a [Vector],
+    radii: &'a [f32],
     kind: i32,
     up: i32,
     margin: f32,
@@ -267,43 +267,26 @@ fn multi_sphere(
     best
 }
 
-impl Shape {
-    // The adapters provide contiguous arrays of count elements. Empty
-    // Bullet arrays may have a null data pointer.
-    unsafe fn points(&self) -> &[Vector] {
-        if self.count > 0 {
-            unsafe { slice::from_raw_parts(self.points, self.count as usize) }
-        } else {
-            &[]
-        }
-    }
-    unsafe fn support(&self, d: V, mode: i32) -> Support {
+impl Shape<'_> {
+    fn support(&self, d: V, mode: i32) -> Support {
         let q = self.params;
         let up = self.up as usize;
         let p = match self.kind {
             SPHERE => ZERO,
             BOX => from_fn(|i| if d[i] >= 0. { q[i] } else { -q[i] }),
-            TRIANGLE => triangle(unsafe { self.points() }, d),
+            TRIANGLE => triangle(self.points, d),
             CAPSULE => capsule(up, q[up], d, mode),
             CYLINDER => cylinder(up, q, d),
             CONE => cone(up, q, d),
             HULL | CLOUD => {
                 return hull(
-                    unsafe { self.points() },
+                    self.points,
                     q,
                     d,
                     self.kind == CLOUD && mode == VIRTUAL,
                 );
             }
-            MULTI => {
-                let points = unsafe { self.points() };
-                let radii = if points.is_empty() {
-                    &[]
-                } else {
-                    unsafe { slice::from_raw_parts(self.radii, points.len()) }
-                };
-                return multi_sphere(points, radii, q, self.margin, d, mode == BATCH);
-            }
+            MULTI => return multi_sphere(self.points, self.radii, q, self.margin, d, mode == BATCH),
             _ => ZERO,
         };
         Support::new(p)
@@ -318,8 +301,7 @@ impl Shape {
 
 // Raw pointers permit an in-place batch. The fourth lane carries maxDot
 // for point arrays. Empty arrays leave the caller's XYZ lanes untouched.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_shape_support(
+unsafe fn lich_shape_support(
     shape: &Shape,
     mode: i32,
     dirs: *const Vector,
@@ -333,9 +315,9 @@ unsafe extern "C" fn lich_shape_support(
         } else {
             unsafe { (*dirs.add(i)).0 }
         };
-        let best = unsafe { shape.support(d, mode) };
+        let best = shape.support(d, mode);
         if mode == BATCH && (shape.kind == HULL || shape.kind == CLOUD) {
-            if shape.count > 0 {
+            if !shape.points.is_empty() {
                 unsafe { (*at).0 = best.point };
             }
             unsafe { (*at).1 = MaybeUninit::new(best.score) };
@@ -345,31 +327,9 @@ unsafe extern "C" fn lich_shape_support(
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_shape_unit(d: &Vector, out: &mut Vector) {
-    *out = vector(margin_direction(d.0))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn lich_shape_margin(
-    vertex: &Vector,
-    d: &Vector,
-    margin: f32,
-    normalized: i32,
-    out: &mut Vector,
-) {
-    let unit = if normalized != 0 {
-        d.0
-    } else {
-        margin_direction(d.0)
-    };
-    *out = vector(add(vertex.0, scale(unit, margin)));
-}
-
 type Vertex = unsafe extern "C" fn(*const c_void, i32, &mut Vector);
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_shape_poly_support(
+unsafe fn lich_shape_poly_support(
     ctx: *const c_void,
     vertex: Vertex,
     vertices: i32,
@@ -427,8 +387,7 @@ impl Projection {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_shape_project(
+unsafe fn lich_shape_project(
     ctx: *const c_void,
     support: GetSupport,
     t: &Transform,
@@ -446,8 +405,7 @@ unsafe extern "C" fn lich_shape_project(
     out.order();
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_shape_hull_project(
+fn lich_shape_hull_project(
     shape: &Shape,
     t: &Transform,
     d: &Vector,
@@ -455,7 +413,7 @@ unsafe extern "C" fn lich_shape_hull_project(
 ) {
     out.min = f32::MAX;
     out.max = -f32::MAX;
-    for p in unsafe { shape.points() } {
+    for p in shape.points {
         let world = t.point(mul(p.0, shape.params));
         let s = dot(world, d.0);
         if s < out.min {
@@ -488,14 +446,13 @@ fn support_bounds(t: &Transform, margin: f32, mut support: impl FnMut(V) -> V) -
     [vector(low), vector(high)]
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_shape_bounds(shape: &Shape, t: &Transform, out: &mut Bounds) {
+fn lich_shape_bounds(shape: &Shape, t: &Transform, out: &mut Bounds) {
     let extent = match shape.kind {
         // In the nonvirtual path the unscaled radius is added to the
         // effective margin. The virtual sphere adapter supplies zero here.
         SPHERE => [shape.params[0] + shape.margin; 3],
         TRIANGLE => {
-            let points = unsafe { shape.points() };
+            let points = shape.points;
             *out = support_bounds(t, shape.margin, |d| triangle(points, d));
             return;
         }
@@ -505,8 +462,7 @@ unsafe extern "C" fn lich_shape_bounds(shape: &Shape, t: &Transform, out: &mut B
     *out = bounds(t.origin.0, extent);
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_shape_slow_bounds(
+unsafe fn lich_shape_slow_bounds(
     ctx: *const c_void,
     support: GetSupport,
     t: &Transform,
@@ -520,8 +476,7 @@ unsafe extern "C" fn lich_shape_slow_bounds(
     });
 }
 
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn lich_shape_cached_bounds(
+pub(super) fn lich_shape_cached_bounds(
     local: &Bounds,
     margin: f32,
     t: &Transform,
@@ -533,8 +488,7 @@ pub(super) extern "C" fn lich_shape_cached_bounds(
     *out = bounds(center, t.extent(half));
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_shape_recalc(
+unsafe fn lich_shape_recalc(
     ctx: *const c_void,
     batch: Batch,
     margin: f32,
@@ -547,20 +501,17 @@ unsafe extern "C" fn lich_shape_recalc(
     out[1] = vector(from_fn(|i| points[i].0[i] + margin));
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_shape_bounding_sphere(aabb: &Bounds, center: &mut Vector) -> f32 {
+fn lich_shape_bounding_sphere(aabb: &Bounds, center: &mut Vector) -> f32 {
     let [low, high] = aabb.map(|v| v.0);
     *center = vector(scale(add(low, high), 0.5));
     length(sub(high, low)) * 0.5
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_shape_angular_disc(center: &Vector, radius: f32) -> f32 {
+fn lich_shape_angular_disc(center: &Vector, radius: f32) -> f32 {
     radius + length(center.0)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_shape_temporal(
+fn lich_shape_temporal(
     aabb: &Bounds,
     linear: &Vector,
     angular: &Vector,
@@ -588,8 +539,7 @@ pub(super) fn box_inertia(half: V, scaled_mass: f32) -> V {
     scale([y + z, x + z, x + y], scaled_mass)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_shape_inertia(shape: &Shape, mass: f32, out: &mut Vector) {
+fn lich_shape_inertia(shape: &Shape, mass: f32, out: &mut Vector) {
     let dims = add(shape.params, [shape.margin; 3]);
     *out = vector(match shape.kind {
         SPHERE => [0.4 * mass * shape.margin * shape.margin; 3],
@@ -606,8 +556,7 @@ extern "C" fn lich_shape_inertia(shape: &Shape, mass: f32, out: &mut Vector) {
     });
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_shape_bounds_inertia(
+fn lich_shape_bounds_inertia(
     aabb: &Bounds,
     kind: i32,
     margin: f32,
@@ -634,11 +583,10 @@ mod tests {
     const Y: V = [0., 1., 0.];
     const Z: V = [0., 0., 1.];
 
-    fn shape(kind: i32, params: V) -> Shape {
+    fn shape(kind: i32, params: V) -> Shape<'static> {
         Shape {
-            points: null(),
-            radii: null(),
-            count: 0,
+            points: &[],
+            radii: &[],
             kind,
             up: 1,
             margin: 0.,
@@ -659,7 +607,7 @@ mod tests {
         assert_eq!(triangle(&tri, [1., 1., 0.]), X);
         assert_eq!(triangle(&tri, [0., 1., 1.]), Y);
         let b = shape(BOX, [1., 2., 3.]);
-        let hit = unsafe { b.support([-0., -1., 0.], NONVIRTUAL) };
+        let hit = b.support([-0., -1., 0.], NONVIRTUAL);
         assert_eq!(hit.point, [1., -2., 3.]);
     }
 
@@ -726,13 +674,12 @@ mod tests {
     fn scaled_cloud_uses_unscaled_direction_only_for_virtual_single_query() {
         let pts = [X, Y].map(vector);
         let cloud = Shape {
-            points: pts.as_ptr(),
-            count: 2,
+            points: &pts,
             ..shape(CLOUD, [1., 3., 1.])
         };
         let d = [2., 1., 0.];
-        let v = unsafe { cloud.support(d, VIRTUAL) };
-        let nv = unsafe { cloud.support(d, NONVIRTUAL) };
+        let v = cloud.support(d, VIRTUAL);
+        let nv = cloud.support(d, NONVIRTUAL);
         assert_eq!(v.point, X);
         assert_eq!(nv.point, scale(Y, 3.));
         let mut batch = [vector(d), vector(X)];
@@ -781,8 +728,7 @@ mod tests {
     fn projection_orders_world_witnesses_with_translation_and_negative_scale() {
         let points = [X, Y, Z].map(vector);
         let hull = Shape {
-            points: points.as_ptr(),
-            count: 3,
+            points: &points,
             ..shape(HULL, [-2., 3., 4.])
         };
         let mut out = Projection {
@@ -791,9 +737,7 @@ mod tests {
             min: 0.,
             max: 0.,
         };
-        unsafe {
-            lich_shape_hull_project(&hull, &translated(X), &vector([1., 1., 0.]), &mut out);
-        }
+        lich_shape_hull_project(&hull, &translated(X), &vector([1., 1., 0.]), &mut out);
         assert_eq!((out.min, out.max), (-1., 4.));
         assert_eq!(out.lo.0, [-1., 0., 0.]);
         assert_eq!(out.hi.0, [1., 3., 0.]);

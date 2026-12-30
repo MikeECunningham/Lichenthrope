@@ -169,8 +169,6 @@ pub(super) const init_tri_intersect_info: unsafe extern "C" fn(Ptr) = crate::vie
 
 pub(super) const init_labeled_edge: unsafe extern "C" fn(Ptr) = crate::view::construct::cleared::<48>;
 
-unsafe extern "C" {
-    #[link_name = "_ZN17btCollisionObjectC1Ev"] pub(super) fn init_collision_body(object:Ptr);
-}
+pub(super) use crate::physics::body::init_collision_object as init_collision_body;
 
 pub(super) use crate::precision::atan2 as atan2;

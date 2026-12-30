@@ -120,9 +120,11 @@ extern "C" fn search(p: Raw, q: &Query) {
         method::<Process>(t.shape, 16)(t.shape, (&raw mut cb).cast(), &q.minimum, &q.maximum)
     }
 }
+#[cfg(not(feature = "game"))]
 unsafe extern "C" fn source(c: Raw, vertices: &[Vector; 3], part: i32, face: i32) {
     lich_edges_terrain(vertices, part, face, c, search)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z13btClampNormalRK9btVector3S1_S1_fRS_")]
 unsafe extern "C" fn clamp(
     edge: *const V,
@@ -133,7 +135,7 @@ unsafe extern "C" fn clamp(
 ) -> bool {
     unsafe { lich_edge_clamp(edge, n, contact, angle, out) != 0 }
 }
-#[unsafe(export_name = "_Z26btGenerateInternalEdgeInfoP22btBvhTriangleMeshShapeP17btTriangleInfoMap")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_Z26btGenerateInternalEdgeInfoP22btBvhTriangleMeshShapeP17btTriangleInfoMap"))]
 unsafe extern "C" fn from_mesh(shape: Raw, map: *mut Map) {
     unsafe {
         if !read::<Raw>(shape, 80).is_null() {
@@ -174,6 +176,7 @@ unsafe extern "C" fn from_mesh(shape: Raw, map: *mut Map) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z26btGenerateInternalEdgeInfoP25btHeightfieldTerrainShapeP17btTriangleInfoMap")]
 unsafe extern "C" fn from_field(shape: Raw, map: *mut Map) {
     static POINTS: Pointers<3> = Pointers([null(), null(), source as *const ()]);
@@ -196,6 +199,7 @@ unsafe extern "C" fn from_field(shape: Raw, map: *mut Map) {
         );
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z27btNearestPointInLineSegmentRK9btVector3S1_S1_RS_")]
 unsafe extern "C" fn nearest(
     p: *const Vector,
@@ -205,6 +209,7 @@ unsafe extern "C" fn nearest(
 ) {
     unsafe { lich_edge_nearest(p, a, b, out) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z28btAdjustInternalEdgeContactsR15btManifoldPointPK24btCollisionObjectWrapperS3_iii")]
 unsafe extern "C" fn adjust(
     cp: Raw,

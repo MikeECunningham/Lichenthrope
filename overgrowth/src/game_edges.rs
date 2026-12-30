@@ -9,8 +9,14 @@ mod base {
     bt_meta!("9btHashMapI9btHashInt14btTriangleInfoE");
 }
 
-bt_class!("17btTriangleInfoMap", "9btHashMapI9btHashInt14btTriangleInfoE";4,[];
+bt_class!("17btTriangleInfoMap", base::INFO;4,[];
     0=>destroy,1=>dispose,2=>buffer_size,3=>serialize);
+
+/// # Safety
+/// Pass a live triangle mesh shape and its exclusive, empty information map.
+pub unsafe fn generate_edge_info(shape: *mut u8, map: *mut u8) {
+    unsafe { super::from_mesh(shape.cast(), map.cast()) }
+}
 
 pub fn new_info_map() -> *mut u8 {
     let p = ordinary::<Map>();

@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -191,15 +190,8 @@ const SN_RETURN: u32 = 13u32;
 const SN_BREAK: u32 = 23u32;
 const SN_CONTINUE: u32 = 24u32;
 const SN_TYPEDEF: u32 = 35u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZN12asCTokenizer13GetDefinitionEi"]
-        pub(super) fn as_c_tokenizer_get_definition(a0: i32) -> Ptr;
-        #[link_name = "_ZN13asCScriptNodeC1E11eScriptNode"]
-        pub(super) fn init_as_c_script_node(object: Ptr, a0: u32);
-    }
-}
+use crate::as_tokenizer::definition as as_c_tokenizer_get_definition;
+use crate::as_scriptnode::init as init_as_c_script_node;
 // asCParser::asCParser
 unsafe extern "C" fn initialize_as_c_parser_as_c_parser(this: Ptr, mut builder: Ptr) {
     unsafe {
@@ -223,8 +215,7 @@ unsafe extern "C" fn destroy_as_c_parser_as_c_parser(this: Ptr) {
 }
 
 // asCParser::Reset
-#[unsafe(export_name = "_ZN9asCParser5ResetEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_reset(this: Ptr) {
+pub(crate) unsafe fn as_c_parser_reset(this: Ptr) {
     unsafe {
         *this.add(AS_C_PARSER_ERROR_WHILE_PARSING).cast::<bool>() = false;
         *this.add(AS_C_PARSER_IS_SYNTAX_ERROR).cast::<bool>() = false;
@@ -249,14 +240,12 @@ pub(crate) unsafe extern "C" fn as_c_parser_reset(this: Ptr) {
 }
 
 // asCParser::GetScriptNode
-#[unsafe(export_name = "_ZN9asCParser13GetScriptNodeEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_get_script_node(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_get_script_node(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_PARSER_SCRIPT_NODE).cast::<Ptr>() }
 }
 
 // asCParser::ParseFunctionDefinition
-#[unsafe(export_name = "_ZN9asCParser23ParseFunctionDefinitionEP13asCScriptCodeb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_function_definition(
+pub(crate) unsafe fn as_c_parser_parse_function_definition(
     this: Ptr,
     mut in_script: Ptr,
     mut in_expect_list_pattern: bool,
@@ -292,7 +281,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_function_definition(
                             self::as_c_parser_expected_token(
                                 dst,
                                 this,
-                                ffi::as_c_tokenizer_get_definition(TT_END as i32),
+                                as_c_tokenizer_get_definition(TT_END as i32),
                             );
                         }),
                         t,
@@ -319,8 +308,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_function_definition(
 }
 
 // asCParser::CreateNode
-#[unsafe(export_name = "_ZN9asCParser10CreateNodeE11eScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_parser_create_node(this: Ptr, mut type_value: u32) -> Ptr {
+pub(crate) unsafe fn as_c_parser_create_node(this: Ptr, mut type_value: u32) -> Ptr {
     unsafe {
         let mut ptr_2: Ptr = super::as_memory::alloc_node(
             (*this.add(AS_C_PARSER_ENGINE).cast::<Ptr>()).add(AS_C_SCRIPT_ENGINE_MEMORY_MGR),
@@ -332,15 +320,14 @@ pub(crate) unsafe extern "C" fn as_c_parser_create_node(this: Ptr, mut type_valu
         }
         {
             let placement = ptr_2;
-            ffi::init_as_c_script_node(placement, type_value);
+            init_as_c_script_node(placement, type_value);
             placement
         }
     }
 }
 
 // asCParser::ParseDataType
-#[unsafe(export_name = "_ZN9asCParser13ParseDataTypeEP13asCScriptCodeb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_data_type(
+pub(crate) unsafe fn as_c_parser_parse_data_type(
     this: Ptr,
     mut in_script: Ptr,
     mut in_is_return_type: bool,
@@ -384,7 +371,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_data_type(
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_END as i32),
+                            as_c_tokenizer_get_definition(TT_END as i32),
                         );
                     }),
                     t,
@@ -412,8 +399,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_data_type(
 // asCParser::ParseTemplateDecl
 
 // Parse a template declaration: IDENTIFIER '<' 'class'? IDENTIFIER '>'
-#[unsafe(export_name = "_ZN9asCParser17ParseTemplateDeclEP13asCScriptCode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_template_decl(
+pub(crate) unsafe fn as_c_parser_parse_template_decl(
     this: Ptr,
     mut in_script: Ptr,
 ) -> i32 {
@@ -446,7 +432,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_template_decl(
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_LESS_THAN as i32),
+                            as_c_tokenizer_get_definition(TT_LESS_THAN as i32),
                         );
                     }),
                     t,
@@ -502,7 +488,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_template_decl(
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_GREATER_THAN as i32),
+                            as_c_tokenizer_get_definition(TT_GREATER_THAN as i32),
                         );
                     }),
                     t,
@@ -530,7 +516,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_template_decl(
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_END as i32),
+                            as_c_tokenizer_get_definition(TT_END as i32),
                         );
                     }),
                     t,
@@ -556,8 +542,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_template_decl(
 }
 
 // asCParser::ParsePropertyDeclaration
-#[unsafe(export_name = "_ZN9asCParser24ParsePropertyDeclarationEP13asCScriptCode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_property_declaration(
+pub(crate) unsafe fn as_c_parser_parse_property_declaration(
     this: Ptr,
     mut in_script: Ptr,
 ) -> i32 {
@@ -613,7 +598,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_property_declaration(
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_END as i32),
+                            as_c_tokenizer_get_definition(TT_END as i32),
                         );
                     }),
                     t,
@@ -638,8 +623,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_property_declaration(
 // asCParser::ParseOptionalScope
 
 // BNF: SCOPE ::= ['::'] {IDENTIFIER '::'} [IDENTIFIER ['<' TYPE {',' TYPE} '>'] '::']
-#[unsafe(export_name = "_ZN9asCParser18ParseOptionalScopeEP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_optional_scope(this: Ptr, mut node: Ptr) {
+pub(crate) unsafe fn as_c_parser_parse_optional_scope(this: Ptr, mut node: Ptr) {
     unsafe {
         let mut scope: Ptr = self::as_c_parser_create_node(this, SN_SCOPE);
         let mut t1_storage = std::pin::pin!(Storage::<24>::new(None));
@@ -747,8 +731,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_optional_scope(this: Ptr, mut 
 }
 
 // asCParser::ParseFunctionDefinition
-#[unsafe(export_name = "_ZN9asCParser23ParseFunctionDefinitionEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_function_definition_2(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_function_definition_2(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_FUNCTION);
         if node.is_null() {
@@ -803,8 +786,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_function_definition_2(this: Pt
 // asCParser::ParseTypeMod
 
 // BNF: TYPEMOD ::= ['&' ['in' | 'out' | 'inout']]
-#[unsafe(export_name = "_ZN9asCParser12ParseTypeModEb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_type_mod(this: Ptr, mut is_param: bool) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_type_mod(this: Ptr, mut is_param: bool) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_DATA_TYPE);
         if node.is_null() {
@@ -877,8 +859,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_type_mod(this: Ptr, mut is_par
 }
 
 // asCParser::ParseType
-#[unsafe(export_name = "_ZN9asCParser9ParseTypeEbbb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_type(
+pub(crate) unsafe fn as_c_parser_parse_type(
     this: Ptr,
     mut allow_const: bool,
     mut allow_variable_type: bool,
@@ -1000,8 +981,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_type(
 // If 'required' is false, and the template type list is not valid,
 // then no change will be done and the function returns false. This
 // can be used as do an optional parsing
-#[unsafe(export_name = "_ZN9asCParser18ParseTemplTypeListEP13asCScriptNodeb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_templ_type_list(
+pub(crate) unsafe fn as_c_parser_parse_templ_type_list(
     this: Ptr,
     mut node: Ptr,
     mut required: bool,
@@ -1026,7 +1006,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_templ_type_list(
                             self::as_c_parser_expected_token(
                                 dst,
                                 this,
-                                ffi::as_c_tokenizer_get_definition(TT_LESS_THAN as i32),
+                                as_c_tokenizer_get_definition(TT_LESS_THAN as i32),
                             );
                         }),
                         t,
@@ -1087,7 +1067,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_templ_type_list(
                             self::as_c_parser_expected_token(
                                 dst,
                                 this,
-                                ffi::as_c_tokenizer_get_definition(TT_GREATER_THAN as i32),
+                                as_c_tokenizer_get_definition(TT_GREATER_THAN as i32),
                             );
                         }),
                         t,
@@ -1131,8 +1111,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_templ_type_list(
 }
 
 // asCParser::ParseToken
-#[unsafe(export_name = "_ZN9asCParser10ParseTokenEi")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_token(this: Ptr, mut token: i32) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_token(this: Ptr, mut token: i32) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_UNDEFINED);
         if node.is_null() {
@@ -1152,7 +1131,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_token(this: Ptr, mut token: i3
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(token),
+                            as_c_tokenizer_get_definition(token),
                         );
                     }),
                     t1,
@@ -1181,8 +1160,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_token(this: Ptr, mut token: i3
 }
 
 // asCParser::ParseOneOf
-#[unsafe(export_name = "_ZN9asCParser10ParseOneOfEPii")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_one_of(
+pub(crate) unsafe fn as_c_parser_parse_one_of(
     this: Ptr,
     mut tokens: Ptr,
     mut count: i32,
@@ -1247,8 +1225,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_one_of(
 // asCParser::ParseDataType
 
 // BNF: DATATYPE ::= (IDENTIFIER | PRIMTYPE | '?' | 'auto')
-#[unsafe(export_name = "_ZN9asCParser13ParseDataTypeEbb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_data_type_2(
+pub(crate) unsafe fn as_c_parser_parse_data_type_2(
     this: Ptr,
     mut allow_variable_type: bool,
     mut allow_auto: bool,
@@ -1341,8 +1318,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_data_type_2(
 // asCParser::ParseRealType
 
 // BNF: PRIMTYPE ::= 'void' | 'int' | 'int8' | 'int16' | 'int32' | 'int64' | 'uint' | 'uint8' | 'uint16' | 'uint32' | 'uint64' | 'float' | 'double' | 'bool'
-#[unsafe(export_name = "_ZN9asCParser13ParseRealTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_real_type(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_real_type(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_DATA_TYPE);
         if node.is_null() {
@@ -1353,7 +1329,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_real_type(this: Ptr) -> Ptr {
             zero_bytes(dst, 24);
         });
         self::as_c_parser_get_token(this, t1);
-        if (!(self::as_c_parser_is_real_type(this, (*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32)))) {
+        if (!(is_real_type(t1.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
             {
                 let mut tmp = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
                 self::as_c_parser_error(
@@ -1389,8 +1365,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_real_type(this: Ptr) -> Ptr {
 // asCParser::ParseIdentifier
 
 // BNF: IDENTIFIER ::= single token:  starts with letter or _, can include any letter and digit, same as in C++
-#[unsafe(export_name = "_ZN9asCParser15ParseIdentifierEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_identifier(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_identifier(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_IDENTIFIER);
         if node.is_null() {
@@ -1437,8 +1412,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_identifier(this: Ptr) -> Ptr {
 // asCParser::ParseParameterList
 
 // BNF: PARAMLIST ::= '(' ['void' | (TYPE TYPEMOD [IDENTIFIER] ['=' EXPR] {',' TYPE TYPEMOD [IDENTIFIER] ['=' EXPR]})] ')'
-#[unsafe(export_name = "_ZN9asCParser18ParseParameterListEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_parameter_list(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_parameter_list(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_PARAMETER_LIST);
         if node.is_null() {
@@ -1607,8 +1581,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_parameter_list(this: Ptr) -> P
 }
 
 // asCParser::SuperficiallyParseExpression
-#[unsafe(export_name = "_ZN9asCParser28SuperficiallyParseExpressionEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_superficially_parse_expression(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_superficially_parse_expression(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPRESSION);
         if node.is_null() {
@@ -1811,8 +1784,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_superficially_parse_expression(this:
 }
 
 // asCParser::GetToken
-#[unsafe(export_name = "_ZN9asCParser8GetTokenEP6sToken")]
-pub(crate) unsafe extern "C" fn as_c_parser_get_token(this: Ptr, mut token: Ptr) {
+pub(crate) unsafe fn as_c_parser_get_token(this: Ptr, mut token: Ptr) {
     unsafe {
         // Check if the token has already been parsed
         if (*this
@@ -1881,8 +1853,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_get_token(this: Ptr, mut token: Ptr)
 }
 
 // asCParser::SetPos
-#[unsafe(export_name = "_ZN9asCParser6SetPosEm")]
-pub(crate) unsafe extern "C" fn as_c_parser_set_pos(this: Ptr, mut pos: u64) {
+pub(crate) unsafe fn as_c_parser_set_pos(this: Ptr, mut pos: u64) {
     unsafe {
         *this
             .add(AS_C_PARSER_LAST_TOKEN)
@@ -1893,8 +1864,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_set_pos(this: Ptr, mut pos: u64) {
 }
 
 // asCParser::RewindTo
-#[unsafe(export_name = "_ZN9asCParser8RewindToEPK6sToken")]
-pub(crate) unsafe extern "C" fn as_c_parser_rewind_to(this: Ptr, mut token: Ptr) {
+pub(crate) unsafe fn as_c_parser_rewind_to(this: Ptr, mut token: Ptr) {
     unsafe {
         // Store the token so it doesn't have to be tokenized again
         super::records::assign_token(this.add(AS_C_PARSER_LAST_TOKEN), token);
@@ -1903,8 +1873,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_rewind_to(this: Ptr, mut token: Ptr)
 }
 
 // asCParser::Error
-#[unsafe(export_name = "_ZN9asCParser5ErrorERK9asCStringP6sToken")]
-pub(crate) unsafe extern "C" fn as_c_parser_error(this: Ptr, mut text: Ptr, mut token: Ptr) {
+pub(crate) unsafe fn as_c_parser_error(this: Ptr, mut text: Ptr, mut token: Ptr) {
     unsafe {
         self::as_c_parser_rewind_to(this, token);
         *this.add(AS_C_PARSER_IS_SYNTAX_ERROR).cast::<bool>() = true;
@@ -1930,8 +1899,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_error(this: Ptr, mut text: Ptr, mut 
 }
 
 // asCParser::Warning
-#[unsafe(export_name = "_ZN9asCParser7WarningERK9asCStringP6sToken")]
-pub(crate) unsafe extern "C" fn as_c_parser_warning(this: Ptr, mut text: Ptr, mut token: Ptr) {
+pub(crate) unsafe fn as_c_parser_warning(this: Ptr, mut text: Ptr, mut token: Ptr) {
     unsafe {
         let mut row: i32 = 0i32;
         let mut col: i32 = 0i32;
@@ -1954,8 +1922,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_warning(this: Ptr, mut text: Ptr, mu
 }
 
 // asCParser::Info
-#[unsafe(export_name = "_ZN9asCParser4InfoERK9asCStringP6sToken")]
-pub(crate) unsafe extern "C" fn as_c_parser_info(this: Ptr, mut text: Ptr, mut token: Ptr) {
+pub(crate) unsafe fn as_c_parser_info(this: Ptr, mut text: Ptr, mut token: Ptr) {
     unsafe {
         self::as_c_parser_rewind_to(this, token);
         *this.add(AS_C_PARSER_IS_SYNTAX_ERROR).cast::<bool>() = true;
@@ -1982,30 +1949,15 @@ pub(crate) unsafe extern "C" fn as_c_parser_info(this: Ptr, mut text: Ptr, mut t
 }
 
 // asCParser::IsRealType
-#[unsafe(export_name = "_ZN9asCParser10IsRealTypeEi")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_real_type(this: Ptr, mut token_type: i32) -> bool {
-    unsafe {
-        if ((((((((((((token_type == (TT_VOID as i32)) || (token_type == (TT_INT as i32)))
-            || (token_type == (TT_INT8 as i32)))
-            || (token_type == (TT_INT16 as i32)))
-            || (token_type == (TT_INT64 as i32)))
-            || (token_type == (TT_U_INT as i32)))
-            || (token_type == (TT_U_INT8 as i32)))
-            || (token_type == (TT_U_INT16 as i32)))
-            || (token_type == (TT_U_INT64 as i32)))
-            || (token_type == (TT_FLOAT as i32)))
-            || (token_type == (TT_BOOL as i32)))
-            || (token_type == (TT_DOUBLE as i32)))
-        {
-            return true;
-        }
-        false
-    }
+fn is_real_type(token: u32) -> bool {
+    matches!(token,
+        TT_VOID | TT_INT | TT_INT8 | TT_INT16 | TT_INT64 | TT_U_INT | TT_U_INT8 | TT_U_INT16
+            | TT_U_INT64 | TT_FLOAT | TT_BOOL | TT_DOUBLE
+    )
 }
 
 // asCParser::IsDataType
-#[unsafe(export_name = "_ZN9asCParser10IsDataTypeERK6sToken")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_data_type(this: Ptr, mut token: Ptr) -> bool {
+pub(crate) unsafe fn as_c_parser_is_data_type(this: Ptr, mut token: Ptr) -> bool {
     unsafe {
         if ((*token.add(S_TOKEN_TYPE).cast::<u32>() as i32) == (TT_IDENTIFIER as i32)) {
             if (*this.add(AS_C_PARSER_CHECK_VALID_TYPES).cast::<bool>()) {
@@ -2036,7 +1988,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_data_type(this: Ptr, mut token: P
             }
             return true;
         }
-        if (self::as_c_parser_is_real_type(this, (*token.add(S_TOKEN_TYPE).cast::<u32>() as i32))) {
+        if (is_real_type(token.add(S_TOKEN_TYPE).cast::<u32>().read())) {
             return true;
         }
         false
@@ -2044,8 +1996,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_data_type(this: Ptr, mut token: P
 }
 
 // asCParser::ExpectedToken
-#[unsafe(export_name = "_ZN9asCParser13ExpectedTokenEPKc")]
-unsafe extern "C" fn as_c_parser_expected_token(output: Ptr, this: Ptr, mut token: Ptr) -> Ptr {
+unsafe fn as_c_parser_expected_token(output: Ptr, this: Ptr, mut token: Ptr) -> Ptr {
     unsafe {
         let mut str_value_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let str_value = str_value_storage.create(|dst| {
@@ -2058,8 +2009,7 @@ unsafe extern "C" fn as_c_parser_expected_token(output: Ptr, this: Ptr, mut toke
 }
 
 // asCParser::ExpectedTokens
-#[unsafe(export_name = "_ZN9asCParser14ExpectedTokensEPKcS1_")]
-unsafe extern "C" fn as_c_parser_expected_tokens(
+unsafe fn as_c_parser_expected_tokens(
     output: Ptr,
     this: Ptr,
     mut t1: Ptr,
@@ -2077,8 +2027,7 @@ unsafe extern "C" fn as_c_parser_expected_tokens(
 }
 
 // asCParser::ExpectedOneOf
-#[unsafe(export_name = "_ZN9asCParser13ExpectedOneOfEPii")]
-unsafe extern "C" fn as_c_parser_expected_one_of(
+unsafe fn as_c_parser_expected_one_of(
     output: Ptr,
     this: Ptr,
     mut tokens: Ptr,
@@ -2096,7 +2045,7 @@ unsafe extern "C" fn as_c_parser_expected_one_of(
                 {
                     super::as_string::append_c(
                         str_value,
-                        ffi::as_c_tokenizer_get_definition(
+                        as_c_tokenizer_get_definition(
                             *(array_element::<4>(tokens, n as isize)).cast::<i32>(),
                         ),
                     );
@@ -2113,8 +2062,7 @@ unsafe extern "C" fn as_c_parser_expected_one_of(
 }
 
 // asCParser::ExpectedOneOf
-#[unsafe(export_name = "_ZN9asCParser13ExpectedOneOfEPPKci")]
-unsafe extern "C" fn as_c_parser_expected_one_of_2(
+unsafe fn as_c_parser_expected_one_of_2(
     output: Ptr,
     this: Ptr,
     mut tokens: Ptr,
@@ -2147,8 +2095,7 @@ unsafe extern "C" fn as_c_parser_expected_one_of_2(
 }
 
 // asCParser::InsteadFound
-#[unsafe(export_name = "_ZN9asCParser12InsteadFoundER6sToken")]
-unsafe extern "C" fn as_c_parser_instead_found(output: Ptr, this: Ptr, mut t: Ptr) -> Ptr {
+unsafe fn as_c_parser_instead_found(output: Ptr, this: Ptr, mut t: Ptr) -> Ptr {
     unsafe {
         let mut str_value_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let str_value = str_value_storage.create(|dst| {
@@ -2177,13 +2124,13 @@ unsafe extern "C" fn as_c_parser_instead_found(output: Ptr, this: Ptr, mut t: Pt
                 super::as_string::format_name(
                     str_value,
                     c_text(c"Instead found reserved keyword '%s'"),
-                    ffi::as_c_tokenizer_get_definition(*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
+                    as_c_tokenizer_get_definition(*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
                 );
             } else {
                 super::as_string::format_name(
                     str_value,
                     c_text(c"Instead found '%s'"),
-                    ffi::as_c_tokenizer_get_definition(*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
+                    as_c_tokenizer_get_definition(*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
                 );
             }
         }
@@ -2193,8 +2140,7 @@ unsafe extern "C" fn as_c_parser_instead_found(output: Ptr, this: Ptr, mut t: Pt
 }
 
 // asCParser::ParseListPattern
-#[unsafe(export_name = "_ZN9asCParser16ParseListPatternEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_list_pattern(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_list_pattern(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_LIST_PATTERN);
         if node.is_null() {
@@ -2476,8 +2422,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_list_pattern(this: Ptr) -> Ptr
 }
 
 // asCParser::IdentifierIs
-#[unsafe(export_name = "_ZN9asCParser12IdentifierIsERK6sTokenPKc")]
-pub(crate) unsafe extern "C" fn as_c_parser_identifier_is(
+pub(crate) unsafe fn as_c_parser_identifier_is(
     this: Ptr,
     mut t: Ptr,
     mut str_value: Ptr,
@@ -2500,8 +2445,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_identifier_is(
 // This function will return true if the current token is not a template, or if it is and
 // the following has a valid syntax for a template type. The source position will be left
 // at the first token after the type in case of success
-#[unsafe(export_name = "_ZN9asCParser17CheckTemplateTypeERK6sToken")]
-pub(crate) unsafe extern "C" fn as_c_parser_check_template_type(this: Ptr, mut t: Ptr) -> bool {
+pub(crate) unsafe fn as_c_parser_check_template_type(this: Ptr, mut t: Ptr) -> bool {
     unsafe {
         // Is this a template type?
         super::as_string::assign(
@@ -2605,8 +2549,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_check_template_type(this: Ptr, mut t
 // asCParser::ParseCast
 
 // BNF: CAST ::= 'cast' '<' TYPE '>' '(' ASSIGN ')'
-#[unsafe(export_name = "_ZN9asCParser9ParseCastEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_cast(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_cast(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CAST);
         if node.is_null() {
@@ -2768,8 +2711,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_cast(this: Ptr) -> Ptr {
 // asCParser::ParseExprValue
 
 // BNF: EXPRVALUE ::= 'void' | CONSTRUCTCALL | FUNCCALL | VARACCESS | CAST | LITERAL | '(' ASSIGN ')' | LAMBDA
-#[unsafe(export_name = "_ZN9asCParser14ParseExprValueEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_value(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_expr_value(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPR_VALUE);
         if node.is_null() {
@@ -2793,7 +2735,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_value(this: Ptr) -> Ptr {
                 self::as_c_parser_parse_token(this, (TT_VOID as i32)),
             );
         } else {
-            if (self::as_c_parser_is_real_type(this, (*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32)))
+            if (is_real_type(t1.add(S_TOKEN_TYPE).cast::<u32>().read()))
             {
                 super::as_scriptnode::as_c_script_node_add_child_last(
                     node,
@@ -2901,10 +2843,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_value(this: Ptr) -> Ptr {
                             self::as_c_parser_parse_cast(this),
                         );
                     } else {
-                        if (self::as_c_parser_is_constant(
-                            this,
-                            (*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32),
-                        )) {
+                        if (is_constant(t1.add(S_TOKEN_TYPE).cast::<u32>().read())) {
                             super::as_scriptnode::as_c_script_node_add_child_last(
                                 node,
                                 self::as_c_parser_parse_constant(this),
@@ -3008,8 +2947,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_value(this: Ptr) -> Ptr {
 // BNF: NUMBER ::= single token:  includes integers and real numbers, same as C++
 // BNF: STRING ::= single token:  single quoted ', double quoted ", or heredoc multi-line string """
 // BNF: BITS ::= single token:  binary 0b or 0B, octal 0o or 0O, decimal 0d or 0D, hexadecimal 0x or 0X
-#[unsafe(export_name = "_ZN9asCParser13ParseConstantEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_constant(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_constant(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CONSTANT);
         if node.is_null() {
@@ -3020,7 +2958,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_constant(this: Ptr) -> Ptr {
             zero_bytes(dst, 24);
         });
         self::as_c_parser_get_token(this, t);
-        if (!(self::as_c_parser_is_constant(this, (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32)))) {
+        if (!(is_constant(t.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
             {
                 let mut tmp = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
                 self::as_c_parser_error(
@@ -3074,8 +3012,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_constant(this: Ptr) -> Ptr {
 }
 
 // asCParser::IsLambda
-#[unsafe(export_name = "_ZN9asCParser8IsLambdaEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_lambda(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_parser_is_lambda(this: Ptr) -> bool {
     unsafe {
         let mut is_lambda: bool = false;
         let mut t_storage = std::pin::pin!(Storage::<24>::new(None));
@@ -3115,8 +3052,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_lambda(this: Ptr) -> bool {
 // asCParser::ParseLambda
 
 // BNF: LAMBDA ::= 'function' '(' [IDENTIFIER {',' IDENTIFIER}] ')' STATBLOCK
-#[unsafe(export_name = "_ZN9asCParser11ParseLambdaEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_lambda(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_lambda(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_FUNCTION);
         if node.is_null() {
@@ -3199,8 +3135,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_lambda(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseStringConstant
-#[unsafe(export_name = "_ZN9asCParser19ParseStringConstantEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_string_constant(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_string_constant(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CONSTANT);
         if node.is_null() {
@@ -3251,8 +3186,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_string_constant(this: Ptr) -> 
 // asCParser::ParseFunctionCall
 
 // BNF: FUNCCALL ::= SCOPE IDENTIFIER ARGLIST
-#[unsafe(export_name = "_ZN9asCParser17ParseFunctionCallEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_function_call(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_function_call(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_FUNCTION_CALL);
         if node.is_null() {
@@ -3279,8 +3213,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_function_call(this: Ptr) -> Pt
 // asCParser::ParseVariableAccess
 
 // BNF: VARACCESS ::= SCOPE IDENTIFIER
-#[unsafe(export_name = "_ZN9asCParser19ParseVariableAccessEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_variable_access(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_variable_access(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_VARIABLE_ACCESS);
         if node.is_null() {
@@ -3300,8 +3233,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_variable_access(this: Ptr) -> 
 // asCParser::ParseConstructCall
 
 // BNF: CONSTRUCTCALL ::= TYPE ARGLIST
-#[unsafe(export_name = "_ZN9asCParser18ParseConstructCallEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_construct_call(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_construct_call(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CONSTRUCT_CALL);
         if node.is_null() {
@@ -3325,8 +3257,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_construct_call(this: Ptr) -> P
 // asCParser::ParseArgList
 
 // BNF: ARGLIST ::= '(' [IDENTIFIER ':'] ASSIGN {',' [IDENTIFIER ':'] ASSIGN} ')'
-#[unsafe(export_name = "_ZN9asCParser12ParseArgListEb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_arg_list(
+pub(crate) unsafe fn as_c_parser_parse_arg_list(
     this: Ptr,
     mut with_parenthesis: bool,
 ) -> Ptr {
@@ -3390,7 +3321,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_arg_list(
                     super::as_string::format_name(
                         str_value,
                         c_text(c"Unexpected token '%s'"),
-                        ffi::as_c_tokenizer_get_definition(TT_CLOSE_BRACKET as i32),
+                        as_c_tokenizer_get_definition(TT_CLOSE_BRACKET as i32),
                     );
                     {
                         let mut tmp_3 =
@@ -3541,8 +3472,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_arg_list(
 }
 
 // asCParser::IsFunctionCall
-#[unsafe(export_name = "_ZN9asCParser14IsFunctionCallEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_function_call(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_parser_is_function_call(this: Ptr) -> bool {
     unsafe {
         let mut s_storage = std::pin::pin!(Storage::<24>::new(None));
         let s = s_storage.create(|dst| {
@@ -3590,8 +3520,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_function_call(this: Ptr) -> bool 
 // asCParser::ParseAssignment
 
 // BNF: ASSIGN ::= CONDITION [ ASSIGNOP ASSIGN ]
-#[unsafe(export_name = "_ZN9asCParser15ParseAssignmentEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_assignment(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_assignment(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_ASSIGNMENT);
         if node.is_null() {
@@ -3610,7 +3539,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_assignment(this: Ptr) -> Ptr {
         });
         self::as_c_parser_get_token(this, t);
         self::as_c_parser_rewind_to(this, t);
-        if (self::as_c_parser_is_assign_operator(this, (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32)))
+        if (is_assign_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read()))
         {
             super::as_scriptnode::as_c_script_node_add_child_last(
                 node,
@@ -3634,8 +3563,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_assignment(this: Ptr) -> Ptr {
 // asCParser::ParseCondition
 
 // BNF: CONDITION ::= EXPR ['?' ASSIGN ':' ASSIGN]
-#[unsafe(export_name = "_ZN9asCParser14ParseConditionEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_condition(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_condition(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CONDITION);
         if node.is_null() {
@@ -3700,8 +3628,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_condition(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseExpression
-#[unsafe(export_name = "_ZN9asCParser15ParseExpressionEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expression(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_expression(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPRESSION);
         if node.is_null() {
@@ -3721,7 +3648,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expression(this: Ptr) -> Ptr {
             });
             self::as_c_parser_get_token(this, t);
             self::as_c_parser_rewind_to(this, t);
-            if (!(self::as_c_parser_is_operator(this, (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32))))
+            if (!(is_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read())))
             {
                 return node;
             }
@@ -3746,8 +3673,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expression(this: Ptr) -> Ptr {
 // asCParser::ParseExprTerm
 
 // BNF: EXPRTERM ::= ([TYPE '='] INITLIST) | ({EXPRPREOP} EXPRVALUE {EXPRPOSTOP})
-#[unsafe(export_name = "_ZN9asCParser13ParseExprTermEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_term(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_expr_term(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPR_TERM);
         if node.is_null() {
@@ -3803,10 +3729,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_term(this: Ptr) -> Ptr {
         'cycle_1: loop {
             self::as_c_parser_get_token(this, t);
             self::as_c_parser_rewind_to(this, t);
-            if (!(self::as_c_parser_is_pre_operator(
-                this,
-                (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
-            ))) {
+            if (!(is_pre_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
                 break 'cycle_1;
             }
             super::as_scriptnode::as_c_script_node_add_child_last(
@@ -3827,10 +3750,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_term(this: Ptr) -> Ptr {
         loop {
             self::as_c_parser_get_token(this, t);
             self::as_c_parser_rewind_to(this, t);
-            if (!(self::as_c_parser_is_post_operator(
-                this,
-                (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
-            ))) {
+            if (!(is_post_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
                 return node;
             }
             super::as_scriptnode::as_c_script_node_add_child_last(
@@ -3847,8 +3767,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_term(this: Ptr) -> Ptr {
 // asCParser::ParseExprPreOp
 
 // BNF: EXPRPREOP ::= '-' | '+' | '!' | '++' | '--' | '~' | '@'
-#[unsafe(export_name = "_ZN9asCParser14ParseExprPreOpEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_pre_op(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_expr_pre_op(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPR_PRE_OP);
         if node.is_null() {
@@ -3859,7 +3778,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_pre_op(this: Ptr) -> Ptr 
             zero_bytes(dst, 24);
         });
         self::as_c_parser_get_token(this, t);
-        if (!(self::as_c_parser_is_pre_operator(this, (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32))))
+        if (!(is_pre_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read())))
         {
             {
                 let mut tmp = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
@@ -3896,8 +3815,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_pre_op(this: Ptr) -> Ptr 
 // asCParser::ParseExprPostOp
 
 // BNF: EXPRPOSTOP ::= ('.' (FUNCCALL | IDENTIFIER)) | ('[' [IDENTIFIER ':'] ASSIGN {',' [IDENTIFIER ':' ASSIGN} ']') | ARGLIST | '++' | '--'
-#[unsafe(export_name = "_ZN9asCParser15ParseExprPostOpEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_post_op(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_expr_post_op(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPR_POST_OP);
         if node.is_null() {
@@ -3908,10 +3826,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_post_op(this: Ptr) -> Ptr
             zero_bytes(dst, 24);
         });
         self::as_c_parser_get_token(this, t);
-        if (!(self::as_c_parser_is_post_operator(
-            this,
-            (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
-        ))) {
+        if (!(is_post_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
             {
                 let mut tmp = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
                 self::as_c_parser_error(
@@ -4021,8 +3936,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_post_op(this: Ptr) -> Ptr
 // BNF: COMPOP ::= '==' | '!=' | '<' | '<=' | '>' | '>=' | 'is' | '!is'
 // BNF: LOGICOP ::= '&&' | '||' | '^^' | 'and' | 'or' | 'xor'
 // BNF: BITOP ::= '&' | '|' | '^' | '<<' | '>>' | '>>>'
-#[unsafe(export_name = "_ZN9asCParser17ParseExprOperatorEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_operator(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_expr_operator(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPR_OPERATOR);
         if node.is_null() {
@@ -4033,7 +3947,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_operator(this: Ptr) -> Pt
             zero_bytes(dst, 24);
         });
         self::as_c_parser_get_token(this, t);
-        if (!(self::as_c_parser_is_operator(this, (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32)))) {
+        if (!(is_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
             {
                 let mut tmp = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
                 self::as_c_parser_error(
@@ -4069,8 +3983,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expr_operator(this: Ptr) -> Pt
 // asCParser::ParseAssignOperator
 
 // BNF: ASSIGNOP ::= '=' | '+=' | '-=' | '*=' | '/=' | '|=' | '&=' | '^=' | '%=' | '**=' | '<<=' | '>>=' | '>>>='
-#[unsafe(export_name = "_ZN9asCParser19ParseAssignOperatorEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_assign_operator(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_assign_operator(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPR_OPERATOR);
         if node.is_null() {
@@ -4081,10 +3994,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_assign_operator(this: Ptr) -> 
             zero_bytes(dst, 24);
         });
         self::as_c_parser_get_token(this, t);
-        if (!(self::as_c_parser_is_assign_operator(
-            this,
-            (*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
-        ))) {
+        if (!(is_assign_operator(t.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
             {
                 let mut tmp = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
                 self::as_c_parser_error(
@@ -4118,128 +4028,49 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_assign_operator(this: Ptr) -> 
 }
 
 // asCParser::IsOperator
-#[unsafe(export_name = "_ZN9asCParser10IsOperatorEi")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_operator(this: Ptr, mut token_type: i32) -> bool {
-    unsafe {
-        if (((((((((((((((((((((((token_type == (TT_PLUS as i32))
-            || (token_type == (TT_MINUS as i32)))
-            || (token_type == (TT_STAR as i32)))
-            || (token_type == (TT_SLASH as i32)))
-            || (token_type == (TT_PERCENT as i32)))
-            || (token_type == (TT_STAR_STAR as i32)))
-            || (token_type == (TT_AND as i32)))
-            || (token_type == (TT_OR as i32)))
-            || (token_type == (TT_XOR as i32)))
-            || (token_type == (TT_EQUAL as i32)))
-            || (token_type == (TT_NOT_EQUAL as i32)))
-            || (token_type == (TT_LESS_THAN as i32)))
-            || (token_type == (TT_LESS_THAN_OR_EQUAL as i32)))
-            || (token_type == (TT_GREATER_THAN as i32)))
-            || (token_type == (TT_GREATER_THAN_OR_EQUAL as i32)))
-            || (token_type == (TT_AMP as i32)))
-            || (token_type == (TT_BIT_OR as i32)))
-            || (token_type == (TT_BIT_XOR as i32)))
-            || (token_type == (TT_BIT_SHIFT_LEFT as i32)))
-            || (token_type == (TT_BIT_SHIFT_RIGHT as i32)))
-            || (token_type == (TT_BIT_SHIFT_RIGHT_ARITH as i32)))
-            || (token_type == (TT_IS as i32)))
-            || (token_type == (TT_NOT_IS as i32)))
-        {
-            return true;
-        }
-        false
-    }
+fn is_operator(token: u32) -> bool {
+    matches!(token,
+        TT_PLUS | TT_MINUS | TT_STAR | TT_SLASH | TT_PERCENT | TT_STAR_STAR | TT_AND | TT_OR
+            | TT_XOR | TT_EQUAL | TT_NOT_EQUAL | TT_LESS_THAN | TT_LESS_THAN_OR_EQUAL
+            | TT_GREATER_THAN | TT_GREATER_THAN_OR_EQUAL | TT_AMP | TT_BIT_OR | TT_BIT_XOR
+            | TT_BIT_SHIFT_LEFT | TT_BIT_SHIFT_RIGHT | TT_BIT_SHIFT_RIGHT_ARITH | TT_IS | TT_NOT_IS
+    )
 }
 
 // asCParser::IsAssignOperator
-#[unsafe(export_name = "_ZN9asCParser16IsAssignOperatorEi")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_assign_operator(
-    this: Ptr,
-    mut token_type: i32,
-) -> bool {
-    unsafe {
-        if (((((((((((((token_type == (TT_ASSIGNMENT as i32))
-            || (token_type == (TT_ADD_ASSIGN as i32)))
-            || (token_type == (TT_SUB_ASSIGN as i32)))
-            || (token_type == (TT_MUL_ASSIGN as i32)))
-            || (token_type == (TT_DIV_ASSIGN as i32)))
-            || (token_type == (TT_MOD_ASSIGN as i32)))
-            || (token_type == (TT_POW_ASSIGN as i32)))
-            || (token_type == (TT_AND_ASSIGN as i32)))
-            || (token_type == (TT_OR_ASSIGN as i32)))
-            || (token_type == (TT_XOR_ASSIGN as i32)))
-            || (token_type == (TT_SHIFT_LEFT_ASSIGN as i32)))
-            || (token_type == (TT_SHIFT_RIGHT_L_ASSIGN as i32)))
-            || (token_type == (TT_SHIFT_RIGHT_A_ASSIGN as i32)))
-        {
-            return true;
-        }
-        false
-    }
+fn is_assign_operator(token: u32) -> bool {
+    matches!(token,
+        TT_ASSIGNMENT | TT_ADD_ASSIGN | TT_SUB_ASSIGN | TT_MUL_ASSIGN | TT_DIV_ASSIGN
+            | TT_MOD_ASSIGN | TT_POW_ASSIGN | TT_AND_ASSIGN | TT_OR_ASSIGN | TT_XOR_ASSIGN
+            | TT_SHIFT_LEFT_ASSIGN | TT_SHIFT_RIGHT_L_ASSIGN | TT_SHIFT_RIGHT_A_ASSIGN
+    )
 }
 
 // asCParser::IsPreOperator
-#[unsafe(export_name = "_ZN9asCParser13IsPreOperatorEi")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_pre_operator(
-    this: Ptr,
-    mut token_type: i32,
-) -> bool {
-    unsafe {
-        if (((((((token_type == (TT_MINUS as i32)) || (token_type == (TT_PLUS as i32)))
-            || (token_type == (TT_NOT as i32)))
-            || (token_type == (TT_INC as i32)))
-            || (token_type == (TT_DEC as i32)))
-            || (token_type == (TT_BIT_NOT as i32)))
-            || (token_type == (TT_HANDLE as i32)))
-        {
-            return true;
-        }
-        false
-    }
+fn is_pre_operator(token: u32) -> bool {
+    matches!(token,
+        TT_MINUS | TT_PLUS | TT_NOT | TT_INC | TT_DEC | TT_BIT_NOT | TT_HANDLE
+    )
 }
 
 // asCParser::IsPostOperator
-#[unsafe(export_name = "_ZN9asCParser14IsPostOperatorEi")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_post_operator(
-    this: Ptr,
-    mut token_type: i32,
-) -> bool {
-    unsafe {
-        if (((((token_type == (TT_INC as i32)) || (token_type == (TT_DEC as i32)))
-            || (token_type == (TT_DOT as i32)))
-            || (token_type == (TT_OPEN_BRACKET as i32)))
-            || (token_type == (TT_OPEN_PARANTHESIS as i32)))
-        {
-            return true;
-        }
-        false
-    }
+fn is_post_operator(token: u32) -> bool {
+    matches!(token,
+        TT_INC | TT_DEC | TT_DOT | TT_OPEN_BRACKET | TT_OPEN_PARANTHESIS
+    )
 }
 
 // asCParser::IsConstant
-#[unsafe(export_name = "_ZN9asCParser10IsConstantEi")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_constant(this: Ptr, mut token_type: i32) -> bool {
-    unsafe {
-        if ((((((((((token_type == (TT_INT_CONSTANT as i32))
-            || (token_type == (TT_FLOAT_CONSTANT as i32)))
-            || (token_type == (TT_DOUBLE_CONSTANT as i32)))
-            || (token_type == (TT_STRING_CONSTANT as i32)))
-            || (token_type == (TT_MULTILINE_STRING_CONSTANT as i32)))
-            || (token_type == (TT_HEREDOC_STRING_CONSTANT as i32)))
-            || (token_type == (TT_TRUE as i32)))
-            || (token_type == (TT_FALSE as i32)))
-            || (token_type == (TT_BITS_CONSTANT as i32)))
-            || (token_type == (TT_NULL as i32)))
-        {
-            return true;
-        }
-        false
-    }
+fn is_constant(token: u32) -> bool {
+    matches!(token,
+        TT_INT_CONSTANT | TT_FLOAT_CONSTANT | TT_DOUBLE_CONSTANT | TT_STRING_CONSTANT
+            | TT_MULTILINE_STRING_CONSTANT | TT_HEREDOC_STRING_CONSTANT | TT_TRUE | TT_FALSE
+            | TT_BITS_CONSTANT | TT_NULL
+    )
 }
 
 // asCParser::ParseScript
-#[unsafe(export_name = "_ZN9asCParser11ParseScriptEP13asCScriptCode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_script(this: Ptr, mut in_script: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_parser_parse_script(this: Ptr, mut in_script: Ptr) -> i32 {
     unsafe {
         self::as_c_parser_reset(this);
         *this.add(AS_C_PARSER_SCRIPT).cast::<Ptr>() = in_script;
@@ -4253,8 +4084,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_script(this: Ptr, mut in_scrip
 }
 
 // asCParser::ParseExpression
-#[unsafe(export_name = "_ZN9asCParser15ParseExpressionEP13asCScriptCode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expression_2(
+pub(crate) unsafe fn as_c_parser_parse_expression_2(
     this: Ptr,
     mut in_script: Ptr,
 ) -> i32 {
@@ -4271,8 +4101,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expression_2(
 }
 
 // asCParser::ParseImport
-#[unsafe(export_name = "_ZN9asCParser11ParseImportEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_import(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_import(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_IMPORT);
         if node.is_null() {
@@ -4292,7 +4121,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_import(this: Ptr) -> Ptr {
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_IMPORT as i32),
+                            as_c_tokenizer_get_definition(TT_IMPORT as i32),
                         );
                     }),
                     t,
@@ -4429,7 +4258,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_import(this: Ptr) -> Ptr {
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_END_STATEMENT as i32),
+                            as_c_tokenizer_get_definition(TT_END_STATEMENT as i32),
                         );
                     }),
                     t,
@@ -4457,8 +4286,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_import(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseScript
-#[unsafe(export_name = "_ZN9asCParser11ParseScriptEb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_script_2(this: Ptr, mut in_block: bool) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_script_2(this: Ptr, mut in_block: bool) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_SCRIPT);
         if node.is_null() {
@@ -4600,7 +4428,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_script_2(this: Ptr, mut in_blo
                                                                     .create(|dst| {
                                                                         super::as_string::init(dst);
                                                                     });
-                                                                let mut t: Ptr = ffi::as_c_tokenizer_get_definition(*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32);
+                                                                let mut t: Ptr = as_c_tokenizer_get_definition(*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32);
                                                                 if t.is_null() {
                                                                     t = c_text(c"<unknown token>");
                                                                 }
@@ -4673,8 +4501,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_script_2(this: Ptr, mut in_blo
 // asCParser::ParseNamespace
 
 // BNF: NAMESPACE ::= 'namespace' IDENTIFIER '{' SCRIPT '}'
-#[unsafe(export_name = "_ZN9asCParser14ParseNamespaceEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_namespace(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_namespace(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_NAMESPACE);
         if node.is_null() {
@@ -4700,7 +4527,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_namespace(this: Ptr) -> Ptr {
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_NAMESPACE as i32),
+                            as_c_tokenizer_get_definition(TT_NAMESPACE as i32),
                         );
                     }),
                     t1,
@@ -4740,7 +4567,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_namespace(this: Ptr) -> Ptr {
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_START_STATEMENT_BLOCK as i32),
+                            as_c_tokenizer_get_definition(TT_START_STATEMENT_BLOCK as i32),
                         );
                     }),
                     t1,
@@ -4797,7 +4624,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_namespace(this: Ptr) -> Ptr {
                                 self::as_c_parser_expected_token(
                                     dst,
                                     this,
-                                    ffi::as_c_tokenizer_get_definition(
+                                    as_c_tokenizer_get_definition(
                                         (TT_END_STATEMENT_BLOCK as i32),
                                     ),
                                 );
@@ -4835,8 +4662,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_namespace(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseStatementBlock
-#[unsafe(export_name = "_ZN9asCParser19ParseStatementBlockEP13asCScriptCodeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_statement_block(
+pub(crate) unsafe fn as_c_parser_parse_statement_block(
     this: Ptr,
     mut in_script: Ptr,
     mut in_block: Ptr,
@@ -4860,8 +4686,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_statement_block(
 }
 
 // asCParser::ParseEnumeration
-#[unsafe(export_name = "_ZN9asCParser16ParseEnumerationEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_enumeration(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_enumeration(this: Ptr) -> Ptr {
     unsafe {
         let mut ident: Ptr = null_mut::<u8>();
         let mut data_type: Ptr = null_mut::<u8>();
@@ -4898,7 +4723,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_enumeration(this: Ptr) -> Ptr 
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_ENUM as i32),
+                            as_c_tokenizer_get_definition(TT_ENUM as i32),
                         );
                     }),
                     token,
@@ -5095,8 +4920,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_enumeration(this: Ptr) -> Ptr 
 }
 
 // asCParser::IsVarDecl
-#[unsafe(export_name = "_ZN9asCParser9IsVarDeclEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_var_decl(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_parser_is_var_decl(this: Ptr) -> bool {
     unsafe {
         // Set start point so that we can rewind
         let mut t_storage = std::pin::pin!(Storage::<24>::new(None));
@@ -5168,7 +4992,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_var_decl(this: Ptr) -> bool {
         // as it may wrongly identify the statement as a non-declaration if the user typed
         // the name incorrectly. The real type is validated in ParseDeclaration where a
         // proper error message can be given.
-        if ((!(self::as_c_parser_is_real_type(this, (*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32)))
+        if ((!(is_real_type(t1.add(S_TOKEN_TYPE).cast::<u32>().read()))
             && ((*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32) != (TT_IDENTIFIER as i32)))
             && ((*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32) != (TT_AUTO as i32)))
         {
@@ -5251,8 +5075,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_var_decl(this: Ptr) -> bool {
 }
 
 // asCParser::IsVirtualPropertyDecl
-#[unsafe(export_name = "_ZN9asCParser21IsVirtualPropertyDeclEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_virtual_property_decl(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_parser_is_virtual_property_decl(this: Ptr) -> bool {
     unsafe {
         // Set start point so that we can rewind
         let mut t_storage = std::pin::pin!(Storage::<24>::new(None));
@@ -5298,10 +5121,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_virtual_property_decl(this: Ptr) 
             }
             self::as_c_parser_rewind_to(this, t2);
         } else {
-            if (!(self::as_c_parser_is_real_type(
-                this,
-                (*t1.add(S_TOKEN_TYPE).cast::<u32>() as i32),
-            ))) {
+            if (!(is_real_type(t1.add(S_TOKEN_TYPE).cast::<u32>().read()))) {
                 self::as_c_parser_rewind_to(this, t);
                 return false;
             }
@@ -5343,8 +5163,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_virtual_property_decl(this: Ptr) 
 }
 
 // asCParser::IsFuncDecl
-#[unsafe(export_name = "_ZN9asCParser10IsFuncDeclEb")]
-pub(crate) unsafe extern "C" fn as_c_parser_is_func_decl(this: Ptr, mut is_method: bool) -> bool {
+pub(crate) unsafe fn as_c_parser_is_func_decl(this: Ptr, mut is_method: bool) -> bool {
     unsafe {
         // Set start point so that we can rewind
         let mut t_storage = std::pin::pin!(Storage::<24>::new(None));
@@ -5504,8 +5323,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_is_func_decl(this: Ptr, mut is_metho
 }
 
 // asCParser::ParseFuncDef
-#[unsafe(export_name = "_ZN9asCParser12ParseFuncDefEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_func_def(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_func_def(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_FUNC_DEF);
         if node.is_null() {
@@ -5538,7 +5356,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_func_def(this: Ptr) -> Ptr {
                     tmp.create(|dst| {
                         super::as_string::from_c(
                             dst,
-                            ffi::as_c_tokenizer_get_definition(TT_FUNC_DEF as i32),
+                            as_c_tokenizer_get_definition(TT_FUNC_DEF as i32),
                         );
                     }),
                     t1,
@@ -5585,7 +5403,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_func_def(this: Ptr) -> Ptr {
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_END_STATEMENT as i32),
+                            as_c_tokenizer_get_definition(TT_END_STATEMENT as i32),
                         );
                     }),
                     t1,
@@ -5613,8 +5431,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_func_def(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseFunction
-#[unsafe(export_name = "_ZN9asCParser13ParseFunctionEb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_function(this: Ptr, mut is_method: bool) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_function(this: Ptr, mut is_method: bool) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_FUNCTION);
         if node.is_null() {
@@ -5756,8 +5573,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_function(this: Ptr, mut is_met
 }
 
 // asCParser::ParseInterfaceMethod
-#[unsafe(export_name = "_ZN9asCParser20ParseInterfaceMethodEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_interface_method(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_interface_method(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_FUNCTION);
         if node.is_null() {
@@ -5838,8 +5654,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_interface_method(this: Ptr) ->
 }
 
 // asCParser::ParseVirtualPropertyDecl
-#[unsafe(export_name = "_ZN9asCParser24ParseVirtualPropertyDeclEbb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_virtual_property_decl(
+pub(crate) unsafe fn as_c_parser_parse_virtual_property_decl(
     this: Ptr,
     mut is_method: bool,
     mut is_interface: bool,
@@ -6043,7 +5858,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_virtual_property_decl(
                             *dst.add(0).cast::<Ptr>() = c_text(c"get");
                             *dst.add(8).cast::<Ptr>() = c_text(c"set");
                             *dst.add(16).cast::<Ptr>() =
-                                ffi::as_c_tokenizer_get_definition(TT_END_STATEMENT_BLOCK as i32);
+                                as_c_tokenizer_get_definition(TT_END_STATEMENT_BLOCK as i32);
                         };
                     });
                     {
@@ -6077,8 +5892,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_virtual_property_decl(
 }
 
 // asCParser::ParseInterface
-#[unsafe(export_name = "_ZN9asCParser14ParseInterfaceEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_interface(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_interface(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_INTERFACE);
         if node.is_null() {
@@ -6248,8 +6062,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_interface(this: Ptr) -> Ptr {
 // asCParser::ParseMixin
 
 // BNF: MIXIN ::= 'mixin' CLASS
-#[unsafe(export_name = "_ZN9asCParser10ParseMixinEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_mixin(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_mixin(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_MIXIN);
         if node.is_null() {
@@ -6294,8 +6107,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_mixin(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseClass
-#[unsafe(export_name = "_ZN9asCParser10ParseClassEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_class(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_class(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CLASS);
         if node.is_null() {
@@ -6522,8 +6334,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_class(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseVarInit
-#[unsafe(export_name = "_ZN9asCParser12ParseVarInitEP13asCScriptCodeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_var_init(
+pub(crate) unsafe fn as_c_parser_parse_var_init(
     this: Ptr,
     mut in_script: Ptr,
     mut in_init: Ptr,
@@ -6601,7 +6412,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_var_init(
             super::as_string::format_name(
                 msg,
                 c_text(c"Unexpected token '%s'"),
-                ffi::as_c_tokenizer_get_definition(*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
+                as_c_tokenizer_get_definition(*t.add(S_TOKEN_TYPE).cast::<u32>() as i32),
             );
             self::as_c_parser_error(this, msg, t);
         }
@@ -6615,8 +6426,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_var_init(
 }
 
 // asCParser::SuperficiallyParseVarInit
-#[unsafe(export_name = "_ZN9asCParser25SuperficiallyParseVarInitEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_superficially_parse_var_init(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_superficially_parse_var_init(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_ASSIGNMENT);
         if node.is_null() {
@@ -6842,8 +6652,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_superficially_parse_var_init(this: P
 }
 
 // asCParser::SuperficiallyParseStatementBlock
-#[unsafe(export_name = "_ZN9asCParser32SuperficiallyParseStatementBlockEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_superficially_parse_statement_block(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_superficially_parse_statement_block(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_STATEMENT_BLOCK);
         if node.is_null() {
@@ -6965,8 +6774,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_superficially_parse_statement_block(
 // asCParser::ParseStatementBlock
 
 // BNF: STATBLOCK ::= '{' {VAR | STATEMENT} '}'
-#[unsafe(export_name = "_ZN9asCParser19ParseStatementBlockEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_statement_block_2(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_statement_block_2(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_STATEMENT_BLOCK);
         if node.is_null() {
@@ -7119,8 +6927,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_statement_block_2(this: Ptr) -
 // asCParser::ParseInitList
 
 // BNF: INITLIST ::= '{' [ASSIGN | INITLIST] {',' [ASSIGN | INITLIST]} '}'
-#[unsafe(export_name = "_ZN9asCParser13ParseInitListEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_init_list(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_init_list(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_INIT_LIST);
         if node.is_null() {
@@ -7357,8 +7164,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_init_list(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseDeclaration
-#[unsafe(export_name = "_ZN9asCParser16ParseDeclarationEbb")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_declaration(
+pub(crate) unsafe fn as_c_parser_parse_declaration(
     this: Ptr,
     mut is_class_prop: bool,
     mut is_global_var: bool,
@@ -7516,8 +7322,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_declaration(
 // asCParser::ParseStatement
 
 // BNF: STATEMENT ::= (IF | FOR | WHILE | RETURN | STATBLOCK | BREAK | CONTINUE | DOWHILE | SWITCH | EXPRSTAT)
-#[unsafe(export_name = "_ZN9asCParser14ParseStatementEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_statement(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_statement(this: Ptr) -> Ptr {
     unsafe {
         let mut t1_storage = std::pin::pin!(Storage::<24>::new(None));
         let t1 = t1_storage.create(|dst| {
@@ -7590,8 +7395,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_statement(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseExpressionStatement
-#[unsafe(export_name = "_ZN9asCParser24ParseExpressionStatementEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_expression_statement(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_expression_statement(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_EXPRESSION_STATEMENT);
         if node.is_null() {
@@ -7654,8 +7458,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_expression_statement(this: Ptr
 // asCParser::ParseSwitch
 
 // BNF: SWITCH ::= 'switch' '(' ASSIGN ')' '{' {CASE} '}'
-#[unsafe(export_name = "_ZN9asCParser11ParseSwitchEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_switch(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_switch(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_SWITCH);
         if node.is_null() {
@@ -7848,8 +7651,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_switch(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseCase
-#[unsafe(export_name = "_ZN9asCParser9ParseCaseEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_case(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_case(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CASE);
         if node.is_null() {
@@ -7964,8 +7766,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_case(this: Ptr) -> Ptr {
 // asCParser::ParseIf
 
 // BNF: IF ::= 'if' '(' ASSIGN ')' STATEMENT ['else' STATEMENT]
-#[unsafe(export_name = "_ZN9asCParser7ParseIfEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_if(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_if(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_IF);
         if node.is_null() {
@@ -8083,8 +7884,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_if(this: Ptr) -> Ptr {
 // asCParser::ParseFor
 
 // BNF: FOR ::= 'for' '(' (VAR | EXPRSTAT) EXPRSTAT [ASSIGN {',' ASSIGN}] ')' STATEMENT
-#[unsafe(export_name = "_ZN9asCParser8ParseForEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_for(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_for(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_FOR);
         if node.is_null() {
@@ -8244,8 +8044,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_for(this: Ptr) -> Ptr {
 // asCParser::ParseWhile
 
 // BNF: WHILE ::= 'while' '(' ASSIGN ')' STATEMENT
-#[unsafe(export_name = "_ZN9asCParser10ParseWhileEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_while(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_while(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_WHILE);
         if node.is_null() {
@@ -8348,8 +8147,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_while(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseDoWhile
-#[unsafe(export_name = "_ZN9asCParser12ParseDoWhileEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_do_while(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_do_while(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_DO_WHILE);
         if node.is_null() {
@@ -8508,8 +8306,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_do_while(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseReturn
-#[unsafe(export_name = "_ZN9asCParser11ParseReturnEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_return(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_return(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_RETURN);
         if node.is_null() {
@@ -8599,8 +8396,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_return(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseBreak
-#[unsafe(export_name = "_ZN9asCParser10ParseBreakEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_break(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_break(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_BREAK);
         if node.is_null() {
@@ -8672,8 +8468,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_break(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseContinue
-#[unsafe(export_name = "_ZN9asCParser13ParseContinueEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_continue(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_continue(this: Ptr) -> Ptr {
     unsafe {
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_CONTINUE);
         if node.is_null() {
@@ -8745,8 +8540,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_continue(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseTypedef
-#[unsafe(export_name = "_ZN9asCParser12ParseTypedefEv")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_typedef(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_parser_parse_typedef(this: Ptr) -> Ptr {
     unsafe {
         // Create the typedef node
         let mut node: Ptr = self::as_c_parser_create_node(this, SN_TYPEDEF);
@@ -8767,7 +8561,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_typedef(this: Ptr) -> Ptr {
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(TT_TYPEDEF as i32),
+                            as_c_tokenizer_get_definition(TT_TYPEDEF as i32),
                         );
                     }),
                     token,
@@ -8795,10 +8589,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_typedef(this: Ptr) -> Ptr {
         self::as_c_parser_get_token(this, token);
         self::as_c_parser_rewind_to(this, token);
         // Make sure it is a primitive type (except ttVoid)
-        if (!(self::as_c_parser_is_real_type(
-            this,
-            (*token.add(S_TOKEN_TYPE).cast::<u32>() as i32),
-        )) || ((*token.add(S_TOKEN_TYPE).cast::<u32>() as i32) == (TT_VOID as i32)))
+        if (!(is_real_type(token.add(S_TOKEN_TYPE).cast::<u32>().read())) || ((*token.add(S_TOKEN_TYPE).cast::<u32>() as i32) == (TT_VOID as i32)))
         {
             let mut str_value_storage =
                 std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
@@ -8808,7 +8599,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_typedef(this: Ptr) -> Ptr {
             super::as_string::format_name(
                 str_value,
                 c_text(c"Unexpected token '%s'"),
-                ffi::as_c_tokenizer_get_definition(*token.add(S_TOKEN_TYPE).cast::<u32>() as i32),
+                as_c_tokenizer_get_definition(*token.add(S_TOKEN_TYPE).cast::<u32>() as i32),
             );
             self::as_c_parser_error(this, str_value, token);
             return node;
@@ -8833,7 +8624,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_typedef(this: Ptr) -> Ptr {
                         self::as_c_parser_expected_token(
                             dst,
                             this,
-                            ffi::as_c_tokenizer_get_definition(
+                            as_c_tokenizer_get_definition(
                                 (*token.add(S_TOKEN_TYPE).cast::<u32>() as i32),
                             ),
                         );
@@ -8857,8 +8648,7 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_typedef(this: Ptr) -> Ptr {
 }
 
 // asCParser::ParseMethodOverrideBehaviors
-#[unsafe(export_name = "_ZN9asCParser28ParseMethodOverrideBehaviorsEP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_parser_parse_method_override_behaviors(
+pub(crate) unsafe fn as_c_parser_parse_method_override_behaviors(
     this: Ptr,
     mut func_node: Ptr,
 ) {
@@ -8885,27 +8675,16 @@ pub(crate) unsafe extern "C" fn as_c_parser_parse_method_override_behaviors(
 }
 
 // asCParser member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN9asCParserC1EP10asCBuilder")]
-pub(super) unsafe extern "C" fn construct_as_c_parser(this: Ptr, source: Ptr) {
+pub(super) unsafe fn construct_as_c_parser(this: Ptr, source: Ptr) {
     unsafe {
         super::as_string::init(this.add(40));
         initialize_as_c_parser_as_c_parser(this, source);
     }
 }
-#[unsafe(export_name = "_ZN9asCParserC2EP10asCBuilder")]
-unsafe extern "C" fn base_construct_as_c_parser(this: Ptr, source: Ptr) {
-    unsafe { construct_as_c_parser(this, source) }
-}
-
 // asCParser member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN9asCParserD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_parser(this: Ptr) {
     unsafe {
         destroy_as_c_parser_as_c_parser(this);
         super::as_string::destroy(this.add(40));
     }
-}
-#[unsafe(export_name = "_ZN9asCParserD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_parser(this: Ptr) {
-    unsafe { dispose_as_c_parser(this) }
 }

@@ -365,86 +365,24 @@ pub(super) use crate::text::find_c as basic_string_find;
 pub(super) use crate::text::from_c as init_basic_string;
 pub(super) use crate::text::replace as basic_string_assign_3;
 pub(super) use crate::view::first_component as mat4_as_const_float;
-unsafe extern "C" {
-    #[link_name = "lich_pick_look"]
-    pub(super) fn anonymous_namespace_lich_pick_look(a0: Ptr, a1: u64, a2: f32) -> i32;
-    #[link_name = "lich_ledge_probe"]
-    pub(super) fn anonymous_namespace_lich_ledge_probe(a0: Ptr, a1: Ptr, a2: f32, a3: Ptr) -> bool;
-    #[link_name = "lich_ledge_height"]
-    pub(super) fn anonymous_namespace_lich_ledge_height(
-        a0: Ptr,
-        a1: Ptr,
-        a2: Ptr,
-        a3: f32,
-        a4: Ptr,
-    ) -> bool;
-    #[link_name = "lich_ledge_depth"]
-    pub(super) fn anonymous_namespace_lich_ledge_depth(
-        a0: Ptr,
-        a1: Ptr,
-        a2: Ptr,
-        a3: f32,
-        a4: f32,
-        a5: f32,
-    ) -> i32;
-    #[link_name = "lich_grip_lead"]
-    pub(super) fn anonymous_namespace_lich_grip_lead(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_grip_sample"]
-    pub(super) fn anonymous_namespace_lich_grip_sample(
-        a0: Ptr,
-        a1: Ptr,
-        a2: f32,
-        a3: f32,
-        a4: f32,
-        a5: f32,
-        a6: Ptr,
-        a7: Ptr,
-    );
-    #[link_name = "lich_grip_speed"]
-    pub(super) fn anonymous_namespace_lich_grip_speed(a0: Ptr, a1: Ptr, a2: i32) -> f32;
-    #[link_name = "lich_ledge_ik"]
-    pub(super) fn anonymous_namespace_lich_ledge_ik(a0: Ptr, a1: Ptr);
-    #[link_name = "lich_ledge_spring"]
-    pub(super) fn anonymous_namespace_lich_ledge_spring(
-        a0: Ptr,
-        a1: Ptr,
-        a2: f32,
-        a3: f32,
-        a4: bool,
-        a5: bool,
-        a6: f32,
-        a7: i32,
-    ) -> f32;
-    #[link_name = "lich_ledge_steer"]
-    pub(super) fn anonymous_namespace_lich_ledge_steer(
-        a0: Ptr,
-        a1: Ptr,
-        a2: Ptr,
-        a3: f32,
-        a4: f32,
-        a5: f32,
-        a6: f32,
-        a7: i32,
-        a8: bool,
-    );
-    #[link_name = "_Z6lengthRK4vec3"]
-    pub(super) fn length(a0: Ptr) -> f32;
-    #[link_name = "_ZN18SoundGroupPlayInfoC1ERK10SoundGroupRK4vec3"]
-    pub(super) fn init_sound_group_play_info(object: Ptr, a0: Ptr, a1: Ptr);
-    #[link_name = "_ZN13SoundPlayInfoC1Ev"]
-    pub(super) fn init_sound_play_info(object: Ptr);
-    #[link_name = "lich_movement_rotation"]
-    pub(super) fn lich_movement_rotation(a0: Ptr, a1: Ptr) -> bool;
-    #[link_name = "lich_movement_facing"]
-    pub(super) fn lich_movement_facing(a0: Ptr, a1: Ptr);
-
-    #[link_name = "lich_movement_center_of_mass"]
-    pub(super) fn lich_movement_center_of_mass(a0: Ptr, a1: Ptr);
-    #[link_name = "lich_movement_hip_ik"]
-    pub(super) fn lich_movement_hip_ik(a0: Ptr, a1: i32, a2: Ptr, a3: Ptr);
-    #[link_name = "lich_movement_editor_facing"]
-    pub(super) fn lich_movement_editor_facing(a0: Ptr, a1: Ptr);
-}
+pub(super) use crate::playback::group as init_sound_group_play_info;
+pub(super) use crate::playback::sound as init_sound_play_info;
+pub(super) use crate::engine_math::spatial_length as length;
+pub(super) use crate::awareness::lich_pick_look as anonymous_namespace_lich_pick_look;
+pub(super) use crate::ledge::lich_ledge_probe as anonymous_namespace_lich_ledge_probe;
+pub(super) use crate::ledge::lich_ledge_height as anonymous_namespace_lich_ledge_height;
+pub(super) use crate::ledge::lich_ledge_depth as anonymous_namespace_lich_ledge_depth;
+pub(super) use crate::ledge::lich_grip_lead as anonymous_namespace_lich_grip_lead;
+pub(super) use crate::ledge::lich_grip_sample as anonymous_namespace_lich_grip_sample;
+pub(super) use crate::ledge::lich_grip_speed as anonymous_namespace_lich_grip_speed;
+pub(super) use crate::ledge::lich_ledge_ik as anonymous_namespace_lich_ledge_ik;
+pub(super) use crate::ledge::lich_ledge_spring as anonymous_namespace_lich_ledge_spring;
+pub(super) use crate::ledge::lich_ledge_steer as anonymous_namespace_lich_ledge_steer;
+pub(super) use crate::movement::lich_movement_rotation;
+pub(super) use crate::movement::lich_movement_facing;
+pub(super) use crate::movement::lich_movement_center_of_mass;
+pub(super) use crate::movement::lich_movement_hip_ik;
+pub(super) use crate::movement::lich_movement_editor_facing;
 pub(super) use crate::asset::assetmanager::sync::actor_file::open as asset_manager_load_sync_6;
 pub(super) use crate::asset::assetmanager::sync::attachment::copy as init_asset_ref;
 pub(super) use crate::asset::assetmanager::sync::attachment::open as asset_manager_load_sync_7;
@@ -656,8 +594,8 @@ pub(super) use crate::view::borrow::first as initializer_list_begin_2;
 pub(super) use crate::view::deque::empty as queue_empty;
 pub(super) use crate::view::deque::front as queue_front;
 pub(super) use crate::view::deque_ops::objects_movementobject_stack_top as stack_top;
-pub(super) use crate::view::deque_ops::testing_test_bridge_deque_pop_front as queue_pop;
-pub(super) use crate::view::deque_ops::testing_test_bridge_deque_push_back_2 as queue_push;
+pub(super) use crate::view::deque_ops::text_pop as queue_pop;
+pub(super) use crate::view::deque_ops::text_push as queue_push;
 pub(super) use crate::view::list::back as list_back;
 pub(super) use crate::view::list::empty as list_empty;
 pub(super) use crate::view::list::front as list_front;

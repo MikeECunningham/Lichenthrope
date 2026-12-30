@@ -4,23 +4,21 @@
 //! barrier between independent work and consuming the results in scene order.
 use crate::job;
 use bevy_tasks::{TaskPool, TaskPoolBuilder};
+pub use jobs::workers;
+use lichenthrope_physics::physics::jobs::{self, Context};
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     sync::Arc,
     sync::atomic::{AtomicI32, AtomicU64, Ordering::Relaxed},
     time::Instant,
 };
 
 thread_local! {
-    // Only the thread calling Init owns the pool. Calls from third-party
-    // threads and nested calls must run inline, including during teardown.
-    static POOL: RefCell<Option<Arc<TaskPool>>> = const { RefCell::new(None) };
     // Only the scoped level loader may borrow a pool from another thread,
     // and only for independent inputs. It owns no gameplay job indices.
     static LOADING: std::cell::OnceCell<Arc<TaskPool>> = const { std::cell::OnceCell::new() };
     static INDEX: Cell<i32> = const { Cell::new(0) };
 }
-static WORKERS: AtomicI32 = AtomicI32::new(0);
 static BUSY: AtomicU64 = AtomicU64::new(0);
 
 fn reset(request: i32, hardware: i32, configured: i32) -> i32 {
@@ -30,31 +28,23 @@ fn reset(request: i32, hardware: i32, configured: i32) -> i32 {
         request
     }
     .min(63);
-    POOL.with(|pool| {
-        let mut pool = pool.borrow_mut();
-        *pool = None; // drain and join before reusing the thread indices
-        WORKERS.store(0, Relaxed);
-        if n > 0 {
-            let next = AtomicI32::new(1);
-            let tasks = TaskPoolBuilder::new()
-                .num_threads(n as usize)
-                .thread_name("Lichenthrope".to_owned())
-                // Native engine callbacks assume the Linux pthread stack size.
-                .stack_size(8 * 1024 * 1024)
-                .on_thread_spawn(move || {
-                    crate::rounding();
-                    INDEX.set(next.fetch_add(1, Relaxed));
-                })
-                .build();
-            WORKERS.store(tasks.thread_num() as i32, Relaxed);
-            *pool = Some(Arc::new(tasks));
-        }
-    });
+    // Join the old pool before handing its thread indices to new workers.
+    jobs::shutdown();
+    if n > 0 {
+        let next = AtomicI32::new(1);
+        let tasks = TaskPoolBuilder::new()
+            .num_threads(n as usize)
+            .thread_name("Lichenthrope".to_owned())
+            // Native engine callbacks assume the Linux pthread stack size.
+            .stack_size(8 * 1024 * 1024)
+            .on_thread_spawn(move || {
+                crate::rounding();
+                INDEX.set(next.fetch_add(1, Relaxed));
+            })
+            .build();
+        jobs::install::<Simulation>(tasks);
+    }
     workers()
-}
-
-pub fn workers() -> i32 {
-    WORKERS.load(Relaxed)
 }
 
 fn worker_id() -> i32 {
@@ -65,85 +55,56 @@ pub(crate) fn busy_ms() -> f64 {
     BUSY.swap(0, Relaxed) as f64 / 1e6
 }
 
-struct Batch<F> {
-    run: F,
-    cursor: AtomicU64,
+struct Simulation {
     random_key: Option<crate::random::Submission>,
     presentation: bool,
-    grain: u64,
-    end: u64,
 }
 
-impl<F: Fn(i32, i32) + Sync> Batch<F> {
-    fn consume(&self) {
-        let _mode = job::presentation(self.presentation);
-        // Helpers can finish all ranges before the owner claims its first.
-        // Keep the caller's math environment independent of who won.
-        crate::rounding();
-        let start = (job::measuring() && worker_id() != 0).then(Instant::now);
-        loop {
-            let first = self.cursor.fetch_add(self.grain, Relaxed);
-            if first >= self.end {
-                break;
-            }
-            let last = (first + self.grain).min(self.end);
-            // Each range start is unique and its end is bounded by n.
-            crate::random::in_range(self.random_key, first, || {
-                invoke(&self.run, first as i32, last as i32)
-            });
-        }
-        if let Some(start) = start {
+struct Meter(Option<Instant>);
+impl Meter {
+    fn start() -> Self {
+        Self((job::measuring() && worker_id() != 0).then(Instant::now))
+    }
+}
+impl Drop for Meter {
+    fn drop(&mut self) {
+        if let Some(start) = self.0 {
             BUSY.fetch_add(start.elapsed().as_nanos() as u64, Relaxed);
         }
     }
 }
 
-/// Run independent ranges on the caller and the Bevy pool, then join every
-/// worker. The ranges, including their random streams, do not depend on
-/// the number of workers. Nested work inherits its parent's stream.
-fn dispatch(n: i32, grain: i32, nested: bool, run: impl Fn(i32, i32) + Sync) {
-    if n <= 0 {
-        return;
+impl Context for Simulation {
+    fn nested() -> bool {
+        job::inside()
     }
-    let grain = grain.max(1);
-    if nested || n <= grain {
-        return invoke(&run, 0, n);
-    }
-    let random_key = crate::random::submission();
-    POOL.with(|pool| {
-        let pool = pool.borrow();
-        let batch = Batch {
-            random_key,
+    fn capture() -> Self {
+        Self {
+            random_key: crate::random::submission(),
             presentation: job::presenting(),
-            run,
-            cursor: AtomicU64::new(0),
-            grain: grain as u64,
-            end: n as u64,
-        };
-        let Some(pool) = pool.as_ref() else {
-            // Same work packets on a machine configured without workers.
-            if random_key.is_some() {
-                return batch.consume();
-            }
-            return invoke(&batch.run, 0, n);
-        };
-        let chunks = batch.end.div_ceil(batch.grain);
-        let helpers = pool.thread_num().min((chunks - 1) as usize);
-        // Spawn at most one consumer per worker. The owner helps and never
-        // waits on a nested job. No tasks are detached into a future frame.
-        pool.scope(|scope| {
-            for _ in 0..helpers {
-                scope.spawn(async { batch.consume() });
-            }
-            batch.consume();
-        });
-    });
+        }
+    }
+    fn needs_ranges(&self) -> bool {
+        self.random_key.is_some()
+    }
+    fn consumer(&self) -> impl Sized {
+        let mode = job::presentation(self.presentation);
+        crate::rounding();
+        (Meter::start(), mode)
+    }
+    fn range(&self, first: u64) -> impl Sized {
+        crate::random::range_guard(self.random_key, first)
+    }
+    fn kernel() -> impl Sized {
+        crate::rounding();
+        (Guard, job::enter())
+    }
 }
 
 /// The main thread calls this just before creating the load thread and
 /// waits for it to exit before another level or a pool reset can start.
 pub(crate) fn prepare_loader() -> impl FnOnce() + Send {
-    let pool = POOL.with_borrow(Clone::clone);
+    let pool = jobs::shared_pool();
     move || {
         crate::rounding();
         if let Some(pool) = pool {
@@ -161,10 +122,6 @@ pub(crate) fn shutdown() {
     reset(0, 0, 0);
 }
 
-pub(crate) fn schedule(n: i32, grain: i32, run: &(dyn Fn(i32, i32) + Sync)) {
-    dispatch(n, grain, job::inside(), run);
-}
-
 struct Guard;
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -173,21 +130,10 @@ impl Drop for Guard {
         crate::rounding();
     }
 }
-fn invoke(run: impl Fn(i32, i32), first: i32, last: i32) {
-    // A pool consumer can process several ranges. Inline, nested and
-    // worker invocations all need the same starting environment.
-    crate::rounding();
-    // Also restore the task bit if a Rust closure unwinds.
-    let _job = job::enter();
-    let _guard = Guard;
-    run(first, last);
-}
-
 pub(crate) fn simulation(n: usize, grain: i32, run: impl Fn(usize) + Sync) {
-    dispatch(
+    jobs::dispatch::<Simulation>(
         i32::try_from(n).expect("job count"),
         grain,
-        job::inside(),
         |first, last| {
             for index in first as usize..last as usize {
                 crate::rounding();
@@ -204,7 +150,7 @@ fn independent() -> Option<(Arc<TaskPool>, bool)> {
     if job::inside() {
         return None;
     }
-    POOL.with_borrow(Clone::clone)
+    jobs::shared_pool()
         .map(|p| (p, true))
         .or_else(|| LOADING.with(|slot| slot.get().cloned()).map(|p| (p, false)))
 }
@@ -213,13 +159,9 @@ fn borrowed<T>(presenting: bool, work: impl FnOnce() -> T) -> T {
     let _mode = job::presentation(presenting);
     let _job = job::enter();
     let _guard = Guard;
-    let start = (job::measuring() && worker_id() != 0).then(Instant::now);
+    let _meter = Meter::start();
     crate::rounding();
-    let result = work();
-    if let Some(start) = start {
-        BUSY.fetch_add(start.elapsed().as_nanos() as u64, Relaxed);
-    }
-    result
+    work()
 }
 
 /// Split disjoint borrows before spawning, with at most two tasks per
@@ -314,7 +256,7 @@ mod tests {
             reset(workers, 8, workers);
             let enter = prepare_loader();
             std::thread::spawn(move || {
-                assert!(POOL.with_borrow(Option::is_none));
+                assert!(jobs::shared_pool().is_none());
                 enter();
                 let loader = std::thread::current().id();
                 let rows: Vec<_> = (0..500).map(|_| AtomicI32::new(0)).collect();
@@ -349,9 +291,7 @@ mod tests {
             })
             .join()
             .unwrap();
-            assert!(
-                POOL.with_borrow(|pool| pool.as_ref().is_none_or(|p| Arc::strong_count(p) == 1))
-            );
+            assert!(jobs::shared_pool().is_none_or(|pool| Arc::strong_count(&pool) == 2));
         }
         reset(0, 0, 0);
     }
@@ -438,15 +378,13 @@ mod tests {
         // before the caller enters consume. It still exits through a job
         // boundary, even though there is no callback to reset its state.
         contaminate();
-        Batch {
-            run: |_, _| panic!("an exhausted consumer must not run a task"),
-            cursor: AtomicU64::new(1),
-            random_key: None,
-            presentation: false,
-            grain: 1,
-            end: 1,
-        }
-        .consume();
+        drop(
+            Simulation {
+                random_key: None,
+                presentation: false,
+            }
+            .consumer(),
+        );
         observe();
         for workers in [0, 1, 4] {
             reset(workers, 8, workers);
@@ -486,7 +424,7 @@ mod tests {
             assert_eq!(reset(request, cores, config), actual);
             for grain in [0, 1, 7, 100, i32::MAX] {
                 let values: Vec<_> = (0..5017).map(|_| AtomicI32::new(0)).collect();
-                dispatch(values.len() as i32, grain, false, |begin, end| {
+                jobs::dispatch::<Simulation>(values.len() as i32, grain, |begin, end| {
                     for i in begin..end {
                         values[i as usize].fetch_add(i * i + 1, Relaxed);
                     }
@@ -501,7 +439,7 @@ mod tests {
             reset(n, 4, n);
             crate::random::enter_step(42, 70);
             let output: Vec<_> = (0..1536).map(|_| AtomicI32::new(0)).collect();
-            dispatch(output.len() as i32, 3, false, |start, end| {
+            jobs::dispatch::<Simulation>(output.len() as i32, 3, |start, end| {
                 for i in start..end {
                     output[i as usize].store(crate::random::draw(), Relaxed);
                 }

@@ -103,12 +103,10 @@ pub(super) unsafe extern "C" fn parse_document(
     unsafe { read(p, cstr(start), encoding).map_or(null_mut(), |n| start.add(n)) }
 }
 
-#[unsafe(export_name = "_ZN13TiXmlDocument8LoadFileE13TiXmlEncoding")]
-unsafe extern "C" fn load(p: Link, encoding: u32) -> bool {
+pub(crate) unsafe extern "C" fn load(p: Link, encoding: u32) -> bool {
     unsafe { load_named(p, (*p).value.c_str(), encoding) }
 }
-#[unsafe(export_name = "_ZN13TiXmlDocument8LoadFileEPKc13TiXmlEncoding")]
-unsafe extern "C" fn load_named(p: Link, name: Ptr, encoding: u32) -> bool {
+pub(crate) unsafe extern "C" fn load_named(p: Link, name: Ptr, encoding: u32) -> bool {
     unsafe {
         let path = cstr(name).to_vec();
         (*p).value.set(&path);
@@ -277,8 +275,7 @@ unsafe fn write_node(root: Link, out: &mut Vec<u8>, initial: usize) {
     }
 }
 
-#[unsafe(export_name = "_ZNK13TiXmlDocument8SaveFileEPKc")]
-pub(super) unsafe extern "C" fn save(p: Link, path: Ptr) -> bool {
+pub(crate) unsafe extern "C" fn save(p: Link, path: Ptr) -> bool {
     unsafe {
         let mut out = Vec::new();
         if (*p.cast::<Document>()).bom {

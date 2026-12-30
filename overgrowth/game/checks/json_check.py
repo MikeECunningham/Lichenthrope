@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from fixture import staticlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -12,9 +13,7 @@ SOURCE = Path(os.getenv("OVERDONE_SOURCE", ROOT.parent / "overgrowth-online")).r
 def main():
     with tempfile.TemporaryDirectory() as directory:
         out = Path(directory)
-        archive = out / "libjson.a"
-        subprocess.run(["rustc", "--edition=2024", "-O", "--crate-type=staticlib",
-                        HERE / "json.rs", "-o", archive], check=True)
+        archive = staticlib(out, "json")
         for variant in ("original", "rust"):
             exe = out / variant
             link = (["-DREFERENCE", SOURCE / "JSON/jsoncpp.cpp"] if variant == "original"

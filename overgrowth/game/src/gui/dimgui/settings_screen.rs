@@ -1319,126 +1319,31 @@ pub(crate) unsafe extern "C" fn draw_settings_im_gui(scenegraph: Ptr, _type_valu
                     val_2,
                 );
             }
-            static ONCE_DEVICE_SELECTION: OnceValue<4> = OnceValue::new(None);
-            let device_selection = ONCE_DEVICE_SELECTION.get(|dst| {
-                *dst.cast::<i32>() = 1i32.wrapping_neg();
-            });
-            let available_devices_storage =
-                std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let available_devices = available_devices_storage.create(|dst| {
-                ffi::threaded_sound_get_available_devices(
-                    dst,
-                    ffi::engine_get_sound(ffi::engine_instance()),
-                );
-            });
-            if *device_selection.cast::<i32>() == 1i32.wrapping_neg() {
-                {
-                    let mut i_2: u32 = 0i32 as u32;
-                    while (i_2 as u64) < view::elements::<32>(available_devices).len() {
-                        {
-                            if {
-                                let tmp_14 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::strmtch(
-                                    view::elements::<32>(available_devices).get(i_2 as u64),
-                                    tmp_15.create(|dst| {
-                                        ffi::string_variant_str(
-                                            dst,
-                                            ffi::config_at(
-                                                ffi::global_config(),
-                                                tmp_14.create(|dst| {
-                                                    ffi::init_basic_string(
-                                                        dst,
-                                                        c_text(c"preferred_audio_device"),
-                                                    );
-                                                }),
-                                            ),
-                                        );
-                                    }),
-                                )
-                            } {
-                                *device_selection.cast::<i32>() = i_2 as i32;
-                            }
-                        }
-                        i_2 = i_2.wrapping_add(1u32);
-                    }
-                }
-            }
-            let used_device_storage =
-                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let used_device = used_device_storage.create(|dst| {
-                ffi::threaded_sound_get_used_device(
-                    dst,
-                    ffi::engine_get_sound(ffi::engine_instance()),
-                );
-            });
-            let devices_storage = std::pin::pin!(Storage::<128>::new(None));
-            let devices = devices_storage.zeroed();
-            let mut audio_device_count: i32 = 0i32;
-            {
-                let mut i_3: u32 = 0i32 as u32;
-                while (i_3 < (16i32 as u32))
-                    && ((i_3 as u64) < view::elements::<32>(available_devices).len())
-                {
-                    {
-                        *(array_element::<8>(devices, i_3 as isize)).cast::<Ptr>() =
-                            view::characters(
-                                view::elements::<32>(available_devices).get(i_3 as u64),
-                            )
-                            .first;
-                        if *device_selection.cast::<i32>() == 1i32.wrapping_neg() {
-                            if ffi::strmtch(
-                                used_device,
-                                view::elements::<32>(available_devices).get(i_3 as u64),
-                            ) {
-                                *device_selection.cast::<i32>() = i_3 as i32;
-                            }
-                        }
-                        audio_device_count = audio_device_count.wrapping_add(1i32);
-                    }
-                    i_3 = i_3.wrapping_add(1u32);
-                }
-            }
-            if *device_selection.cast::<i32>() == 1i32.wrapping_neg() {
-                *device_selection.cast::<i32>() = 0i32;
-            }
+            let devices = crate::sound::threaded_sound_wrapper::bridge::devices();
+            let preferred = crate::text::bytes(crate::internal::config::lookup::global_value(
+                "preferred_audio_device",
+            ));
+            let mut selected = devices.available.iter().position(|name| name.as_bytes() == preferred)
+                .or_else(|| devices.available.iter().position(|name| *name == devices.used))
+                .unwrap_or_default() as i32;
+            let mut items: smallvec::SmallVec<[Ptr; 16]> = devices.available.iter()
+                .map(|name| name.as_ptr().cast_mut().cast()).collect();
             crate::gui::dimgui::format::text(format!(
-                "Used Device: {}",
-                crate::gui::controls::string(view::characters(used_device).first)
+                "Used Device: {}", devices.used.to_string_lossy()
             ));
             crate::gui::dimgui::format::text(
                 "You will need to restart to apply new audio device usage.",
             );
-            if ffi::im_gui_combo_2(
+            if !items.is_empty() && ffi::im_gui_combo_2(
                 c_text(c"Preferred Audio Device"),
-                device_selection,
-                devices,
-                audio_device_count,
+                (&raw mut selected).cast(),
+                items.as_mut_ptr().cast(),
+                items.len() as i32,
             ) {
-                if *device_selection.cast::<i32>() < audio_device_count {
-                    {
-                        crate::logging::Line::new(INFO, b"__", b"settings_screen.cpp", 651)
-                            .bytes(b"Setting new preferred audio device: ")
-                            .c_string(
-                                *(array_element::<8>(
-                                    devices,
-                                    *device_selection.cast::<i32>() as isize,
-                                ))
-                                .cast::<Ptr>(),
-                            )
-                            .newline();
-                    }
+                if let Some(&name) = items.get(selected as usize) {
                     ffi::string_variant_assign_6(
-                        ffi::config_get_ref_2(
-                            ffi::global_config(),
-                            c_text(c"preferred_audio_device"),
-                        ),
-                        *(array_element::<8>(devices, *device_selection.cast::<i32>() as isize))
-                            .cast::<Ptr>(),
+                        ffi::config_get_ref_2(ffi::global_config(), c_text(c"preferred_audio_device")),
+                        name,
                     );
                 }
             }

@@ -443,11 +443,11 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_lich_pick_look(weights: Ptr,
         let n: u64 = ffi::c_script_array_get_size(weights) as u64;
         ffi::anonymous_namespace_lich_pick_look(
             if n != 0u64 {
-                ffi::c_script_array_at(weights, 0i32 as u32)
+                ffi::c_script_array_at(weights, 0i32 as u32).cast()
             } else {
-                NULL
+                NULL.cast()
             },
-            n,
+            n as usize,
             draw,
         )
     }
@@ -783,7 +783,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_attach_player_decisions(ctx:
             c"int LichAttackKind(bool,bool,bool)",
             None,
         );
-        HostCall::Cdecl(crate::host_callbacks::lich_ledge_assist as *const ()).function(
+        HostCall::Cdecl(crate::timeline::views::ledge_assist as *const ()).function(
             ctx,
             c"bool LichLedgeAssist(int,bool)",
             None,
@@ -901,12 +901,12 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_ledge_probe(
         if {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             !(ffi::anonymous_namespace_lich_ledge_probe(
-                q,
-                tmp.create(|dst| {
+                &mut *q.cast(),
+                &*tmp.create(|dst| {
                     copy_bytes(pos, dst, 12);
-                }),
+                }).cast(),
                 radius,
-                candidate,
+                &mut *candidate.cast(),
             ))
         } {
             return false;
@@ -942,15 +942,15 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_ledge_height(
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
             ffi::anonymous_namespace_lich_ledge_height(
-                q,
-                tmp.create(|dst| {
+                &mut *q.cast(),
+                &*tmp.create(|dst| {
                     copy_bytes(pos, dst, 12);
-                }),
-                tmp_2.create(|dst| {
+                }).cast(),
+                &*tmp_2.create(|dst| {
                     copy_bytes(dir, dst, 12);
-                }),
+                }).cast(),
                 radius,
-                (&raw mut y).cast::<u8>(),
+                &mut y,
             )
         };
         *height.cast::<f32>() = y;
@@ -982,13 +982,13 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_ledge_depth(
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
             ffi::anonymous_namespace_lich_ledge_depth(
-                q,
-                tmp.create(|dst| {
+                &mut *q.cast(),
+                &*tmp.create(|dst| {
                     copy_bytes(pos, dst, 12);
-                }),
-                tmp_2.create(|dst| {
+                }).cast(),
+                &*tmp_2.create(|dst| {
                     copy_bytes(dir, dst, 12);
-                }),
+                }).cast(),
                 radius,
                 height,
                 vy,
@@ -1008,7 +1008,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_grip_lead(
         let result_2 = result_2_storage.create(|dst| {
             (view::Components::<3>::splat(0.0)).store(dst);
         });
-        ffi::anonymous_namespace_lich_grip_lead(pos, velocity, result_2);
+        ffi::anonymous_namespace_lich_grip_lead(&*pos.cast(), &*velocity.cast(), &mut *result_2.cast());
         view::Components::<3>::load(result_2).store(out_value);
     }
 }
@@ -1031,14 +1031,14 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_grip_sample(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::anonymous_namespace_lich_grip_sample(
-            a,
-            b,
+            &*a.cast(),
+            &*b.cast(),
             time,
             start,
             end,
             duration,
-            if arc { axis } else { NULL },
-            result_2,
+            if arc { Some(&*axis.cast()) } else { None },
+            &mut *result_2.cast(),
         );
         view::Components::<3>::load(result_2).store(out_value);
     }
@@ -1055,7 +1055,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_grip_speed(
         let result_2 = result_2_storage.create(|dst| {
             copy_bytes(lag, dst, 12);
         });
-        let speed: f32 = ffi::anonymous_namespace_lich_grip_speed(velocity, result_2, frames);
+        let speed: f32 = ffi::anonymous_namespace_lich_grip_speed(&*velocity.cast(), &mut *result_2.cast(), frames);
         view::Components::<3>::load(result_2).store(lag);
         speed
     }
@@ -1173,7 +1173,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_ledge_ik(
                 i = i.wrapping_add(1u32);
             }
         }
-        ffi::anonymous_namespace_lich_ledge_ik(q, s);
+        ffi::anonymous_namespace_lich_ledge_ik(&mut *q.cast(), &mut *s.cast());
         view::Components::<3>::load(s.add(LEDGE_SHIMMY_LAST)).store(last0);
         view::Components::<3>::load(s.add(LEDGE_SHIMMY_LAST).wrapping_add(12)).store(last1);
         view::Components::<3>::load(s.add(LEDGE_SHIMMY_OLD)).store(old0);
@@ -1211,7 +1211,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_ledge_spring(
             };
         });
         let y: f32 = ffi::anonymous_namespace_lich_ledge_spring(
-            m, dir, edge, under, pull, playing, dt, frames,
+            &mut *m.cast(), &*dir.cast(), edge, under, pull, playing, dt, frames,
         );
         view::Components::<3>::load(m.add(LEDGE_MOTION_POSITION)).store(pos);
         view::Components::<3>::load(m.add(LEDGE_MOTION_VELOCITY)).store(velocity);
@@ -1238,7 +1238,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_ledge_steer(
             copy_bytes(velocity, dst, 12);
         });
         ffi::anonymous_namespace_lich_ledge_steer(
-            result_2, input, dir, step, dt, speed, damp, frames, playing,
+            &mut *result_2.cast(), &*input.cast(), &*dir.cast(), step, dt, speed, damp, frames, playing,
         );
         view::Components::<3>::load(result_2).store(velocity);
     }
@@ -3620,7 +3620,7 @@ pub(crate) unsafe extern "C" fn movement_object_set_rotation_from_facing(
         let rotation = rotation_storage.create(|dst| {
             ffi::init_mat4(dst);
         });
-        if ffi::lich_movement_rotation(facing, rotation.add(MAT4_ENTRIES))
+        if ffi::lich_movement_rotation(&*facing.cast(), &mut *rotation.add(MAT4_ENTRIES).cast())
             && ffi::unique_ptr_as_bool_2(this.add(MOVEMENT_OBJECT_RIGGED_OBJECT))
         {
             ffi::animation_client_set_rotation_matrix(
@@ -3715,12 +3715,12 @@ pub(crate) unsafe extern "C" fn movement_object_get_facing(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_movement_facing(
-            (ffi::animation_client_get_rotation_matrix(
+            &*(ffi::animation_client_get_rotation_matrix(
                 (ffi::unique_ptr_get_3(this.add(MOVEMENT_OBJECT_RIGGED_OBJECT)))
                     .add(RIGGED_OBJECT_ANIM_CLIENT),
             ))
-            .add(MAT4_ENTRIES),
-            dir,
+            .add(MAT4_ENTRIES).cast(),
+            &mut *dir.cast(),
         );
         crate::view::Components::<3>::load(dir)
     }
@@ -4915,6 +4915,7 @@ pub(crate) unsafe extern "C" fn movement_object_reset(this: Ptr) {
         // must not give a quiet companion an autonomous brain tick before the
         // native escort assignment refreshes. Combat memory resets normally.
         let bot_rank = crate::insane::read(this, b"aio_bot_rank");
+        let archetype = crate::insane::read(this, b"campaign_archetype");
         let drills = crate::insane::read(this, b"aio_drills");
         let bot_difficulty: f32 = {
             let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -5002,6 +5003,9 @@ pub(crate) unsafe extern "C" fn movement_object_reset(this: Ptr) {
         ffi::as_context_reset_globals(ffi::unique_ptr_get(this.add(MOVEMENT_OBJECT_AS_CONTEXT)));
         if let Some(rank) = bot_rank {
             crate::insane::install(this, b"aio_bot_rank", rank);
+        }
+        if let Some(rank) = archetype {
+            crate::insane::install(this, b"campaign_archetype", rank);
         }
         if let Some(value) = drills {
             crate::insane::install(this, b"aio_drills", value);
@@ -8601,7 +8605,7 @@ pub(crate) unsafe fn anonymous_namespace_c_get_center_of_mass_estimate_impl(
         let center = center_storage.create(|dst| {
             (view::Components::<3>::splat(0.0)).store(dst);
         });
-        ffi::lich_movement_center_of_mass(parts, center);
+        ffi::lich_movement_center_of_mass(&*parts.cast(), &mut *center.cast());
         crate::view::Components::<3>::load(center)
     }
 }
@@ -11185,10 +11189,10 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_do_hip_ik_impl(
             .store(input.add(LICH_HIP_INPUT_VELOCITY));
         view::Components::<3>::load(old_hip_offset).store(input.add(LICH_HIP_INPUT_OLD_OFFSET));
         ffi::lich_movement_hip_ik(
-            input,
+            &*input.cast(),
             num_frames,
-            hip_offset.add(BONE_TRANSFORM_ORIGIN),
-            hip_rotate,
+            &mut *hip_offset.add(BONE_TRANSFORM_ORIGIN).cast(),
+            &mut *hip_rotate.cast(),
         );
         view::Components::<3>::load(hip_offset.add(BONE_TRANSFORM_ORIGIN)).store(old_hip_offset);
     }
@@ -20021,7 +20025,7 @@ pub(crate) unsafe extern "C" fn movement_object_set_rotation_from_editor_transfo
         let dir = dir_storage.create(|dst| {
             (view::Components::<3>::splat(0.0)).store(dst);
         });
-        ffi::lich_movement_editor_facing(this.add(OBJECT_TRANSFORM).add(MAT4_ENTRIES), dir);
+        ffi::lich_movement_editor_facing(&*this.add(OBJECT_TRANSFORM).add(MAT4_ENTRIES).cast(), &mut *dir.cast());
         {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             ffi::movement_object_set_rotation_from_facing(
@@ -21625,3 +21629,4 @@ unsafe fn reset_character_blend(actor: Ptr) {
 const DEFAULT_FADE: f32 = 5.;
 
 pub(in crate::objects) mod lifetime;
+pub(crate) use lifetime::AWAKE;

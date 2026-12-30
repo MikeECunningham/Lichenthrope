@@ -9,25 +9,6 @@ pub(super) struct Finished {
     pub(super) ready: bool,
 }
 
-struct Load {
-    engine: Ptr,
-    // Path contains fixed byte arrays and an enum. Copy the padding too
-    // without forming references to uninitialized bytes.
-    path: std::mem::MaybeUninit<[u32; 1027]>,
-}
-
-// SAFETY: No reference to an engine is moved between threads. The only
-// use of this address is in load_level_data, with the same loading mutex
-// and exclusive access to the new scene until the scope joins. Nobody
-// handles a second level request on this engine during that interval.
-unsafe impl Send for Load {}
-
-impl Load {
-    unsafe fn run(mut self) -> Finished {
-        unsafe { load_level_data(self.engine, self.path.as_mut_ptr().cast()) }
-    }
-}
-
 fn scoped<T: Send>(load: impl FnOnce() -> T + Send, mut screen: impl FnMut()) -> T {
     std::thread::scope(|scope| {
         let enter = crate::job::prepare_loader();
@@ -51,18 +32,19 @@ fn scoped<T: Send>(load: impl FnOnce() -> T + Send, mut screen: impl FnMut()) ->
 }
 
 /// # Safety
-/// Called on the main thread for an exclusively loading engine. The path
-/// is valid at entry. The engine must stay live until all work has joined.
-pub(super) unsafe fn drive(engine: Ptr, path: Ptr) -> bool {
+/// Called on the main thread for an exclusively loading engine. The active
+/// engine must stay published and its new scene must be used only by the
+/// loading worker until the scope has joined.
+pub(super) unsafe fn drive(engine: Ptr, path: &crate::AssetPath) -> bool {
     unsafe {
-        let request = Load {
-            engine,
-            path: path.cast::<std::mem::MaybeUninit<[u32; 1027]>>().read(),
-        };
+        // Only the immutable path crosses threads. The engine publishes a
+        // single instance for its whole lifetime. It cannot be replaced
+        // inside the loading loop, even while the UI services requests.
+        assert_eq!(engine_instance(), engine);
         *engine.add(ENGINE_LOADING_IN_PROGRESS).cast::<bool>() = true;
         *engine.add(ENGINE_LAST_LOADING_INPUT_TIME).cast::<i32>() = ffi::sdl_ts_get_ticks() as i32;
         let done = scoped(
-            || request.run(),
+            || load_level_data(engine_instance(), path),
             || {
                 ffi::engine_load_screen_loop(engine, true);
                 ffi::display_last_queued_error();

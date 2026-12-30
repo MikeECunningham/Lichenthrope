@@ -105,14 +105,13 @@ pub(super) unsafe fn add(states: Ptr, id: u8, connection: u8, greeted: bool) {
         if actor(states, id).is_some() {
             return;
         }
-        let mut unused = 0_u64;
+        let mut unused = 0;
         let phase = ffi::anonymous_namespace_lich_connect_initial(
             false,
             false,
             id,
-            NULL,
-            0,
-            (&raw mut unused).cast(),
+            &[],
+            &mut unused,
         );
         insert(
             states,
@@ -156,12 +155,7 @@ pub(super) unsafe fn update(states: Ptr) {
     }
 }
 
-#[repr(C)]
-struct PartyMember {
-    local: u32,
-    peer: u8,
-    reserved: [u8; 3],
-}
+use crate::connection::PartyMember;
 
 pub(super) unsafe fn rebuild(states: Ptr, park: bool) {
     unsafe {
@@ -187,24 +181,22 @@ pub(super) unsafe fn rebuild(states: Ptr, park: bool) {
             roster.push(PartyMember {
                 local: *p.add(PLAYER_STATE_LOCAL_INDEX).cast::<u32>(),
                 peer: *p.add(PLAYER_STATE_PEER_ID),
-                reserved: [0; 3],
             });
         }
         let peers = view::elements::<152>(session.add(ONLINE_SESSION_CONNECTED_PEERS));
         for i in 0..peers.len() {
             let peer = peers.get(i);
             let id = *peer.add(PEER_PEER_ID);
-            let mut primary = players.len();
+            let mut primary = roster.len();
             let phase = ffi::anonymous_namespace_lich_connect_initial(
                 true,
                 park,
                 id,
-                roster.as_mut_ptr().cast(),
-                roster.len() as u64,
-                (&raw mut primary).cast(),
+                &roster,
+                &mut primary,
             );
-            let name = if primary < players.len() {
-                players.get(primary).add(PLAYER_STATE_PLAYERNAME)
+            let name = if primary < roster.len() {
+                players.get(primary as u64).add(PLAYER_STATE_PLAYERNAME)
             } else {
                 NULL
             };

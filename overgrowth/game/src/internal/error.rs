@@ -50,18 +50,6 @@ const RETRY: u32 = 0u32;
 const INFO: u32 = 4u32;
 const OK_NO_LOG: u32 = 3u32;
 
-// FatalError
-crate::variadic::entry!("_Z10FatalErrorPKcS0_z", fatal_error, 2);
-pub(crate) unsafe extern "C" fn fatal_error(title: Ptr, fmt: Ptr, variadic_args: Ptr) {
-    unsafe {
-        let mut storage = [0u8; 1024];
-        let err_buf = storage.as_mut_ptr();
-        ffi::v_format_string(err_buf, storage.len() as i32, fmt, variadic_args);
-
-        report_fatal(title, err_buf);
-    }
-}
-
 pub(super) unsafe fn report_fatal(title: Ptr, err_buf: Ptr) {
     unsafe {
         ffi::display_error(title, err_buf, OK);

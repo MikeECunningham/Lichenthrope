@@ -12,15 +12,39 @@ pub(crate) const HISTORY: Ops =
     Ops::copying(4168, initialize_engine_state_engine_state_4, destroy, copy);
 pub(crate) const PENDING: Ops = Ops::copying(4184, action, destroy_action, copy_action);
 
-unsafe fn init(dst: Ptr, id: Ptr, kind: u32, path: Ptr, pop: bool, take: bool) {
+/// Inspect the history without moving any entries. In particular a failed
+/// pop-by-ID must leave every transient menu in place. Check just the field
+/// required by this action and stop at the first eligible entry.
+pub(super) unsafe fn destination(history: Ptr, action: Ptr) -> Option<u64> {
+    unsafe {
+        let mode = action.add(ENGINE_STATE_ACTION_TYPE).cast::<u32>().read();
+        let target = action.add(ENGINE_STATE_ACTION_STATE);
+        (0..HISTORY.deque_size(history)).find(|&i| {
+            let item = HISTORY.deque_at(history, i);
+            if item.add(ENGINE_STATE_POP_PAST).cast::<bool>().read() {
+                return false;
+            }
+            match mode {
+                K_ENGINE_STATE_ACTION_POP_STATE => true,
+                K_ENGINE_STATE_ACTION_POP_UNTIL_TYPE => {
+                    item.add(ENGINE_STATE_TYPE).cast::<u32>().read()
+                        == target.add(ENGINE_STATE_TYPE).cast::<u32>().read()
+                }
+                K_ENGINE_STATE_ACTION_POP_UNTIL_ID => text::equal(
+                    item.add(ENGINE_STATE_ID),
+                    target.add(ENGINE_STATE_ID),
+                ),
+                _ => false,
+            }
+        })
+    }
+}
+
+unsafe fn init(dst: Ptr, id: Ptr, kind: u32, path: Ptr, pop: bool) {
     unsafe {
         dst.add(ENGINE_STATE_TYPE).cast::<u32>().write(kind);
         dst.add(ENGINE_STATE_POP_PAST).cast::<bool>().write(pop);
-        if take {
-            text::move_to(dst.add(ENGINE_STATE_ID), id);
-        } else {
-            text::copy(dst.add(ENGINE_STATE_ID), id);
-        }
+        text::move_to(dst.add(ENGINE_STATE_ID), id);
         dst.add(ENGINE_STATE_PATH)
             .copy_from_nonoverlapping(path, PATH_BYTES);
         campaign::new(dst.add(ENGINE_STATE_CAMPAIGN));
@@ -28,55 +52,14 @@ unsafe fn init(dst: Ptr, id: Ptr, kind: u32, path: Ptr, pop: bool, take: bool) {
 }
 
 pub(crate) unsafe extern "C" fn level(dst: Ptr, id: Ptr, kind: u32, path: Ptr) {
-    unsafe { init(dst, id, kind, path, false, true) }
+    unsafe { init(dst, id, kind, path, false) }
 }
 pub(crate) unsafe extern "C" fn start_campaign(dst: Ptr, id: Ptr, script: Ptr, path: Ptr) {
     unsafe {
-        init(dst, id, K_ENGINE_CAMPAIGN_STATE, path, true, true);
+        init(dst, id, K_ENGINE_CAMPAIGN_STATE, path, true);
         ffi::reference_counter_set(dst.add(ENGINE_STATE_CAMPAIGN), script);
     }
 }
-
-// The two by-value constructors are still part of the SDK ABI. Path is
-// trivially copyable and may contain uninitialized bytes after the NULs.
-#[repr(C, align(4))]
-struct PathValue(std::mem::MaybeUninit<[u8; PATH_BYTES]>);
-macro_rules! entry_points {
-    ($level:ident,$levsym:literal,$campaign:ident,$camsym:literal) => {
-        #[unsafe(export_name=$levsym)]
-        unsafe extern "C" fn $level(dst: Ptr, id: Ptr, kind: u32, mut path: PathValue) {
-            unsafe {
-                init(dst, id, kind, path.0.as_mut_ptr().cast(), false, false);
-            }
-        }
-        #[unsafe(export_name=$camsym)]
-        unsafe extern "C" fn $campaign(dst: Ptr, id: Ptr, script: Ptr, mut path: PathValue) {
-            unsafe {
-                init(
-                    dst,
-                    id,
-                    K_ENGINE_CAMPAIGN_STATE,
-                    path.0.as_mut_ptr().cast(),
-                    true,
-                    false,
-                );
-                ffi::reference_counter_set(dst.add(ENGINE_STATE_CAMPAIGN), script);
-            }
-        }
-    };
-}
-entry_points!(
-    complete_level,
-    "_ZN11EngineStateC1ENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE15EngineStateType4Path",
-    complete_campaign,
-    "_ZN11EngineStateC1ENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEP18ScriptableCampaign4Path"
-);
-entry_points!(
-    base_level,
-    "_ZN11EngineStateC2ENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE15EngineStateType4Path",
-    base_campaign,
-    "_ZN11EngineStateC2ENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEP18ScriptableCampaign4Path"
-);
 
 pub(crate) unsafe extern "C" fn destroy(dst: Ptr) {
     unsafe {
@@ -151,6 +134,42 @@ pub(crate) unsafe extern "C" fn destroy_action(dst: Ptr) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn state_search_skips_transient_menus_and_never_pops_on_failure() {
+        let mut queue = [0u64; 10];
+        let history = queue.as_mut_ptr().cast();
+        let storage = std::pin::pin!(Storage::<4184>::new(Some(destroy_action)));
+        unsafe {
+            HISTORY.deque_init(history);
+            let request = storage.create(|p| action(p));
+            let mode = request.add(ENGINE_STATE_ACTION_TYPE).cast::<u32>();
+            let target = request.add(ENGINE_STATE_ACTION_STATE);
+            mode.write(K_ENGINE_STATE_ACTION_POP_STATE);
+            assert_eq!(destination(history, request), None);
+            for (skip, kind, name) in [(true, 8, b'x'), (false, 6, b'y'), (false, 8, b'z')] {
+                HISTORY.deque_emplace(history, false, |dst| {
+                    copy(dst, target);
+                    dst.add(ENGINE_STATE_POP_PAST).cast::<bool>().write(skip);
+                    dst.add(ENGINE_STATE_TYPE).cast::<u32>().write(kind);
+                    text::assign_n(dst.add(ENGINE_STATE_ID), (&raw const name).cast_mut(), 1);
+                });
+            }
+            assert_eq!(destination(history, request), Some(1));
+            mode.write(K_ENGINE_STATE_ACTION_POP_UNTIL_TYPE);
+            target.add(ENGINE_STATE_TYPE).cast::<u32>().write(8);
+            assert_eq!(destination(history, request), Some(2));
+            mode.write(K_ENGINE_STATE_ACTION_POP_UNTIL_ID);
+            text::assign_n(target.add(ENGINE_STATE_ID), c"x".as_ptr().cast_mut().cast(), 1);
+            assert_eq!(destination(history, request), None);
+            text::assign_n(target.add(ENGINE_STATE_ID), c"y".as_ptr().cast_mut().cast(), 1);
+            assert_eq!(destination(history, request), Some(1));
+            mode.write(K_ENGINE_STATE_ACTION_PUSH_STATE);
+            assert_eq!(destination(history, request), None);
+            assert_eq!(HISTORY.deque_size(history), 3);
+            HISTORY.deque_release(history);
+        }
+    }
 
     #[test]
     fn history_owns_paths_and_keeps_the_campaign_alive_across_a_pop() {

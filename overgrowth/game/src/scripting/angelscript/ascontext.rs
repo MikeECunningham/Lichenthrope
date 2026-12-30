@@ -714,7 +714,6 @@ pub(crate) unsafe extern "C" fn as_context_deliver_online_message(
 }
 
 // ASContext::~ASContext
-#[unsafe(export_name = "_ZN9ASContextD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_as_context_as_context(this: Ptr) {
     unsafe {
         crate::script_state::forget_layout(this.add(AS_CONTEXT_MODULE));

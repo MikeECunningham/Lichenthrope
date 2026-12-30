@@ -1,5 +1,4 @@
 pub(super) use crate::online::online::avatar_up as avatar_up;
-pub(super) use crate::online::online::checkpoint_party as checkpoint_party;
 pub(super) use crate::online::online::anonymous_namespace_draw_object_box as anonymous_namespace_draw_object_box;
 pub(super) use crate::online::online::anonymous_namespace_known_hit_type as anonymous_namespace_known_hit_type;
 pub(super) use crate::online::online::anonymous_namespace_character_by_id as anonymous_namespace_character_by_id;
@@ -391,7 +390,6 @@ pub(super) use crate::sdk::atomic_load as atomic_load_2;
 pub(super) use crate::sdk::init_vector_v27 as init_vector_33;
 pub(super) use crate::online::online::online_get_player_states as online_get_player_states;
 pub(super) use crate::objects::movementobject::movement_object_get_facing as movement_object_get_facing;
-pub(super) use crate::online::online::checkpoint_players as checkpoint_players;
 pub(super) use crate::internal::modloading::mod_loading_which_campaign_level_belongs_to as mod_loading_which_campaign_level_belongs_to;
 pub(super) use crate::online::online::online_get_local_avatar_i_ds as online_get_local_avatar_i_ds;
 pub(super) use crate::game::level::level_get_npc_script as level_get_npc_script;
@@ -454,24 +452,18 @@ pub(super) use crate::internal::path::{
     new as init_path,
     valid as path_is_valid,
 };
+pub(super) use crate::streaming::lich_hit_validate as anonymous_namespace_lich_hit_validate;
+pub(super) use crate::streaming::lich_hit_wait as anonymous_namespace_lich_hit_wait;
+pub(super) use crate::streaming::lich_hit_resolve as anonymous_namespace_lich_hit_resolve;
+pub(super) use crate::streaming::lich_hit_answer as anonymous_namespace_lich_hit_answer;
+pub(super) use crate::streaming::lich_remote_grab as anonymous_namespace_lich_remote_grab;
+pub(super) use crate::streaming::lich_handoff_due as anonymous_namespace_lich_handoff_due;
+pub(super) use crate::streaming::lich_item_due as anonymous_namespace_lich_item_due;
 unsafe extern "C" {
-    #[link_name = "lich_regroup_new"] pub(super) fn lich_regroup_new() -> Ptr;
-    #[link_name = "lich_regroup_pending"] pub(super) fn lich_regroup_pending(a0: Ptr) -> bool;
-    #[link_name = "lich_regroup_due"] pub(super) fn lich_regroup_due(a0: Ptr, a1: f64, a2: bool, a3: Ptr, a4: Ptr) -> bool;
-    #[link_name = "lich_regroup_plan"] pub(super) fn lich_regroup_plan(a0: Ptr, a1: Ptr, a2: Ptr, a3: u64, a4: Ptr, a5: u64, a6: Ptr) -> u64;
-    #[link_name = "lich_regroup_reset"] pub(super) fn lich_regroup_reset(a0: Ptr, a1: bool);
     #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
     #[link_name = "isalnum"] pub(super) fn isalnum(a0: i32) -> i32;
     #[link_name = "fwrite"] pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
-    #[link_name = "lich_hit_validate"] pub(super) fn anonymous_namespace_lich_hit_validate(a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr) -> bool;
-    #[link_name = "lich_hit_wait"] pub(super) fn anonymous_namespace_lich_hit_wait(a0: bool, a1: u32, a2: f64) -> f64;
-    #[link_name = "lich_hit_resolve"] pub(super) fn anonymous_namespace_lich_hit_resolve(a0: Ptr, a1: Ptr, a2: f32, a3: bool, a4: u32, a5: u32, a6: u32) -> i32;
-    #[link_name = "lich_hit_answer"] pub(super) fn anonymous_namespace_lich_hit_answer(a0: u32, a1: u32, a2: u32) -> bool;
-    #[link_name = "lich_remote_grab"] pub(super) fn anonymous_namespace_lich_remote_grab(a0: Ptr, a1: bool, a2: f32, a3: bool, a4: i32) -> i32;
-    #[link_name = "lich_handoff_due"] pub(super) fn anonymous_namespace_lich_handoff_due(a0: Ptr, a1: f64, a2: f64, a3: f64, a4: bool, a5: bool, a6: i32, a7: i32, a8: Ptr) -> bool;
-    #[link_name = "lich_regroup_begin"] pub(super) fn lich_regroup_begin(a0: Ptr, a1: i32, a2: Ptr, a3: u64);
-    #[link_name = "lich_item_due"] pub(super) fn anonymous_namespace_lich_item_due(a0: Ptr, a1: Ptr, a2: f64) -> bool;
 }
 pub(super) use crate::view::tree::begin as set_begin;
 pub(super) use crate::view::tree::end as set_end;
@@ -636,12 +628,6 @@ pub(super) use crate::view::owners::vector as init_vector_25;
 pub(super) use crate::view::owners::tree as init_set_2;
 pub(super) use crate::view::owners::tree as init_map_5;
 pub(super) use crate::view::owners::tree as init_map_6;
-pub(super) use crate::view::owners::free as drop_vector;
-pub(super) use crate::view::owners::vector as init_vector;
-pub(super) use crate::view::owners::take as init_vector_2;
-pub(super) use crate::view::owners::free as drop_vector_3;
-pub(super) use crate::view::owners::vector as init_vector_3;
-pub(super) use crate::view::owners::free as drop_vector_4;
 pub(super) use crate::view::owners::clear as vector_clear_3;
 pub(super) use crate::view::owners::vector as init_vector_5;
 pub(super) use crate::view::owners::free as drop_vector_8;
@@ -902,7 +888,6 @@ pub(super) use crate::view::select_ops::online_online_std_next as std_next;
 pub(super) use crate::view::select_ops::online_online_std_next_2 as std_next_2;
 pub(super) use crate::view::borrow::first as initializer_list_begin;
 pub(super) const initializer_list_end: unsafe extern "C" fn(crate::Ptr) -> crate::Ptr = crate::view::borrow::list_end::<4>;
-pub(super) use crate::view::borrow::second as unique_ptr_get;
 pub(super) use crate::view::borrow::first as unique_ptr_get_2;
 pub(super) use crate::view::fields::online_lobby_mode as online_lobby_mode;
 pub(super) use crate::view::fields::online_lobby_campaign as online_lobby_campaign;
@@ -975,8 +960,6 @@ pub(super) use crate::view::sync::add as atomic_base_add_assign;
 pub(super) use crate::view::sync::init_unique_lock;
 pub(super) use crate::view::sync::unique_lock_lock;
 pub(super) use crate::view::sync::drop_unique_lock;
-pub(super) use crate::view::unique::custom as init_unique_ptr;
-pub(super) use crate::view::unique::drop_custom as drop_unique_ptr;
 
 pub(super) use crate::view::release::trivial as drop_item_stream_state;
 pub(super) use crate::online::online::destroy_online_message_ref_online_message_ref as drop_online_message_ref;

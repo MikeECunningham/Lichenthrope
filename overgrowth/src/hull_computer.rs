@@ -1231,6 +1231,7 @@ impl Hull {
     }
 }
 
+#[cfg(not(feature = "game"))]
 pub(super) fn hull_vertices(points: &[V]) -> Vec<Vector> {
     compute(points, 0., 0.).0.vertices
 }
@@ -1404,12 +1405,14 @@ unsafe extern "C" fn lich_hull_compute(
 
 // Publish the native half-edge layout directly. The integer hull and exact
 // projected seam arithmetic live above. No second construction pass.
+#[cfg(not(feature = "game"))]
 #[repr(C)]
 struct Computer {
     vertices: super::bullet_array::Array<Vector>,
     edges: super::bullet_array::Array<OutputEdge>,
     faces: super::bullet_array::Array<i32>,
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN20btConvexHullComputer7computeEPKvbiiff")]
 unsafe extern "C" fn hull_compute(
     object: *mut Computer,

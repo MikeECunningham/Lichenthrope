@@ -187,11 +187,11 @@ unsafe fn load_with(this: Ptr, ctx: Ptr, load: impl FnOnce(Ptr) -> bool) -> bool
             return false;
         }
         if !(ffi::rc_create_chunky_tri_mesh(
-            ffi::rc_mesh_loader_obj_get_verts(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()),
-            ffi::rc_mesh_loader_obj_get_tris(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()),
+            ffi::rc_mesh_loader_obj_get_verts(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()).cast(),
+            ffi::rc_mesh_loader_obj_get_tris(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()).cast(),
             ffi::rc_mesh_loader_obj_get_tri_count(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()),
             256i32,
-            *this.add(INPUT_GEOM_M_CHUNKY_MESH).cast::<Ptr>(),
+            (*this.add(INPUT_GEOM_M_CHUNKY_MESH).cast::<Ptr>()).cast(),
         )) {
             super::bake_io::message(
                 ctx,
@@ -218,14 +218,14 @@ pub(crate) unsafe extern "C" fn input_geom_raycast_mesh(
             return false;
         }
         ffi::lich_nav_raycast(
-            *this.add(INPUT_GEOM_M_CHUNKY_MESH).cast::<Ptr>(),
-            ffi::rc_mesh_loader_obj_get_verts(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()),
+            (*this.add(INPUT_GEOM_M_CHUNKY_MESH).cast::<Ptr>()).cast(),
+            ffi::rc_mesh_loader_obj_get_verts(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()).cast(),
             ffi::rc_mesh_loader_obj_get_vert_count(*this.add(INPUT_GEOM_M_MESH).cast::<Ptr>()),
-            this.add(INPUT_GEOM_M_MESH_B_MIN),
-            this.add(INPUT_GEOM_M_MESH_B_MAX),
-            src_value,
-            dst_value,
-            tmin,
+            this.add(INPUT_GEOM_M_MESH_B_MIN).cast(),
+            this.add(INPUT_GEOM_M_MESH_B_MAX).cast(),
+            src_value.cast(),
+            dst_value.cast(),
+            tmin.cast(),
         )
     }
 }

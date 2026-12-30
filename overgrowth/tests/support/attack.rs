@@ -54,11 +54,11 @@ unsafe extern "C" fn load(out: Ptr, path: &Text) -> bool {
     unsafe { getter::load(out, path.bytes()) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter7GetPathB5cxx11Ev")]
-unsafe extern "C" fn path(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn path(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::path(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter15GetReactionPathB5cxx11Ev")]
-unsafe extern "C" fn reaction(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn reaction(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::reaction(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter12GetImpactDirEv")]
@@ -74,35 +74,35 @@ extern "C" fn mirrored(this: &Getter) -> i32 {
     getter::mirrored(this)
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter20GetUnblockedAnimPathB5cxx11Ev")]
-unsafe extern "C" fn unblocked(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn unblocked(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::unblocked(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter18GetBlockedAnimPathB5cxx11Ev")]
-unsafe extern "C" fn blocked(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn blocked(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::blocked(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter16GetThrowAnimPathB5cxx11Ev")]
-unsafe extern "C" fn throw(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn throw(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::throw(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter17GetThrownAnimPathB5cxx11Ev")]
-unsafe extern "C" fn thrown(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn thrown(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::thrown(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter24GetThrownCounterAnimPathB5cxx11Ev")]
-unsafe extern "C" fn counter(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn counter(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::counter(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter10GetSpecialB5cxx11Ev")]
-unsafe extern "C" fn special(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn special(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::special(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter12GetAlternateB5cxx11Ev")]
-unsafe extern "C" fn alternate(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn alternate(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::alternate(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter16GetMaterialEventB5cxx11Ev")]
-unsafe extern "C" fn material(out: *mut Text, this: &Getter) -> *mut Text {
+unsafe extern "C" fn material(out: *mut crate::text::ScriptText, this: &Getter) -> *mut crate::text::ScriptText {
     unsafe { getter::material(out, this) }
 }
 #[unsafe(export_name = "_ZN18AttackScriptGetter9GetHeightEv")]

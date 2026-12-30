@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -157,22 +156,10 @@ const AS_OBJ_SHARED: u32 = 4194304u32;
 const AS_TRAIT_SHARED: u32 = 128u32;
 const AS_TRAIT_FINAL: u32 = 32u32;
 const AS_TRAIT_OVERRIDE: u32 = 64u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZN17asCScriptFunctionC1EP15asCScriptEngineP9asCModule11asEFuncType"]
-        pub(super) fn init_as_c_script_function(object: Ptr, a0: Ptr, a1: Ptr, a2: i32);
-        #[link_name = "_ZN19asCGarbageCollector19AddScriptObjectToGCEPvP13asCObjectType"]
-        pub(super) fn as_c_garbage_collector_add_script_object_to_gc(
-            object: Ptr,
-            a0: Ptr,
-            a1: Ptr,
-        ) -> i32;
-    }
-}
+use crate::as_scriptfunction::lifetime::new as init_as_c_script_function;
+use crate::script_vm::gc::add as as_c_garbage_collector_add_script_object_to_gc;
 // RegisterScriptFunction
-#[unsafe(export_name = "_Z22RegisterScriptFunctionP15asCScriptEngine")]
-pub(crate) unsafe extern "C" fn register_script_function(mut engine: Ptr) {
+pub(crate) unsafe fn register_script_function(mut engine: Ptr) {
     unsafe {
         // Register the gc behaviours for the script functions
         let mut r: i32 = 0i32;
@@ -386,7 +373,6 @@ pub(crate) unsafe extern "C" fn register_script_function(mut engine: Ptr) {
 }
 
 // CreateDelegate
-#[unsafe(export_name = "_Z14CreateDelegateP17asCScriptFunctionPv")]
 pub(crate) unsafe extern "C" fn create_delegate(mut func: Ptr, mut obj: Ptr) -> Ptr {
     unsafe {
         if (func.is_null() || obj.is_null()) {
@@ -397,7 +383,7 @@ pub(crate) unsafe extern "C" fn create_delegate(mut func: Ptr, mut obj: Ptr) -> 
         // The delegate shouldn't have a function id and is not added to the engine->scriptFunctions
         let mut delegate: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 super::dispatch::c_script_function_get_engine(func),
                 null_mut::<u8>(),
@@ -415,8 +401,7 @@ pub(crate) unsafe extern "C" fn create_delegate(mut func: Ptr, mut obj: Ptr) -> 
 // asCScriptFunction::MakeDelegate
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction12MakeDelegateEPS_Pv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_make_delegate(
+pub(crate) unsafe fn as_c_script_function_make_delegate(
     this: Ptr,
     mut func: Ptr,
     mut obj: Ptr,
@@ -460,7 +445,6 @@ pub(crate) unsafe extern "C" fn as_c_script_function_make_delegate(
 // asCScriptFunction::GetAuxiliary
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction12GetAuxiliaryEv")]
 unsafe extern "C" fn as_c_script_function_get_auxiliary(this: Ptr) -> Ptr {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_FUNCTION_SYS_FUNC_INTF).cast::<Ptr>()).is_null()) {
@@ -475,7 +459,6 @@ unsafe extern "C" fn as_c_script_function_get_auxiliary(this: Ptr) -> Ptr {
 // asCScriptFunction::GetDelegateObject
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction17GetDelegateObjectEv")]
 unsafe extern "C" fn as_c_script_function_get_delegate_object(this: Ptr) -> Ptr {
     unsafe {
         *this
@@ -487,7 +470,6 @@ unsafe extern "C" fn as_c_script_function_get_delegate_object(this: Ptr) -> Ptr 
 // asCScriptFunction::GetDelegateObjectType
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction21GetDelegateObjectTypeEv")]
 unsafe extern "C" fn as_c_script_function_get_delegate_object_type(this: Ptr) -> Ptr {
     unsafe {
         if ((*this
@@ -512,7 +494,6 @@ unsafe extern "C" fn as_c_script_function_get_delegate_object_type(this: Ptr) ->
 // asCScriptFunction::GetDelegateFunction
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction19GetDelegateFunctionEv")]
 unsafe extern "C" fn as_c_script_function_get_delegate_function(this: Ptr) -> Ptr {
     unsafe {
         *this
@@ -524,8 +505,7 @@ unsafe extern "C" fn as_c_script_function_get_delegate_function(this: Ptr) -> Pt
 // asCScriptFunction::RegisterListPattern
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction19RegisterListPatternEPKcP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_script_function_register_list_pattern(
+pub(crate) unsafe fn as_c_script_function_register_list_pattern(
     this: Ptr,
     mut decl: Ptr,
     mut list_nodes: Ptr,
@@ -561,8 +541,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_register_list_pattern(
 // asCScriptFunction::ParseListPattern
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction16ParseListPatternERP18asSListPatternNodePKcP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_script_function_parse_list_pattern(
+pub(crate) unsafe fn as_c_script_function_parse_list_pattern(
     this: Ptr,
     mut target: Ptr,
     mut decl: Ptr,
@@ -777,7 +756,7 @@ unsafe fn initialize_as_c_script_function_as_c_script_function(
         }
         // Notify the GC of delegates
         if (*this.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>() == AS_FUNC_DELEGATE) {
-            ffi::as_c_garbage_collector_add_script_object_to_gc(
+            as_c_garbage_collector_add_script_object_to_gc(
                 engine.add(AS_C_SCRIPT_ENGINE_GC),
                 this,
                 engine.add(AS_C_SCRIPT_ENGINE_FUNCTION_BEHAVIOURS),
@@ -787,8 +766,7 @@ unsafe fn initialize_as_c_script_function_as_c_script_function(
 }
 
 // asCScriptFunction::AllocateScriptFunctionData
-#[unsafe(export_name = "_ZN17asCScriptFunction26AllocateScriptFunctionDataEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_allocate_script_function_data(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_allocate_script_function_data(this: Ptr) {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>()).is_null()) {
             return;
@@ -818,8 +796,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_allocate_script_function_da
 }
 
 // asCScriptFunction::DeallocateScriptFunctionData
-#[unsafe(export_name = "_ZN17asCScriptFunction28DeallocateScriptFunctionDataEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_deallocate_script_function_data(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_deallocate_script_function_data(this: Ptr) {
     unsafe {
         if ((*this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>()).is_null()) {
             return;
@@ -898,8 +875,7 @@ unsafe fn destroy_as_c_script_function_as_c_script_function(this: Ptr) {
 // asCScriptFunction::DestroyHalfCreated
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction18DestroyHalfCreatedEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_destroy_half_created(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_destroy_half_created(this: Ptr) {
     unsafe {
         // Set the funcType to dummy so the destructor won't complain
         *this.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>() = AS_FUNC_DUMMY;
@@ -924,8 +900,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_destroy_half_created(this: 
 // asCScriptFunction::DestroyInternal
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction15DestroyInternalEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_destroy_internal(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_destroy_internal(this: Ptr) {
     unsafe {
         // Clean up user data
         {
@@ -1055,7 +1030,6 @@ pub(crate) unsafe extern "C" fn as_c_script_function_destroy_internal(this: Ptr)
 // asCScriptFunction::GetId
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction5GetIdEv")]
 unsafe extern "C" fn as_c_script_function_get_id(this: Ptr) -> i32 {
     unsafe { *this.add(AS_C_SCRIPT_FUNCTION_ID).cast::<i32>() }
 }
@@ -1063,7 +1037,6 @@ unsafe extern "C" fn as_c_script_function_get_id(this: Ptr) -> i32 {
 // asCScriptFunction::AddRef
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction6AddRefEv")]
 unsafe extern "C" fn as_c_script_function_add_ref(this: Ptr) -> i32 {
     unsafe {
         *this.add(AS_C_SCRIPT_FUNCTION_GC_FLAG).cast::<bool>() = false;
@@ -1074,7 +1047,6 @@ unsafe extern "C" fn as_c_script_function_add_ref(this: Ptr) -> i32 {
 // asCScriptFunction::Release
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction7ReleaseEv")]
 unsafe extern "C" fn as_c_script_function_release(this: Ptr) -> i32 {
     unsafe {
         *this.add(AS_C_SCRIPT_FUNCTION_GC_FLAG).cast::<bool>() = false;
@@ -1102,8 +1074,7 @@ unsafe extern "C" fn as_c_script_function_release(this: Ptr) -> i32 {
 // asCScriptFunction::AddRefInternal
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction14AddRefInternalEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_add_ref_internal(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_script_function_add_ref_internal(this: Ptr) -> i32 {
     unsafe {
         (super::as_atomic::increment(this.add(AS_C_SCRIPT_FUNCTION_INTERNAL_REF_COUNT)) as i32)
     }
@@ -1112,8 +1083,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_add_ref_internal(this: Ptr)
 // asCScriptFunction::ReleaseInternal
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction15ReleaseInternalEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_release_internal(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_script_function_release_internal(this: Ptr) -> i32 {
     unsafe {
         let mut r: i32 =
             (super::as_atomic::decrement(this.add(AS_C_SCRIPT_FUNCTION_INTERNAL_REF_COUNT)) as i32);
@@ -1139,7 +1109,6 @@ pub(crate) unsafe extern "C" fn as_c_script_function_release_internal(this: Ptr)
 // asCScriptFunction::GetTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction9GetTypeIdEv")]
 unsafe extern "C" fn as_c_script_function_get_type_id(this: Ptr) -> i32 {
     unsafe {
         // This const cast is ok, the object won't be modified
@@ -1165,7 +1134,6 @@ unsafe extern "C" fn as_c_script_function_get_type_id(this: Ptr) -> i32 {
 // asCScriptFunction::IsCompatibleWithTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction22IsCompatibleWithTypeIdEi")]
 unsafe extern "C" fn as_c_script_function_is_compatible_with_type_id(
     this: Ptr,
     mut type_id: i32,
@@ -1203,7 +1171,6 @@ unsafe extern "C" fn as_c_script_function_is_compatible_with_type_id(
 // asCScriptFunction::GetModuleName
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction13GetModuleNameEv")]
 unsafe extern "C" fn as_c_script_function_get_module_name(this: Ptr) -> Ptr {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_FUNCTION_MODULE).cast::<Ptr>()).is_null()) {
@@ -1218,7 +1185,6 @@ unsafe extern "C" fn as_c_script_function_get_module_name(this: Ptr) -> Ptr {
 // asCScriptFunction::GetModule
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction9GetModuleEv")]
 unsafe extern "C" fn as_c_script_function_get_module(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_SCRIPT_FUNCTION_MODULE).cast::<Ptr>() }
 }
@@ -1226,7 +1192,6 @@ unsafe extern "C" fn as_c_script_function_get_module(this: Ptr) -> Ptr {
 // asCScriptFunction::GetObjectType
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction13GetObjectTypeEv")]
 unsafe extern "C" fn as_c_script_function_get_object_type(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE).cast::<Ptr>() }
 }
@@ -1234,7 +1199,6 @@ unsafe extern "C" fn as_c_script_function_get_object_type(this: Ptr) -> Ptr {
 // asCScriptFunction::GetObjectName
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction13GetObjectNameEv")]
 unsafe extern "C" fn as_c_script_function_get_object_name(this: Ptr) -> Ptr {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_FUNCTION_OBJECT_TYPE).cast::<Ptr>()).is_null()) {
@@ -1249,15 +1213,13 @@ unsafe extern "C" fn as_c_script_function_get_object_name(this: Ptr) -> Ptr {
 // asCScriptFunction::GetName
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction7GetNameEv")]
-unsafe extern "C" fn as_c_script_function_get_name(this: Ptr) -> Ptr {
+pub(crate) unsafe extern "C" fn as_c_script_function_get_name(this: Ptr) -> Ptr {
     unsafe { super::as_string::address_const(this.add(AS_C_SCRIPT_FUNCTION_NAME)) }
 }
 
 // asCScriptFunction::GetNamespace
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction12GetNamespaceEv")]
 unsafe extern "C" fn as_c_script_function_get_namespace(this: Ptr) -> Ptr {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_FUNCTION_NAME_SPACE).cast::<Ptr>()).is_null()) {
@@ -1273,7 +1235,6 @@ unsafe extern "C" fn as_c_script_function_get_namespace(this: Ptr) -> Ptr {
 // asCScriptFunction::IsReadOnly
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction10IsReadOnlyEv")]
 unsafe extern "C" fn as_c_script_function_is_read_only(this: Ptr) -> bool {
     unsafe { super::candidate::test(this.add(AS_C_SCRIPT_FUNCTION_TRAITS), AS_TRAIT_CONST) }
 }
@@ -1281,7 +1242,6 @@ unsafe extern "C" fn as_c_script_function_is_read_only(this: Ptr) -> bool {
 // asCScriptFunction::IsPrivate
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction9IsPrivateEv")]
 unsafe extern "C" fn as_c_script_function_is_private(this: Ptr) -> bool {
     unsafe { super::candidate::test(this.add(AS_C_SCRIPT_FUNCTION_TRAITS), AS_TRAIT_PRIVATE) }
 }
@@ -1289,7 +1249,6 @@ unsafe extern "C" fn as_c_script_function_is_private(this: Ptr) -> bool {
 // asCScriptFunction::IsProtected
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction11IsProtectedEv")]
 unsafe extern "C" fn as_c_script_function_is_protected(this: Ptr) -> bool {
     unsafe { super::candidate::test(this.add(AS_C_SCRIPT_FUNCTION_TRAITS), AS_TRAIT_PROTECTED) }
 }
@@ -1297,8 +1256,7 @@ unsafe extern "C" fn as_c_script_function_is_protected(this: Ptr) -> bool {
 // asCScriptFunction::GetSpaceNeededForArguments
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction26GetSpaceNeededForArgumentsEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_get_space_needed_for_arguments(
+pub(crate) unsafe fn as_c_script_function_get_space_needed_for_arguments(
     this: Ptr,
 ) -> i32 {
     unsafe {
@@ -1326,21 +1284,10 @@ pub(crate) unsafe extern "C" fn as_c_script_function_get_space_needed_for_argume
 
 // asCScriptFunction::GetSpaceNeededForReturnValue
 
-// internal
-#[unsafe(export_name = "_ZN17asCScriptFunction28GetSpaceNeededForReturnValueEv")]
-unsafe extern "C" fn as_c_script_function_get_space_needed_for_return_value(this: Ptr) -> i32 {
-    unsafe {
-        super::as_datatype::as_c_data_type_get_size_on_stack_d_words(
-            this.add(AS_C_SCRIPT_FUNCTION_RETURN_TYPE),
-        )
-    }
-}
-
 // asCScriptFunction::DoesReturnOnStack
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction17DoesReturnOnStackEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_does_return_on_stack(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_script_function_does_return_on_stack(this: Ptr) -> bool {
     unsafe {
         if ((!(super::as_datatype::info(this.add(AS_C_SCRIPT_FUNCTION_RETURN_TYPE))).is_null()
             && ((*((super::as_datatype::info(this.add(AS_C_SCRIPT_FUNCTION_RETURN_TYPE)))
@@ -1359,8 +1306,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_does_return_on_stack(this: 
 // asCScriptFunction::GetDeclarationStr
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction17GetDeclarationStrEbbb")]
-pub(crate) unsafe extern "C" fn as_c_script_function_get_declaration_str(
+pub(crate) unsafe fn as_c_script_function_get_declaration_str(
     output: Ptr,
     this: Ptr,
     mut include_object_name: bool,
@@ -1958,7 +1904,6 @@ pub(crate) unsafe extern "C" fn as_c_script_function_get_declaration_str(
 // asCScriptFunction::FindNextLineWithCode
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction20FindNextLineWithCodeEi")]
 unsafe extern "C" fn as_c_script_function_find_next_line_with_code(this: Ptr, line: i32) -> i32 {
     unsafe {
         let data = this
@@ -1998,7 +1943,6 @@ pub(super) unsafe fn set_trait<const BIT: u32>(this: Ptr, enabled: bool) {
 // asCScriptFunction::GetLineNumber
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction13GetLineNumberEiPi")]
 pub(crate) unsafe extern "C" fn as_c_script_function_get_line_number(
     this: Ptr,
     mut program_position: i32,
@@ -2129,7 +2073,6 @@ pub(crate) unsafe extern "C" fn as_c_script_function_get_line_number(
 // asCScriptFunction::GetFuncType
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction11GetFuncTypeEv")]
 unsafe extern "C" fn as_c_script_function_get_func_type(this: Ptr) -> i32 {
     unsafe { *this.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>() }
 }
@@ -2137,7 +2080,6 @@ unsafe extern "C" fn as_c_script_function_get_func_type(this: Ptr) -> i32 {
 // asCScriptFunction::GetVarCount
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction11GetVarCountEv")]
 unsafe extern "C" fn as_c_script_function_get_var_count(this: Ptr) -> u32 {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>()).is_null()) {
@@ -2153,7 +2095,6 @@ unsafe extern "C" fn as_c_script_function_get_var_count(this: Ptr) -> u32 {
 // asCScriptFunction::GetVar
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction6GetVarEjPPKcPi")]
 unsafe extern "C" fn as_c_script_function_get_var(
     this: Ptr,
     mut index: u32,
@@ -2203,8 +2144,7 @@ unsafe extern "C" fn as_c_script_function_get_var(
 // asCScriptFunction::GetVarDecl
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction10GetVarDeclEjb")]
-unsafe extern "C" fn as_c_script_function_get_var_decl(
+pub(crate) unsafe extern "C" fn as_c_script_function_get_var_decl(
     this: Ptr,
     mut index: u32,
     mut include_namespace: bool,
@@ -2266,8 +2206,7 @@ unsafe extern "C" fn as_c_script_function_get_var_decl(
 // asCScriptFunction::AddVariable
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction11AddVariableER9asCStringR11asCDataTypei")]
-pub(crate) unsafe extern "C" fn as_c_script_function_add_variable(
+pub(crate) unsafe fn as_c_script_function_add_variable(
     this: Ptr,
     mut in_name: Ptr,
     mut in_type: Ptr,
@@ -2299,8 +2238,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_add_variable(
 // asCScriptFunction::GetTypeInfoOfLocalVar
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction21GetTypeInfoOfLocalVarEs")]
-pub(crate) unsafe extern "C" fn as_c_script_function_get_type_info_of_local_var(
+pub(crate) unsafe fn as_c_script_function_get_type_info_of_local_var(
     this: Ptr,
     mut var_offset: i16,
 ) -> Ptr {
@@ -2338,8 +2276,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_get_type_info_of_local_var(
 // asCScriptFunction::ComputeSignatureId
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction18ComputeSignatureIdEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_compute_signature_id(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_compute_signature_id(this: Ptr) {
     unsafe {
         // This function will compute the signatureId based on the
         // function name, return type, and parameter types. The object
@@ -2396,8 +2333,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_compute_signature_id(this: 
 // asCScriptFunction::IsSignatureEqual
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction16IsSignatureEqualEPKS_")]
-pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_equal(
+pub(crate) unsafe fn as_c_script_function_is_signature_equal(
     this: Ptr,
     mut func: Ptr,
 ) -> bool {
@@ -2416,8 +2352,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_equal(
 // asCScriptFunction::IsSignatureExceptNameEqual
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction26IsSignatureExceptNameEqualEPKS_")]
-pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_equal(
+pub(crate) unsafe fn as_c_script_function_is_signature_except_name_equal(
     this: Ptr,
     mut func: Ptr,
 ) -> bool {
@@ -2436,8 +2371,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_eq
 // asCScriptFunction::IsSignatureExceptNameEqual
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction26IsSignatureExceptNameEqualERK11asCDataTypeRK8asCArrayIS0_ERKS3_I16asETypeModifiersEPK13asCObjectTypeb")]
-pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_equal_2(
+pub(crate) unsafe fn as_c_script_function_is_signature_except_name_equal_2(
     this: Ptr,
     mut ret_type: Ptr,
     mut param_types: Ptr,
@@ -2465,8 +2399,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_eq
 // asCScriptFunction::IsSignatureExceptNameAndObjectTypeEqual
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction39IsSignatureExceptNameAndObjectTypeEqualEPKS_")]
-pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_and_object_type_equal(
+pub(crate) unsafe fn as_c_script_function_is_signature_except_name_and_object_type_equal(
     this: Ptr,
     mut func: Ptr,
 ) -> bool {
@@ -2485,8 +2418,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_an
 // asCScriptFunction::IsSignatureExceptNameAndReturnTypeEqual
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction39IsSignatureExceptNameAndReturnTypeEqualEPKS_")]
-pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_and_return_type_equal(
+pub(crate) unsafe fn as_c_script_function_is_signature_except_name_and_return_type_equal(
     this: Ptr,
     mut func: Ptr,
 ) -> bool {
@@ -2504,8 +2436,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_an
 // asCScriptFunction::IsSignatureExceptNameAndReturnTypeEqual
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction39IsSignatureExceptNameAndReturnTypeEqualERK8asCArrayI11asCDataTypeERKS0_I16asETypeModifiersEPK13asCObjectTypeb")]
-pub(crate) unsafe extern "C" fn as_c_script_function_is_signature_except_name_and_return_type_equal_2(
+pub(crate) unsafe fn as_c_script_function_is_signature_except_name_and_return_type_equal_2(
     this: Ptr,
     mut param_types: Ptr,
     mut param_in_out: Ptr,
@@ -2546,8 +2477,7 @@ unsafe fn pointer_operand(bc: Ptr, n: u32) -> *mut u64 {
 // asCScriptFunction::AddReferences
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction13AddReferencesEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_add_references(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_add_references(this: Ptr) {
     unsafe {
         // This array will be used to make sure we only add the reference to the same resource once
         // This is especially important for global variables, as it expects the initialization function
@@ -2859,8 +2789,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_add_references(this: Ptr) {
 // asCScriptFunction::ReleaseReferences
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction17ReleaseReferencesEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_release_references(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_release_references(this: Ptr) {
     unsafe {
         let mut ptrs_storage =
             std::pin::pin!(Storage::<32>::new(Some(array::Array::<Ptr>::destroy)));
@@ -3176,8 +3105,7 @@ pub(crate) unsafe extern "C" fn as_c_script_function_release_references(this: Pt
 // asCScriptFunction::GetReturnTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction15GetReturnTypeIdEPj")]
-unsafe extern "C" fn as_c_script_function_get_return_type_id(this: Ptr, mut flags: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn as_c_script_function_get_return_type_id(this: Ptr, mut flags: Ptr) -> i32 {
     unsafe {
         if (!flags.is_null()) {
             if (super::as_datatype::reference(this.add(AS_C_SCRIPT_FUNCTION_RETURN_TYPE))) {
@@ -3207,7 +3135,6 @@ unsafe extern "C" fn as_c_script_function_get_return_type_id(this: Ptr, mut flag
 // asCScriptFunction::GetParamCount
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction13GetParamCountEv")]
 unsafe extern "C" fn as_c_script_function_get_param_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_SCRIPT_FUNCTION_PARAMETER_TYPES)) }
 }
@@ -3215,7 +3142,6 @@ unsafe extern "C" fn as_c_script_function_get_param_count(this: Ptr) -> u32 {
 // asCScriptFunction::GetParam
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction8GetParamEjPiPjPPKcS4_")]
 unsafe extern "C" fn as_c_script_function_get_param(
     this: Ptr,
     mut index: u32,
@@ -3293,7 +3219,6 @@ unsafe extern "C" fn as_c_script_function_get_param(
 // asCScriptFunction::GetEngine
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction9GetEngineEv")]
 unsafe extern "C" fn as_c_script_function_get_engine(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_SCRIPT_FUNCTION_ENGINE).cast::<Ptr>() }
 }
@@ -3301,7 +3226,6 @@ unsafe extern "C" fn as_c_script_function_get_engine(this: Ptr) -> Ptr {
 // asCScriptFunction::GetDeclaration
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction14GetDeclarationEbbb")]
 unsafe extern "C" fn as_c_script_function_get_declaration(
     this: Ptr,
     mut include_object_name: bool,
@@ -3332,7 +3256,6 @@ unsafe extern "C" fn as_c_script_function_get_declaration(
 // asCScriptFunction::GetScriptSectionName
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction20GetScriptSectionNameEv")]
 unsafe extern "C" fn as_c_script_function_get_script_section_name(this: Ptr) -> Ptr {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>()).is_null()
@@ -3359,7 +3282,6 @@ unsafe extern "C" fn as_c_script_function_get_script_section_name(this: Ptr) -> 
 // asCScriptFunction::GetConfigGroup
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction14GetConfigGroupEv")]
 unsafe extern "C" fn as_c_script_function_get_config_group(this: Ptr) -> Ptr {
     unsafe {
         let mut group: Ptr = null_mut::<u8>();
@@ -3384,7 +3306,6 @@ unsafe extern "C" fn as_c_script_function_get_config_group(this: Ptr) -> Ptr {
 // asCScriptFunction::GetAccessMask
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction13GetAccessMaskEv")]
 unsafe extern "C" fn as_c_script_function_get_access_mask(this: Ptr) -> u32 {
     unsafe { *this.add(AS_C_SCRIPT_FUNCTION_ACCESS_MASK).cast::<u32>() }
 }
@@ -3392,8 +3313,7 @@ unsafe extern "C" fn as_c_script_function_get_access_mask(this: Ptr) -> u32 {
 // asCScriptFunction::JITCompile
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction10JITCompileEv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_jit_compile(this: Ptr) {
+pub(crate) unsafe fn as_c_script_function_jit_compile(this: Ptr) {
     unsafe {
         if (*this.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>() != AS_FUNC_SCRIPT) {
             return;
@@ -3473,7 +3393,6 @@ pub(crate) unsafe extern "C" fn as_c_script_function_jit_compile(this: Ptr) {
 // asCScriptFunction::GetByteCode
 
 // interface
-#[unsafe(export_name = "_ZN17asCScriptFunction11GetByteCodeEPj")]
 unsafe extern "C" fn as_c_script_function_get_byte_code(this: Ptr, mut length: Ptr) -> Ptr {
     unsafe {
         if (*this.add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA).cast::<Ptr>()).is_null() {
@@ -3502,7 +3421,6 @@ unsafe extern "C" fn as_c_script_function_get_byte_code(this: Ptr, mut length: P
 // asCScriptFunction::SetUserData
 
 // interface
-#[unsafe(export_name = "_ZN17asCScriptFunction11SetUserDataEPvm")]
 unsafe extern "C" fn as_c_script_function_set_user_data(
     this: Ptr,
     mut data: Ptr,
@@ -3566,7 +3484,6 @@ unsafe extern "C" fn as_c_script_function_set_user_data(
 // asCScriptFunction::GetUserData
 
 // interface
-#[unsafe(export_name = "_ZNK17asCScriptFunction11GetUserDataEm")]
 unsafe extern "C" fn as_c_script_function_get_user_data(this: Ptr, mut type_value: u64) -> Ptr {
     unsafe {
         super::as_thread::shared(
@@ -3607,8 +3524,7 @@ unsafe extern "C" fn as_c_script_function_get_user_data(this: Ptr, mut type_valu
 
 // internal
 // TODO: cleanup: This method should probably be a member of the engine
-#[unsafe(export_name = "_ZN17asCScriptFunction25GetPropertyByGlobalVarPtrEPv")]
-pub(crate) unsafe extern "C" fn as_c_script_function_get_property_by_global_var_ptr(
+pub(crate) unsafe fn as_c_script_function_get_property_by_global_var_ptr(
     this: Ptr,
     mut gvar_ptr: Ptr,
 ) -> Ptr {
@@ -3629,7 +3545,6 @@ pub(crate) unsafe extern "C" fn as_c_script_function_get_property_by_global_var_
 // asCScriptFunction::GetRefCount
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction11GetRefCountEv")]
 unsafe extern "C" fn as_c_script_function_get_ref_count(this: Ptr) -> i32 {
     unsafe { (super::as_atomic::get(this.add(AS_C_SCRIPT_FUNCTION_EXTERNAL_REF_COUNT)) as i32) }
 }
@@ -3637,7 +3552,6 @@ unsafe extern "C" fn as_c_script_function_get_ref_count(this: Ptr) -> i32 {
 // asCScriptFunction::SetFlag
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction7SetFlagEv")]
 unsafe extern "C" fn as_c_script_function_set_flag(this: Ptr) {
     unsafe {
         *this.add(AS_C_SCRIPT_FUNCTION_GC_FLAG).cast::<bool>() = true;
@@ -3647,7 +3561,6 @@ unsafe extern "C" fn as_c_script_function_set_flag(this: Ptr) {
 // asCScriptFunction::GetFlag
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction7GetFlagEv")]
 unsafe extern "C" fn as_c_script_function_get_flag(this: Ptr) -> bool {
     unsafe { *this.add(AS_C_SCRIPT_FUNCTION_GC_FLAG).cast::<bool>() }
 }
@@ -3655,7 +3568,6 @@ unsafe extern "C" fn as_c_script_function_get_flag(this: Ptr) -> bool {
 // asCScriptFunction::EnumReferences
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction14EnumReferencesEP15asIScriptEngine")]
 unsafe extern "C" fn as_c_script_function_enum_references(this: Ptr, mut n: Ptr) {
     unsafe {
         // Delegate
@@ -3677,7 +3589,6 @@ unsafe extern "C" fn as_c_script_function_enum_references(this: Ptr, mut n: Ptr)
 // asCScriptFunction::ReleaseAllHandles
 
 // internal
-#[unsafe(export_name = "_ZN17asCScriptFunction17ReleaseAllHandlesEP15asIScriptEngine")]
 unsafe extern "C" fn as_c_script_function_release_all_handles(this: Ptr, mut n: Ptr) {
     unsafe {
         // Delegate
@@ -3707,7 +3618,6 @@ unsafe extern "C" fn as_c_script_function_release_all_handles(this: Ptr, mut n: 
 // asCScriptFunction::IsShared
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction8IsSharedEv")]
 unsafe extern "C" fn as_c_script_function_is_shared(this: Ptr) -> bool {
     unsafe {
         // All system functions are shared
@@ -3738,7 +3648,6 @@ unsafe extern "C" fn as_c_script_function_is_shared(this: Ptr) -> bool {
 // asCScriptFunction::IsFinal
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction7IsFinalEv")]
 unsafe extern "C" fn as_c_script_function_is_final(this: Ptr) -> bool {
     unsafe { super::candidate::test(this.add(AS_C_SCRIPT_FUNCTION_TRAITS), AS_TRAIT_FINAL) }
 }
@@ -3746,7 +3655,6 @@ unsafe extern "C" fn as_c_script_function_is_final(this: Ptr) -> bool {
 // asCScriptFunction::IsOverride
 
 // internal
-#[unsafe(export_name = "_ZNK17asCScriptFunction10IsOverrideEv")]
 unsafe extern "C" fn as_c_script_function_is_override(this: Ptr) -> bool {
     unsafe { super::candidate::test(this.add(AS_C_SCRIPT_FUNCTION_TRAITS), AS_TRAIT_OVERRIDE) }
 }

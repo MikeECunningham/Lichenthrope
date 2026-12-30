@@ -3,45 +3,27 @@
 //! A callback can run arbitrary script, release another object or change
 //! the engine's function table. Never retain a slot across two callbacks.
 use super::*;
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString};
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvi"]
-    fn behavior(engine: Ptr, object: Ptr, id: i32);
-    #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvS0_i"]
-    fn visit(engine: Ptr, object: Ptr, target: Ptr, id: i32);
-    #[link_name = "_ZNK15asCScriptEngine22CallObjectMethodRetIntEPvi"]
-    fn read_count(engine: Ptr, object: Ptr, id: i32) -> i32;
-    #[link_name = "_ZNK15asCScriptEngine23CallObjectMethodRetBoolEPvi"]
-    fn get_flag(engine: Ptr, object: Ptr, id: i32) -> bool;
-    #[link_name = "_ZNK15asCScriptObject7ReleaseEv"]
-    fn script_release(object: Ptr) -> i32;
-    #[link_name = "_ZN15asCScriptObject14CallDestructorEv"]
-    fn script_destructor(object: Ptr);
-    #[link_name = "_ZNK11asCTypeInfo7GetNameEv"]
-    fn type_name(ty: Ptr) -> *const c_char;
-    #[link_name = "_ZNK17asCScriptFunction7GetNameEv"]
-    fn function_name(f: Ptr) -> *const c_char;
-    #[link_name = "_ZN15asCScriptEngine12WriteMessageEPKcii10asEMsgTypeS1_"]
-    fn message(
-        engine: Ptr,
-        section: *const c_char,
-        row: i32,
-        col: i32,
-        kind: i32,
-        text: *const c_char,
-    ) -> i32;
-}
+use crate::behavior::invoke as behavior;
+use crate::behavior::with_pointer as visit;
+use crate::behavior::integer as read_count;
+use crate::behavior::predicate as get_flag;
+use crate::script_vm::object::release as script_release;
+use crate::script_vm::object::finalize as script_destructor;
+use crate::as_typeinfo::as_c_type_info_get_name as type_name;
+use crate::as_scriptfunction::as_c_script_function_get_name as function_name;
+use crate::as_scriptengine::as_c_script_engine_write_message as message;
 
 pub(super) unsafe fn invalid(engine: Ptr) {
     unsafe {
         message(
             engine,
-            c"".as_ptr(),
+            crate::c_text(c""),
             0,
             0,
             0,
-            c"AddScriptObjectToGC called with null pointer".as_ptr(),
+            crate::c_text(c"AddScriptObjectToGC called with null pointer"),
         );
     }
 }
@@ -121,11 +103,11 @@ impl Entry {
         let send = |kind, text| {
             if let Ok(line) = CString::new(text) {
                 unsafe {
-                    message(engine, c"".as_ptr(), 0, 0, kind, line.as_ptr());
+                    message(engine, crate::c_text(c""), 0, 0, kind, line.as_ptr().cast_mut().cast());
                 }
             }
         };
-        let name = unsafe { CStr::from_ptr(type_name(self.ty)) }
+        let name = unsafe { CStr::from_ptr(type_name(self.ty).cast()) }
             .to_string_lossy()
             .into_owned();
         let seq = self.sequence as i32;
@@ -142,7 +124,7 @@ impl Entry {
             format!("{prefix} as it can't see all references. Current ref count is {count}."),
         );
         if name == "$func" {
-            let label = unsafe { CStr::from_ptr(function_name(self.object)) }.to_string_lossy();
+            let label = unsafe { CStr::from_ptr(function_name(self.object).cast()) }.to_string_lossy();
             let kind = unsafe { field::<i32>(self.object, KIND) };
             send(
                 2,
@@ -151,7 +133,7 @@ impl Entry {
                 ),
             );
         } else if name == "$obj" {
-            let name = unsafe { CStr::from_ptr(type_name(self.object)) }.to_string_lossy();
+            let name = unsafe { CStr::from_ptr(type_name(self.object).cast()) }.to_string_lossy();
             send(
                 2,
                 format!("The builtin type in previous message is named '{name}'"),

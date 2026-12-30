@@ -7,7 +7,7 @@ unsafe extern "C" fn is_group(_: Ptr) -> bool {
     true
 }
 
-crate::objects::prototype::scene_class!("5Group", 680, 29, "6Object", crate::objects::object::lifetime, 76, 79;
+crate::objects::prototype::scene_class!("5Group", 680, 29, crate::objects::object::lifetime, 76, 79;
     3=>super::group_set_translation_rotation_fast,
     5=>super::group_get_display_name,
     12=>super::group_set_enabled,

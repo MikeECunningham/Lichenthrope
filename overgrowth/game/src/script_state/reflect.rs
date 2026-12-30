@@ -230,10 +230,7 @@ pub unsafe fn lich_ck_instance(engine: Handle, kind: i32) -> Handle {
 // Use the active VM's frames, including nested script callbacks.
 pub(crate) fn describe_draw(value: i32) {
     use std::{ffi::CStr, io::Write};
-    unsafe extern "C" {
-        #[link_name = "asGetActiveContext"]
-        fn active() -> Ptr;
-    }
+    use lichenthrope_language::host::current as active;
     unsafe {
         let context = active();
         if context.is_null() {

@@ -2,7 +2,7 @@
 //! Prefab construction and virtual overrides. See objects/prototype.rs.
 use crate::Ptr;
 
-crate::objects::prototype::scene_class!("6Prefab", 4800, 43, "5Group", crate::objects::group::lifetime, 79, 79;
+crate::objects::prototype::scene_class!("6Prefab", 4800, 43, crate::objects::group::lifetime, 79, 79;
     5=>super::prefab_get_display_name,
     26=>super::prefab_infrequent_update,
     27=>super::prefab_initialize,

@@ -206,7 +206,7 @@ pub(crate) unsafe extern "C" fn ambient_sound_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "12AmbientSound", "9AssetInfo", 104;
+    "12AmbientSound", crate::asset::assetinfobase::INFO, 104;
     super::ambient_sound_report_load, super::ambient_sound_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::ambient_sound_return_paths;
     members {
         56 => crate::view::nodes::Text,

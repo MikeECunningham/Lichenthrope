@@ -76,7 +76,6 @@ const AS_EXECUTION_ACTIVE: u32 = 6u32;
 const INFO: u32 = 4u32;
 
 // LocalPlayerMenus::~LocalPlayerMenus
-#[unsafe(export_name = "_ZN16LocalPlayerMenusD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_local_player_menus_local_player_menus(this: Ptr) {
     unsafe {
         ffi::local_player_menus_clear(this);
@@ -1062,7 +1061,7 @@ pub(crate) unsafe extern "C" fn local_player_menus_update_resume_checks(this: Pt
                                 tmp_7.create(|dst| {
                                     ffi::init_basic_string(dst, c_text(c"knocked_out"));
                                 }),
-                            ) != *ffi::global_awake().cast::<i32>()))
+                            ) != crate::objects::movementobject::AWAKE))
                             || !(ffi::movement_object_as_has_var(
                                 actor,
                                 tmp_8.create(|dst| {
@@ -1456,9 +1455,7 @@ pub(crate) unsafe extern "C" fn local_player_menus_resolve_cursor(this: Ptr) {
 }
 
 use crate::WorldAction;
-unsafe extern "C" {
-    fn lich_timeline_menu(code: i32) -> bool;
-}
+use crate::timeline::events::lich_timeline_menu;
 
 // Menu state and focus are presentation concerns. Run the actual game
 // effect here after the requesting seat and tick have been resolved.

@@ -202,10 +202,8 @@ pub(super) use crate::objects::object::{
     object_receive_object_message_va_list,
     object_set_from_desc,
 };
-unsafe extern "C" {
-    #[link_name = "_ZN18SoundGroupPlayInfoC1ERK10SoundGroupRK4vec3"] pub(super) fn init_sound_group_play_info(object: Ptr, a0: Ptr, a1: Ptr);
-    #[link_name = "_Z15SDL_TS_GetTicksv"] pub(super) fn sdl_ts_get_ticks() -> u32;
-}
+pub(super) use crate::playback::group as init_sound_group_play_info;
+pub(super) use crate::host_time::ticks as sdl_ts_get_ticks;
 pub(super) use crate::asset::assetref::get as asset_ref_get;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::get as asset_ref_star;

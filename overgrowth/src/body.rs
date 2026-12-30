@@ -17,6 +17,8 @@
 //! Here its transform is a column-major OpenGL matrix. Its translation locates
 //! the center of mass, while the interpolated display pose locates the mesh.
 
+#![cfg_attr(lich_client, forbid(unsafe_code))]
+
 use crate::collision::{cross, dot, sub};
 use std::array::from_fn;
 
@@ -35,15 +37,15 @@ fn plus(a: V, b: V) -> V {
     from_fn(|i| a[i] + b[i])
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_point(m: &Matrix, point: &V, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_point(m: &Matrix, point: &V, out: &mut V) {
     *out = plus(rotate(m, *point), translation(m));
 }
 
 // Right operand is always a Bullet transform, whose bottom row is 0 0 0 1.
 // Bullet only consumes the first three rows of the product.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_apply(change: &Matrix, world: &Matrix, out: &mut Matrix) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_apply(change: &Matrix, world: &Matrix, out: &mut Matrix) {
     *out = *world;
     for start in [0, 4, 8] {
         let axis = [world[start], world[start + 1], world[start + 2]];
@@ -61,19 +63,24 @@ fn offset_origin(world: &Matrix, origin: V, offset: V) -> V {
     plus(origin, displacement)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_origin(world: &Matrix, mesh_position: &V, offset: &V, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_origin(
+    world: &Matrix,
+    mesh_position: &V,
+    offset: &V,
+    out: &mut V,
+) {
     // SetTransform(position, rotation, scale) also uses the previous rotation.
     *out = offset_origin(world, *mesh_position, *offset);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_position(world: &Matrix, offset: &V, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_position(world: &Matrix, offset: &V, out: &mut V) {
     *out = offset_origin(world, translation(world), offset.map(|x| -x));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_display(world: &mut Matrix, offset: &V, scale: &V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_display(world: &mut Matrix, offset: &V, scale: &V) {
     let mut pos = [0.; 3];
     lich_body_position(world, offset, &mut pos);
     world[12..15].copy_from_slice(&pos);
@@ -85,8 +92,8 @@ pub extern "C" fn lich_body_display(world: &mut Matrix, offset: &V, scale: &V) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_target_velocity(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_target_velocity(
     current: &V,
     target: &V,
     timestep: f32,
@@ -98,8 +105,8 @@ pub extern "C" fn lich_body_target_velocity(
     *out = sub(*target, *current).map(|x| x / timestep / frames as f32);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_angular_velocity(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_angular_velocity(
     axis: &V,
     angle: f32,
     timestep: f32,
@@ -109,17 +116,17 @@ pub extern "C" fn lich_body_angular_velocity(
     *out = axis.map(|x| x * angle * (1.0 / timestep) * (1.0 / frames as f32));
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_body_local_velocity(linear: &V, angular: &V, point: &V, out: &mut V) {
     *out = plus(*linear, cross(*angular, *point));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_add_velocity(current: &V, delta: &V, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_add_velocity(current: &V, delta: &V, out: &mut V) {
     *out = plus(*current, *delta);
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_body_inertia(row0: &V, row1: &V, row2: &V, factor: &V, axis: &V) -> f32 {
     let rows = [*row0, *row1, *row2];
     let scaled = from_fn(|i| dot(rows[i], *axis) * factor[i]);
@@ -130,7 +137,7 @@ fn blend<const N: usize>(old: [f32; N], new: [f32; N], weight: f32) -> [f32; N] 
     from_fn(|i| old[i] * (1.0 - weight) + new[i] * weight)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_body_mix_velocity(
     linear: &V,
     angular: &V,
@@ -144,7 +151,7 @@ pub extern "C" fn lich_body_mix_velocity(
     *new_angular = blend(*angular, *other_angular, weight);
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_body_mix_origin(
     current: &V,
     other: &V,
@@ -161,8 +168,13 @@ pub extern "C" fn lich_body_mix_origin(
     1
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_interp_position(old: &Matrix, new: &Matrix, weight: f32, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_interp_position(
+    old: &Matrix,
+    new: &Matrix,
+    weight: f32,
+    out: &mut V,
+) {
     *out = blend(translation(old), translation(new), weight);
 }
 
@@ -175,8 +187,8 @@ fn rotation_part(m: &Matrix) -> Matrix {
     basis
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_body_interp_rotation(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_body_interp_rotation(
     old: &Matrix,
     new: &Matrix,
     weight: f32,
@@ -186,7 +198,7 @@ pub extern "C" fn lich_body_interp_rotation(
     *out = blend(rotation_part(old), rotation_part(new), weight);
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_body_history_weight(
     error: f32,
     period: i32,
@@ -211,25 +223,53 @@ pub extern "C" fn lich_body_history_weight(
     base
 }
 
+/// Current and previous matrices are adjacent even when optional history
+/// storage is disabled. Both are initialized by the BulletObject constructor.
+#[repr(C)]
+pub(crate) struct Poses {
+    pub current: Matrix,
+    pub previous: Matrix,
+}
+
+impl Poses {
+    pub fn reset(&mut self, pose: Matrix) {
+        self.current = pose;
+        self.previous = pose;
+    }
+
+    pub fn record(&mut self, pose: Matrix, history: &mut [Matrix]) {
+        record(pose, &mut self.current, &mut self.previous, history);
+    }
+}
+
+fn record(incoming: Matrix, current: &mut Matrix, previous: &mut Matrix, history: &mut [Matrix]) {
+    *previous = *current;
+    *current = incoming;
+    if !history.is_empty() {
+        history.copy_within(..history.len() - 1, 1);
+        history[0] = incoming;
+    }
+}
+
+#[cfg(not(lich_client))]
 /// # Safety
 /// The adapter supplies `count` contiguous initialized mat4 entries separate
 /// from the object's current, previous and incoming transforms. A null history
 /// is permitted only when count is zero.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_body_record(
+pub(crate) unsafe extern "C" fn lich_body_record(
     incoming: &Matrix,
     current: &mut Matrix,
     previous: &mut Matrix,
     history: *mut Matrix,
     count: usize,
 ) {
-    *previous = *current;
-    *current = *incoming;
-    if count > 0 {
-        let poses = unsafe { std::slice::from_raw_parts_mut(history, count) };
-        poses.copy_within(..count - 1, 1);
-        poses[0] = *current;
-    }
+    let poses = if count == 0 {
+        &mut [][..]
+    } else {
+        unsafe { std::slice::from_raw_parts_mut(history, count) }
+    };
+    record(*incoming, current, previous, poses);
 }
 
 #[cfg(test)]
@@ -343,31 +383,20 @@ mod tests {
 
     #[test]
     fn recorded_history_is_newest_first_and_stops_when_disabled() {
-        let mut current = pose(3.);
-        let mut previous = pose(2.);
-        let mut history = [current, previous, pose(1.)];
-        unsafe {
-            lich_body_record(
-                &pose(4.),
-                &mut current,
-                &mut previous,
-                history.as_mut_ptr(),
-                history.len(),
-            );
-        }
+        let mut poses = Poses {
+            current: pose(3.),
+            previous: pose(2.),
+        };
+        let mut history = [poses.current, poses.previous, pose(1.)];
+        poses.record(pose(4.), &mut history);
         assert_eq!(history, [pose(4.), pose(3.), pose(2.)]);
-        assert_eq!(previous, pose(3.));
-        unsafe {
-            lich_body_record(
-                &pose(5.),
-                &mut current,
-                &mut previous,
-                std::ptr::null_mut(),
-                0,
-            );
-        }
+        assert_eq!(poses.previous, pose(3.));
+        poses.record(pose(5.), &mut []);
         assert_eq!(history, [pose(4.), pose(3.), pose(2.)]);
-        assert_eq!(current, pose(5.));
-        assert_eq!(previous, pose(4.));
+        assert_eq!(poses.current, pose(5.));
+        assert_eq!(poses.previous, pose(4.));
+        poses.reset(pose(8.));
+        assert_eq!(poses.current, pose(8.));
+        assert_eq!(poses.previous, pose(8.));
     }
 }

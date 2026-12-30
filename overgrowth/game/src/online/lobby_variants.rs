@@ -358,16 +358,32 @@ pub(crate) unsafe extern "C" fn pv_p_rules_save_with_description(
     }
 }
 
-pub(crate) unsafe extern "C" fn pv_p_rules_delete(name: Ptr) -> bool {
+unsafe fn delete_variant(mode: &str, name: &str) -> bool {
     unsafe {
-        let mode = current_mode();
-        let name = string(name).to_owned();
-        if !editable(&mode) || !library().delete(&mode, &name) {
+        if !editable(mode) || !library().delete(mode, name) {
             return false;
         }
-        if selected(&mode).is_some_and(|(n, _)| alias(&mode, &n) == name) {
-            select(&mode, "Custom");
+        if selected(mode).is_some_and(|(n, _)| alias(mode, &n) == name) {
+            select(mode, "Custom");
         }
+        true
+    }
+}
+
+pub(crate) unsafe extern "C" fn pv_p_rules_delete(name: Ptr) -> bool {
+    unsafe { delete_variant(&current_mode(), &string(name).to_owned()) }
+}
+
+pub(crate) unsafe extern "C" fn delete_mode_variant(mode: Ptr, name: Ptr) -> bool {
+    unsafe { delete_variant(&string(mode).to_owned(), &string(name).to_owned()) }
+}
+
+pub(crate) unsafe extern "C" fn delete_map_variant(path: Ptr) -> bool {
+    unsafe {
+        if !editable(&current_mode()) || !library::delete_map(&write_path(), string(path)) {
+            return false;
+        }
+        crate::internal::filesystem::clear_file_lookups();
         true
     }
 }

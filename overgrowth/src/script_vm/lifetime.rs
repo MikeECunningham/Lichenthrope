@@ -9,16 +9,11 @@ use std::sync::atomic::{
     Ordering::{AcqRel, Relaxed},
 };
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZNK15asCScriptEngine6AddRefEv"]
-    pub(super) fn retain_engine(engine: Ptr) -> i32;
-    #[link_name = "_ZNK15asCScriptEngine7ReleaseEv"]
-    pub(super) fn release_engine(engine: Ptr) -> i32;
-    fn lich_as_context_members(ctx: Ptr);
-    fn lich_as_drop_context_members(ctx: Ptr);
-    #[link_name = "asFreeMem"]
-    pub(super) fn lich_as_delete_array(data: Ptr);
-}
+pub(super) use crate::as_scriptengine::as_c_script_engine_add_ref as retain_engine;
+pub(super) use crate::as_scriptengine::as_c_script_engine_release as release_engine;
+use crate::execution::lich_as_context_members;
+use crate::execution::lich_as_drop_context_members;
+pub(super) use crate::as_memory::release as lich_as_delete_array;
 
 unsafe fn initialize(c: Ptr, engine: Ptr, keep: bool) {
     unsafe {
@@ -67,12 +62,10 @@ unsafe fn initialize(c: Ptr, engine: Ptr, keep: bool) {
     }
 }
 
-#[unsafe(export_name = "_ZNK10asCContext6AddRefEv")]
 unsafe extern "C-unwind" fn retain(c: Ptr) -> i32 {
     unsafe { AtomicU32::from_ptr(c.add(REF_COUNT).cast()).fetch_add(1, Relaxed) as i32 + 1 }
 }
 
-#[unsafe(export_name = "_ZNK10asCContext7ReleaseEv")]
 unsafe extern "C-unwind" fn release(c: Ptr) -> i32 {
     unsafe {
         let count = AtomicU32::from_ptr(c.add(REF_COUNT).cast()).fetch_sub(1, AcqRel) - 1;
@@ -119,8 +112,7 @@ pub(super) unsafe fn dispose_slots(c: Ptr, data: Ptr, engine: Ptr, hooks: usize)
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext12DetachEngineEv")]
-unsafe extern "C-unwind" fn detach(c: Ptr) {
+unsafe fn detach(c: Ptr) {
     unsafe {
         let engine = field::<Ptr>(c, ENGINE);
         if engine.is_null() {
@@ -211,8 +203,7 @@ pub(crate) const METHODS: [*const (); 56] = [
     drop_members as *const (),
     delete as *const (),
 ];
-crate::class::derived_class!("10asCContext","16asIScriptContext"; @table 56, METHODS);
-#[unsafe(export_name = "_ZN10asCContextC1EP15asCScriptEngineb")]
+crate::class::derived_class!("10asCContext", crate::interfaces::context::INFO; @table 56, METHODS);
 pub(crate) unsafe extern "C-unwind" fn new(this: Ptr, engine: Ptr, keep: bool) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -221,11 +212,6 @@ pub(crate) unsafe extern "C-unwind" fn new(this: Ptr, engine: Ptr, keep: bool) {
         initialize(this, engine, keep);
     }
 }
-#[unsafe(export_name = "_ZN10asCContextC2EP15asCScriptEngineb")]
-unsafe extern "C-unwind" fn new_base(this: Ptr, engine: Ptr, keep: bool) {
-    unsafe { new(this, engine, keep) }
-}
-#[unsafe(export_name = "_ZN10asCContextD1Ev")]
 pub(crate) unsafe extern "C-unwind" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -233,11 +219,6 @@ pub(crate) unsafe extern "C-unwind" fn drop_members(this: Ptr) {
         lich_as_drop_context_members(this);
     }
 }
-#[unsafe(export_name = "_ZN10asCContextD2Ev")]
-unsafe extern "C-unwind" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN10asCContextD0Ev")]
 unsafe extern "C-unwind" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

@@ -7,6 +7,7 @@ use crate::physics::bulletobject as body;
 use crate::physics::bulletworld::BULLET_OBJECT_LINKED;
 use crate::ragdoll;
 use crate::view::vector::bits;
+pub(crate) mod checkpoint;
 
 unsafe fn bones(rig: Ptr) -> view::Elements<112> {
     unsafe { view::elements(rig.add(RIGGED_OBJECT_SKELETON).add(SKELETON_PHYSICS_BONES)) }

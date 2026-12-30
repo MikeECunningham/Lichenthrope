@@ -2733,3 +2733,4 @@ mod dispatch_tests {
 }
 
 pub(in crate::objects) mod lifetime;
+pub(crate) use lifetime::INFO as CLASS;

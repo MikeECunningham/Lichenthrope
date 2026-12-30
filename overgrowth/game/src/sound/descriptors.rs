@@ -36,30 +36,11 @@ pub(crate) unsafe extern "C" fn destroy(p: Ptr) {
     unsafe { VOICE.destroy(p) }
 }
 
-pub(crate) unsafe extern "C" fn create(src: Ptr) -> Ptr {
-    unsafe { VOICE.allocate_copy(src) }
-}
-
-pub(crate) unsafe extern "C" fn delete(p: Ptr) {
-    unsafe { VOICE.delete(p) }
-}
-
 pub(crate) unsafe extern "C" fn destroy_group(p: Ptr) {
     unsafe { GROUP.destroy(p) }
 }
 
-pub(crate) unsafe extern "C" fn create_group(src: Ptr) -> Ptr {
-    unsafe { GROUP.allocate_copy(src) }
-}
-
-pub(crate) unsafe extern "C" fn delete_group(p: Ptr) {
-    unsafe { GROUP.delete(p) }
-}
-
-unsafe extern "C" {
-    #[link_name = "_ZN18SoundGroupPlayInfo26GetARandomOrderedSoundPathB5cxx11EP19pcg_state_setseq_64"]
-    fn choose(out: Ptr, group: Ptr, rng: Ptr) -> Ptr;
-}
+use crate::playback::choose_path as choose;
 
 pub(crate) unsafe extern "C" fn next_clip(out: Ptr, group: Ptr, rng: Ptr) {
     unsafe {

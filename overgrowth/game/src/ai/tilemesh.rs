@@ -5,7 +5,8 @@
 #[rustfmt::skip]
 #[path = "bindings/tilemesh.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, c_text, view, zero_bytes};
+use crate::navigation::{Navigation, OwnedMesh};
+use crate::{NULL, Ptr, Storage, c_text, view};
 
 const TILE_MESH_M_KEEP_INTER_RESULTS: usize = 8;
 const TILE_MESH_M_BUILD_ALL: usize = 9;
@@ -48,25 +49,15 @@ const NAV_MESH_PARAMETERS_M_AGENT_MAX_CLIMB: usize = 20;
 const TILE_MESH_M_AGENT_MAX_CLIMB: usize = 220;
 const NAV_MESH_PARAMETERS_M_AGENT_MAX_SLOPE: usize = 24;
 const TILE_MESH_M_AGENT_MAX_SLOPE: usize = 224;
-const DT_MESH_TILE_HEADER: usize = 8;
-const DT_MESH_TILE_DATA_SIZE: usize = 88;
-const DT_MESH_TILE_DATA: usize = 80;
 const TILE_MESH_M_GEOM: usize = 168;
 const PAIR_FIRST: usize = 0;
 const VEC3_ENTRIES: usize = 0;
-const DT_NAV_MESH_PARAMS_ORIG: usize = 0;
-const DT_NAV_MESH_PARAMS_TILE_WIDTH: usize = 12;
-const DT_NAV_MESH_PARAMS_TILE_HEIGHT: usize = 16;
-const DT_NAV_MESH_PARAMS_MAX_TILES: usize = 20;
-const DT_NAV_MESH_PARAMS_MAX_POLYS: usize = 24;
 const PAIR_SECOND: usize = 12;
 const TILE_MESH_M_CFG: usize = 64;
 const TILE_MESH_M_BMIN: usize = 316;
 const TILE_MESH_M_BMAX: usize = 328;
 const FATAL: u32 = 32u32;
 const ERROR: u32 = 16u32;
-const DT_ALLOC_PERM: u32 = 0u32;
-const DT_TILE_FREE_DATA: u32 = 1u32;
 const LOG_INFO: u32 = 4u32;
 const SAMPLE_POLYAREA_GROUND: u32 = 1u32;
 const SAMPLE_POLYAREA_GRASS: u32 = 5u32;
@@ -100,9 +91,10 @@ pub(crate) unsafe extern "C" fn initialize_tile_mesh_tile_mesh(this: Ptr) {
         *this.add(TILE_MESH_M_TILE_TRI_COUNT).cast::<i32>() = 0i32;
         *this.add(TILE_MESH_M_USE_EXPLICIT_BOUNDERIES).cast::<bool>() = false;
         ffi::tile_mesh_reset_common_settings(this);
-        *this.add(TILE_MESH_M_NAV_QUERY).cast::<Ptr>() = ffi::dt_alloc_nav_mesh_query();
-        *this.add(TILE_MESH_M_CROWD).cast::<Ptr>() = NULL; // No crowd agent is attached. Gameplay drives its own characters.
-        *this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>() = ffi::dt_alloc_nav_mesh();
+        this.add(TILE_MESH_M_NAV_MESH)
+            .cast::<Navigation>()
+            .write(Navigation::empty());
+        *this.add(TILE_MESH_M_CROWD).cast::<Ptr>() = NULL; // Gameplay drives its own characters.
         ffi::memset(this.add(TILE_MESH_M_TILE_BMIN), 0i32, 12u64);
         ffi::memset(this.add(TILE_MESH_M_TILE_BMAX), 0i32, 12u64);
     }
@@ -111,10 +103,8 @@ pub(crate) unsafe extern "C" fn initialize_tile_mesh_tile_mesh(this: Ptr) {
 // TileMesh::~TileMesh
 pub(crate) unsafe extern "C" fn destroy_tile_mesh_tile_mesh(this: Ptr) {
     unsafe {
-        ffi::dt_free_nav_mesh_query(*this.add(TILE_MESH_M_NAV_QUERY).cast::<Ptr>());
-        ffi::dt_free_nav_mesh(*this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>());
+        *this.add(TILE_MESH_M_NAV_MESH).cast::<Navigation>() = Navigation::default();
         ffi::tile_mesh_cleanup(this);
-        *this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>() = NULL;
     }
 }
 
@@ -169,144 +159,58 @@ pub(crate) unsafe extern "C" fn tile_mesh_cleanup(this: Ptr) {
 }
 
 mod build;
-mod descriptor;
+pub(crate) mod descriptor;
 pub mod tiles;
 
-/// The descriptor borrows Detour's immutable storage. Neither the tile
-/// visitor nor the writer may mutate the mesh while these slices exist.
-struct MeshView(Ptr);
+const _: () = {
+    assert!(TILE_MESH_M_NAV_MESH + size_of::<Ptr>() == TILE_MESH_M_NAV_QUERY);
+    assert!(TILE_MESH_M_NAV_MESH + size_of::<Navigation>() == TILE_MESH_M_CROWD);
+};
 
-impl MeshView {
-    unsafe fn archive(&self) -> Result<tiles::Archive<'_>, &'static str> {
-        let mesh = self.0;
-        if mesh.is_null() {
-            return Err("missing mesh on a loaded navigation surface");
-        }
-        // dtCreateNavMeshData initializes the full DNAV allocation.
-        unsafe {
-            let params = ffi::dt_nav_mesh_get_params(mesh).cast::<tiles::Parameters>();
-            let count = ffi::dt_nav_mesh_get_max_tiles(mesh);
-            if params.is_null() || !(0..=1 << 22).contains(&count) {
-                return Err("invalid navigation grid");
-            }
-            let mut tiles = Vec::new();
-            for i in 0..count {
-                let tile = ffi::dt_nav_mesh_get_tile(mesh, i);
-                if tile.is_null() || tile.add(DT_MESH_TILE_HEADER).cast::<Ptr>().read().is_null() {
-                    continue;
-                }
-                let size = tile.add(DT_MESH_TILE_DATA_SIZE).cast::<i32>().read();
-                let data = tile.add(DT_MESH_TILE_DATA).cast::<Ptr>().read();
-                if data.is_null() || size == 0 {
-                    continue;
-                }
-                let id = ffi::dt_nav_mesh_get_tile_ref(mesh, tile);
-                if size < tiles::HEADER as i32 || id == 0 {
-                    return Err("invalid loaded navigation tile");
-                }
-                tiles.push(tiles::Tile {
-                    id,
-                    data: std::slice::from_raw_parts(data, size as usize),
-                });
-            }
-            Ok(tiles::Archive {
-                params: &*params,
-                tiles,
-            })
-        }
-    }
-}
-
-pub(crate) unsafe fn visit_tiles(
-    mesh: Ptr,
-    mut visit: impl FnMut(u32, &[u8]) -> Result<(), &'static str>,
-) -> Result<[u8; 28], &'static str> {
-    let view = MeshView(mesh);
-    let archive = unsafe { view.archive()? };
-    for tile in archive.tiles {
-        visit(tile.id, tile.data)?;
-    }
-    Ok(*archive.params)
-}
-
-// TileMesh::loadAllMem
-pub(crate) unsafe extern "C" fn tile_mesh_load_all_mem(_this: Ptr, bytes: Ptr, length: u64) -> Ptr {
-    unsafe {
-        if bytes.is_null() || length > isize::MAX as u64 {
-            return NULL;
-        }
-        let source = std::slice::from_raw_parts(bytes, length as usize);
-        let Some(archive) = tiles::parse(source) else {
-            return NULL;
-        };
-        // Parameters contain 32-bit values. MSET itself need not be aligned.
-        let mut params = archive.params.as_ptr().cast::<[u32; 7]>().read_unaligned();
-        let mesh = ffi::dt_alloc_nav_mesh();
-        if mesh.is_null() {
-            return NULL;
-        }
-        if crate::ai::failed(ffi::dt_nav_mesh_init(mesh, (&raw mut params).cast())) {
-            ffi::dt_free_nav_mesh(mesh);
-            return NULL;
-        }
-        for tile in archive.tiles {
-            let n = tile.data.len();
-            let data = ffi::dt_alloc(n as u64, DT_ALLOC_PERM);
-            if data.is_null() {
-                ffi::dt_free_nav_mesh(mesh);
-                return NULL;
-            }
-            std::ptr::copy_nonoverlapping(tile.data.as_ptr(), data, n);
-            if crate::ai::failed(ffi::dt_nav_mesh_add_tile(
-                mesh,
-                data,
-                n as i32,
-                DT_TILE_FREE_DATA as i32,
-                tile.id,
-                NULL,
-            )) {
-                // Detour takes ownership only on success.
-                ffi::dt_free(data);
-                ffi::dt_free_nav_mesh(mesh);
-                return NULL;
-            }
-        }
-        mesh
-    }
-}
+pub(crate) use crate::navigation::visit as visit_tiles;
 
 pub(super) unsafe fn serialize(tile: Ptr) -> Option<Vec<u8>> {
     let mesh = unsafe { tile.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>().read() };
     if mesh.is_null() {
         return None;
     }
-    let view = MeshView(mesh);
-    let archive = unsafe { view.archive() }.ok()?;
-    let mut out = Vec::new();
-    archive
-        .write(|part| {
-            out.extend_from_slice(part);
-            true
+    let mut out = vec![0; 40];
+    let mut count = 0;
+    let params = unsafe {
+        visit_tiles(mesh, |id, data| {
+            out.extend_from_slice(&id.to_le_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(data);
+            count += 1;
+            Ok(())
         })
-        .then_some(out)
+    }
+    .ok()?;
+    out[..40].copy_from_slice(&tiles::header(&params, count));
+    Some(out)
 }
 
-pub(super) unsafe fn install(tile: Ptr, blob: &[u8]) -> bool {
-    unsafe {
-        let mesh = tile_mesh_load_all_mem(tile, blob.as_ptr().cast_mut(), blob.len() as u64);
-        if mesh.is_null() {
-            return false;
-        }
-        let query = ffi::dt_alloc_nav_mesh_query();
-        if query.is_null() || crate::ai::failed(ffi::dt_nav_mesh_query_init(query, mesh, 2048)) {
-            ffi::dt_free_nav_mesh_query(query);
-            ffi::dt_free_nav_mesh(mesh);
-            return false;
-        }
-        ffi::dt_free_nav_mesh_query(tile.add(TILE_MESH_M_NAV_QUERY).cast::<Ptr>().replace(query));
-        ffi::dt_free_nav_mesh(tile.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>().replace(mesh));
-        true
+// The old surface stays live until the complete MSET has been validated
+// and installed. Dropping a rejected draft releases every tile it accepted.
+fn restore(blob: &[u8]) -> Option<OwnedMesh> {
+    let archive = tiles::parse(blob)?;
+    let mut mesh = OwnedMesh::restore(archive.params)?;
+    for tile in archive.tiles {
+        mesh.add(tile.id, tile.data)?;
     }
+    Some(mesh)
+}
+
+pub(super) unsafe fn install(tile: Ptr, geometry: Ptr, blob: &[u8]) -> bool {
+    let Some(surface) = restore(blob) else {
+        return false;
+    };
+    unsafe {
+        tile.add(TILE_MESH_M_GEOM).cast::<Ptr>().write(geometry);
+        tile_mesh_cleanup(tile);
+        (*tile.add(TILE_MESH_M_NAV_MESH).cast::<Navigation>()).install(surface);
+    }
+    true
 }
 
 // TileMesh::handleBuild
@@ -322,59 +226,22 @@ pub(crate) unsafe extern "C" fn tile_mesh_handle_build(this: Ptr) -> bool {
             }
             return false;
         }
-        ffi::dt_free_nav_mesh(*this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>());
-        *this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>() = ffi::dt_alloc_nav_mesh();
-        if (*this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>()).is_null() {
-            {
-                crate::logging::Line::new(ERROR, b"__", b"nav_tiles.cpp", 257)
-                    .bytes(b"buildTiledNavigation: Could not allocate navmesh.")
-                    .newline();
-            }
+        let mut bounds = [[0.0f32; 3]; 2];
+        ffi::tile_mesh_get_boundaries((&raw mut bounds).cast(), this);
+        let size = *this.add(TILE_MESH_M_TILE_SIZE).cast::<f32>()
+            * *this.add(TILE_MESH_M_CELL_SIZE).cast::<f32>();
+        let Some(surface) = OwnedMesh::new(
+            bounds[0],
+            size,
+            *this.add(TILE_MESH_M_MAX_TILES).cast::<i32>(),
+            *this.add(TILE_MESH_M_MAX_POLYS_PER_TILE).cast::<i32>(),
+        ) else {
+            crate::logging::Line::new(ERROR, b"__", b"nav_tiles.cpp", 276)
+                .bytes(b"buildTiledNavigation: Could not initialize navigation mesh")
+                .newline();
             return false;
-        }
-        let params_storage = std::pin::pin!(Storage::<28>::new(None));
-        let params = params_storage.create(|dst| {
-            zero_bytes(dst, 28);
-        });
-        let mesh_bounds_storage = std::pin::pin!(Storage::<24>::new(None));
-        let mesh_bounds = mesh_bounds_storage.create(|dst| {
-            ffi::tile_mesh_get_boundaries(dst, this);
-        });
-        let bmin: Ptr = mesh_bounds.add(PAIR_FIRST).add(VEC3_ENTRIES);
-        ffi::rc_vcopy(params.add(DT_NAV_MESH_PARAMS_ORIG), bmin);
-        *params.add(DT_NAV_MESH_PARAMS_TILE_WIDTH).cast::<f32>() =
-            *this.add(TILE_MESH_M_TILE_SIZE).cast::<f32>()
-                * *this.add(TILE_MESH_M_CELL_SIZE).cast::<f32>();
-        *params.add(DT_NAV_MESH_PARAMS_TILE_HEIGHT).cast::<f32>() =
-            *this.add(TILE_MESH_M_TILE_SIZE).cast::<f32>()
-                * *this.add(TILE_MESH_M_CELL_SIZE).cast::<f32>();
-        *params.add(DT_NAV_MESH_PARAMS_MAX_TILES).cast::<i32>() =
-            *this.add(TILE_MESH_M_MAX_TILES).cast::<i32>();
-        *params.add(DT_NAV_MESH_PARAMS_MAX_POLYS).cast::<i32>() =
-            *this.add(TILE_MESH_M_MAX_POLYS_PER_TILE).cast::<i32>();
-        let mut status: u32 = 0u32;
-        status = ffi::dt_nav_mesh_init(*this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>(), params);
-        if crate::ai::failed(status) {
-            {
-                crate::logging::Line::new(ERROR, b"__", b"nav_tiles.cpp", 276)
-                    .bytes(b"buildTiledNavigation: Could not init navmesh.")
-                    .newline();
-            }
-            return false;
-        }
-        status = ffi::dt_nav_mesh_query_init(
-            *this.add(TILE_MESH_M_NAV_QUERY).cast::<Ptr>(),
-            *this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>(),
-            2048i32,
-        );
-        if crate::ai::failed(status) {
-            {
-                crate::logging::Line::new(ERROR, b"__", b"nav_tiles.cpp", 282)
-                    .bytes(b"buildTiledNavigation: Could not init Detour navmesh query")
-                    .newline();
-            }
-            return false;
-        }
+        };
+        (*this.add(TILE_MESH_M_NAV_MESH).cast::<Navigation>()).install(surface);
         if *this.add(TILE_MESH_M_BUILD_ALL).cast::<bool>() {
             ffi::tile_mesh_build_all_tiles(this);
         }
@@ -467,8 +334,7 @@ pub(crate) unsafe extern "C" fn tile_mesh_handle_mesh_changed(this: Ptr, geom: P
     unsafe {
         *this.add(TILE_MESH_M_GEOM).cast::<Ptr>() = geom;
         ffi::tile_mesh_cleanup(this);
-        ffi::dt_free_nav_mesh(*this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>());
-        *this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>() = NULL;
+        (*this.add(TILE_MESH_M_NAV_MESH).cast::<Navigation>()).detach();
     }
 }
 

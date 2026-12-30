@@ -136,11 +136,13 @@ extern "C" fn add_header(p: Handle, b: &Compressed, i: i32, len: i32) {
 extern "C" fn emit(cb: Handle, part: i32, face: i32) {
     unsafe { method::<extern "C" fn(Handle, i32, i32)>(cb, 2)(cb, part, face) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh13buildInternalEv")]
 unsafe extern "C" fn build_internal(p: &mut Bvh) {
     p.packed = true;
     unsafe { p.build_all() }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh13swapLeafNodesEii")]
 unsafe extern "C" fn swap(p: &mut Bvh, i: i32, j: i32) {
     unsafe {
@@ -154,10 +156,12 @@ unsafe extern "C" fn swap(p: &mut Bvh, i: i32, j: i32) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh17calcSplittingAxisEii")]
 unsafe extern "C" fn axis(p: &mut Bvh, first: i32, end: i32) -> i32 {
     unsafe { lich_bvh_build(&p.builder(), first, end, 1, 0, 0) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh20updateSubtreeHeadersEii")]
 unsafe extern "C" fn subtrees(p: &mut Bvh, left: i32, right: i32) {
     unsafe {
@@ -166,15 +170,17 @@ unsafe extern "C" fn subtrees(p: &mut Bvh, left: i32, right: i32) {
     }
     p.header_count = p.headers.len;
 }
-#[unsafe(export_name = "_ZN14btQuantizedBvh21setQuantizationValuesERK9btVector3S2_f")]
+
 extern "C" fn quantize(p: &mut Bvh, a: &Vector, b: &Vector, m: f32) {
     p.grid = Grid::new(a.0, b.0, m);
     p.packed = true;
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh25sortAndCalcSplittingIndexEiii")]
 unsafe extern "C" fn split(p: &mut Bvh, first: i32, end: i32, axis: i32) -> i32 {
     unsafe { lich_bvh_build(&p.builder(), first, end, 2, axis, 0) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh30assignInternalNodeFromLeafNodeEii")]
 unsafe extern "C" fn assign(p: &mut Bvh, into: i32, from: i32) {
     unsafe {
@@ -191,17 +197,19 @@ unsafe extern "C" fn assign(p: &mut Bvh, into: i32, from: i32) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh32getAlignmentSerializationPaddingEv")]
 extern "C" fn padding() -> u32 {
     0
 }
-#[unsafe(export_name = "_ZN14btQuantizedBvh9buildTreeEii")]
+
 unsafe extern "C" fn build(p: &mut Bvh, first: i32, end: i32) {
     if end > first {
         p.count = unsafe { lich_bvh_build(&p.builder(), first, end, 0, 0, p.count) };
         p.header_count = p.headers.len;
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvhC1ERS_b")]
 unsafe extern "C" fn in_place(p: *mut Bvh, src: *const Bvh, _owns: bool) {
     // Placement constructor only. The caller has already restored the
@@ -218,26 +226,29 @@ unsafe extern "C" fn in_place(p: *mut Bvh, src: *const Bvh, _owns: bool) {
         (&raw mut (*p).headers).write(Array::default())
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvhC1Ev")]
 unsafe extern "C" fn init(p: *mut Bvh) {
     unsafe { p.write(Bvh::new(VIRTUALS)) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvhC2ERS_b")]
 unsafe extern "C" fn in_place_base(p: *mut Bvh, src: *const Bvh, owns: bool) {
     unsafe { in_place(p, src, owns) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvhC2Ev")]
 unsafe extern "C" fn init_base(p: *mut Bvh) {
     unsafe { init(p) }
 }
-#[unsafe(export_name = "_ZN14btQuantizedBvhD0Ev")]
+
 unsafe extern "C" fn dispose(p: *mut Bvh) {
     unsafe {
         destroy(&mut *p);
         release(p.cast())
     }
 }
-#[unsafe(export_name = "_ZN14btQuantizedBvhD1Ev")]
+
 unsafe extern "C" fn destroy(p: &mut Bvh) {
     unsafe {
         p.headers.clear();
@@ -247,11 +258,12 @@ unsafe extern "C" fn destroy(p: &mut Bvh) {
         p.leaves.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvhD2Ev")]
 unsafe extern "C" fn destroy_base(p: &mut Bvh) {
     unsafe { destroy(p) }
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh17walkStacklessTreeEP21btNodeOverlapCallbackRK9btVector3S4_")]
+
 unsafe extern "C" fn walk(p: &Bvh, cb: Raw, a: &Vector, b: &Vector) {
     unsafe {
         lich_bvh_steps(lich_bvh_report(
@@ -265,12 +277,12 @@ unsafe extern "C" fn walk(p: &Bvh, cb: Raw, a: &Vector, b: &Vector) {
         ))
     }
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh25reportRayOverlappingNodexEP21btNodeOverlapCallbackRK9btVector3S4_")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK14btQuantizedBvh25reportRayOverlappingNodexEP21btNodeOverlapCallbackRK9btVector3S4_"))]
 pub(in super::super) unsafe extern "C" fn ray(p: &Bvh, cb: Raw, a: &Vector, b: &Vector) {
     let zero = Vector::new([0.; 3]);
     unsafe { sweep(p, cb, a, b, &zero, &zero) }
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh26reportAabbOverlappingNodexEP21btNodeOverlapCallbackRK9btVector3S4_")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK14btQuantizedBvh26reportAabbOverlappingNodexEP21btNodeOverlapCallbackRK9btVector3S4_"))]
 pub(in super::super) unsafe extern "C" fn query(p: &Bvh, cb: Raw, a: &Vector, b: &Vector) {
     unsafe {
         if p.packed {
@@ -288,11 +300,12 @@ pub(in super::super) unsafe extern "C" fn query(p: &Bvh, cb: Raw, a: &Vector, b:
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK14btQuantizedBvh26walkStacklessQuantizedTreeEP21btNodeOverlapCallbackPtS2_ii")]
 unsafe extern "C" fn packed(p: &Bvh, cb: Raw, a: &Packed, b: &Packed, i: i32, j: i32) {
     unsafe { lich_bvh_steps(lich_bvh_packed(&p.tree(cb, true), a, b, i, j, null(), -1)) }
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh27walkStacklessTreeAgainstRayEP21btNodeOverlapCallbackRK9btVector3S4_S4_S4_ii")]
+
 unsafe extern "C" fn sweep_full(
     p: &Bvh,
     cb: Raw,
@@ -316,7 +329,7 @@ unsafe extern "C" fn sweep_full(
         ))
     }
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh29reportBoxCastOverlappingNodexEP21btNodeOverlapCallbackRK9btVector3S4_S4_S4_")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK14btQuantizedBvh29reportBoxCastOverlappingNodexEP21btNodeOverlapCallbackRK9btVector3S4_S4_S4_"))]
 pub(in super::super) unsafe extern "C" fn sweep(
     p: &Bvh,
     cb: Raw,
@@ -333,7 +346,7 @@ pub(in super::super) unsafe extern "C" fn sweep(
         }
     }
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh36walkStacklessQuantizedTreeAgainstRayEP21btNodeOverlapCallbackRK9btVector3S4_S4_S4_ii")]
+
 unsafe extern "C" fn sweep_packed(
     p: &Bvh,
     cb: Raw,
@@ -357,6 +370,7 @@ unsafe extern "C" fn sweep_packed(
         ))
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK14btQuantizedBvh39walkStacklessQuantizedTreeCacheFriendlyEP21btNodeOverlapCallbackPtS2_")]
 unsafe extern "C" fn cache_walk(p: &Bvh, cb: Raw, a: &Packed, b: &Packed) {
     unsafe {
@@ -371,6 +385,7 @@ unsafe extern "C" fn cache_walk(p: &Bvh, cb: Raw, a: &Packed, b: &Packed) {
         ))
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK14btQuantizedBvh42walkRecursiveQuantizedTreeAgainstQueryAabbEPK18btQuantizedBvhNodeP21btNodeOverlapCallbackPtS5_")]
 unsafe extern "C" fn recursive(_p: &Bvh, q: *const Quantized, cb: Raw, a: &Packed, b: &Packed) {
     unsafe {
@@ -395,7 +410,7 @@ fn encoded_len(n: i32, packed: bool, headers: i32) -> Option<u32> {
         .checked_add(u32::try_from(headers).ok()?.checked_mul(32)?)?
         .checked_add(size_of::<Bvh>() as u32)
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh28calculateSerializeBufferSizeEv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK14btQuantizedBvh28calculateSerializeBufferSizeEv"))]
 extern "C" fn byte_count(p: &Bvh) -> u32 {
     encoded_len(p.count, p.packed, p.headers.len).unwrap_or(0)
 }
@@ -461,7 +476,7 @@ fn full_bytes(n: Original, swap: bool) -> Original {
     }
     out
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh9serializeEPvjb")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK14btQuantizedBvh9serializeEPvjb"))]
 unsafe extern "C" fn save(p: &Bvh, buf: Raw, len: u32, swap: bool) -> bool {
     let size = byte_count(p);
     let active = if p.packed {
@@ -506,6 +521,7 @@ unsafe extern "C" fn save(p: &Bvh, buf: Raw, len: u32, swap: bool) -> bool {
     }
     true
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btQuantizedBvh18deSerializeInPlaceEPvjb")]
 unsafe extern "C" fn restore(buf: Raw, len: u32, swap: bool) -> *mut Bvh {
     if buf.is_null() || !buf.cast::<Bvh>().is_aligned() || (len as usize) < size_of::<Bvh>() {
@@ -615,15 +631,15 @@ unsafe fn decode(p: &mut Bvh, src: Object, double: bool) {
         }
     }
 }
-#[unsafe(export_name = "_ZN14btQuantizedBvh16deSerializeFloatER23btQuantizedBvhFloatData")]
+
 unsafe extern "C" fn load_float(p: &mut Bvh, src: Object) {
     unsafe { decode(p, src, false) }
 }
-#[unsafe(export_name = "_ZN14btQuantizedBvh17deSerializeDoubleER24btQuantizedBvhDoubleData")]
+
 unsafe extern "C" fn load_double(p: &mut Bvh, src: Object) {
     unsafe { decode(p, src, true) }
 }
-#[unsafe(export_name = "_ZNK14btQuantizedBvh9serializeEPvP12btSerializer")]
+
 unsafe extern "C" fn serialize(p: &Bvh, data: Raw, s: Raw) -> Name {
     unsafe {
         store(data, 0, p.grid);
@@ -690,17 +706,20 @@ unsafe extern "C" fn serialize(p: &Bvh, data: Raw, s: Raw) -> Name {
 }
 pub(in super::super) mod optimized {
     use super::*;
-    bt_class!("14btOptimizedBvh","14btQuantizedBvh";8,super::SLOTS;
+    bt_class!("14btOptimizedBvh", super::INFO;8,super::SLOTS;
         0=>drop_self,1=>free,7=>save);
+    #[cfg(not(feature = "game"))]
     extern "C" fn acquire(mesh: Handle, index: i32, out: *mut MeshBuffer) {
         unsafe {
             let scale = &*mesh.cast::<u8>().add(8).cast::<Vector>();
             out.write(striding::lock(mesh, index, scale))
         }
     }
+    #[cfg(not(feature = "game"))]
     extern "C" fn unlock(mesh: Handle, index: i32) {
         unsafe { striding::unlock(mesh, index) }
     }
+    #[cfg(not(feature = "game"))]
     fn view(p: &mut Bvh, mesh: Handle) -> Refit {
         Refit {
             grid: p.grid,
@@ -713,6 +732,7 @@ pub(in super::super) mod optimized {
             unlock,
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btOptimizedBvh12refitPartialEP23btStridingMeshInterfaceRK9btVector3S4_")]
     pub(in super::super::super) unsafe extern "C" fn partial(
         p: &mut Bvh,
@@ -724,12 +744,14 @@ pub(in super::super) mod optimized {
             unsafe { lich_bvh_refit(&view(p, mesh), a, b, -1, 0) }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btOptimizedBvh14updateBvhNodesEP23btStridingMeshInterfaceiii")]
     unsafe extern "C" fn update(p: &mut Bvh, mesh: Handle, start: i32, end: i32, _index: i32) {
         if p.packed {
             unsafe { lich_bvh_refit(&view(p, mesh), null(), null(), start, end) }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btOptimizedBvh18deSerializeInPlaceEPvjb")]
     unsafe extern "C" fn deserialize(buf: Raw, n: u32, swap: bool) -> *mut Bvh {
         unsafe { restore(buf, n, swap) }
@@ -753,7 +775,7 @@ pub(in super::super) mod optimized {
             }
         }
     }
-    #[unsafe(export_name = "_ZN14btOptimizedBvh5buildEP23btStridingMeshInterfacebRK9btVector3S4_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN14btOptimizedBvh5buildEP23btStridingMeshInterfacebRK9btVector3S4_"))]
     pub(in super::super::super) unsafe extern "C" fn construct(
         p: &mut Bvh,
         mesh: Handle,
@@ -778,6 +800,7 @@ pub(in super::super) mod optimized {
             p.build_all()
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btOptimizedBvh5refitEP23btStridingMeshInterfaceRK9btVector3S4_")]
     pub(in super::super::super) unsafe extern "C" fn refit(
         p: &mut Bvh,
@@ -790,22 +813,23 @@ pub(in super::super) mod optimized {
             unsafe { lich_bvh_refit(&view(p, mesh), null(), null(), -1, 0) }
         }
     }
-    #[unsafe(export_name = "_ZN14btOptimizedBvhC1Ev")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN14btOptimizedBvhC1Ev"))]
     pub(in super::super::super) unsafe extern "C" fn init(p: *mut Bvh) {
         unsafe { p.write(Bvh::new(VIRTUALS)) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btOptimizedBvhC2Ev")]
     unsafe extern "C" fn init_base(p: *mut Bvh) {
         unsafe { init(p) }
     }
-    #[unsafe(export_name = "_ZN14btOptimizedBvhD0Ev")]
     pub(in super::super::super) unsafe extern "C" fn free(p: *mut Bvh) {
         unsafe { dispose(p) }
     }
-    #[unsafe(export_name = "_ZN14btOptimizedBvhD1Ev")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN14btOptimizedBvhD1Ev"))]
     unsafe extern "C" fn drop_self(p: &mut Bvh) {
         unsafe { destroy(p) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btOptimizedBvhD2Ev")]
     unsafe extern "C" fn drop_base(p: &mut Bvh) {
         unsafe { destroy(p) }

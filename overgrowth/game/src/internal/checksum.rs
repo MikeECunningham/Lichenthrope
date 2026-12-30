@@ -35,8 +35,8 @@ pub(crate) unsafe extern "C" fn checksum(abs_path: Ptr) -> u16 {
         let _p43 = crate::graphics::frame_timers::zone(c"Checksum");
         let mut sum: u16 = 0i32 as u16;
         let mut status: i32 = ffi::lich_file_sum(
-            view::characters(abs_path).first,
-            (&raw mut sum).cast::<u8>(),
+            view::characters(abs_path).first.cast(),
+            &mut sum,
         );
         let msg_storage = std::pin::pin!(Storage::<512>::new(None));
         let msg = msg_storage.zeroed();
@@ -49,8 +49,8 @@ pub(crate) unsafe extern "C" fn checksum(abs_path: Ptr) -> u16 {
             );
             ffi::display_error(c_text(c"Error"), msg, OK_CANCEL);
             status = ffi::lich_file_sum(
-                view::characters(abs_path).first,
-                (&raw mut sum).cast::<u8>(),
+                view::characters(abs_path).first.cast(),
+                &mut sum,
             );
         }
         if status == 2i32 {

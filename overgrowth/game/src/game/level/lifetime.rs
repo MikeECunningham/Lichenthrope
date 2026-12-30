@@ -31,7 +31,7 @@ mod callback {
     crate::class::root_class!("17ASNetworkCallback";lichenthrope_storage::abstract_method);
     pub(super) const CALLBACK: *const () = VIRTUALS;
 }
-crate::class::derived_class!("5Level","17ASNetworkCallback";
+crate::class::derived_class!("5Level", crate::game::level::lifetime::callback::INFO;
     level_incoming_tcp_data, destroy_level_level, delete);
 
 pub(crate) unsafe extern "C" fn init_hooked_as_context(ptr: Ptr) {

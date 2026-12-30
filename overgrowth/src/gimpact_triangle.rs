@@ -462,6 +462,7 @@ mod tests {
     }
 }
 
+#[cfg(not(feature = "game"))]
 mod api {
     use super::super::{
         bullet_abi::{Object, field},

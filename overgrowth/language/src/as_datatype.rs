@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -59,13 +58,7 @@ const TT_BOOL: u32 = 65u32;
 const TT_VOID: u32 = 80u32;
 const TT_QUESTION: u32 = 59u32;
 const AS_OBJ_ENUM: u32 = 67108864u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZN12asCTokenizer13GetDefinitionEi"]
-        pub(super) fn as_c_tokenizer_get_definition(a0: i32) -> Ptr;
-    }
-}
+use crate::as_tokenizer::definition as as_c_tokenizer_get_definition;
 // The token and pointer are separated by alignment padding. Transfer only
 // initialized members and the seven declared flags, never the padding.
 #[inline]
@@ -122,7 +115,6 @@ pub(crate) unsafe fn any_type(this: Ptr) -> bool {
     unsafe { token(this) == TT_QUESTION }
 }
 
-#[unsafe(export_name = "_ZN11asCDataTypeC1Ev")]
 pub(crate) unsafe extern "C" fn init(this: Ptr) {
     unsafe {
         set_token(this, TT_UNRECOGNIZED_TOKEN);
@@ -131,8 +123,7 @@ pub(crate) unsafe extern "C" fn init(this: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN11asCDataTypeC1ERKS_")]
-pub(crate) unsafe extern "C" fn init_from(this: Ptr, source: Ptr) {
+pub(crate) unsafe fn init_from(this: Ptr, source: Ptr) {
     unsafe {
         set_token(this, token(source));
         set_info(this, info(source));
@@ -141,19 +132,7 @@ pub(crate) unsafe extern "C" fn init_from(this: Ptr, source: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN11asCDataTypeC2Ev")]
-unsafe extern "C" fn base_init(this: Ptr) {
-    unsafe { init(this) }
-}
-#[unsafe(export_name = "_ZN11asCDataTypeC2ERKS_")]
-unsafe extern "C" fn base_init_from(this: Ptr, source: Ptr) {
-    unsafe { init_from(this, source) }
-}
-#[unsafe(export_name = "_ZN11asCDataTypeD1Ev")]
 pub(crate) unsafe extern "C" fn destroy(_: Ptr) {}
-#[unsafe(export_name = "_ZN11asCDataTypeD2Ev")]
-unsafe extern "C" fn base_destroy(_: Ptr) {}
-
 // SDK value returns construct the caller’s output object. Internal callers
 // already own the storage and need no second object or return pointer.
 pub(crate) unsafe fn primitive(dst: Ptr, kind: u32, read_only: bool) {
@@ -201,8 +180,7 @@ pub(crate) unsafe fn format_full(dst: Ptr, this: Ptr, scope: Ptr, qualified: boo
 }
 
 // asCDataType::IsValid
-#[unsafe(export_name = "_ZNK11asCDataType7IsValidEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_valid(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_valid(this: Ptr) -> bool {
     unsafe {
         if (((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32)
             == (TT_UNRECOGNIZED_TOKEN as i32))
@@ -215,8 +193,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_valid(this: Ptr) -> bool {
 }
 
 // asCDataType::CreateType
-#[unsafe(export_name = "_ZN11asCDataType10CreateTypeEP11asCTypeInfob")]
-unsafe extern "C" fn as_c_data_type_create_type(
+unsafe fn as_c_data_type_create_type(
     output: Ptr,
     mut ti: Ptr,
     mut is_const: bool,
@@ -235,8 +212,7 @@ unsafe extern "C" fn as_c_data_type_create_type(
 }
 
 // asCDataType::CreateAuto
-#[unsafe(export_name = "_ZN11asCDataType10CreateAutoEb")]
-unsafe extern "C" fn as_c_data_type_create_auto(output: Ptr, mut is_const: bool) -> Ptr {
+unsafe fn as_c_data_type_create_auto(output: Ptr, mut is_const: bool) -> Ptr {
     unsafe {
         let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(self::destroy)));
         let dt = dt_storage.create(|dst| {
@@ -251,8 +227,7 @@ unsafe extern "C" fn as_c_data_type_create_auto(output: Ptr, mut is_const: bool)
 }
 
 // asCDataType::CreateObjectHandle
-#[unsafe(export_name = "_ZN11asCDataType18CreateObjectHandleEP11asCTypeInfob")]
-unsafe extern "C" fn as_c_data_type_create_object_handle(
+unsafe fn as_c_data_type_create_object_handle(
     output: Ptr,
     mut ot: Ptr,
     mut is_const: bool,
@@ -273,8 +248,7 @@ unsafe extern "C" fn as_c_data_type_create_object_handle(
 }
 
 // asCDataType::CreatePrimitive
-#[unsafe(export_name = "_ZN11asCDataType15CreatePrimitiveE10eTokenTypeb")]
-unsafe extern "C" fn as_c_data_type_create_primitive(
+unsafe fn as_c_data_type_create_primitive(
     output: Ptr,
     mut tt: u32,
     mut is_const: bool,
@@ -292,8 +266,7 @@ unsafe extern "C" fn as_c_data_type_create_primitive(
 }
 
 // asCDataType::CreateNullHandle
-#[unsafe(export_name = "_ZN11asCDataType16CreateNullHandleEv")]
-unsafe extern "C" fn as_c_data_type_create_null_handle(output: Ptr) -> Ptr {
+unsafe fn as_c_data_type_create_null_handle(output: Ptr) -> Ptr {
     unsafe {
         let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(self::destroy)));
         let dt = dt_storage.create(|dst| {
@@ -309,8 +282,7 @@ unsafe extern "C" fn as_c_data_type_create_null_handle(output: Ptr) -> Ptr {
 }
 
 // asCDataType::IsNullHandle
-#[unsafe(export_name = "_ZNK11asCDataType12IsNullHandleEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_null_handle(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_null_handle(this: Ptr) -> bool {
     unsafe {
         if ((((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32)
             == (TT_UNRECOGNIZED_TOKEN as i32))
@@ -324,8 +296,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_null_handle(this: Ptr) -> bool
 }
 
 // asCDataType::Format
-#[unsafe(export_name = "_ZNK11asCDataType6FormatEP12asSNameSpaceb")]
-unsafe extern "C" fn as_c_data_type_format(
+unsafe fn as_c_data_type_format(
     output: Ptr,
     this: Ptr,
     mut curr_ns: Ptr,
@@ -413,7 +384,7 @@ unsafe extern "C" fn as_c_data_type_format(
         if ((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32) != (TT_IDENTIFIER as i32)) {
             super::as_string::append_c(
                 str_value,
-                ffi::as_c_tokenizer_get_definition(
+                as_c_tokenizer_get_definition(
                     (*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32),
                 ),
             );
@@ -529,7 +500,6 @@ unsafe extern "C" fn as_c_data_type_format(
 }
 
 // asCDataType::operator=
-#[unsafe(export_name = "_ZN11asCDataTypeaSERKS_")]
 pub(crate) unsafe extern "C" fn as_c_data_type_assign(this: Ptr, mut dt: Ptr) -> Ptr {
     unsafe {
         *this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() =
@@ -556,8 +526,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_assign(this: Ptr, mut dt: Ptr) ->
 }
 
 // asCDataType::MakeHandle
-#[unsafe(export_name = "_ZN11asCDataType10MakeHandleEbb")]
-pub(crate) unsafe extern "C" fn as_c_data_type_make_handle(
+pub(crate) unsafe fn as_c_data_type_make_handle(
     this: Ptr,
     mut b: bool,
     mut accept_handle_for_scope: bool,
@@ -632,8 +601,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_make_handle(
 }
 
 // asCDataType::MakeArray
-#[unsafe(export_name = "_ZN11asCDataType9MakeArrayEP15asCScriptEngineP9asCModule")]
-pub(crate) unsafe extern "C" fn as_c_data_type_make_array(
+pub(crate) unsafe fn as_c_data_type_make_array(
     this: Ptr,
     mut engine: Ptr,
     mut module: Ptr,
@@ -673,8 +641,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_make_array(
 }
 
 // asCDataType::MakeReference
-#[unsafe(export_name = "_ZN11asCDataType13MakeReferenceEb")]
-pub(crate) unsafe extern "C" fn as_c_data_type_make_reference(this: Ptr, mut b: bool) -> i32 {
+pub(crate) unsafe fn as_c_data_type_make_reference(this: Ptr, mut b: bool) -> i32 {
     unsafe {
         put_bit(this, DATA_IS_REFERENCE, b);
         0i32
@@ -682,8 +649,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_make_reference(this: Ptr, mut b: 
 }
 
 // asCDataType::MakeReadOnly
-#[unsafe(export_name = "_ZN11asCDataType12MakeReadOnlyEb")]
-pub(crate) unsafe extern "C" fn as_c_data_type_make_read_only(this: Ptr, mut b: bool) -> i32 {
+pub(crate) unsafe fn as_c_data_type_make_read_only(this: Ptr, mut b: bool) -> i32 {
     unsafe {
         if bit(this, DATA_IS_OBJECT_HANDLE) {
             put_bit(this, DATA_IS_CONST_HANDLE, b);
@@ -695,8 +661,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_make_read_only(this: Ptr, mut b: 
 }
 
 // asCDataType::MakeHandleToConst
-#[unsafe(export_name = "_ZN11asCDataType17MakeHandleToConstEb")]
-pub(crate) unsafe extern "C" fn as_c_data_type_make_handle_to_const(this: Ptr, mut b: bool) -> i32 {
+pub(crate) unsafe fn as_c_data_type_make_handle_to_const(this: Ptr, mut b: bool) -> i32 {
     unsafe {
         if (!bit(this, DATA_IS_OBJECT_HANDLE)) {
             return 1i32.wrapping_neg();
@@ -707,8 +672,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_make_handle_to_const(this: Ptr, m
 }
 
 // asCDataType::SupportHandles
-#[unsafe(export_name = "_ZNK11asCDataType14SupportHandlesEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_support_handles(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_support_handles(this: Ptr) -> bool {
     unsafe {
         if (((!(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()
             && ((*((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>())
@@ -731,8 +695,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_support_handles(this: Ptr) -> boo
 }
 
 // asCDataType::CanBeInstantiated
-#[unsafe(export_name = "_ZNK11asCDataType17CanBeInstantiatedEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_can_be_instantiated(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_can_be_instantiated(this: Ptr) -> bool {
     unsafe {
         if (self::as_c_data_type_get_size_on_stack_d_words(this) == 0i32) {
             return false;
@@ -779,8 +742,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_can_be_instantiated(this: Ptr) ->
 }
 
 // asCDataType::IsAbstractClass
-#[unsafe(export_name = "_ZNK11asCDataType15IsAbstractClassEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_abstract_class(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_abstract_class(this: Ptr) -> bool {
     unsafe {
         !(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()
             && ((*((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).add(AS_C_TYPE_INFO_FLAGS))
@@ -791,8 +753,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_abstract_class(this: Ptr) -> b
 }
 
 // asCDataType::IsInterface
-#[unsafe(export_name = "_ZNK11asCDataType11IsInterfaceEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_interface(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_interface(this: Ptr) -> bool {
     unsafe {
         if (*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null() {
             return false;
@@ -805,8 +766,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_interface(this: Ptr) -> bool {
 }
 
 // asCDataType::CanBeCopied
-#[unsafe(export_name = "_ZNK11asCDataType11CanBeCopiedEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_can_be_copied(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_can_be_copied(this: Ptr) -> bool {
     unsafe {
         // All primitives can be copied
         if self::as_c_data_type_is_primitive(this) {
@@ -863,7 +823,6 @@ pub(crate) unsafe extern "C" fn as_c_data_type_can_be_copied(this: Ptr) -> bool 
 }
 
 // asCDataType::IsReadOnly
-#[unsafe(export_name = "_ZNK11asCDataType10IsReadOnlyEv")]
 pub(crate) unsafe extern "C" fn as_c_data_type_is_read_only(this: Ptr) -> bool {
     unsafe {
         if bit(this, DATA_IS_OBJECT_HANDLE) {
@@ -874,8 +833,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_read_only(this: Ptr) -> bool {
 }
 
 // asCDataType::IsHandleToConst
-#[unsafe(export_name = "_ZNK11asCDataType15IsHandleToConstEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_handle_to_const(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_handle_to_const(this: Ptr) -> bool {
     unsafe {
         if (!bit(this, DATA_IS_OBJECT_HANDLE)) {
             return false;
@@ -885,8 +843,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_handle_to_const(this: Ptr) -> 
 }
 
 // asCDataType::IsObjectConst
-#[unsafe(export_name = "_ZNK11asCDataType13IsObjectConstEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_object_const(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_object_const(this: Ptr) -> bool {
     unsafe {
         if self::object_handle(this) {
             return self::as_c_data_type_is_handle_to_const(this);
@@ -898,8 +855,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_object_const(this: Ptr) -> boo
 // asCDataType::IsArrayType
 
 // TODO: 3.0.0: This should be removed
-#[unsafe(export_name = "_ZNK11asCDataType11IsArrayTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_array_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_array_type(this: Ptr) -> bool {
     unsafe {
         // This is only true if the type used is the default array type, i.e. the one used for the [] syntax form
         if (!(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()
@@ -925,8 +881,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_array_type(this: Ptr) -> bool 
 }
 
 // asCDataType::IsTemplate
-#[unsafe(export_name = "_ZNK11asCDataType10IsTemplateEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_template(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_template(this: Ptr) -> bool {
     unsafe {
         if (!(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()
             && ((*((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).add(AS_C_TYPE_INFO_FLAGS))
@@ -940,25 +895,8 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_template(this: Ptr) -> bool {
     }
 }
 
-// asCDataType::IsScriptObject
-#[unsafe(export_name = "_ZNK11asCDataType14IsScriptObjectEv")]
-unsafe extern "C" fn as_c_data_type_is_script_object(this: Ptr) -> bool {
-    unsafe {
-        if (!(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()
-            && ((*((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).add(AS_C_TYPE_INFO_FLAGS))
-                .cast::<u32>()
-                & AS_OBJ_SCRIPT_OBJECT)
-                != 0u32))
-        {
-            return true;
-        }
-        false
-    }
-}
-
 // asCDataType::GetSubType
-#[unsafe(export_name = "_ZNK11asCDataType10GetSubTypeEj")]
-unsafe extern "C" fn as_c_data_type_get_sub_type(
+unsafe fn as_c_data_type_get_sub_type(
     output: Ptr,
     this: Ptr,
     mut subtype_index: u32,
@@ -979,13 +917,11 @@ unsafe extern "C" fn as_c_data_type_get_sub_type(
 }
 
 // asCDataType::operator!=
-#[unsafe(export_name = "_ZNK11asCDataTypeneERKS_")]
-pub(crate) unsafe extern "C" fn as_c_data_type_different(this: Ptr, mut dt: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_different(this: Ptr, mut dt: Ptr) -> bool {
     unsafe { !self::as_c_data_type_equal(this, dt) }
 }
 
 // asCDataType::operator==
-#[unsafe(export_name = "_ZNK11asCDataTypeeqERKS_")]
 pub(crate) unsafe extern "C" fn as_c_data_type_equal(this: Ptr, mut dt: Ptr) -> bool {
     unsafe {
         if (!self::as_c_data_type_is_equal_except_ref_and_const(this, dt)) {
@@ -1005,8 +941,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_equal(this: Ptr, mut dt: Ptr) -> 
 }
 
 // asCDataType::IsEqualExceptRef
-#[unsafe(export_name = "_ZNK11asCDataType16IsEqualExceptRefERKS_")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_equal_except_ref(this: Ptr, mut dt: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_equal_except_ref(this: Ptr, mut dt: Ptr) -> bool {
     unsafe {
         if (!self::as_c_data_type_is_equal_except_ref_and_const(this, dt)) {
             return false;
@@ -1022,8 +957,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_equal_except_ref(this: Ptr, mu
 }
 
 // asCDataType::IsEqualExceptRefAndConst
-#[unsafe(export_name = "_ZNK11asCDataType24IsEqualExceptRefAndConstERKS_")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_equal_except_ref_and_const(
+pub(crate) unsafe fn as_c_data_type_is_equal_except_ref_and_const(
     this: Ptr,
     mut dt: Ptr,
 ) -> bool {
@@ -1052,8 +986,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_equal_except_ref_and_const(
 }
 
 // asCDataType::IsEqualExceptConst
-#[unsafe(export_name = "_ZNK11asCDataType18IsEqualExceptConstERKS_")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_equal_except_const(
+pub(crate) unsafe fn as_c_data_type_is_equal_except_const(
     this: Ptr,
     mut dt: Ptr,
 ) -> bool {
@@ -1069,8 +1002,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_equal_except_const(
 }
 
 // asCDataType::IsPrimitive
-#[unsafe(export_name = "_ZNK11asCDataType11IsPrimitiveEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_primitive(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_primitive(this: Ptr) -> bool {
     unsafe {
         // Enumerations are primitives
         if self::as_c_data_type_is_enum_type(this) {
@@ -1091,8 +1023,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_primitive(this: Ptr) -> bool {
 }
 
 // asCDataType::IsMathType
-#[unsafe(export_name = "_ZNK11asCDataType10IsMathTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_math_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_math_type(this: Ptr) -> bool {
     unsafe {
         if (((((((((((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32)
             == (TT_INT as i32))
@@ -1120,8 +1051,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_math_type(this: Ptr) -> bool {
 }
 
 // asCDataType::IsIntegerType
-#[unsafe(export_name = "_ZNK11asCDataType13IsIntegerTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_integer_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_integer_type(this: Ptr) -> bool {
     unsafe {
         if (((((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32) == (TT_INT as i32))
             || ((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32) == (TT_INT8 as i32)))
@@ -1136,8 +1066,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_integer_type(this: Ptr) -> boo
 }
 
 // asCDataType::IsUnsignedType
-#[unsafe(export_name = "_ZNK11asCDataType14IsUnsignedTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_unsigned_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_unsigned_type(this: Ptr) -> bool {
     unsafe {
         if (((((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32) == (TT_U_INT as i32))
             || ((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32)
@@ -1153,8 +1082,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_unsigned_type(this: Ptr) -> bo
 }
 
 // asCDataType::IsFloatType
-#[unsafe(export_name = "_ZNK11asCDataType11IsFloatTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_float_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_float_type(this: Ptr) -> bool {
     unsafe {
         if ((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32) == (TT_FLOAT as i32)) {
             return true;
@@ -1164,8 +1092,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_float_type(this: Ptr) -> bool 
 }
 
 // asCDataType::IsDoubleType
-#[unsafe(export_name = "_ZNK11asCDataType12IsDoubleTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_double_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_double_type(this: Ptr) -> bool {
     unsafe {
         if ((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32) == (TT_DOUBLE as i32)) {
             return true;
@@ -1175,8 +1102,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_double_type(this: Ptr) -> bool
 }
 
 // asCDataType::IsBooleanType
-#[unsafe(export_name = "_ZNK11asCDataType13IsBooleanTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_boolean_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_boolean_type(this: Ptr) -> bool {
     unsafe {
         if ((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32) == (TT_BOOL as i32)) {
             return true;
@@ -1186,8 +1112,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_boolean_type(this: Ptr) -> boo
 }
 
 // asCDataType::IsObject
-#[unsafe(export_name = "_ZNK11asCDataType8IsObjectEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_object(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_object(this: Ptr) -> bool {
     unsafe {
         if self::as_c_data_type_is_primitive(this) {
             return false;
@@ -1205,8 +1130,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_object(this: Ptr) -> bool {
 }
 
 // asCDataType::IsFuncdef
-#[unsafe(export_name = "_ZNK11asCDataType9IsFuncdefEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_funcdef(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_funcdef(this: Ptr) -> bool {
     unsafe {
         if (!(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()
             && ((*((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).add(AS_C_TYPE_INFO_FLAGS))
@@ -1221,8 +1145,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_is_funcdef(this: Ptr) -> bool {
 }
 
 // asCDataType::GetSizeInMemoryBytes
-#[unsafe(export_name = "_ZNK11asCDataType20GetSizeInMemoryBytesEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_get_size_in_memory_bytes(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_data_type_get_size_in_memory_bytes(this: Ptr) -> i32 {
     unsafe {
         if !(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null() {
             return *((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).add(AS_C_TYPE_INFO_SIZE))
@@ -1261,8 +1184,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_get_size_in_memory_bytes(this: Pt
 }
 
 // asCDataType::GetSizeInMemoryDWords
-#[unsafe(export_name = "_ZNK11asCDataType21GetSizeInMemoryDWordsEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_get_size_in_memory_d_words(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_data_type_get_size_in_memory_d_words(this: Ptr) -> i32 {
     unsafe {
         let mut s: i32 = self::as_c_data_type_get_size_in_memory_bytes(this);
         if (s == 0i32) {
@@ -1280,8 +1202,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_get_size_in_memory_d_words(this: 
 }
 
 // asCDataType::GetSizeOnStackDWords
-#[unsafe(export_name = "_ZNK11asCDataType20GetSizeOnStackDWordsEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_get_size_on_stack_d_words(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_data_type_get_size_on_stack_d_words(this: Ptr) -> i32 {
     unsafe {
         // If the type is the variable type then the typeid is stored on the stack too
         let mut size: i32 = (if ((*this.add(AS_C_DATA_TYPE_TOKEN_TYPE).cast::<u32>() as i32)
@@ -1304,8 +1225,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_get_size_on_stack_d_words(this: P
 }
 
 // asCDataType::GetBehaviour
-#[unsafe(export_name = "_ZNK11asCDataType12GetBehaviourEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_get_behaviour(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_data_type_get_behaviour(this: Ptr) -> Ptr {
     unsafe {
         if ((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()) {
             return null_mut::<u8>();
@@ -1322,8 +1242,7 @@ pub(crate) unsafe extern "C" fn as_c_data_type_get_behaviour(this: Ptr) -> Ptr {
 }
 
 // asCDataType::IsEnumType
-#[unsafe(export_name = "_ZNK11asCDataType10IsEnumTypeEv")]
-pub(crate) unsafe extern "C" fn as_c_data_type_is_enum_type(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_data_type_is_enum_type(this: Ptr) -> bool {
     unsafe {
         if (!(*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).is_null()
             && ((*((*this.add(AS_C_DATA_TYPE_TYPE_INFO).cast::<Ptr>()).add(AS_C_TYPE_INFO_FLAGS))

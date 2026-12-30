@@ -16,7 +16,6 @@ pub(super) use crate::scripting::angelscript::arguments::integer as as_arglist_a
 pub(super) use crate::scripting::angelscript::registration::global_property as as_context_register_global_property;
 pub(super) use crate::scripting::angelscript::registration::object_type as as_context_register_object_type;
 // Imports for Objects/hotspot. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::physics::bulletworld::bullet_world_remove_object as bullet_world_remove_object;
 pub(super) use crate::physics::bulletworld::bullet_world_create_box as bullet_world_create_box;
@@ -114,9 +113,7 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
     resize as c_script_array_resize,
 };
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::reserve as c_script_array_reserve;
-unsafe extern "C" {
-    #[link_name = "_ZN16btCollisionWorld16updateSingleAabbEP17btCollisionObject"] pub(super) fn bt_collision_world_update_single_aabb(object: Ptr, a0: Ptr);
-}
+pub(super) use crate::physics::body::update_body_bounds as bt_collision_world_update_single_aabb;
 pub(super) use crate::asset::assetref::valid as asset_ref_valid;
 pub(super) use crate::asset::assetref::get as asset_ref_get;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
@@ -127,10 +124,10 @@ pub(super) use crate::asset::assetref::assign as asset_ref_assign;
 pub(super) use crate::asset::assetmanager::sync::hotspot_file::open as asset_manager_load_sync;
 pub(super) use crate::asset::assetmanager::sync::texture_asset::with_options as asset_manager_load_sync_2;
 pub(super) use crate::view::iter::copy as init_normal_iterator;
-pub(super) use crate::view::deque_ops::testing_test_bridge_deque_push_back_2 as queue_push;
+pub(super) use crate::view::deque_ops::text_push as queue_push;
 pub(super) use crate::view::deque::empty as queue_empty;
 pub(super) use crate::view::deque::front as queue_front;
-pub(super) use crate::view::deque_ops::testing_test_bridge_deque_pop_front as queue_pop;
+pub(super) use crate::view::deque_ops::text_pop as queue_pop;
 pub(super) use crate::internal::printing::format_is as format_string;
 pub(super) use crate::internal::printing::format_ss as format_string_2;
 pub(super) use crate::internal::printing::format_s as format_string_3;

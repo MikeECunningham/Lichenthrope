@@ -638,4 +638,4 @@ mod tests {
 }
 
 #[path = "gimpact_dispatch.rs"]
-mod algorithms;
+pub(in crate::physics) mod algorithms;

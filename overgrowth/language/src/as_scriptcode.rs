@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -21,10 +20,17 @@ const AS_C_SCRIPT_CODE_LINE_POSITIONS: usize = 56;
 const AS_INVALID_ARG: i32 = -5i32;
 const AS_OUT_OF_MEMORY: i32 = -27i32;
 const AS_SUCCESS: i32 = 0i32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {}
+/// The section owns or borrows exactly CODE_LENGTH bytes. Validate the
+/// span before offsetting the pointer, including during syntax recovery.
+pub(crate) unsafe fn read_span<T>(script: Ptr, offset: usize, len: usize, read: impl FnOnce(&[u8]) -> T) -> T {
+    let size = unsafe { script.add(AS_C_SCRIPT_CODE_CODE_LENGTH).cast::<usize>().read() };
+    let bytes = unsafe { script.add(AS_C_SCRIPT_CODE_CODE).cast::<Ptr>().read() };
+    if bytes.is_null() || len == 0 || offset > size || len > size - offset || size > isize::MAX as usize {
+        return read(&[]);
+    }
+    read(unsafe { std::slice::from_raw_parts(bytes.add(offset), len) })
 }
+
 // asCScriptCode::asCScriptCode
 unsafe extern "C" fn initialize_as_c_script_code_as_c_script_code(this: Ptr) {
     unsafe {
@@ -47,8 +53,7 @@ unsafe extern "C" fn destroy_as_c_script_code_as_c_script_code(this: Ptr) {
 }
 
 // asCScriptCode::SetCode
-#[unsafe(export_name = "_ZN13asCScriptCode7SetCodeEPKcS1_b")]
-pub(crate) unsafe extern "C" fn as_c_script_code_set_code(
+pub(crate) unsafe fn as_c_script_code_set_code(
     this: Ptr,
     mut in_name: Ptr,
     mut in_code: Ptr,
@@ -60,8 +65,7 @@ pub(crate) unsafe extern "C" fn as_c_script_code_set_code(
 }
 
 // asCScriptCode::SetCode
-#[unsafe(export_name = "_ZN13asCScriptCode7SetCodeEPKcS1_mb")]
-pub(crate) unsafe extern "C" fn as_c_script_code_set_code_2(
+pub(crate) unsafe fn as_c_script_code_set_code_2(
     this: Ptr,
     mut in_name: Ptr,
     mut in_code: Ptr,
@@ -142,8 +146,7 @@ pub(crate) unsafe extern "C" fn as_c_script_code_set_code_2(
 }
 
 // asCScriptCode::ConvertPosToRowCol
-#[unsafe(export_name = "_ZN13asCScriptCode18ConvertPosToRowColEmPiS0_")]
-pub(crate) unsafe extern "C" fn as_c_script_code_convert_pos_to_row_col(
+pub(crate) unsafe fn as_c_script_code_convert_pos_to_row_col(
     this: Ptr,
     mut pos: u64,
     mut row: Ptr,
@@ -211,8 +214,7 @@ pub(crate) unsafe extern "C" fn as_c_script_code_convert_pos_to_row_col(
 }
 
 // asCScriptCode::TokenEquals
-#[unsafe(export_name = "_ZN13asCScriptCode11TokenEqualsEmmPKc")]
-pub(crate) unsafe extern "C" fn as_c_script_code_token_equals(
+pub(crate) unsafe fn as_c_script_code_token_equals(
     this: Ptr,
     mut pos: u64,
     mut len: u64,
@@ -236,29 +238,18 @@ pub(crate) unsafe extern "C" fn as_c_script_code_token_equals(
 }
 
 // asCScriptCode member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN13asCScriptCodeC1Ev")]
-pub(super) unsafe extern "C" fn construct_as_c_script_code(this: Ptr) {
+pub(super) unsafe fn construct_as_c_script_code(this: Ptr) {
     unsafe {
         super::as_string::init(this);
         super::array::init(this.add(56));
         initialize_as_c_script_code_as_c_script_code(this);
     }
 }
-#[unsafe(export_name = "_ZN13asCScriptCodeC2Ev")]
-unsafe extern "C" fn base_construct_as_c_script_code(this: Ptr) {
-    unsafe { construct_as_c_script_code(this) }
-}
-
 // asCScriptCode member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN13asCScriptCodeD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_script_code(this: Ptr) {
     unsafe {
         destroy_as_c_script_code_as_c_script_code(this);
         super::array::Array::<u64>::destroy(this.add(56));
         super::as_string::destroy(this);
     }
-}
-#[unsafe(export_name = "_ZN13asCScriptCodeD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_script_code(this: Ptr) {
-    unsafe { dispose_as_c_script_code(this) }
 }

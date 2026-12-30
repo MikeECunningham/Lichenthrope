@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -179,10 +178,6 @@ const AS_BCTYPE_QW_DW_ARG: u32 = 16u32;
 const AS_BCTYPE_DW_DW_ARG: u32 = 7u32;
 const AS_BCTYPE_QW_ARG: u32 = 6u32;
 const AS_BCTYPE_DW_ARG: u32 = 4u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {}
-}
 // asCByteCode::asCByteCode
 unsafe extern "C" fn initialize_as_c_byte_code_as_c_byte_code(this: Ptr, mut engine: Ptr) {
     unsafe {
@@ -202,8 +197,7 @@ unsafe extern "C" fn destroy_as_c_byte_code_as_c_byte_code(this: Ptr) {
 }
 
 // asCByteCode::Finalize
-#[unsafe(export_name = "_ZN11asCByteCode8FinalizeERK8asCArrayIiE")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_finalize(this: Ptr, mut temp_variable_offsets: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_finalize(this: Ptr, mut temp_variable_offsets: Ptr) {
     unsafe {
         *this.add(AS_C_BYTE_CODE_TEMPORARY_VARIABLES).cast::<Ptr>() = temp_variable_offsets;
         // verify the bytecode
@@ -218,8 +212,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_finalize(this: Ptr, mut temp_vari
 }
 
 // asCByteCode::ClearAll
-#[unsafe(export_name = "_ZN11asCByteCode8ClearAllEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_clear_all(this: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_clear_all(this: Ptr) {
     unsafe {
         let mut del: Ptr = *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>();
         while (!del.is_null()) {
@@ -239,8 +232,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_clear_all(this: Ptr) {
 }
 
 // asCByteCode::InsertIfNotExists
-#[unsafe(export_name = "_ZN11asCByteCode17InsertIfNotExistsER8asCArrayIiEi")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_insert_if_not_exists(
+pub(crate) unsafe fn as_c_byte_code_insert_if_not_exists(
     this: Ptr,
     mut vars: Ptr,
     mut var: i32,
@@ -253,8 +245,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_insert_if_not_exists(
 }
 
 // asCByteCode::GetVarsUsed
-#[unsafe(export_name = "_ZN11asCByteCode11GetVarsUsedER8asCArrayIiE")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_get_vars_used(this: Ptr, mut vars: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_get_vars_used(this: Ptr, mut vars: Ptr) {
     unsafe {
         let mut curr: Ptr = *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>();
         while (!curr.is_null()) {
@@ -342,8 +333,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_get_vars_used(this: Ptr, mut vars
 }
 
 // asCByteCode::IsVarUsed
-#[unsafe(export_name = "_ZN11asCByteCode9IsVarUsedEi")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_var_used(this: Ptr, mut offset: i32) -> bool {
+pub(crate) unsafe fn as_c_byte_code_is_var_used(this: Ptr, mut offset: i32) -> bool {
     unsafe {
         let mut curr: Ptr = *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>();
         while (!curr.is_null()) {
@@ -423,8 +413,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_var_used(this: Ptr, mut offset
 }
 
 // asCByteCode::ExchangeVar
-#[unsafe(export_name = "_ZN11asCByteCode11ExchangeVarEii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_exchange_var(
+pub(crate) unsafe fn as_c_byte_code_exchange_var(
     this: Ptr,
     mut old_offset: i32,
     mut new_offset: i32,
@@ -516,8 +505,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_exchange_var(
 }
 
 // asCByteCode::AddPath
-#[unsafe(export_name = "_ZN11asCByteCode7AddPathER8asCArrayIP18asCByteInstructionES2_i")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_add_path(
+pub(crate) unsafe fn as_c_byte_code_add_path(
     this: Ptr,
     mut paths: Ptr,
     mut instr: Ptr,
@@ -535,8 +523,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_add_path(
 }
 
 // asCByteCode::ChangeFirstDeleteNext
-#[unsafe(export_name = "_ZN11asCByteCode21ChangeFirstDeleteNextEP18asCByteInstruction10asEBCInstr")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_change_first_delete_next(
+pub(crate) unsafe fn as_c_byte_code_change_first_delete_next(
     this: Ptr,
     mut curr: Ptr,
     mut bc: u32,
@@ -559,8 +546,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_change_first_delete_next(
 }
 
 // asCByteCode::DeleteFirstChangeNext
-#[unsafe(export_name = "_ZN11asCByteCode21DeleteFirstChangeNextEP18asCByteInstruction10asEBCInstr")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_delete_first_change_next(
+pub(crate) unsafe fn as_c_byte_code_delete_first_change_next(
     this: Ptr,
     mut curr: Ptr,
     mut bc: u32,
@@ -579,8 +565,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_delete_first_change_next(
 }
 
 // asCByteCode::InsertBefore
-#[unsafe(export_name = "_ZN11asCByteCode12InsertBeforeEP18asCByteInstructionS1_")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_insert_before(
+pub(crate) unsafe fn as_c_byte_code_insert_before(
     this: Ptr,
     mut before: Ptr,
     mut instr: Ptr,
@@ -602,8 +587,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_insert_before(
 }
 
 // asCByteCode::RemoveInstruction
-#[unsafe(export_name = "_ZN11asCByteCode17RemoveInstructionEP18asCByteInstruction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_remove_instruction(this: Ptr, mut instr: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_remove_instruction(this: Ptr, mut instr: Ptr) {
     unsafe {
         if (instr == *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()) {
             *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>() =
@@ -631,8 +615,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_remove_instruction(this: Ptr, mut
 }
 
 // asCByteCode::CanBeSwapped
-#[unsafe(export_name = "_ZN11asCByteCode12CanBeSwappedEP18asCByteInstruction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_can_be_swapped(this: Ptr, mut curr: Ptr) -> bool {
+pub(crate) unsafe fn as_c_byte_code_can_be_swapped(this: Ptr, mut curr: Ptr) -> bool {
     unsafe {
         if ((*curr.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>()).is_null()
             || (*((*curr.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>())
@@ -663,8 +646,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_can_be_swapped(this: Ptr, mut cur
 }
 
 // asCByteCode::GoBack
-#[unsafe(export_name = "_ZN11asCByteCode6GoBackEP18asCByteInstruction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_go_back(this: Ptr, mut curr: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_byte_code_go_back(this: Ptr, mut curr: Ptr) -> Ptr {
     unsafe {
         // Go back 2 instructions
         if curr.is_null() {
@@ -681,8 +663,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_go_back(this: Ptr, mut curr: Ptr)
 }
 
 // asCByteCode::GoForward
-#[unsafe(export_name = "_ZN11asCByteCode9GoForwardEP18asCByteInstruction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_go_forward(this: Ptr, mut curr: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_byte_code_go_forward(this: Ptr, mut curr: Ptr) -> Ptr {
     unsafe {
         // Go forward 2 instructions
         if curr.is_null() {
@@ -699,8 +680,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_go_forward(this: Ptr, mut curr: P
 }
 
 // asCByteCode::PostponeInitOfTemp
-#[unsafe(export_name = "_ZN11asCByteCode18PostponeInitOfTempEP18asCByteInstructionPS1_")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_postpone_init_of_temp(
+pub(crate) unsafe fn as_c_byte_code_postpone_init_of_temp(
     this: Ptr,
     mut curr: Ptr,
     mut next: Ptr,
@@ -762,8 +742,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_postpone_init_of_temp(
 }
 
 // asCByteCode::RemoveUnusedValue
-#[unsafe(export_name = "_ZN11asCByteCode17RemoveUnusedValueEP18asCByteInstructionPS1_")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_remove_unused_value(
+pub(crate) unsafe fn as_c_byte_code_remove_unused_value(
     this: Ptr,
     mut curr: Ptr,
     mut next: Ptr,
@@ -1349,8 +1328,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_remove_unused_value(
 }
 
 // asCByteCode::IsTemporary
-#[unsafe(export_name = "_ZN11asCByteCode11IsTemporaryEi")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_temporary(this: Ptr, mut offset: i32) -> bool {
+pub(crate) unsafe fn as_c_byte_code_is_temporary(this: Ptr, mut offset: i32) -> bool {
     unsafe {
         array::Array::<i32>::exists(
             *this.add(AS_C_BYTE_CODE_TEMPORARY_VARIABLES).cast::<Ptr>(),
@@ -1360,8 +1338,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_temporary(this: Ptr, mut offse
 }
 
 // asCByteCode::OptimizeLocally
-#[unsafe(export_name = "_ZN11asCByteCode15OptimizeLocallyERK8asCArrayIiE")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_optimize_locally(
+pub(crate) unsafe fn as_c_byte_code_optimize_locally(
     this: Ptr,
     mut temp_variable_offsets: Ptr,
 ) {
@@ -2559,8 +2536,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_optimize_locally(
 }
 
 // asCByteCode::Optimize
-#[unsafe(export_name = "_ZN11asCByteCode8OptimizeEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_optimize(this: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_optimize(this: Ptr) {
     unsafe {
         if (!(*(((*this.add(AS_C_BYTE_CODE_ENGINE).cast::<Ptr>()).add(AS_C_SCRIPT_ENGINE_EP))
             .add(OPTIMIZE_BYTE_CODE))
@@ -2731,8 +2707,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_optimize(this: Ptr) {
 }
 
 // asCByteCode::IsTempVarReadByInstr
-#[unsafe(export_name = "_ZN11asCByteCode20IsTempVarReadByInstrEP18asCByteInstructioni")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_var_read_by_instr(
+pub(crate) unsafe fn as_c_byte_code_is_temp_var_read_by_instr(
     this: Ptr,
     mut curr: Ptr,
     mut offset: i32,
@@ -2818,8 +2793,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_var_read_by_instr(
 }
 
 // asCByteCode::IsInstrJmpOrLabel
-#[unsafe(export_name = "_ZN11asCByteCode17IsInstrJmpOrLabelEP18asCByteInstruction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_instr_jmp_or_label(
+pub(crate) unsafe fn as_c_byte_code_is_instr_jmp_or_label(
     this: Ptr,
     mut curr: Ptr,
 ) -> bool {
@@ -2853,8 +2827,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_instr_jmp_or_label(
 }
 
 // asCByteCode::IsTempVarOverwrittenByInstr
-#[unsafe(export_name = "_ZN11asCByteCode27IsTempVarOverwrittenByInstrEP18asCByteInstructioni")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_var_overwritten_by_instr(
+pub(crate) unsafe fn as_c_byte_code_is_temp_var_overwritten_by_instr(
     this: Ptr,
     mut curr: Ptr,
     mut offset: i32,
@@ -2898,8 +2871,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_var_overwritten_by_instr(
 }
 
 // asCByteCode::IsTempVarRead
-#[unsafe(export_name = "_ZN11asCByteCode13IsTempVarReadEP18asCByteInstructioni")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_var_read(
+pub(crate) unsafe fn as_c_byte_code_is_temp_var_read(
     this: Ptr,
     mut curr: Ptr,
     mut offset: i32,
@@ -3043,8 +3015,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_var_read(
 }
 
 // asCByteCode::IsTempRegUsed
-#[unsafe(export_name = "_ZN11asCByteCode13IsTempRegUsedEP18asCByteInstruction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_reg_used(this: Ptr, mut curr: Ptr) -> bool {
+pub(crate) unsafe fn as_c_byte_code_is_temp_reg_used(this: Ptr, mut curr: Ptr) -> bool {
     unsafe {
         // We're not interested in the first instruction, since it is the one that sets the register
         while (!(*curr.add(AS_C_BYTE_INSTRUCTION_NEXT).cast::<Ptr>()).is_null()) {
@@ -3242,8 +3213,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_temp_reg_used(this: Ptr, mut c
 }
 
 // asCByteCode::IsSimpleExpression
-#[unsafe(export_name = "_ZN11asCByteCode18IsSimpleExpressionEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_is_simple_expression(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_byte_code_is_simple_expression(this: Ptr) -> bool {
     unsafe {
         // A simple expression is one that cannot be suspended at any time, i.e.
         // it doesn't have any calls to other routines, and doesn't have any suspend instructions
@@ -3279,8 +3249,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_is_simple_expression(this: Ptr) -
 }
 
 // asCByteCode::ExtractLineNumbers
-#[unsafe(export_name = "_ZN11asCByteCode18ExtractLineNumbersEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_extract_line_numbers(this: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_extract_line_numbers(this: Ptr) {
     unsafe {
         let mut last_line_pos: i32 = 1i32.wrapping_neg();
         let mut pos: i32 = 0i32;
@@ -3330,8 +3299,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_extract_line_numbers(this: Ptr) {
 }
 
 // asCByteCode::ExtractObjectVariableInfo
-#[unsafe(export_name = "_ZN11asCByteCode25ExtractObjectVariableInfoEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_extract_object_variable_info(
+pub(crate) unsafe fn as_c_byte_code_extract_object_variable_info(
     this: Ptr,
     mut out_func: Ptr,
 ) {
@@ -3460,8 +3428,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_extract_object_variable_info(
 }
 
 // asCByteCode::GetSize
-#[unsafe(export_name = "_ZN11asCByteCode7GetSizeEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_get_size(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_byte_code_get_size(this: Ptr) -> i32 {
     unsafe {
         let mut size: i32 = 0i32;
         let mut instr: Ptr = *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>();
@@ -3474,8 +3441,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_get_size(this: Ptr) -> i32 {
 }
 
 // asCByteCode::AddCode
-#[unsafe(export_name = "_ZN11asCByteCode7AddCodeEPS_")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_add_code(this: Ptr, mut bc: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_add_code(this: Ptr, mut bc: Ptr) {
     unsafe {
         if (bc == this) {
             return;
@@ -3503,8 +3469,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_add_code(this: Ptr, mut bc: Ptr) 
 }
 
 // asCByteCode::AddInstruction
-#[unsafe(export_name = "_ZN11asCByteCode14AddInstructionEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_add_instruction(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_byte_code_add_instruction(this: Ptr) -> i32 {
     unsafe {
         let mut ptr_2: Ptr = super::as_memory::alloc_instruction(
             (*this.add(AS_C_BYTE_CODE_ENGINE).cast::<Ptr>()).add(AS_C_SCRIPT_ENGINE_MEMORY_MGR),
@@ -3535,42 +3500,8 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_add_instruction(this: Ptr) -> i32
     }
 }
 
-// asCByteCode::AddInstructionFirst
-#[unsafe(export_name = "_ZN11asCByteCode19AddInstructionFirstEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_add_instruction_first(this: Ptr) -> i32 {
-    unsafe {
-        let mut ptr_2: Ptr = super::as_memory::alloc_instruction(
-            (*this.add(AS_C_BYTE_CODE_ENGINE).cast::<Ptr>()).add(AS_C_SCRIPT_ENGINE_MEMORY_MGR),
-        );
-        if ptr_2.is_null() {
-            // Out of memory
-            return 0i32;
-        }
-        let mut instr: Ptr = {
-            let placement = ptr_2;
-            super::as_bytecode::construct_as_c_byte_instruction(placement);
-            placement
-        };
-        if (*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).is_null() {
-            *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>() = {
-                let place = this.add(AS_C_BYTE_CODE_LAST);
-                *place.cast::<Ptr>() = instr;
-                *place.cast::<Ptr>()
-            };
-        } else {
-            self::as_c_byte_instruction_add_before(
-                *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>(),
-                instr,
-            );
-            *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>() = instr;
-        }
-        0i32
-    }
-}
-
 // asCByteCode::Call
-#[unsafe(export_name = "_ZN11asCByteCode4CallE10asEBCInstrii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_call(
+pub(crate) unsafe fn as_c_byte_code_call(
     this: Ptr,
     mut instr: u32,
     mut func_id: i32,
@@ -3595,8 +3526,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_call(
 }
 
 // asCByteCode::CallPtr
-#[unsafe(export_name = "_ZN11asCByteCode7CallPtrE10asEBCInstrii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_call_ptr(
+pub(crate) unsafe fn as_c_byte_code_call_ptr(
     this: Ptr,
     mut instr: u32,
     mut func_ptr_var: i32,
@@ -3621,8 +3551,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_call_ptr(
 }
 
 // asCByteCode::Alloc
-#[unsafe(export_name = "_ZN11asCByteCode5AllocE10asEBCInstrPvii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_alloc(
+pub(crate) unsafe fn as_c_byte_code_alloc(
     this: Ptr,
     mut instr: u32,
     mut obj_id: Ptr,
@@ -3651,8 +3580,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_alloc(
 }
 
 // asCByteCode::Ret
-#[unsafe(export_name = "_ZN11asCByteCode3RetEi")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_ret(this: Ptr, mut pop: i32) {
+pub(crate) unsafe fn as_c_byte_code_ret(this: Ptr, mut pop: i32) {
     unsafe {
         if (self::as_c_byte_code_add_instruction(this) < 0i32) {
             return;
@@ -3670,8 +3598,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_ret(this: Ptr, mut pop: i32) {
 }
 
 // asCByteCode::JmpP
-#[unsafe(export_name = "_ZN11asCByteCode4JmpPEij")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_jmp_p(this: Ptr, mut var: i32, mut max: u32) {
+pub(crate) unsafe fn as_c_byte_code_jmp_p(this: Ptr, mut var: i32, mut max: u32) {
     unsafe {
         if (self::as_c_byte_code_add_instruction(this) < 0i32) {
             return;
@@ -3692,8 +3619,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_jmp_p(this: Ptr, mut var: i32, mu
 }
 
 // asCByteCode::Label
-#[unsafe(export_name = "_ZN11asCByteCode5LabelEs")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_label(this: Ptr, mut label: i16) {
+pub(crate) unsafe fn as_c_byte_code_label(this: Ptr, mut label: i16) {
     unsafe {
         if (self::as_c_byte_code_add_instruction(this) < 0i32) {
             return;
@@ -3710,8 +3636,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_label(this: Ptr, mut label: i16) 
 }
 
 // asCByteCode::Line
-#[unsafe(export_name = "_ZN11asCByteCode4LineEiii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_line(
+pub(crate) unsafe fn as_c_byte_code_line(
     this: Ptr,
     mut line: i32,
     mut column: i32,
@@ -3748,8 +3673,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_line(
 }
 
 // asCByteCode::ObjInfo
-#[unsafe(export_name = "_ZN11asCByteCode7ObjInfoEii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_obj_info(this: Ptr, mut offset: i32, mut info: i32) {
+pub(crate) unsafe fn as_c_byte_code_obj_info(this: Ptr, mut offset: i32, mut info: i32) {
     unsafe {
         if (self::as_c_byte_code_add_instruction(this) < 0i32) {
             return;
@@ -3770,8 +3694,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_obj_info(this: Ptr, mut offset: i
 }
 
 // asCByteCode::Block
-#[unsafe(export_name = "_ZN11asCByteCode5BlockEb")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_block(this: Ptr, mut start: bool) {
+pub(crate) unsafe fn as_c_byte_code_block(this: Ptr, mut start: bool) {
     unsafe {
         if (self::as_c_byte_code_add_instruction(this) < 0i32) {
             return;
@@ -3788,8 +3711,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_block(this: Ptr, mut start: bool)
 }
 
 // asCByteCode::VarDecl
-#[unsafe(export_name = "_ZN11asCByteCode7VarDeclEi")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_var_decl(this: Ptr, mut var_decl_idx: i32) {
+pub(crate) unsafe fn as_c_byte_code_var_decl(this: Ptr, mut var_decl_idx: i32) {
     unsafe {
         if (self::as_c_byte_code_add_instruction(this) < 0i32) {
             return;
@@ -3806,8 +3728,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_var_decl(this: Ptr, mut var_decl_
 }
 
 // asCByteCode::FindLabel
-#[unsafe(export_name = "_ZN11asCByteCode9FindLabelEiP18asCByteInstructionPS1_Pi")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_find_label(
+pub(crate) unsafe fn as_c_byte_code_find_label(
     this: Ptr,
     mut label: i32,
     mut from: Ptr,
@@ -3865,8 +3786,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_find_label(
 }
 
 // asCByteCode::ResolveJumpAddresses
-#[unsafe(export_name = "_ZN11asCByteCode20ResolveJumpAddressesEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_resolve_jump_addresses(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_byte_code_resolve_jump_addresses(this: Ptr) -> i32 {
     unsafe {
         let mut instr: Ptr = *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>();
         while (!instr.is_null()) {
@@ -3911,8 +3831,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_resolve_jump_addresses(this: Ptr)
 }
 
 // asCByteCode::DeleteInstruction
-#[unsafe(export_name = "_ZN11asCByteCode17DeleteInstructionEP18asCByteInstruction")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_delete_instruction(
+pub(crate) unsafe fn as_c_byte_code_delete_instruction(
     this: Ptr,
     mut instr: Ptr,
 ) -> Ptr {
@@ -3935,8 +3854,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_delete_instruction(
 }
 
 // asCByteCode::Output
-#[unsafe(export_name = "_ZN11asCByteCode6OutputEPj")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_output(this: Ptr, mut array: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_output(this: Ptr, mut array: Ptr) {
     unsafe {
         let mut ap: Ptr = array;
         let mut instr: Ptr = *this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>();
@@ -4052,8 +3970,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_output(this: Ptr, mut array: Ptr)
 }
 
 // asCByteCode::PostProcess
-#[unsafe(export_name = "_ZN11asCByteCode11PostProcessEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_post_process(this: Ptr) {
+pub(crate) unsafe fn as_c_byte_code_post_process(this: Ptr) {
     unsafe {
         if (*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).is_null() {
             return;
@@ -4221,57 +4138,8 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_post_process(this: Ptr) {
     }
 }
 
-// asCByteCode::InsertFirstInstrDWORD
-#[unsafe(export_name = "_ZN11asCByteCode21InsertFirstInstrDWORDE10asEBCInstrj")]
-unsafe extern "C" fn as_c_byte_code_insert_first_instr_dword(
-    this: Ptr,
-    mut bc: u32,
-    mut param: u32,
-) -> i32 {
-    unsafe {
-        if (self::as_c_byte_code_add_instruction_first(this) < 0i32) {
-            return 0i32;
-        }
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_OP))
-            .cast::<u32>() = bc;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<u32>() = param;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_SIZE))
-            .cast::<i32>() = forms::layout(bc as usize).words;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>() = forms::layout(bc as usize).stack_delta;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>()
-    }
-}
-
-// asCByteCode::InsertFirstInstrQWORD
-#[unsafe(export_name = "_ZN11asCByteCode21InsertFirstInstrQWORDE10asEBCInstrm")]
-unsafe extern "C" fn as_c_byte_code_insert_first_instr_qword(
-    this: Ptr,
-    mut bc: u32,
-    mut param: u64,
-) -> i32 {
-    unsafe {
-        if (self::as_c_byte_code_add_instruction_first(this) < 0i32) {
-            return 0i32;
-        }
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_OP))
-            .cast::<u32>() = bc;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<u64>() = param;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_SIZE))
-            .cast::<i32>() = forms::layout(bc as usize).words;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>() = forms::layout(bc as usize).stack_delta;
-        *((*this.add(AS_C_BYTE_CODE_FIRST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>()
-    }
-}
-
 // asCByteCode::Instr
-#[unsafe(export_name = "_ZN11asCByteCode5InstrE10asEBCInstr")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr(this: Ptr, mut bc: u32) -> i32 {
+pub(crate) unsafe fn as_c_byte_code_instr(this: Ptr, mut bc: u32) -> i32 {
     unsafe {
         if (self::as_c_byte_code_add_instruction(this) < 0i32) {
             return 0i32;
@@ -4288,8 +4156,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr(this: Ptr, mut bc: u32) -> 
 }
 
 // asCByteCode::InstrW_W_W
-#[unsafe(export_name = "_ZN11asCByteCode10InstrW_W_WE10asEBCInstriii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_w_w(
+pub(crate) unsafe fn as_c_byte_code_instr_w_w_w(
     this: Ptr,
     mut bc: u32,
     mut a: i32,
@@ -4320,8 +4187,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_w_w(
 }
 
 // asCByteCode::InstrW_W
-#[unsafe(export_name = "_ZN11asCByteCode8InstrW_WE10asEBCInstrii")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_w(
+pub(crate) unsafe fn as_c_byte_code_instr_w_w(
     this: Ptr,
     mut bc: u32,
     mut a: i32,
@@ -4348,8 +4214,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_w(
 }
 
 // asCByteCode::InstrW_PTR
-#[unsafe(export_name = "_ZN11asCByteCode10InstrW_PTRE10asEBCInstrsPv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_ptr(
+pub(crate) unsafe fn as_c_byte_code_instr_w_ptr(
     this: Ptr,
     mut bc: u32,
     mut a: i16,
@@ -4375,8 +4240,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_ptr(
 }
 
 // asCByteCode::InstrW_DW
-#[unsafe(export_name = "_ZN11asCByteCode9InstrW_DWE10asEBCInstrtj")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_dw(
+pub(crate) unsafe fn as_c_byte_code_instr_w_dw(
     this: Ptr,
     mut bc: u32,
     mut a: u16,
@@ -4402,8 +4266,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_w_dw(
 }
 
 // asCByteCode::InstrSHORT_DW_DW
-#[unsafe(export_name = "_ZN11asCByteCode16InstrSHORT_DW_DWE10asEBCInstrsjj")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_dw_dw(
+pub(crate) unsafe fn as_c_byte_code_instr_short_dw_dw(
     this: Ptr,
     mut bc: u32,
     mut a: i16,
@@ -4433,8 +4296,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_dw_dw(
 }
 
 // asCByteCode::InstrSHORT_B
-#[unsafe(export_name = "_ZN11asCByteCode12InstrSHORT_BE10asEBCInstrsh")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_b(
+pub(crate) unsafe fn as_c_byte_code_instr_short_b(
     this: Ptr,
     mut bc: u32,
     mut a: i16,
@@ -4467,8 +4329,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_b(
 }
 
 // asCByteCode::InstrSHORT_W
-#[unsafe(export_name = "_ZN11asCByteCode12InstrSHORT_WE10asEBCInstrst")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_w(
+pub(crate) unsafe fn as_c_byte_code_instr_short_w(
     this: Ptr,
     mut bc: u32,
     mut a: i16,
@@ -4499,8 +4360,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_w(
 }
 
 // asCByteCode::InstrSHORT_DW
-#[unsafe(export_name = "_ZN11asCByteCode13InstrSHORT_DWE10asEBCInstrsj")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_dw(
+pub(crate) unsafe fn as_c_byte_code_instr_short_dw(
     this: Ptr,
     mut bc: u32,
     mut a: i16,
@@ -4525,36 +4385,8 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_dw(
     }
 }
 
-// asCByteCode::InstrW_QW
-#[unsafe(export_name = "_ZN11asCByteCode9InstrW_QWE10asEBCInstrtm")]
-unsafe extern "C" fn as_c_byte_code_instr_w_qw(
-    this: Ptr,
-    mut bc: u32,
-    mut a: u16,
-    mut b: u64,
-) -> i32 {
-    unsafe {
-        if (self::as_c_byte_code_add_instruction(this) < 0i32) {
-            return 0i32;
-        }
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_OP))
-            .cast::<u32>() = bc;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_W_ARG))
-            .cast::<i16>() = (a as i16);
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<u64>() = b;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_SIZE))
-            .cast::<i32>() = forms::layout(bc as usize).words;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>() = forms::layout(bc as usize).stack_delta;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>()
-    }
-}
-
 // asCByteCode::InstrSHORT_QW
-#[unsafe(export_name = "_ZN11asCByteCode13InstrSHORT_QWE10asEBCInstrsm")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_qw(
+pub(crate) unsafe fn as_c_byte_code_instr_short_qw(
     this: Ptr,
     mut bc: u32,
     mut a: i16,
@@ -4579,36 +4411,8 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short_qw(
     }
 }
 
-// asCByteCode::InstrW_FLOAT
-#[unsafe(export_name = "_ZN11asCByteCode12InstrW_FLOATE10asEBCInstrtf")]
-unsafe extern "C" fn as_c_byte_code_instr_w_float(
-    this: Ptr,
-    mut bc: u32,
-    mut a: u16,
-    mut b: f32,
-) -> i32 {
-    unsafe {
-        if (self::as_c_byte_code_add_instruction(this) < 0i32) {
-            return 0i32;
-        }
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_OP))
-            .cast::<u32>() = bc;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_W_ARG))
-            .cast::<i16>() = (a as i16);
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<f32>() = b;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_SIZE))
-            .cast::<i32>() = forms::layout(bc as usize).words;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>() = forms::layout(bc as usize).stack_delta;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>()
-    }
-}
-
 // asCByteCode::InstrSHORT
-#[unsafe(export_name = "_ZN11asCByteCode10InstrSHORTE10asEBCInstrs")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short(
+pub(crate) unsafe fn as_c_byte_code_instr_short(
     this: Ptr,
     mut bc: u32,
     mut param: i16,
@@ -4631,8 +4435,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_short(
 }
 
 // asCByteCode::InstrINT
-#[unsafe(export_name = "_ZN11asCByteCode8InstrINTE10asEBCInstri")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_int(
+pub(crate) unsafe fn as_c_byte_code_instr_int(
     this: Ptr,
     mut bc: u32,
     mut param: i32,
@@ -4655,8 +4458,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_int(
 }
 
 // asCByteCode::InstrDWORD
-#[unsafe(export_name = "_ZN11asCByteCode10InstrDWORDE10asEBCInstrj")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_dword(
+pub(crate) unsafe fn as_c_byte_code_instr_dword(
     this: Ptr,
     mut bc: u32,
     mut param: u32,
@@ -4679,8 +4481,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_dword(
 }
 
 // asCByteCode::InstrPTR
-#[unsafe(export_name = "_ZN11asCByteCode8InstrPTRE10asEBCInstrPv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_ptr(
+pub(crate) unsafe fn as_c_byte_code_instr_ptr(
     this: Ptr,
     mut bc: u32,
     mut param: Ptr,
@@ -4703,29 +4504,8 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_ptr(
     }
 }
 
-// asCByteCode::InstrQWORD
-#[unsafe(export_name = "_ZN11asCByteCode10InstrQWORDE10asEBCInstrm")]
-unsafe extern "C" fn as_c_byte_code_instr_qword(this: Ptr, mut bc: u32, mut param: u64) -> i32 {
-    unsafe {
-        if (self::as_c_byte_code_add_instruction(this) < 0i32) {
-            return 0i32;
-        }
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_OP))
-            .cast::<u32>() = bc;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<u64>() = param;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_SIZE))
-            .cast::<i32>() = forms::layout(bc as usize).words;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>() = forms::layout(bc as usize).stack_delta;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>()
-    }
-}
-
 // asCByteCode::InstrWORD
-#[unsafe(export_name = "_ZN11asCByteCode9InstrWORDE10asEBCInstrt")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_instr_word(
+pub(crate) unsafe fn as_c_byte_code_instr_word(
     this: Ptr,
     mut bc: u32,
     mut param: u16,
@@ -4747,49 +4527,8 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_instr_word(
     }
 }
 
-// asCByteCode::InstrFLOAT
-#[unsafe(export_name = "_ZN11asCByteCode10InstrFLOATE10asEBCInstrf")]
-unsafe extern "C" fn as_c_byte_code_instr_float(this: Ptr, mut bc: u32, mut param: f32) -> i32 {
-    unsafe {
-        if (self::as_c_byte_code_add_instruction(this) < 0i32) {
-            return 0i32;
-        }
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_OP))
-            .cast::<u32>() = bc;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<f32>() = param;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_SIZE))
-            .cast::<i32>() = forms::layout(bc as usize).words;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>() = forms::layout(bc as usize).stack_delta;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>()
-    }
-}
-
-// asCByteCode::InstrDOUBLE
-#[unsafe(export_name = "_ZN11asCByteCode11InstrDOUBLEE10asEBCInstrd")]
-unsafe extern "C" fn as_c_byte_code_instr_double(this: Ptr, mut bc: u32, mut param: f64) -> i32 {
-    unsafe {
-        if (self::as_c_byte_code_add_instruction(this) < 0i32) {
-            return 0i32;
-        }
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_OP))
-            .cast::<u32>() = bc;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<f64>() = param;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_SIZE))
-            .cast::<i32>() = forms::layout(bc as usize).words;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>() = forms::layout(bc as usize).stack_delta;
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_STACK_INC))
-            .cast::<i32>()
-    }
-}
-
 // asCByteCode::GetLastInstr
-#[unsafe(export_name = "_ZN11asCByteCode12GetLastInstrEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_get_last_instr(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_byte_code_get_last_instr(this: Ptr) -> i32 {
     unsafe {
         if (*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).is_null() {
             return 1i32.wrapping_neg();
@@ -4800,8 +4539,7 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_get_last_instr(this: Ptr) -> i32 
 }
 
 // asCByteCode::RemoveLastInstr
-#[unsafe(export_name = "_ZN11asCByteCode15RemoveLastInstrEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_code_remove_last_instr(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_byte_code_remove_last_instr(this: Ptr) -> i32 {
     unsafe {
         if (*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).is_null() {
             return 1i32.wrapping_neg();
@@ -4829,18 +4567,6 @@ pub(crate) unsafe extern "C" fn as_c_byte_code_remove_last_instr(this: Ptr) -> i
     }
 }
 
-// asCByteCode::GetLastInstrValueDW
-#[unsafe(export_name = "_ZN11asCByteCode19GetLastInstrValueDWEv")]
-unsafe extern "C" fn as_c_byte_code_get_last_instr_value_dw(this: Ptr) -> u32 {
-    unsafe {
-        if (*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).is_null() {
-            return (0i32 as u32);
-        }
-        *((*this.add(AS_C_BYTE_CODE_LAST).cast::<Ptr>()).add(AS_C_BYTE_INSTRUCTION_ARG))
-            .cast::<u32>()
-    }
-}
-
 // asCByteInstruction::asCByteInstruction
 unsafe extern "C" fn initialize_as_c_byte_instruction_as_c_byte_instruction(this: Ptr) {
     unsafe {
@@ -4865,8 +4591,7 @@ unsafe extern "C" fn initialize_as_c_byte_instruction_as_c_byte_instruction(this
 }
 
 // asCByteInstruction::AddAfter
-#[unsafe(export_name = "_ZN18asCByteInstruction8AddAfterEPS_")]
-pub(crate) unsafe extern "C" fn as_c_byte_instruction_add_after(this: Ptr, mut next_code: Ptr) {
+pub(crate) unsafe fn as_c_byte_instruction_add_after(this: Ptr, mut next_code: Ptr) {
     unsafe {
         if (!(*this.add(AS_C_BYTE_INSTRUCTION_NEXT).cast::<Ptr>()).is_null()) {
             *((*this.add(AS_C_BYTE_INSTRUCTION_NEXT).cast::<Ptr>())
@@ -4880,37 +4605,13 @@ pub(crate) unsafe extern "C" fn as_c_byte_instruction_add_after(this: Ptr, mut n
     }
 }
 
-// asCByteInstruction::AddBefore
-#[unsafe(export_name = "_ZN18asCByteInstruction9AddBeforeEPS_")]
-pub(crate) unsafe extern "C" fn as_c_byte_instruction_add_before(this: Ptr, mut prev_code: Ptr) {
-    unsafe {
-        if (!(*this.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>()).is_null()) {
-            *((*this.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>())
-                .add(AS_C_BYTE_INSTRUCTION_NEXT))
-            .cast::<Ptr>() = prev_code;
-        }
-        *prev_code.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>() =
-            *this.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>();
-        *prev_code.add(AS_C_BYTE_INSTRUCTION_NEXT).cast::<Ptr>() = this;
-        *this.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>() = prev_code;
-    }
-}
-
 // asCByteInstruction::GetSize
-#[unsafe(export_name = "_ZN18asCByteInstruction7GetSizeEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_instruction_get_size(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_byte_instruction_get_size(this: Ptr) -> i32 {
     unsafe { *this.add(AS_C_BYTE_INSTRUCTION_SIZE).cast::<i32>() }
 }
 
-// asCByteInstruction::GetStackIncrease
-#[unsafe(export_name = "_ZN18asCByteInstruction16GetStackIncreaseEv")]
-unsafe extern "C" fn as_c_byte_instruction_get_stack_increase(this: Ptr) -> i32 {
-    unsafe { *this.add(AS_C_BYTE_INSTRUCTION_STACK_INC).cast::<i32>() }
-}
-
 // asCByteInstruction::Remove
-#[unsafe(export_name = "_ZN18asCByteInstruction6RemoveEv")]
-pub(crate) unsafe extern "C" fn as_c_byte_instruction_remove(this: Ptr) {
+pub(crate) unsafe fn as_c_byte_instruction_remove(this: Ptr) {
     unsafe {
         if (!(*this.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>()).is_null()) {
             *((*this.add(AS_C_BYTE_INSTRUCTION_PREV).cast::<Ptr>())
@@ -4928,21 +4629,14 @@ pub(crate) unsafe extern "C" fn as_c_byte_instruction_remove(this: Ptr) {
 }
 
 // asCByteCode member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN11asCByteCodeC1EP15asCScriptEngine")]
-pub(super) unsafe extern "C" fn construct_as_c_byte_code(this: Ptr, engine: Ptr) {
+pub(super) unsafe fn construct_as_c_byte_code(this: Ptr, engine: Ptr) {
     unsafe {
         super::array::init(this);
         super::array::init(this.add(32));
         initialize_as_c_byte_code_as_c_byte_code(this, engine);
     }
 }
-#[unsafe(export_name = "_ZN11asCByteCodeC2EP15asCScriptEngine")]
-unsafe extern "C" fn base_construct_as_c_byte_code(this: Ptr, engine: Ptr) {
-    unsafe { construct_as_c_byte_code(this, engine) }
-}
-
 // asCByteCode member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN11asCByteCodeD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_byte_code(this: Ptr) {
     unsafe {
         destroy_as_c_byte_code_as_c_byte_code(this);
@@ -4950,19 +4644,9 @@ pub(super) unsafe extern "C" fn dispose_as_c_byte_code(this: Ptr) {
         super::array::Array::<i32>::destroy(this);
     }
 }
-#[unsafe(export_name = "_ZN11asCByteCodeD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_byte_code(this: Ptr) {
-    unsafe { dispose_as_c_byte_code(this) }
-}
-
 // asCByteInstruction member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN18asCByteInstructionC1Ev")]
-pub(super) unsafe extern "C" fn construct_as_c_byte_instruction(this: Ptr) {
+pub(super) unsafe fn construct_as_c_byte_instruction(this: Ptr) {
     unsafe {
         initialize_as_c_byte_instruction_as_c_byte_instruction(this);
     }
-}
-#[unsafe(export_name = "_ZN18asCByteInstructionC2Ev")]
-unsafe extern "C" fn base_construct_as_c_byte_instruction(this: Ptr) {
-    unsafe { construct_as_c_byte_instruction(this) }
 }

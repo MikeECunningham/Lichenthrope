@@ -92,14 +92,14 @@ unsafe fn resize(s: Ptr, len: usize, keep: bool) -> bool {
     }
 }
 
-#[unsafe(export_name = "_ZN9asCStringC1Ev")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringC1Ev"))]
 pub(crate) unsafe extern "C" fn init(s: Ptr) {
     unsafe {
         s.cast::<u32>().write(0);
         storage(s).write(0);
     }
 }
-#[unsafe(export_name = "_ZN9asCStringD1Ev")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringD1Ev"))]
 pub(crate) unsafe extern "C" fn destroy(s: Ptr) {
     unsafe {
         if size(s) > SHORT {
@@ -110,32 +110,24 @@ pub(crate) unsafe extern "C" fn destroy(s: Ptr) {
         }
     }
 }
-#[unsafe(export_name = "_ZN9asCStringC1EPKcm")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringC1EPKcm"))]
 pub(crate) unsafe extern "C" fn from_bytes(s: Ptr, src: Ptr, len: u64) {
     unsafe {
         init(s);
         assign(s, src, len);
     }
 }
-#[unsafe(export_name = "_ZN9asCStringC1EPKc")]
-pub(crate) unsafe extern "C" fn from_c(s: Ptr, src: Ptr) {
+pub(crate) unsafe fn from_c(s: Ptr, src: Ptr) {
     unsafe {
         from_bytes(s, src, c_length(src) as u64);
     }
 }
-#[unsafe(export_name = "_ZN9asCStringC1Ec")]
-unsafe extern "C" fn from_char(s: Ptr, mut byte: i8) {
-    unsafe {
-        from_bytes(s, (&raw mut byte).cast(), 1);
-    }
-}
-#[unsafe(export_name = "_ZN9asCStringC1ERKS_")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringC1ERKS_"))]
 pub(crate) unsafe extern "C" fn copy(s: Ptr, src: Ptr) {
     unsafe {
         from_bytes(s, data(src), size(src) as u64);
     }
 }
-#[unsafe(export_name = "_ZN9asCStringC1EOS_")]
 pub(crate) unsafe extern "C" fn take(s: Ptr, src: Ptr) {
     unsafe {
         let n = size(src);
@@ -151,70 +143,30 @@ pub(crate) unsafe extern "C" fn take(s: Ptr, src: Ptr) {
     }
 }
 
-// The Itanium ABI distinguishes constructing the complete object (C1)
-// from constructing a base subobject (C2). This type has no bases.
-#[unsafe(export_name = "_ZN9asCStringC2Ev")]
-unsafe extern "C" fn base(s: Ptr) {
-    unsafe { init(s) }
-}
-#[unsafe(export_name = "_ZN9asCStringC2EPKcm")]
-unsafe extern "C" fn base_bytes(s: Ptr, src: Ptr, len: u64) {
-    unsafe { from_bytes(s, src, len) }
-}
-#[unsafe(export_name = "_ZN9asCStringC2EPKc")]
-unsafe extern "C" fn base_c(s: Ptr, src: Ptr) {
-    unsafe { from_c(s, src) }
-}
-#[unsafe(export_name = "_ZN9asCStringC2Ec")]
-unsafe extern "C" fn base_char(s: Ptr, byte: i8) {
-    unsafe { from_char(s, byte) }
-}
-#[unsafe(export_name = "_ZN9asCStringC2ERKS_")]
-unsafe extern "C" fn base_copy(s: Ptr, src: Ptr) {
-    unsafe { copy(s, src) }
-}
-#[unsafe(export_name = "_ZN9asCStringC2EOS_")]
-unsafe extern "C" fn base_move(s: Ptr, src: Ptr) {
-    unsafe { take(s, src) }
-}
-#[unsafe(export_name = "_ZN9asCStringD2Ev")]
-unsafe extern "C" fn drop_base(s: Ptr) {
-    unsafe { destroy(s) }
-}
-
-#[unsafe(export_name = "_ZN9asCString9AddressOfEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCString9AddressOfEv"))]
 pub(crate) unsafe extern "C" fn address(s: Ptr) -> Ptr {
     unsafe { data(s) }
 }
-#[unsafe(export_name = "_ZNK9asCString9AddressOfEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK9asCString9AddressOfEv"))]
 pub(crate) unsafe extern "C" fn address_const(s: Ptr) -> Ptr {
     unsafe { data(s) }
 }
-#[unsafe(export_name = "_ZN9asCStringixEm")]
 pub(crate) unsafe extern "C" fn at(s: Ptr, i: u64) -> Ptr {
     unsafe { data(s).add(i as usize) }
 }
-#[unsafe(export_name = "_ZNK9asCStringixEm")]
-pub(crate) unsafe extern "C" fn at_const(s: Ptr, i: u64) -> Ptr {
+pub(crate) unsafe fn at_const(s: Ptr, i: u64) -> Ptr {
     unsafe { at(s, i) }
 }
-#[unsafe(export_name = "_ZNK9asCString9GetLengthEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK9asCString9GetLengthEv"))]
 pub(crate) unsafe extern "C" fn length(s: Ptr) -> u64 {
     unsafe { size(s) as u64 }
 }
-#[unsafe(export_name = "_ZN9asCString9SetLengthEm")]
-pub(crate) unsafe extern "C" fn set_length(s: Ptr, len: u64) {
+pub(crate) unsafe fn set_length(s: Ptr, len: u64) {
     unsafe {
         resize(s, len as usize, true);
     }
 }
-#[unsafe(export_name = "_ZN9asCString8AllocateEmb")]
-unsafe extern "C" fn allocate(s: Ptr, len: u64, keep: bool) {
-    unsafe {
-        resize(s, len as usize, keep);
-    }
-}
-#[unsafe(export_name = "_ZN9asCString17RecalculateLengthEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCString17RecalculateLengthEv"))]
 unsafe extern "C" fn remeasure(s: Ptr) -> u64 {
     unsafe {
         set_length(s, c_length(data(s)) as u64);
@@ -230,7 +182,6 @@ unsafe fn inside(s: Ptr, src: Ptr, count: usize) -> Option<usize> {
         (offset.checked_add(count)? <= size(s)).then_some(offset)
     }
 }
-#[unsafe(export_name = "_ZN9asCString6AssignEPKcm")]
 pub(crate) unsafe extern "C" fn assign(s: Ptr, src: Ptr, n: u64) {
     unsafe {
         let n = n as usize;
@@ -242,22 +193,21 @@ pub(crate) unsafe extern "C" fn assign(s: Ptr, src: Ptr, n: u64) {
         }
     }
 }
-#[unsafe(export_name = "_ZN9asCStringaSEPKc")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringaSEPKc"))]
 pub(crate) unsafe extern "C" fn assign_c(s: Ptr, src: Ptr) -> Ptr {
     unsafe {
         assign(s, src, c_length(src) as u64);
     }
     s
 }
-#[unsafe(export_name = "_ZN9asCStringaSERKS_")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringaSERKS_"))]
 pub(crate) unsafe extern "C" fn assign_copy(s: Ptr, src: Ptr) -> Ptr {
     unsafe {
         assign(s, data(src), length(src));
     }
     s
 }
-#[unsafe(export_name = "_ZN9asCStringaSEOS_")]
-pub(crate) unsafe extern "C" fn assign_move(s: Ptr, src: Ptr) -> Ptr {
+pub(crate) unsafe fn assign_move(s: Ptr, src: Ptr) -> Ptr {
     if s != src {
         unsafe {
             destroy(s);
@@ -266,14 +216,6 @@ pub(crate) unsafe extern "C" fn assign_move(s: Ptr, src: Ptr) -> Ptr {
     }
     s
 }
-#[unsafe(export_name = "_ZN9asCStringaSEc")]
-unsafe extern "C" fn assign_char(s: Ptr, mut ch: i8) -> Ptr {
-    unsafe {
-        assign(s, (&raw mut ch).cast(), 1);
-    }
-    s
-}
-#[unsafe(export_name = "_ZN9asCString11ConcatenateEPKcm")]
 pub(crate) unsafe extern "C" fn append(s: Ptr, src: Ptr, n: u64) {
     unsafe {
         if n == 0 {
@@ -292,21 +234,21 @@ pub(crate) unsafe extern "C" fn append(s: Ptr, src: Ptr, n: u64) {
         }
     }
 }
-#[unsafe(export_name = "_ZN9asCStringpLEPKc")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringpLEPKc"))]
 pub(crate) unsafe extern "C" fn append_c(s: Ptr, src: Ptr) -> Ptr {
     unsafe {
         append(s, src, c_length(src) as u64);
     }
     s
 }
-#[unsafe(export_name = "_ZN9asCStringpLERKS_")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringpLERKS_"))]
 pub(crate) unsafe extern "C" fn append_string(s: Ptr, src: Ptr) -> Ptr {
     unsafe {
         append(s, data(src), length(src));
     }
     s
 }
-#[unsafe(export_name = "_ZN9asCStringpLEc")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN9asCStringpLEc"))]
 unsafe extern "C" fn append_char(s: Ptr, mut ch: i8) -> Ptr {
     unsafe {
         append(s, (&raw mut ch).cast(), 1);
@@ -316,28 +258,28 @@ unsafe extern "C" fn append_char(s: Ptr, mut ch: i8) -> Ptr {
 
 // A nontrivial return value uses the first register as the destination.
 // Return the same address in RAX as required by the system ABI.
-#[unsafe(export_name = "_ZplRK9asCStringS1_")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZplRK9asCStringS1_"))]
 unsafe extern "C" fn plus(out: Ptr, a: Ptr, b: Ptr) -> Ptr {
     unsafe {
         copy(out, a);
         append_string(out, b)
     }
 }
-#[unsafe(export_name = "_ZplPKcRK9asCString")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZplPKcRK9asCString"))]
 unsafe extern "C" fn plus_left(out: Ptr, a: Ptr, b: Ptr) -> Ptr {
     unsafe {
         from_c(out, a);
         append_string(out, b)
     }
 }
-#[unsafe(export_name = "_ZplRK9asCStringPKc")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZplRK9asCStringPKc"))]
 unsafe extern "C" fn plus_right(out: Ptr, a: Ptr, b: Ptr) -> Ptr {
     unsafe {
         copy(out, a);
         append_c(out, b)
     }
 }
-#[unsafe(export_name = "_ZNK9asCString9SubStringEmm")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK9asCString9SubStringEmm"))]
 unsafe extern "C" fn substring(out: Ptr, s: Ptr, start: u64, count: u64) -> Ptr {
     unsafe {
         let n = length(s);
@@ -350,7 +292,7 @@ unsafe extern "C" fn substring(out: Ptr, s: Ptr, start: u64, count: u64) -> Ptr 
     out
 }
 
-#[unsafe(export_name = "_ZNK9asCString8FindLastEPKcPi")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK9asCString8FindLastEPKcPi"))]
 unsafe extern "C" fn find_last(s: Ptr, pattern: Ptr, times: Ptr) -> i32 {
     unsafe {
         let mut count = 0;
@@ -374,47 +316,28 @@ unsafe extern "C" fn find_last(s: Ptr, pattern: Ptr, times: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZNK9asCString7CompareEPKcm")]
-unsafe extern "C" fn cmp_bytes(a: Ptr, b: Ptr, n: u64) -> i32 {
+unsafe fn cmp_bytes(a: Ptr, b: Ptr, n: u64) -> i32 {
     unsafe { compare(data(a), length(a), b, n) }
 }
-#[unsafe(export_name = "_ZNK9asCString7CompareEPKc")]
-pub(crate) unsafe extern "C" fn cmp_c(a: Ptr, b: Ptr) -> i32 {
+pub(crate) unsafe fn cmp_c(a: Ptr, b: Ptr) -> i32 {
     unsafe { cmp_bytes(a, b, c_length(b) as u64) }
 }
-#[unsafe(export_name = "_ZNK9asCString7CompareERKS_")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK9asCString7CompareERKS_"))]
 pub(crate) unsafe extern "C" fn cmp(a: Ptr, b: Ptr) -> i32 {
     unsafe { cmp_bytes(a, data(b), length(b)) }
 }
-#[unsafe(export_name = "_ZeqRK9asCStringPKc")]
-pub(crate) unsafe extern "C" fn eq_c(a: Ptr, b: Ptr) -> bool {
+pub(crate) unsafe fn eq_c(a: Ptr, b: Ptr) -> bool {
     unsafe { cmp_c(a, b) == 0 }
 }
-#[unsafe(export_name = "_ZneRK9asCStringPKc")]
-pub(crate) unsafe extern "C" fn ne_c(a: Ptr, b: Ptr) -> bool {
+pub(crate) unsafe fn ne_c(a: Ptr, b: Ptr) -> bool {
     unsafe { !eq_c(a, b) }
 }
-#[unsafe(export_name = "_ZeqRK9asCStringS1_")]
 pub(crate) unsafe extern "C" fn eq(a: Ptr, b: Ptr) -> bool {
     unsafe { cmp(a, b) == 0 }
 }
-#[unsafe(export_name = "_ZneRK9asCStringS1_")]
-pub(crate) unsafe extern "C" fn ne(a: Ptr, b: Ptr) -> bool {
+pub(crate) unsafe fn ne(a: Ptr, b: Ptr) -> bool {
     unsafe { !eq(a, b) }
 }
-#[unsafe(export_name = "_ZeqPKcRK9asCString")]
-unsafe extern "C" fn c_eq(a: Ptr, b: Ptr) -> bool {
-    unsafe { eq_c(b, a) }
-}
-#[unsafe(export_name = "_ZnePKcRK9asCString")]
-unsafe extern "C" fn c_ne(a: Ptr, b: Ptr) -> bool {
-    unsafe { !eq_c(b, a) }
-}
-#[unsafe(export_name = "_ZltRK9asCStringS1_")]
-unsafe extern "C" fn lt(a: Ptr, b: Ptr) -> bool {
-    unsafe { cmp(a, b) < 0 }
-}
-
 unsafe extern "C" {
     fn snprintf(dst: Ptr, capacity: usize, format: Ptr, ...) -> i32;
     fn vsnprintf(dst: Ptr, capacity: u64, format: Ptr, va_list: Ptr) -> i32;
@@ -467,7 +390,7 @@ unsafe fn formatted(s: Ptr, mut write: impl FnMut(Ptr, usize) -> i32) -> u64 {
 
 // Views reference either a fixed range or the string object. Re-read the
 // owner's current pointer on every access, including after a heap transition.
-#[unsafe(export_name = "_ZN16asCStringPointerC1EPKcm")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN16asCStringPointerC1EPKcm"))]
 unsafe extern "C" fn view(v: Ptr, fixed: Ptr, n: u64) {
     unsafe {
         v.cast::<View>().write(View {
@@ -477,19 +400,7 @@ unsafe extern "C" fn view(v: Ptr, fixed: Ptr, n: u64) {
         });
     }
 }
-#[unsafe(export_name = "_ZN16asCStringPointerC2EPKcm")]
-unsafe extern "C" fn base_view(v: Ptr, fixed: Ptr, n: u64) {
-    unsafe { view(v, fixed, n) }
-}
-#[unsafe(export_name = "_ZN16asCStringPointerC1Ev")]
-unsafe extern "C" fn empty(v: Ptr) {
-    unsafe { view(v, NULL, 0) }
-}
-#[unsafe(export_name = "_ZN16asCStringPointerC2Ev")]
-unsafe extern "C" fn base_empty(v: Ptr) {
-    unsafe { empty(v) }
-}
-#[unsafe(export_name = "_ZN16asCStringPointerC1EP9asCString")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN16asCStringPointerC1EP9asCString"))]
 unsafe extern "C" fn from_owner(v: Ptr, owner: Ptr) {
     unsafe {
         v.cast::<View>().write(View {
@@ -499,12 +410,7 @@ unsafe extern "C" fn from_owner(v: Ptr, owner: Ptr) {
         });
     }
 }
-#[unsafe(export_name = "_ZN16asCStringPointerC2EP9asCString")]
-unsafe extern "C" fn base_owner(v: Ptr, owner: Ptr) {
-    unsafe { from_owner(v, owner) }
-}
-#[unsafe(export_name = "_ZNK16asCStringPointer9AddressOfEv")]
-unsafe extern "C" fn view_start(v: Ptr) -> Ptr {
+unsafe fn view_start(v: Ptr) -> Ptr {
     unsafe {
         let v = &*v.cast::<View>();
         if !v.fixed.is_null() || v.owner.is_null() {
@@ -514,7 +420,7 @@ unsafe extern "C" fn view_start(v: Ptr) -> Ptr {
         }
     }
 }
-#[unsafe(export_name = "_ZNK16asCStringPointer9GetLengthEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK16asCStringPointer9GetLengthEv"))]
 unsafe extern "C" fn view_length(v: Ptr) -> u64 {
     unsafe {
         let v = &*v.cast::<View>();
@@ -528,11 +434,11 @@ unsafe extern "C" fn view_length(v: Ptr) -> u64 {
 unsafe fn view_compare(a: Ptr, b: Ptr) -> i32 {
     unsafe { compare(view_start(a), view_length(a), view_start(b), view_length(b)) }
 }
-#[unsafe(export_name = "_ZNK16asCStringPointereqERKS_")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK16asCStringPointereqERKS_"))]
 unsafe extern "C" fn view_eq(a: Ptr, b: Ptr) -> bool {
     unsafe { view_compare(a, b) == 0 }
 }
-#[unsafe(export_name = "_ZNK16asCStringPointerltERKS_")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK16asCStringPointerltERKS_"))]
 unsafe extern "C" fn view_lt(a: Ptr, b: Ptr) -> bool {
     unsafe { view_compare(a, b) < 0 }
 }

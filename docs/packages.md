@@ -8,13 +8,13 @@ Use **Setup → Mods** for package selection, `--manifest` for a story campaign,
 
 ## Session bundles
 
-The [Overdone example](../examples/overdone.json) loads Progression, Scaling and Survival. Package entries are either IDs or paths to manifests below the bundle's directory. Duplicate IDs and ambiguous lookups are errors. The settings table uses zero-based XML choice indices. An unsupported explicit setting stops setup. The XML lists more options than the port implements.
+The [Overdone example](../examples/overdone.json) loads Progression, Scaling and Survival. Package entries are either IDs or paths to manifests below the bundle's directory. Duplicate IDs and ambiguous lookups are errors. The settings table uses zero-based XML choice indices. An unsupported explicit setting stops setup. The prototype reads the rules listed below and stores its own recordings. The game client handles Overdone session saves and level choices.
 
 | Package | Network and save schema | Behavior |
 | --- | --- | --- |
-| og-online-progression | 25 / 11 | Enables [progression](progression.md), including XML prices for supported items, stat costs, healing, bounties, recruiting, training, loss factors and milestone XP |
-| og-online-scaling | 5 / 1 | Enables deployment budgets. Uses completion and time coefficients plus win and loss adjustments |
-| og-online-survival | 11 / 1 | Survival uses the native wave planner and a separate front per team |
+| og-online-progression | 26 / 11 or 28 / 12 | Enables [progression](progression.md), including XML prices for supported items, stat costs, healing, bounties, recruiting, training, loss factors and milestone XP |
+| og-online-scaling | 8 / 1 or 9 / 1 | Enables deployment budgets. Uses completion and time coefficients plus win and loss adjustments |
+| og-online-survival | 15 / 1 or 17 / 2 | Survival uses the native wave planner and a separate front per team |
 | og-online-ctf | 3 / 1 | Native Capture the Flag rules |
 | og-online-deathmatch | 4 / 1 | Native Deathmatch rules |
 

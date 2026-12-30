@@ -13,8 +13,9 @@ struct Triangles {
     threshold: f32,
 }
 const _: () = assert!(size_of::<Triangles>() == 240);
-bt_class!("14btTriangleMesh","26btTriangleIndexVertexArray";15,buffers::SLOTS;
+bt_class!("14btTriangleMesh", super::buffers::INFO;15,buffers::SLOTS;
 0=>destroy,1=>dispose,8=>reserve_vertices,9=>reserve_indices);
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btTriangleMeshC1Ebb")]
 unsafe extern "C" fn init(p: *mut Triangles, wide: bool, padded: bool) {
     let mut meshes = Array::default();
@@ -45,6 +46,7 @@ unsafe extern "C" fn init(p: *mut Triangles, wide: bool, padded: bool) {
         });
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btTriangleMeshC2Ebb")]
 unsafe extern "C" fn init_base(p: *mut Triangles, w: bool, padded: bool) {
     unsafe { init(p, w, padded) }
@@ -64,6 +66,7 @@ unsafe extern "C" fn dispose(p: *mut Triangles) {
         release(p.cast())
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK14btTriangleMesh15getNumTrianglesEv")]
 extern "C" fn count(p: &Triangles) -> i32 {
     (if p.wide_indices {
@@ -72,7 +75,7 @@ extern "C" fn count(p: &Triangles) -> i32 {
         p.narrow.len
     }) / 3
 }
-#[unsafe(export_name = "_ZN14btTriangleMesh18preallocateIndicesEi")]
+
 unsafe extern "C" fn reserve_indices(p: &mut Triangles, n: i32) {
     unsafe {
         (*p.base.meshes.data).faces = if p.wide_indices {
@@ -84,7 +87,7 @@ unsafe extern "C" fn reserve_indices(p: &mut Triangles, n: i32) {
         };
     }
 }
-#[unsafe(export_name = "_ZN14btTriangleMesh19preallocateVerticesEi")]
+
 unsafe extern "C" fn reserve_vertices(p: &mut Triangles, n: i32) {
     unsafe {
         (*p.base.meshes.data).vertices = if p.padded_vertices {
@@ -96,6 +99,7 @@ unsafe extern "C" fn reserve_vertices(p: &mut Triangles, n: i32) {
         };
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btTriangleMesh8addIndexEi")]
 unsafe extern "C" fn add_index(p: &mut Triangles, i: i32) {
     unsafe {
@@ -108,6 +112,7 @@ unsafe extern "C" fn add_index(p: &mut Triangles, i: i32) {
         };
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btTriangleMesh15findOrAddVertexERK9btVector3b")]
 unsafe extern "C" fn add_vertex(p: &mut Triangles, v: &Vector, weld: bool) -> i32 {
     unsafe {
@@ -141,6 +146,7 @@ unsafe extern "C" fn add_vertex(p: &mut Triangles, v: &Vector, weld: bool) -> i3
         n
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btTriangleMesh11addTriangleERK9btVector3S2_S2_b")]
 unsafe extern "C" fn add(p: &mut Triangles, a: &Vector, b: &Vector, c: &Vector, weld: bool) {
     unsafe {
@@ -151,6 +157,7 @@ unsafe extern "C" fn add(p: &mut Triangles, a: &Vector, b: &Vector, c: &Vector, 
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN14btTriangleMesh18addTriangleIndicesEiii")]
 unsafe extern "C" fn indices(p: &mut Triangles, a: i32, b: i32, c: i32) {
     unsafe {

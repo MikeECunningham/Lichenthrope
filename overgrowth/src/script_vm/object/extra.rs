@@ -4,33 +4,21 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering::Release};
 
-unsafe extern "C-unwind" {
-    fn lich_as_extra() -> Ptr;
-    fn lich_as_drop_extra(data: Ptr);
-    #[link_name = "_ZN24asCThreadCriticalSectionC1Ev"]
-    fn init_lock(lock: Ptr);
-    #[link_name = "_ZN24asCThreadCriticalSectionD1Ev"]
-    fn destroy_lock(lock: Ptr);
-    #[link_name = "asAcquireSharedLock"]
-    fn read_lock();
-    #[link_name = "asReleaseSharedLock"]
-    fn read_unlock();
-    #[link_name = "asAcquireExclusiveLock"]
-    fn write_lock();
-    #[link_name = "asReleaseExclusiveLock"]
-    fn write_unlock();
-    #[link_name = "_ZN24asCThreadCriticalSection5EnterEv"]
-    fn enter_weak(lock: Ptr);
-    #[link_name = "_ZN24asCThreadCriticalSection5LeaveEv"]
-    fn leave_weak(lock: Ptr);
-}
+use crate::execution::lich_as_extra;
+use crate::execution::lich_as_drop_extra;
+use crate::as_thread::init as init_lock;
+use crate::as_thread::destroy as destroy_lock;
+use crate::as_thread::lock_reader as read_lock;
+use crate::as_thread::unlock_reader as read_unlock;
+use crate::as_thread::lock_writer as write_lock;
+use crate::as_thread::unlock_writer as write_unlock;
+use crate::as_thread::enter as enter_weak;
+use crate::as_thread::leave as leave_weak;
 
-#[unsafe(export_name = "_ZNK21asCLockableSharedBool4LockEv")]
 unsafe extern "C-unwind" fn lock(flag: Ptr) {
     unsafe { enter_weak(flag.add(WEAK_LOCK)) }
 }
 
-#[unsafe(export_name = "_ZNK21asCLockableSharedBool6UnlockEv")]
 unsafe extern "C-unwind" fn unlock(flag: Ptr) {
     unsafe { leave_weak(flag.add(WEAK_LOCK)) }
 }
@@ -78,7 +66,6 @@ unsafe fn flag(d: Ptr) -> Ptr {
     unsafe { AtomicPtr::from_ptr(d.add(EXTRA_WEAK).cast()).load(Acquire) }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject11GetUserDataEm")]
 pub(super) unsafe extern "C-unwind" fn user(obj: Ptr, key: usize) -> Ptr {
     unsafe {
         let _guard = Lock::shared();
@@ -90,7 +77,6 @@ pub(super) unsafe extern "C-unwind" fn user(obj: Ptr, key: usize) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject11SetUserDataEPvm")]
 pub(super) unsafe extern "C-unwind" fn set_user(obj: Ptr, value: Ptr, key: usize) -> Ptr {
     unsafe {
         let _guard = Lock::exclusive();
@@ -102,7 +88,6 @@ pub(super) unsafe extern "C-unwind" fn set_user(obj: Ptr, value: Ptr, key: usize
     }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject14GetWeakRefFlagEv")]
 pub(super) unsafe extern "C-unwind" fn weak_ref(obj: Ptr) -> Ptr {
     unsafe {
         let _guard = Lock::exclusive();
@@ -165,11 +150,9 @@ unsafe extern "C-unwind" fn create() -> Ptr {
         weak
     }
 }
-#[unsafe(export_name = "_ZNK21asCLockableSharedBool6AddRefEv")]
 unsafe extern "C-unwind" fn lich_as_weak_retain(weak: Ptr) -> i32 {
     unsafe { AtomicI32::from_ptr(weak.add(WEAK_REFS).cast()).fetch_add(1, Relaxed) + 1 }
 }
-#[unsafe(export_name = "_ZNK21asCLockableSharedBool7ReleaseEv")]
 unsafe extern "C-unwind" fn release_weak(weak: Ptr) -> i32 {
     unsafe {
         let n = AtomicI32::from_ptr(weak.add(WEAK_REFS).cast()).fetch_sub(1, AcqRel) - 1;
@@ -180,11 +163,9 @@ unsafe extern "C-unwind" fn release_weak(weak: Ptr) -> i32 {
         n
     }
 }
-#[unsafe(export_name = "_ZNK21asCLockableSharedBool3GetEv")]
 unsafe extern "C" fn get(weak: Ptr) -> bool {
     unsafe { AtomicBool::from_ptr(weak.add(WEAK_VALUE).cast()).load(Acquire) }
 }
-#[unsafe(export_name = "_ZN21asCLockableSharedBool3SetEb")]
 unsafe extern "C-unwind" fn set(weak: Ptr, value: bool) {
     unsafe {
         lock(weak);
@@ -203,8 +184,7 @@ pub(crate) const METHODS: [*const (); 8] = [
     drop_members as *const (),
     delete as *const (),
 ];
-crate::class::derived_class!("21asCLockableSharedBool","21asILockableSharedBool"; @table 8, METHODS);
-#[unsafe(export_name = "_ZN21asCLockableSharedBoolC1Ev")]
+crate::class::derived_class!("21asCLockableSharedBool", crate::interfaces::weak::INFO; @table 8, METHODS);
 pub(crate) unsafe extern "C-unwind" fn new(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -213,22 +193,12 @@ pub(crate) unsafe extern "C-unwind" fn new(this: Ptr) {
         init_lock(this.add(WEAK_LOCK));
     }
 }
-#[unsafe(export_name = "_ZN21asCLockableSharedBoolC2Ev")]
-unsafe extern "C-unwind" fn new_base(this: Ptr) {
-    unsafe { new(this) }
-}
-#[unsafe(export_name = "_ZN21asCLockableSharedBoolD1Ev")]
 pub(crate) unsafe extern "C-unwind" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
         destroy_lock(this.add(WEAK_LOCK));
     }
 }
-#[unsafe(export_name = "_ZN21asCLockableSharedBoolD2Ev")]
-unsafe extern "C-unwind" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN21asCLockableSharedBoolD0Ev")]
 unsafe extern "C-unwind" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

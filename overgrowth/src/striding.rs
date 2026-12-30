@@ -71,14 +71,17 @@ pub(in super::super) unsafe fn unlock(p: Object, i: i32) {
 pub(in super::super) unsafe fn walk(p: Object, cb: Handle, lo: &Vector, hi: &Vector) {
     unsafe { method::<extern "C" fn(Object, Handle, &Vector, &Vector)>(p, 2)(p, cb, lo, hi) }
 }
+#[cfg(not(feature = "game"))]
 #[repr(C)]
 struct Collector {
     table: *const (),
     bounds: [Vector; 2],
 }
+#[cfg(not(feature = "game"))]
 extern "C" fn expand(c: Handle, triangle: *mut Vector, _part: i32, _face: i32) {
     unsafe { lich_mesh_expand(&mut (*c.cast::<Collector>()).bounds, &*triangle.cast()) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btStridingMeshInterface23calculateAabbBruteForceER9btVector3S1_")]
 unsafe extern "C" fn brute(p: Object, lo: *mut Vector, hi: *mut Vector) {
     static SLOTS: Pointers<3> = Pointers([EMPTY, EMPTY, expand as *const ()]);
@@ -93,15 +96,18 @@ unsafe extern "C" fn brute(p: Object, lo: *mut Vector, hi: *mut Vector) {
         hi.write(c.bounds[1]);
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btStridingMeshInterfaceD0Ev")]
 unsafe extern "C" fn dispose(p: Handle) {
     unsafe { release(p.cast()) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btStridingMeshInterfaceD1Ev")]
 extern "C" fn destroy(_p: Handle) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btStridingMeshInterfaceD2Ev")]
 extern "C" fn destroy_base(_p: Handle) {}
-#[unsafe(export_name = "_ZNK23btStridingMeshInterface27InternalProcessAllTrianglesEP31btInternalTriangleIndexCallbackRK9btVector3S4_")]
+
 unsafe extern "C" fn triangles(p: Object, cb: Handle, _lo: &Vector, _hi: &Vector) {
     unsafe {
         let n = parts(p);
@@ -158,7 +164,7 @@ unsafe fn records(s: Handle, out: Handle, view: &MeshBuffer, vertices: bool) {
         finish(s, chunk, name.as_ptr(), b"ARAY", data)
     }
 }
-#[unsafe(export_name = "_ZNK23btStridingMeshInterface9serializeEPvP12btSerializer")]
+
 unsafe extern "C" fn serialize(p: Object, out: Handle, s: Handle) -> *const c_char {
     unsafe {
         let n = parts(p);
@@ -198,14 +204,14 @@ struct Mesh {
 const _: () = assert!(size_of::<Mesh>() == 104 && offset_of!(Mesh, cached) == 64);
 mod buffers {
     use super::*;
-    bt_class!("26btTriangleIndexVertexArray","23btStridingMeshInterface";15,super::SLOTS;
+    bt_class!("26btTriangleIndexVertexArray", super::INFO;15,super::SLOTS;
         0=>drop_mesh,1=>free,3=>get_mut,4=>get,5=>noop,6=>noop,7=>count,8=>noop,9=>noop,
         10=>has,11=>cache,12=>restore);
     extern "C" fn noop(_p: Object, _i: i32) {}
     extern "C" fn count(p: &Mesh) -> i32 {
         p.meshes.len
     }
-    #[unsafe(export_name = "_ZN26btTriangleIndexVertexArray24getLockedVertexIndexBaseEPPhRiR14PHY_ScalarTypeS2_S1_S2_S2_S4_i")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN26btTriangleIndexVertexArray24getLockedVertexIndexBaseEPPhRiR14PHY_ScalarTypeS2_S1_S2_S2_S4_i"))]
     unsafe extern "C" fn get_mut(
         m: &Mesh,
         v: *mut *const u8,
@@ -220,7 +226,7 @@ mod buffers {
     ) {
         unsafe { get(m, v, n, t, stride, indices, width, count, kind, part) }
     }
-    #[unsafe(export_name = "_ZN26btTriangleIndexVertexArrayC1EiPiiiPfi")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN26btTriangleIndexVertexArrayC1EiPiiiPfi"))]
     pub(super) unsafe extern "C" fn init(
         m: *mut Mesh,
         faces: i32,
@@ -246,6 +252,7 @@ mod buffers {
             })
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN26btTriangleIndexVertexArrayC2EiPiiiPfi")]
     unsafe extern "C" fn init_base(
         m: *mut Mesh,
@@ -258,34 +265,34 @@ mod buffers {
     ) {
         unsafe { init(m, faces, idx, stride, n, v, width) }
     }
-    #[unsafe(export_name = "_ZN26btTriangleIndexVertexArrayD0Ev")]
     unsafe extern "C" fn free(m: *mut Mesh) {
         unsafe {
             drop_mesh(&mut *m);
             release(m.cast())
         }
     }
-    #[unsafe(export_name = "_ZN26btTriangleIndexVertexArrayD1Ev")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN26btTriangleIndexVertexArrayD1Ev"))]
     unsafe extern "C" fn drop_mesh(m: &mut Mesh) {
         unsafe { m.meshes.clear() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN26btTriangleIndexVertexArrayD2Ev")]
     unsafe extern "C" fn drop_base(m: &mut Mesh) {
         unsafe { drop_mesh(m) }
     }
-    #[unsafe(export_name = "_ZNK26btTriangleIndexVertexArray14getPremadeAabbEP9btVector3S1_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK26btTriangleIndexVertexArray14getPremadeAabbEP9btVector3S1_"))]
     unsafe extern "C" fn restore(m: &Mesh, a: *mut Vector, b: *mut Vector) {
         unsafe { lich_mesh_restore(m.cached, m.min.as_ptr(), m.max.as_ptr(), a, b) }
     }
-    #[unsafe(export_name = "_ZNK26btTriangleIndexVertexArray14hasPremadeAabbEv")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK26btTriangleIndexVertexArray14hasPremadeAabbEv"))]
     extern "C" fn has(m: &Mesh) -> bool {
         m.cached != 0
     }
-    #[unsafe(export_name = "_ZNK26btTriangleIndexVertexArray14setPremadeAabbERK9btVector3S2_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK26btTriangleIndexVertexArray14setPremadeAabbERK9btVector3S2_"))]
     unsafe extern "C" fn cache(m: &mut Mesh, a: *const Vector, b: *const Vector) {
         unsafe { lich_mesh_cache(&mut m.cached, m.min.as_mut_ptr(), m.max.as_mut_ptr(), a, b) }
     }
-    #[unsafe(export_name = "_ZNK26btTriangleIndexVertexArray32getLockedReadOnlyVertexIndexBaseEPPKhRiR14PHY_ScalarTypeS3_S2_S3_S3_S5_i")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK26btTriangleIndexVertexArray32getLockedReadOnlyVertexIndexBaseEPPKhRiR14PHY_ScalarTypeS3_S2_S3_S3_S5_i"))]
     unsafe extern "C" fn get(
         m: &Mesh,
         v: *mut *const u8,

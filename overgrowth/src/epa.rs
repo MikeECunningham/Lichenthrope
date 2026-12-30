@@ -43,9 +43,8 @@ subject to the following restrictions:
 //! btGjkEpaPenetrationDepthSolver.cpp. Shapes stay native. The simplex,
 //! expanding polytope and witness calculations use fixed Rust storage.
 
-use super::dynamics::{Matrix, Transform, V, Vector, add, apply, multiply, rows, scale, transpose};
+use super::dynamics::{Matrix, Transform, V, add, apply, multiply, rows, scale, transpose};
 use crate::collision::{cross, dot, sub};
-use std::{ffi::c_void, mem::MaybeUninit};
 
 const ZERO: V = [0.0; 3];
 const X: V = [1.0, 0.0, 0.0];
@@ -73,13 +72,13 @@ fn determinant([x, y, z]: V, [p, q, r]: V, [a, b, c]: V) -> f32 {
     y * r * a + z * p * b - x * r * b - y * p * c + x * q * c - z * q * a
 }
 
-type Support = extern "C" fn(*const c_void, &V, bool, &mut V);
-type Reset = extern "C" fn(*mut c_void);
+trait Support {
+    fn sample(&self, side: usize, direction: V, margins: bool) -> V;
+}
 
 // Both shape supports are expressed in the coordinate space of shape A.
-struct Pair {
-    shapes: [*const c_void; 2],
-    support: Support,
+struct Pair<S> {
+    shapes: S,
     world: Transform,
     to_b: Matrix,
     to_a: Matrix,
@@ -87,13 +86,12 @@ struct Pair {
     margins: bool,
 }
 
-impl Pair {
-    fn new(shapes: [*const c_void; 2], support: Support, a: &Transform, b: &Transform) -> Self {
+impl<S: Support> Pair<S> {
+    fn new(shapes: S, a: &Transform, b: &Transform) -> Self {
         let ma = rows(&a.basis);
         let mb = rows(&b.basis);
         Self {
             shapes,
-            support,
             world: *a,
             to_b: multiply(transpose(mb), ma),
             to_a: multiply(transpose(ma), mb),
@@ -105,13 +103,10 @@ impl Pair {
         add(apply(rows(&self.world.basis), p), self.world.origin.xyz)
     }
     fn first(&self, d: V) -> V {
-        let mut out = ZERO;
-        (self.support)(self.shapes[0], &d, self.margins, &mut out);
-        out
+        self.shapes.sample(0, d, self.margins)
     }
     fn second(&self, d: V) -> V {
-        let mut out = ZERO;
-        (self.support)(self.shapes[1], &apply(self.to_b, d), self.margins, &mut out);
+        let out = self.shapes.sample(1, apply(self.to_b, d), self.margins);
         add(apply(self.to_a, out), self.offset)
     }
     fn vertex(&self, direction: V) -> Vertex {
@@ -256,7 +251,7 @@ fn tetrahedron(a: V, b: V, c: V, d: V) -> Projection {
     best
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Status {
     Separated = 0,
     Penetrating = 1,
@@ -265,6 +260,7 @@ enum Status {
 
 struct Gjk {
     simplex: Simplex,
+    #[cfg(not(feature = "game"))]
     ray: V,
     status: Status,
 }
@@ -288,7 +284,7 @@ impl Simplex {
         let [a, b, c, d] = self.vertices.map(|v| v.w);
         determinant(sub(a, d), sub(b, d), sub(c, d))
     }
-    fn enclose(&mut self, shape: &Pair) -> bool {
+    fn enclose(&mut self, shape: &Pair<impl Support>) -> bool {
         let mut trials = [X, Y, Z];
         let [a, b, c, _] = self.vertices.map(|v| v.w);
         let count = match self.rank {
@@ -317,7 +313,7 @@ impl Simplex {
         }
         false
     }
-    fn witnesses(&self, shape: &Pair) -> [V; 2] {
+    fn witnesses(&self, shape: &Pair<impl Support>) -> [V; 2] {
         let mut a = ZERO;
         let mut b = ZERO;
         for i in 0..self.rank {
@@ -329,7 +325,7 @@ impl Simplex {
     }
 }
 
-fn gjk(shape: &Pair, guess: V) -> Gjk {
+fn gjk(shape: &Pair<impl Support>, guess: V) -> Gjk {
     let mut simplex = Simplex::default();
     simplex.vertices[0] = shape.vertex(if length2(guess) > 0.0 { neg(guess) } else { X });
     simplex.weights[0] = 1.0;
@@ -380,6 +376,7 @@ fn gjk(shape: &Pair, guess: V) -> Gjk {
     }
     Gjk {
         simplex,
+        #[cfg(not(feature = "game"))]
         ray,
         status,
     }
@@ -566,7 +563,7 @@ impl Hull {
             true
         }
     }
-    fn closest(&mut self, shape: &Pair) -> Face {
+    fn closest(&mut self, shape: &Pair<impl Support>) -> Face {
         // The 128-vertex pool runs out before the 255-iteration ceiling.
         let mut best = self.best() as usize;
         let mut outer = self.faces[best];
@@ -595,7 +592,7 @@ impl Hull {
         }
         outer
     }
-    fn result(&mut self, shape: &Pair) -> Option<(V, f32, V)> {
+    fn result(&mut self, shape: &Pair<impl Support>) -> Option<(V, f32, V)> {
         self.initialize()?;
         let face = self.closest(shape);
         let projection = scale(face.normal, face.distance);
@@ -615,7 +612,7 @@ impl Hull {
     }
 }
 
-fn epa(shape: &Pair, mut simplex: Simplex, guess: V) -> (V, f32, V) {
+fn epa(shape: &Pair<impl Support>, mut simplex: Simplex, guess: V) -> (V, f32, V) {
     if simplex.rank > 1 && simplex.enclose(shape) {
         if simplex.volume() < 0.0 {
             simplex.vertices.swap(0, 1);
@@ -631,111 +628,53 @@ fn epa(shape: &Pair, mut simplex: Simplex, guess: V) -> (V, f32, V) {
     (normal, 0.0, point)
 }
 
-// The Bullet sResults contract writes only status and witnesses on a
-// failed query. The point-distance overload returns its distance separately.
-#[repr(C)]
-struct Results {
-    status: MaybeUninit<i32>,
-    witnesses: MaybeUninit<[Vector; 2]>,
-    normal: MaybeUninit<Vector>,
-    distance: MaybeUninit<f32>,
+// The simulation always receives complete witnesses. Only the standalone
+// SDK probe needs to merge partial results into caller-owned storage.
+#[derive(Debug)]
+struct Hit {
+    witnesses: [V; 2],
+    normal: V,
+    #[cfg(any(test, not(feature = "game")))]
+    distance: f32,
 }
 
-impl Results {
-    fn initialize(&mut self, status: Status) {
-        self.status.write(status as i32);
-        self.witnesses.write([Vector::new(ZERO); 2]);
-    }
-    fn hit(&mut self, points: [V; 2], normal: V, distance: f32) {
-        self.witnesses.write(points.map(Vector::new));
-        self.normal.write(Vector::new(normal));
-        self.distance.write(distance);
-    }
-}
-
-fn distance(pair: &mut Pair, guess: V, out: &mut Results) -> bool {
+fn distance(pair: &mut Pair<impl Support>, guess: V) -> Result<Hit, Status> {
     pair.margins = false;
     let search = gjk(pair, guess);
-    out.initialize(search.status);
     if search.status != Status::Separated {
-        return false;
+        return Err(search.status);
     }
     let points = search.simplex.witnesses(pair);
     let delta = sub(points[0], points[1]);
     let d = length(delta);
-    let normal = divide(delta, if d > GJK_EPS { d } else { 1.0 });
-    out.hit(points.map(|p| pair.world_point(p)), normal, d);
-    true
+    Ok(Hit {
+        witnesses: points.map(|p| pair.world_point(p)),
+        normal: divide(delta, if d > GJK_EPS { d } else { 1.0 }),
+        #[cfg(any(test, not(feature = "game")))]
+        distance: d,
+    })
 }
 
-fn penetration(pair: &mut Pair, guess: V, margins: bool, out: &mut Results) -> bool {
+fn penetration(pair: &mut Pair<impl Support>, guess: V, margins: bool) -> Result<Hit, Status> {
     pair.margins = margins;
     let search = gjk(pair, neg(guess));
-    out.initialize(search.status);
     if search.status != Status::Penetrating {
-        return false;
+        return Err(search.status);
     }
     let (normal, depth, point) = epa(pair, search.simplex, neg(guess));
-    let points = [point, sub(point, scale(normal, depth))];
-    out.hit(points.map(|p| pair.world_point(p)), neg(normal), -depth);
-    true
+    Ok(Hit {
+        witnesses: [point, sub(point, scale(normal, depth))].map(|p| pair.world_point(p)),
+        normal: neg(normal),
+        #[cfg(any(test, not(feature = "game")))]
+        distance: -depth,
+    })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_bt_epa(
-    a: *const c_void,
-    wa: &Transform,
-    b: *const c_void,
-    wb: &Transform,
-    guess: &V,
-    support: Support,
-    out: &mut Results,
-    mode: i32,
-    margins: bool,
-) -> i32 {
-    let mut pair = Pair::new([a, b], support, wa, wb);
-    let found = match mode {
-        0 => distance(&mut pair, *guess, out),
-        1 => penetration(&mut pair, *guess, margins, out),
-        _ => distance(&mut pair, *guess, out) || penetration(&mut pair, *guess, false, out),
-    };
-    i32::from(found)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn lich_bt_epa_point(
-    a: *const c_void,
-    wa: &Transform,
-    b: *const c_void,
-    wb: &Transform,
-    margin: f32,
-    support: Support,
-    out: &mut Results,
-) -> f32 {
-    let mut pair = Pair::new([a, b], support, wa, wb);
-    out.initialize(Status::Separated);
-    let search = gjk(&pair, [1.0; 3]);
-    if search.status == Status::Separated {
-        let [a, b] = search.simplex.witnesses(&pair).map(|p| pair.world_point(p));
-        let delta = sub(b, a);
-        let d = length(delta);
-        let normal = divide(delta, d);
-        out.normal.write(Vector::new(normal));
-        out.witnesses
-            .write([Vector::new(add(a, scale(normal, margin))), Vector::new(b)]);
-        return d - margin;
-    }
-    if search.status == Status::Penetrating && penetration(&mut pair, search.ray, true, out) {
-        // SAFETY: a successful penetration query initialized both witnesses.
-        let [a, b] = unsafe { out.witnesses.assume_init() };
-        let delta = sub(a.xyz, b.xyz);
-        let d = length(delta);
-        if d >= f32::EPSILON {
-            out.normal.write(Vector::new(divide(delta, d)));
-        }
-        return -d;
-    }
-    f32::MAX
+#[cfg(any(test, not(feature = "game")))]
+fn signed_distance(pair: &mut Pair<impl Support>, guess: V) -> Result<(Status, Hit), Status> {
+    distance(pair, guess)
+        .map(|hit| (Status::Separated, hit))
+        .or_else(|_| penetration(pair, guess, false).map(|hit| (Status::Penetrating, hit)))
 }
 
 fn safe_unit(v: V) -> V {
@@ -747,18 +686,13 @@ fn safe_unit(v: V) -> V {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_bt_epa_depth(
-    a: *const c_void,
+fn solve_depth(
+    shapes: impl Support,
     wa: &Transform,
-    b: *const c_void,
     wb: &Transform,
-    support: Support,
-    reset: Reset,
-    solver: *mut c_void,
-    out: &mut Results,
-) -> i32 {
-    let mut pair = Pair::new([a, b], support, wa, wb);
+    mut reset: impl FnMut(),
+) -> (bool, Hit) {
+    let mut pair = Pair::new(shapes, wa, wb);
     let forward = safe_unit(sub(wb.origin.xyz, wa.origin.xyz));
     let backward = safe_unit(sub(wa.origin.xyz, wb.origin.xyz));
     for guess in [
@@ -772,23 +706,29 @@ extern "C" fn lich_bt_epa_depth(
         [0.0, 1.0, 1.0],
         [1.0, 0.0, 1.0],
     ] {
-        reset(solver);
-        if penetration(&mut pair, guess, true, out) {
-            return 1;
+        reset();
+        if let Ok(hit) = penetration(&mut pair, guess, true) {
+            return (true, hit);
         }
-        if distance(&mut pair, guess, out) {
-            return 0;
+        if let Ok(hit) = distance(&mut pair, guess) {
+            return (false, hit);
         }
     }
-    out.initialize(Status::Separated);
-    out.normal.write(Vector::new(ZERO));
-    0
+    (
+        false,
+        Hit {
+            witnesses: [ZERO; 2],
+            normal: ZERO,
+            #[cfg(any(test, not(feature = "game")))]
+            distance: 0.,
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::dynamics::Vector;
     use super::*;
-    use std::ptr::null;
 
     fn transform(origin: V) -> Transform {
         Transform {
@@ -797,16 +737,10 @@ mod tests {
         }
     }
 
-    extern "C" fn unit_box(_: *const c_void, d: &V, _: bool, p: &mut V) {
-        *p = d.map(|value| if value >= 0.0 { 1.0 } else { -1.0 });
-    }
-
-    fn blank() -> Results {
-        Results {
-            status: MaybeUninit::uninit(),
-            witnesses: MaybeUninit::uninit(),
-            normal: MaybeUninit::new(Vector::new(Y)),
-            distance: MaybeUninit::new(123.0),
+    struct Boxes;
+    impl Support for Boxes {
+        fn sample(&self, _: usize, direction: V, _: bool) -> V {
+            direction.map(|value| if value >= 0.0 { 1.0 } else { -1.0 })
         }
     }
 
@@ -828,90 +762,56 @@ mod tests {
     }
 
     #[test]
-    fn separated_shapes_leave_unused_penetration_outputs_untouched() {
-        let mut pair = Pair::new(
-            [null(); 2],
-            unit_box,
-            &transform(ZERO),
-            &transform([3.0, 0.125, -0.25]),
+    fn separated_shapes_fall_back_to_the_distance_witnesses() {
+        let a = transform(ZERO);
+        let b = transform([3.0, 0.125, -0.25]);
+        let mut pair = Pair::new(Boxes, &a, &b);
+        assert_eq!(
+            penetration(&mut pair, X, false).unwrap_err(),
+            Status::Separated
         );
-        let mut out = blank();
-        assert!(!penetration(&mut pair, X, false, &mut out));
-        // SAFETY: blank initialized normal and distance, the failed query wrote witnesses.
-        unsafe {
-            assert_eq!(out.witnesses.assume_init().map(|p| p.xyz), [ZERO; 2]);
-            assert_eq!(out.normal.assume_init().xyz, Y);
-            assert_eq!(out.distance.assume_init(), 123.0);
-        }
-        assert!(distance(&mut pair, X, &mut out));
-        // SAFETY: successful queries populate all result fields.
-        unsafe {
-            assert_eq!(out.status.assume_init(), 0);
-            assert_eq!(out.distance.assume_init(), 1.0);
-            assert_eq!(out.normal.assume_init().xyz, neg(X));
-            assert_eq!(
-                out.witnesses.assume_init().map(|p| p.xyz),
-                [[1.0, 0.0625, -0.125], [2.0, 0.0625, -0.125]]
-            );
-        }
+        let out = distance(&mut pair, X).unwrap();
+        assert_eq!(out.distance, 1.);
+        assert_eq!(out.normal, neg(X));
+        assert_eq!(
+            out.witnesses,
+            [[1.0, 0.0625, -0.125], [2.0, 0.0625, -0.125]]
+        );
+        let mut attempts = 0;
+        let (inside, out) = solve_depth(Boxes, &a, &b, || attempts += 1);
+        assert!(!inside);
+        assert_eq!(attempts, 1);
+        assert_eq!(out.distance, 1.);
     }
 
     #[test]
     fn signed_distance_matches_bullets_last_complete_hull_face() {
         // Recorded from btGjkEpaSolver2::SignedDistance with two margin-free
         // btBoxShapes, half extents (1,1,1). Face ordering affects this result.
-        let mut out = blank();
+        let mut pair = Pair::new(Boxes, &transform(ZERO), &transform([1.5, 0.125, -0.25]));
+        let (status, out) = signed_distance(&mut pair, X).unwrap();
+        assert_eq!(status, Status::Penetrating);
+        assert_eq!(out.distance.to_bits(), 0xbea79762);
         assert_eq!(
-            lich_bt_epa(
-                null(),
-                &transform(ZERO),
-                null(),
-                &transform([1.5, 0.125, -0.25]),
-                &X,
-                unit_box,
-                &mut out,
-                2,
-                false
-            ),
-            1
+            out.normal.map(f32::to_bits),
+            [0xbe5f7482, 0x3f5f7482, 0xbedf7482]
         );
-        // SAFETY: a successful penetrating result initializes all fields.
-        unsafe {
-            assert_eq!(out.status.assume_init(), 1);
-            assert_eq!(out.distance.assume_init().to_bits(), 0xbea79762);
-            assert_eq!(
-                out.normal.assume_init().xyz.map(f32::to_bits),
-                [0xbe5f7482, 0x3f5f7482, 0xbedf7482]
-            );
-            assert_eq!(
-                out.witnesses.assume_init().map(|p| p.xyz.map(f32::to_bits)),
-                [
-                    [0x3f492493, 0x3f56db6f, 0x3f56db6f],
-                    [0x3f36db6e, 0x3f900000, 0x3f324926]
-                ]
-            );
-        }
+        assert_eq!(
+            out.witnesses.map(|p| p.map(f32::to_bits)),
+            [
+                [0x3f492493, 0x3f56db6f, 0x3f56db6f],
+                [0x3f36db6e, 0x3f900000, 0x3f324926]
+            ]
+        );
     }
 
     #[test]
     fn touching_boxes_keep_zero_depth_and_the_original_guess_direction() {
-        let mut pair = Pair::new(
-            [null(); 2],
-            unit_box,
-            &transform(ZERO),
-            &transform([2.0, 0.125, -0.25]),
-        );
-        let mut out = blank();
-        assert!(penetration(&mut pair, X, false, &mut out));
-        // SAFETY: penetration initialized the witnesses and depth.
-        unsafe {
-            assert_eq!(out.distance.assume_init().to_bits(), (-0.0_f32).to_bits());
-            assert_eq!(out.normal.assume_init().xyz, neg(X));
-            assert_eq!(
-                out.witnesses.assume_init().map(|p| p.xyz),
-                [[1.0, 1.0, 0.75]; 2]
-            );
-        }
+        let mut pair = Pair::new(Boxes, &transform(ZERO), &transform([2.0, 0.125, -0.25]));
+        let out = penetration(&mut pair, X, false).unwrap();
+        assert_eq!(out.distance.to_bits(), (-0.0_f32).to_bits());
+        assert_eq!(out.normal, neg(X));
+        assert_eq!(out.witnesses, [[1.0, 1.0, 0.75]; 2]);
     }
 }
 

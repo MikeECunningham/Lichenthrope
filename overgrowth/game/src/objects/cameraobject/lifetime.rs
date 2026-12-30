@@ -3,7 +3,7 @@
 use crate::Ptr;
 unsafe extern "C" fn ignore_input(_: Ptr, _: bool) {}
 unsafe extern "C" fn ignore_mouse_input(_: Ptr, _: bool) {}
-crate::objects::prototype::scene_class!("12CameraObject", 728, 2, "6Object", crate::objects::object::lifetime, 76, 78;
+crate::objects::prototype::scene_class!("12CameraObject", 728, 2, crate::objects::object::lifetime, 76, 78;
     5=>super::camera_object_get_display_name,
     25=>super::camera_object_update,
     27=>super::camera_object_initialize,

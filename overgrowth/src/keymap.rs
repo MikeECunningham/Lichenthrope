@@ -3,7 +3,7 @@
 //! are registered last so config output retains the existing spellings.
 use std::{
     collections::BTreeMap,
-    ffi::{CStr, CString, c_char, c_void},
+    ffi::{CStr, CString, c_char},
     sync::OnceLock,
 };
 
@@ -21,15 +21,11 @@ impl Keys {
     }
 }
 static KEYS: OnceLock<Keys> = OnceLock::new();
-type SendText = extern "C" fn(*mut c_void, *const c_char, usize);
-fn send(dst: *mut c_void, callback: SendText, data: &[u8]) {
-    callback(dst, data.as_ptr().cast(), data.len());
-}
 const NONE: i32 = 30;
 const BUTTONS: [i32; 15] = [0, 1, 2, 3, 9, 10, 8, 11, 12, 13, 14, 4, 6, 7, 5];
 use lichenthrope_platform::keys;
-#[unsafe(no_mangle)]
-extern "C" fn lich_init_keys() {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_init_keys() {
     KEYS.get_or_init(|| {
         let mut map = Keys::default();
         for code in aliases::CODES {
@@ -47,40 +43,40 @@ extern "C" fn lich_init_keys() {
         map
     });
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_key_code(name: *const u8, len: usize, missing: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_key_code(name: *const u8, len: usize, missing: i32) -> i32 {
     let text = unsafe { std::slice::from_raw_parts(name, len) };
     KEYS.get()
         .and_then(|keys| keys.by_name.get(&text.to_ascii_lowercase()))
         .copied()
         .unwrap_or(missing)
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_key_name(code: i32) -> *const c_char {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_key_name(code: i32) -> *const c_char {
     KEYS.get()
         .and_then(|keys| keys.by_code.get(&code))
         .map_or(std::ptr::null(), |s| s.as_ptr())
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_button_to_input(code: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_button_to_input(code: i32) -> i32 {
     BUTTONS.get(code as usize).copied().unwrap_or(NONE)
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_input_to_button(input: i32) -> i32 {
     BUTTONS
         .iter()
         .position(|&v| v == input)
         .map_or(-1, |i| i as i32)
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_axis_to_input(axis: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_axis_to_input(axis: i32) -> i32 {
     if (0..=5).contains(&axis) {
         axis + 15
     } else {
         NONE
     }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_input_to_axis(input: i32) -> i32 {
     match input {
         15..=20 => input - 15,
@@ -88,8 +84,8 @@ extern "C" fn lich_input_to_axis(input: i32) -> i32 {
         _ => -1,
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_controller_from_name(name: *const c_char) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_controller_from_name(name: *const c_char) -> i32 {
     if name.is_null() {
         return NONE;
     }
@@ -186,27 +182,21 @@ fn controller(input: i32) -> Vec<u8> {
     }
     label
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_input_label(
-    kind: i32,
-    value: i32,
-    text: *const u8,
-    len: usize,
-    ctx: *mut c_void,
-    write: SendText,
-) {
-    let s = if len == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(text, len) }
-    };
+pub(crate) fn lich_input_label(kind:i32, value:i32, s:&[u8], write:impl FnOnce(&[u8])) {
     match kind {
-        0 => send(ctx, write, label(s)),
-        1 => send(ctx, write, &localized(value)),
-        2 => send(ctx, write, mouse(value).as_bytes()),
-        3 => send(ctx, write, mouse_text(s).as_bytes()),
-        _ => send(ctx, write, &controller(value)),
+        0 => write(label(s)),
+        1 => write(&localized(value)),
+        2 => write(mouse(value).as_bytes()),
+        3 => write(mouse_text(s).as_bytes()),
+        _ => write(&controller(value)),
     }
+}
+
+#[cfg(not(lich_client))]
+#[unsafe(export_name = "lich_input_label")]
+unsafe extern "C" fn fixture_label(kind:i32,value:i32,text:*const u8,len:usize,ctx:*mut std::ffi::c_void,write:extern "C" fn(*mut std::ffi::c_void,*const c_char,usize)) {
+    let bytes = if len==0 { &[] } else { unsafe { std::slice::from_raw_parts(text,len) } };
+    lich_input_label(kind,value,bytes,|s|write(ctx,s.as_ptr().cast(),s.len()));
 }
 
 #[cfg(test)]

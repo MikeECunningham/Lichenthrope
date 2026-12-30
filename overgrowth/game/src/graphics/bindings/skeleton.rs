@@ -48,7 +48,6 @@ pub(super) use crate::graphics::models::models_get_model as models_get_model;
 pub(super) use crate::physics::bulletworld::bullet_world_get_swept_sphere_collisions as bullet_world_get_swept_sphere_collisions;
 pub(super) use crate::scripting::angelscript::ascollisions::sphere_collision_set_from_callback_5 as sphere_collision_set_from_callback;
 pub(super) use crate::physics::bulletworld::bullet_world_update_aabb as bullet_world_update_aabb;
-pub(super) use crate::physics::bulletworld::bullet_world_check_ray_collision as bullet_world_check_ray_collision;
 pub(super) use crate::physics::bulletworld::bullet_world_check_ray_collision_info as bullet_world_check_ray_collision_info;
 
 pub(super) use crate::text::from_c as init_basic_string;

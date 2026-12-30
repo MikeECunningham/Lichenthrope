@@ -10,19 +10,6 @@ pub(crate) const DEFAULT_PLAYER_SCRIPT: &std::ffi::CStr = c"playercontrol.as";
 pub(crate) const DEFAULT_ENEMY_SCRIPT: &std::ffi::CStr = c"enemycontrol.as";
 pub(crate) const FONT_PATH: &std::ffi::CStr = c"Data/Fonts/Lato-Regular.ttf";
 
-macro_rules! global {
-    ($getter:ident, $symbol:literal, $bytes:literal $(, $qualifier:ident)?) => {
-        #[inline(always)]
-        pub(crate) unsafe extern "C" fn $getter() -> Ptr {
-            unsafe extern "C" {
-                #[link_name = $symbol]
-                static $($qualifier)? STORAGE: [u8; $bytes];
-            }
-            (&raw const STORAGE).cast_mut().cast()
-        }
-    };
-}
-
 pub(crate) unsafe extern "C" fn global_active_context_stack() -> Ptr {
     use crate::{OnceValue, view::records::WIDE};
     unsafe extern "C" fn finish(p: Ptr) {
@@ -161,17 +148,11 @@ pub(crate) use crate::view::globals::global_deletion_schedule;
 pub(crate) use crate::view::globals::global_hull_cache;
 pub(crate) use crate::view::globals::global_imevents;
 pub(crate) use crate::gui::imui::im_support::global_i_mref_count_tracker;
-global!(
-    global_k_depth_threshold,
-    "_ZN8KeyState15kDepthThresholdE",
-    4
-);
 pub(crate) static K_LIGHT_PROBE2PASS: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(crate) static K_USE_SHADOW_CACHE: crate::switch::Switch = crate::switch::Switch::new(false);
 pub(crate) static LAST_SHADOW_UPDATE: crate::switch::Scalar = crate::switch::Scalar::new(0.);
 
 pub(crate) use crate::internal::modloading::lifetime::global_modloading_instance;
-global!(global_awake, "_ZN14MovementObject6_awakeE", 4);
 // A statically initialized Linux mutex and 20 cleared 256-byte rows.
 pub(crate) fn global_k_script_text_max() -> Ptr {
     static LIMIT: u64 = 16384;

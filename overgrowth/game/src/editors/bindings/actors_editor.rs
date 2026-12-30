@@ -71,9 +71,7 @@ pub(super) use crate::internal::path::{
 pub(super) use crate::xml::nodes::{
     child as ti_xml_node_first_child,
 };
-unsafe extern "C" {
-    #[link_name = "_Z21CStringFromEntityType10EntityType"] pub(super) fn c_string_from_entity_type(a0: u32) -> Ptr;
-}
+pub(super) use crate::registry::entity as c_string_from_entity_type;
 pub(super) use crate::view::tree::size as map_size;
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::different as std_different;

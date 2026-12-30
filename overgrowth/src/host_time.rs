@@ -11,8 +11,8 @@ use std::ffi::c_int;
 unsafe extern "C" {
     fn prctl(op: c_int, ...) -> c_int;
 }
-#[unsafe(export_name = "_Z17NameCurrentThreadPKc")]
-unsafe extern "C" fn name(label: *const c_char) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z17NameCurrentThreadPKc"))]
+pub(crate) unsafe extern "C" fn name(label: *const c_char) {
     #[cfg(unix)]
     unsafe {
         const PR_SET_NAME: c_int = 15;
@@ -29,52 +29,52 @@ unsafe extern "C" fn name(label: *const c_char) {
         SetThreadDescription(GetCurrentThread(), title.as_ptr());
     }
 }
-#[unsafe(export_name = "_Z15SDL_TS_GetTicksv")]
-extern "C" fn ticks() -> u32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z15SDL_TS_GetTicksv"))]
+pub(crate) extern "C" fn ticks() -> u32 {
     lichenthrope_platform::ticks()
 }
-#[unsafe(export_name = "_Z16GetPrecisionTimev")]
-extern "C" fn precise() -> u64 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z16GetPrecisionTimev"))]
+pub(crate) extern "C" fn precise() -> u64 {
     lichenthrope_platform::nanos()
 }
-#[unsafe(export_name = "_Z13ToNanosecondsm")]
-extern "C" fn ns(time: u64) -> u64 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z13ToNanosecondsm"))]
+pub(crate) extern "C" fn ns(time: u64) -> u64 {
     time
 }
-#[unsafe(export_name = "_Z20BusyWaitMillisecondsj")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z20BusyWaitMillisecondsj"))]
 extern "C" fn wait(ms: u32) {
     let start = ticks();
     while ticks().wrapping_sub(start) < ms {
         std::hint::spin_loop();
     }
 }
-#[unsafe(export_name = "_ZN9Stopwatch5StartEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9Stopwatch5StartEv"))]
 unsafe extern "C" fn start(dest: *mut u32) {
     unsafe { dest.write(ticks()) }
 }
-#[unsafe(export_name = "_ZN9Stopwatch18ReportMillisecondsEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9Stopwatch18ReportMillisecondsEv"))]
 extern "C" fn elapsed(start: &u32) -> u32 {
     ticks().wrapping_sub(*start)
 }
-#[unsafe(export_name = "_ZN9Stopwatch13StopAndReportEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9Stopwatch13StopAndReportEv"))]
 extern "C" fn lap(start: &mut u32) -> u32 {
     let now = ticks();
     now.wrapping_sub(std::mem::replace(start, now))
 }
-#[unsafe(export_name = "_ZN9Stopwatch4StopENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9Stopwatch4StopENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
 extern "C" fn stop(start: &mut u32, label: &Text) {
-    unsafe { lich_host_timer(lap(start).into(), label) }
+    unsafe { lich_host_timer(lap(start).into(), std::ptr::from_ref(label).cast_mut().cast()) }
 }
-#[unsafe(export_name = "_ZN18PrecisionStopwatch5StartEv")]
-unsafe extern "C" fn start_precise(dest: *mut u64) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN18PrecisionStopwatch5StartEv"))]
+pub(crate) unsafe extern "C" fn start_precise(dest: *mut u64) {
     unsafe { dest.write(precise()) }
 }
-#[unsafe(export_name = "_ZN18PrecisionStopwatch24StopAndReportNanosecondsEv")]
-extern "C" fn lap_precise(start: &mut u64) -> u64 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN18PrecisionStopwatch24StopAndReportNanosecondsEv"))]
+pub(crate) extern "C" fn lap_precise(start: &mut u64) -> u64 {
     let now = precise();
     ns(now.wrapping_sub(std::mem::replace(start, now)))
 }
-#[unsafe(export_name = "_ZN18PrecisionStopwatch4StopENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN18PrecisionStopwatch4StopENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
 extern "C" fn stop_precise(start: &mut u64, label: &Text) {
-    unsafe { lich_host_timer(lap_precise(start), label) }
+    unsafe { lich_host_timer(lap_precise(start), std::ptr::from_ref(label).cast_mut().cast()) }
 }

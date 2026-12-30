@@ -5,8 +5,8 @@
 use crate::collision::{dot, normalize, sub};
 type V = [f32; 3];
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_interest(observer: &V, target: &V) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_interest(observer: &V, target: &V) -> f32 {
     let delta = sub(*observer, *target);
     (1. / dot(delta, delta).sqrt().max(0.01)).clamp(0., 1.)
 }
@@ -24,16 +24,16 @@ fn pick(weights: &[f32], draw: f32) -> i32 {
     -1
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_pick_look(ptr: *const f32, len: usize, draw: f32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_pick_look(ptr: *const f32, len: usize, draw: f32) -> i32 {
     if len == 0 || ptr.is_null() {
         return -1;
     }
     pick(unsafe { std::slice::from_raw_parts(ptr, len) }, draw)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_focus(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_focus(
     controlled: bool,
     origin: &V,
     facing: &V,
@@ -56,8 +56,8 @@ extern "C" fn lich_focus(
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_attack_memory(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_attack_memory(
     friendly: bool,
     awake: bool,
     origin: &V,
@@ -77,8 +77,8 @@ extern "C" fn lich_attack_memory(
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_guard_sight(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_guard_sight(
     patrol: bool,
     hidden: i32,
     duck: f32,
@@ -106,8 +106,8 @@ extern "C" fn lich_guard_sight(
     true
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_guard_threshold(seen: &mut f32, count: i32, fade: f32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_guard_threshold(seen: &mut f32, count: i32, fade: f32) -> i32 {
     if count == 0 {
         *seen = (*seen - 0.25 * fade).max(0.);
     }
@@ -120,13 +120,13 @@ extern "C" fn lich_guard_threshold(seen: &mut f32, count: i32, fade: f32) -> i32
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_recent_damage(damage: f32, actor_time: f32) -> bool {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_recent_damage(damage: f32, actor_time: f32) -> bool {
     damage > 0. && (0.0..1.).contains(&(actor_time - damage))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_escort_poll(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_escort_poll(
     player: i32,
     time: f32,
     interval: f32,
@@ -150,8 +150,8 @@ extern "C" fn lich_escort_poll(
     }
     true
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_escort_engage(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_escort_engage(
     fighting: bool,
     target: i32,
     time: f32,
@@ -171,11 +171,11 @@ extern "C" fn lich_escort_engage(
 }
 
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!(
+    crate::diagnostics::suite!(
         "Awareness",
         focus_preserves_ties_and_separate_camera_and_ai_policy,
         selection_uses_half_open_ranges,

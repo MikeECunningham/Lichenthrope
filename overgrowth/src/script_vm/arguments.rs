@@ -50,12 +50,10 @@ unsafe fn rejected(c: Ptr, error: i32) -> i32 {
     error
 }
 
-#[unsafe(export_name = "_ZN10asCContext15GetAddressOfArgEj")]
 pub(super) unsafe extern "C" fn address(c: Ptr, index: u32) -> Ptr {
     unsafe { locate(c, index).map_or(NULL, |arg| arg.dest) }
 }
 
-#[unsafe(export_name = "_ZN10asCContext9SetObjectEPv")]
 pub(super) unsafe extern "C" fn receiver(c: Ptr, obj: Ptr) -> i32 {
     unsafe {
         if signals::state(c) != PREPARED {
@@ -87,8 +85,7 @@ unsafe fn assign(c: Ptr, index: u32, write: impl FnOnce(Argument) -> bool) -> i3
 // Preserve AngelScript's distinct validation rules: the narrow integral
 // setters test exact storage size, the remaining setters test stack size.
 macro_rules! scalar {
-    ($name:ident,$symbol:literal,$type:ty,$width:expr) => {
-        #[unsafe(export_name=$symbol)]
+    ($name:ident,$type:ty,$width:expr) => {
         pub(super) unsafe extern "C" fn $name(c: Ptr, index: u32, value: $type) -> i32 {
             unsafe {
                 assign(c, index, |arg| {
@@ -103,41 +100,35 @@ macro_rules! scalar {
         }
     };
 }
-scalar!(set_byte, "_ZN10asCContext10SetArgByteEjh", u8, |t: Type| t
+scalar!(set_byte, u8, |t: Type| t
     .size
     == 1);
 scalar!(
     set_word,
-    "_ZN10asCContext10SetArgWordEjt",
     u16,
     |t: Type| t.size == 2
 );
 scalar!(
     set_dword,
-    "_ZN10asCContext11SetArgDWordEjj",
     u32,
     |t: Type| t.size == 4
 );
 scalar!(
     set_qword,
-    "_ZN10asCContext11SetArgQWordEjm",
     u64,
     |t: Type| t.stack_words() == 2
 );
 scalar!(
     set_float,
-    "_ZN10asCContext11SetArgFloatEjf",
     f32,
     |t: Type| t.stack_words() == 1
 );
 scalar!(
     set_double,
-    "_ZN10asCContext12SetArgDoubleEjd",
     f64,
     |t: Type| t.stack_words() == 2
 );
 
-#[unsafe(export_name = "_ZN10asCContext13SetArgAddressEjPv")]
 pub(super) unsafe extern "C" fn set_address(c: Ptr, index: u32, value: Ptr) -> i32 {
     unsafe {
         assign(c, index, |arg| {
@@ -150,7 +141,6 @@ pub(super) unsafe extern "C" fn set_address(c: Ptr, index: u32, value: Ptr) -> i
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext12SetArgObjectEjPv")]
 pub(super) unsafe extern "C" fn set_object(c: Ptr, index: u32, mut object: Ptr) -> i32 {
     unsafe {
         assign(c, index, |arg| {
@@ -178,7 +168,6 @@ pub(super) unsafe extern "C" fn set_object(c: Ptr, index: u32, mut object: Ptr) 
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext13SetArgVarTypeEjPvi")]
 pub(super) unsafe extern "C" fn set_var(c: Ptr, index: u32, p: Ptr, type_id: i32) -> i32 {
     unsafe {
         assign(c, index, |arg| {

@@ -38,7 +38,7 @@ const IMAGES: [usize; 7] = [
     ENGINE_LEVEL_SCREENSHOT,
 ];
 
-crate::class::derived_class!("6Engine","18ModLoadingCallback";engine_mod_activation_change,destroy,delete);
+crate::class::derived_class!("6Engine", crate::internal::modloading::callback_base::INFO;engine_mod_activation_change,destroy,delete);
 
 unsafe fn init_cursor(p: Ptr) {
     unsafe {

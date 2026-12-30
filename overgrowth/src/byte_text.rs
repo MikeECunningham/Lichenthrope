@@ -6,6 +6,7 @@ use crate::host_abi::{Const, Handle, Text};
 use std::ffi::{CStr, c_char};
 
 type C = *const c_char;
+#[cfg(not(lich_client))]
 unsafe extern "C" {
     fn lich_std_count(v: Const) -> usize;
     fn lich_std_at(v: Const, n: usize) -> *const Text;
@@ -18,21 +19,21 @@ unsafe fn bytes<'a>(p: C) -> &'a [u8] {
         unsafe { CStr::from_ptr(p) }.to_bytes()
     }
 }
-#[unsafe(export_name = "_Z10beginswithPKcS0_")]
-unsafe extern "C" fn begins(p: C, q: C) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z10beginswithPKcS0_"))]
+pub(crate) unsafe extern "C" fn begins(p: C, q: C) -> bool {
     unsafe { bytes(p).starts_with(bytes(q)) }
 }
-#[unsafe(export_name = "_Z8endswithPKcS0_")]
-unsafe extern "C" fn ends(p: C, q: C) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8endswithPKcS0_"))]
+pub(crate) unsafe extern "C" fn ends(p: C, q: C) -> bool {
     unsafe { bytes(p).ends_with(bytes(q)) }
 }
-#[unsafe(export_name = "_Z8pstrmtchPKcS0_m")]
-unsafe extern "C" fn prefix(p: C, q: C, n: usize) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8pstrmtchPKcS0_m"))]
+pub(crate) unsafe extern "C" fn prefix(p: C, q: C, n: usize) -> bool {
     let (p, q) = unsafe { (bytes(p), bytes(q)) };
     n <= p.len() && n <= q.len() && p[..n] == q[..n]
 }
-#[unsafe(export_name = "_Z7strcontPKcS0_")]
-unsafe extern "C" fn contains(p: C, q: C) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z7strcontPKcS0_"))]
+pub(crate) unsafe extern "C" fn contains(p: C, q: C) -> bool {
     let (p, q) = unsafe { (bytes(p), bytes(q)) };
     // The legacy helper compares every pattern byte with the SAME
     // candidate. Preserve it for existing script and mod callers.
@@ -42,52 +43,57 @@ unsafe extern "C" fn contains(p: C, q: C) -> bool {
             .iter()
             .any(|c| q.iter().all(|x| x == c))
 }
-#[unsafe(export_name = "_Z12hasBeginningRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_")]
-extern "C" fn start(p: &Text, q: &Text) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z12hasBeginningRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"))]
+pub(crate) extern "C" fn start(p: &Text, q: &Text) -> bool {
     p.bytes().starts_with(q.bytes())
 }
-#[unsafe(export_name = "_Z9hasEndingRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_")]
-extern "C" fn end(p: &Text, q: &Text) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z9hasEndingRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"))]
+pub(crate) extern "C" fn end(p: &Text, q: &Text) -> bool {
     p.bytes().ends_with(q.bytes())
 }
-#[unsafe(export_name = "_Z15hasAnyOfEndingsRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERKSt6vectorIS4_SaIS4_EE")]
-unsafe extern "C" fn any(p: &Text, q: Const) -> bool {
-    let data = p.bytes();
-    (0..unsafe { lich_std_count(q) })
-        .any(|i| data.ends_with(unsafe { (*lich_std_at(q, i)).bytes() }))
-}
-#[unsafe(export_name = "_Z17FindStringInArrayPPKcmS0_")]
-unsafe extern "C" fn position(p: *const C, len: usize, q: C) -> i32 {
-    if p.is_null() {
-        return -1;
+#[cfg(not(lich_client))]
+mod arrays {
+    use super::*;
+    #[unsafe(export_name = "_Z15hasAnyOfEndingsRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERKSt6vectorIS4_SaIS4_EE")]
+    unsafe extern "C" fn any(p: &Text, q: Const) -> bool {
+        let data = p.bytes();
+        (0..unsafe { lich_std_count(q) })
+            .any(|i| data.ends_with(unsafe { (*lich_std_at(q, i)).bytes() }))
     }
-    let key = unsafe { bytes(q) };
-    (0..len)
-        .position(|i| unsafe { bytes(*p.add(i)) } == key)
-        .map_or(-1, |i| i as i32)
-}
-unsafe fn find(v: Const, q: C, pair: bool) -> i32 {
-    let key = unsafe { bytes(q) };
-    for n in 0..=i32::MAX {
-        let p = unsafe { lich_std_names(v, pair, n as usize) };
+    #[unsafe(export_name = "_Z17FindStringInArrayPPKcmS0_")]
+    unsafe extern "C" fn position(p: *const C, len: usize, q: C) -> i32 {
         if p.is_null() {
-            break;
+            return -1;
         }
-        if unsafe { bytes(p) } == key {
-            return n;
-        }
+        let key = unsafe { bytes(q) };
+        (0..len)
+            .position(|i| unsafe { bytes(*p.add(i)) } == key)
+            .map_or(-1, |i| i as i32)
     }
-    -1
+    unsafe fn find(v: Const, q: C, pair: bool) -> i32 {
+        let key = unsafe { bytes(q) };
+        for n in 0..=i32::MAX {
+            let p = unsafe { lich_std_names(v, pair, n as usize) };
+            if p.is_null() {
+                break;
+            }
+            if unsafe { bytes(p) } == key {
+                return n;
+            }
+        }
+        -1
+    }
+    #[unsafe(export_name = "_Z17FindStringInArrayRKSt6vectorIPKcSaIS1_EES1_")]
+    unsafe extern "C" fn names(v: Const, q: C) -> i32 {
+        unsafe { find(v, q, false) }
+    }
+    #[unsafe(export_name = "_Z17FindStringInArrayRKSt6vectorISt4pairIPKcS2_ESaIS3_EES2_")]
+    unsafe extern "C" fn pairs(v: Const, q: C) -> i32 {
+        unsafe { find(v, q, true) }
+    }
 }
-#[unsafe(export_name = "_Z17FindStringInArrayRKSt6vectorIPKcSaIS1_EES1_")]
-unsafe extern "C" fn names(v: Const, q: C) -> i32 {
-    unsafe { find(v, q, false) }
-}
-#[unsafe(export_name = "_Z17FindStringInArrayRKSt6vectorISt4pairIPKcS2_ESaIS3_EES2_")]
-unsafe extern "C" fn pairs(v: Const, q: C) -> i32 {
-    unsafe { find(v, q, true) }
-}
-#[unsafe(export_name = "_Z16UTF8InPlaceLowerPc")]
+
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z16UTF8InPlaceLowerPc"))]
 unsafe extern "C" fn lowercase(p: *mut c_char) {
     let len = unsafe { bytes(p).len() };
     if len != 0 {
@@ -113,27 +119,27 @@ unsafe fn translate(out: *mut u8, capacity: usize, source: C, upper: bool) -> i3
     }
     (len + 1) as i32
 }
-#[unsafe(export_name = "_Z11UTF8ToLowerPcmPKc")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z11UTF8ToLowerPcmPKc"))]
 unsafe extern "C" fn lower(out: *mut u8, n: usize, s: C) -> i32 {
     unsafe { translate(out, n, s, false) }
 }
-#[unsafe(export_name = "_Z11UTF8ToUpperPcmPKc")]
-unsafe extern "C" fn upper(out: *mut u8, n: usize, s: C) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z11UTF8ToUpperPcmPKc"))]
+pub(crate) unsafe extern "C" fn upper(out: *mut u8, n: usize, s: C) -> i32 {
     unsafe { translate(out, n, s, true) }
 }
-#[unsafe(export_name = "_Z11UTF8ToLowerRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z11UTF8ToLowerRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
 unsafe extern "C" fn lower_text(out: *mut Text, v: &Text) -> *mut Text {
     unsafe { Text::create(out, &v.bytes().to_ascii_lowercase()) }
 }
 
-#[unsafe(export_name = "_Z18CountCharsInStringPKcc")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z18CountCharsInStringPKcc"))]
 unsafe extern "C" fn count(p: C, ch: c_char) -> i32 {
     unsafe { bytes(p) }
         .iter()
         .filter(|&&x| x == ch as u8)
         .count() as i32
 }
-#[unsafe(export_name = "_Z19FindNthCharFromBackPKcci")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z19FindNthCharFromBackPKcci"))]
 unsafe extern "C" fn nth(p: C, ch: c_char, n: i32) -> i32 {
     if n <= 0 {
         return -1;
@@ -146,8 +152,8 @@ unsafe extern "C" fn nth(p: C, ch: c_char, n: i32) -> i32 {
         .nth(n as usize - 1)
         .map_or(-1, |(i, _)| i as i32)
 }
-#[unsafe(export_name = "_Z8saysTruePKc")]
-unsafe extern "C" fn checkbox(p: C) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8saysTruePKc"))]
+pub(crate) unsafe extern "C" fn checkbox(p: C) -> i32 {
     if p.is_null() {
         return -2;
     }
@@ -157,8 +163,8 @@ unsafe extern "C" fn checkbox(p: C) -> i32 {
         _ => -1,
     }
 }
-#[unsafe(export_name = "_Z11nullAsEmptyPKc")]
-extern "C" fn string(p: C) -> C {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z11nullAsEmptyPKc"))]
+pub(crate) extern "C" fn string(p: C) -> C {
     if p.is_null() { c"".as_ptr() } else { p }
 }
 
@@ -183,12 +189,12 @@ fn scan(data: &[u8], at: Option<u32>) -> u32 {
     }
     if at.is_some() { data.len() as u32 } else { n }
 }
-#[unsafe(export_name = "_Z17GetCodepointCountRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
-extern "C" fn length(v: &Text) -> u32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z17GetCodepointCountRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
+pub(crate) extern "C" fn length(v: &Text) -> u32 {
     scan(v.bytes(), None)
 }
-#[unsafe(export_name = "_Z30GetLengthInBytesForNCodepointsRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEj")]
-extern "C" fn offset(v: &Text, n: u32) -> u32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z30GetLengthInBytesForNCodepointsRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEj"))]
+pub(crate) extern "C" fn offset(v: &Text, n: u32) -> u32 {
     scan(v.bytes(), Some(n))
 }
 fn stem(p: &[u8]) -> &[u8] {
@@ -198,8 +204,8 @@ fn stem(p: &[u8]) -> &[u8] {
         _ => p,
     }
 }
-#[unsafe(export_name = "_Z16RemoveFileEndingNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
-unsafe extern "C" fn remove_suffix(out: *mut Text, v: &Text) -> *mut Text {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z16RemoveFileEndingNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
+pub(crate) unsafe extern "C" fn remove_suffix(out: *mut Text, v: &Text) -> *mut Text {
     unsafe { Text::create(out, stem(v.bytes())) }
 }
 
@@ -213,35 +219,35 @@ fn boolean(data: &[u8], positive: bool) -> bool {
         matches!(word, b"False" | b"false" | b"No" | b"no")
     }
 }
-#[unsafe(export_name = "_ZN11CommonRegexC1Ev")]
-extern "C" fn regex(_mem: Handle) {}
-#[unsafe(export_name = "_ZN11CommonRegexC2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN11CommonRegexC1Ev"))]
+pub(crate) extern "C" fn regex(_mem: Handle) {}
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN11CommonRegexC2Ev"))]
 extern "C" fn regex_base(mem: Handle) {
     regex(mem)
 }
-#[unsafe(export_name = "_ZN11CommonRegex8saysTrueEPKc")]
-unsafe extern "C" fn yes(_mem: Const, s: C) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN11CommonRegex8saysTrueEPKc"))]
+pub(crate) unsafe extern "C" fn yes(_mem: Const, s: C) -> bool {
     boolean(unsafe { bytes(s) }, true)
 }
-#[unsafe(export_name = "_ZN11CommonRegex8saysTrueERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN11CommonRegex8saysTrueERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
 extern "C" fn yes_text(_mem: Const, s: &Text) -> bool {
     boolean(s.bytes(), true)
 }
-#[unsafe(export_name = "_ZN11CommonRegex9saysFalseEPKc")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN11CommonRegex9saysFalseEPKc"))]
 unsafe extern "C" fn no(_mem: Const, s: C) -> bool {
     boolean(unsafe { bytes(s) }, false)
 }
-#[unsafe(export_name = "_ZN11CommonRegex9saysFalseERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN11CommonRegex9saysFalseERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"))]
 extern "C" fn no_text(_mem: Const, s: &Text) -> bool {
     boolean(s.bytes(), false)
 }
 
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!("Strings", legacy_stem, codepoint_offsets,);
+    crate::diagnostics::suite!("Strings", legacy_stem, codepoint_offsets,);
     use super::*;
     #[cfg_attr(test, test)]
     fn legacy_stem() {

@@ -101,9 +101,9 @@ pub(super) use crate::xml::nodes::{
     set_number as ti_xml_element_set_double_attribute,
     set_text as ti_xml_element_set_attribute_2,
 };
+pub(super) use crate::byte_text::checkbox as says_true;
+pub(super) use crate::byte_text::string as null_as_empty;
 unsafe extern "C" {
-    #[link_name = "_Z8saysTruePKc"] pub(super) fn says_true(a0: Ptr) -> i32;
-    #[link_name = "_Z11nullAsEmptyPKc"] pub(super) fn null_as_empty(a0: Ptr) -> Ptr;
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
 }
 pub(super) use crate::view::tree::end as set_end;

@@ -47,7 +47,14 @@ impl Plan {
                 )
         };
         static DIAGNOSTICS: OnceLock<bool> = OnceLock::new();
-        let trace = s.trace.is_some()
+        // A full trace observes even unverified ticks. For diagnosing a
+        // disagreement between a traced and an ordinary peer, sample only
+        // rows the latter would already have visited.
+        static CHECKED_ONLY: OnceLock<bool> = OnceLock::new();
+        let trace = (s.trace.is_some()
+            && (check
+                || !*CHECKED_ONLY
+                    .get_or_init(|| std::env::var_os("LICH_TRACE_CHECKED").is_some())))
             || *DIAGNOSTICS.get_or_init(|| {
                 [
                     "LICH_TRACE_WITNESS",

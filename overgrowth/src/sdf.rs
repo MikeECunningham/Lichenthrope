@@ -480,6 +480,7 @@ pub(super) mod abi {
             ptr::null_mut()
         }
     }
+    #[cfg(not(feature = "game"))]
     unsafe extern "C" fn allocate(out: *mut c_void, kind: i32, row: i32, n: i32) -> *mut u8 {
         let grid = out.cast::<Sdf>();
         unsafe {
@@ -490,6 +491,7 @@ pub(super) mod abi {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN9btMiniSDF4loadEPKci")]
     unsafe extern "C" fn load(s: *mut Sdf, data: *const u8, size: i32) -> bool {
         unsafe {
@@ -497,7 +499,6 @@ pub(super) mod abi {
             (*s).valid
         }
     }
-    #[unsafe(export_name = "_ZNK9btMiniSDF11interpolateEjRdRK9btVector3PS1_")]
     unsafe extern "C" fn interpolate(
         s: &Sdf,
         index: u32,
@@ -526,6 +527,7 @@ pub(super) mod abi {
             lich_sdf_interpolate(s.grid.assume_init_ref(), &field, x, distance, gradient)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK9btMiniSDF15shape_function_ERK9btVector3P16btShapeGradients")]
     unsafe extern "C" fn basis(
         out: *mut [f64; 32],
@@ -536,16 +538,20 @@ pub(super) mod abi {
         unsafe { lich_sdf_basis(x, out, gradient) }
         out
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK9btMiniSDF18multiToSingleIndexERK12btMultiIndex")]
     unsafe extern "C" fn flatten(s: &Sdf, xyz: &Index) -> u32 {
         unsafe { lich_sdf_flat(&s.grid.assume_init_ref().resolution, xyz) }
     }
+    #[cfg(not(feature = "game"))]
     #[repr(C)]
     struct Multi(Index);
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK9btMiniSDF18singleToMultiIndexEj")]
     unsafe extern "C" fn index(s: &Sdf, n: u32) -> Multi {
         Multi(unflatten(unsafe { s.grid.assume_init_ref() }.resolution, n).unwrap_or_default())
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK9btMiniSDF9subdomainERK12btMultiIndex")]
     unsafe extern "C" fn domain(out: *mut Bounds, s: &Sdf, xyz: &Index) -> *mut Bounds {
         unsafe {
@@ -554,17 +560,20 @@ pub(super) mod abi {
         }
         out
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK9btMiniSDF9subdomainEj")]
     unsafe extern "C" fn domain_single(out: *mut Bounds, s: &Sdf, n: u32) -> *mut Bounds {
         unsafe { domain(out, s, &index(s, n).0) }
     }
 
+    #[cfg(not(feature = "game"))]
+    use super::super::{bullet_abi::store, shapes::api::init_concave};
     use super::super::{
-        bullet_abi::{self as bt_abi, Object, Pointers, Raw, read, store},
+        bullet_abi::{self as bt_abi, Object, Pointers, Raw, read},
         bullet_memory::release,
         shapes::{
             Transform,
-            api::{CONCAVE, init_concave},
+            api::CONCAVE,
             lich_shape_cached_bounds,
         },
     };
@@ -576,13 +585,12 @@ pub(super) mod abi {
         margin: f32,
         sdf: Sdf,
     }
-    bt_class!("19btSdfCollisionShape","14btConcaveShape";17,CONCAVE;
+    bt_class!("19btSdfCollisionShape", super::super::shapes::api::concave::INFO;17,CONCAVE;
         0=>destroy,1=>dispose,2=>bounds,6=>set_scale,7=>scale,8=>inertia,
         9=>name,11=>set_margin,12=>margin,16=>triangles);
     unsafe fn data(p: Object) -> *mut Data {
         unsafe { read(p, 32) }
     }
-    #[unsafe(export_name = "_ZN19btSdfCollisionShape10queryPointERK9btVector3RfRS0_")]
     pub(in super::super) unsafe extern "C" fn query(
         p: Raw,
         x: &Vector,
@@ -600,18 +608,18 @@ pub(super) mod abi {
             true
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN19btSdfCollisionShape13initializeSDFEPKci")]
     unsafe extern "C" fn initialize(p: Raw, bytes: *const u8, len: i32) -> bool {
         unsafe { load(&raw mut (*data(p)).sdf, bytes, len) }
     }
-    #[unsafe(export_name = "_ZN19btSdfCollisionShape15setLocalScalingERK9btVector3")]
     unsafe extern "C" fn set_scale(p: Raw, s: &Vector) {
         unsafe { (*data(p)).scale = *s }
     }
-    #[unsafe(export_name = "_ZN19btSdfCollisionShape9setMarginEf")]
     unsafe extern "C" fn set_margin(p: Raw, m: f32) {
         unsafe { (*data(p)).margin = m }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN19btSdfCollisionShapeC1Ev")]
     unsafe extern "C" fn init(p: Raw) {
         let d = Box::new(Data {
@@ -630,18 +638,17 @@ pub(super) mod abi {
             store(p, 32, Box::into_raw(d))
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN19btSdfCollisionShapeC2Ev")]
     unsafe extern "C" fn init_base(p: Raw) {
         unsafe { init(p) }
     }
-    #[unsafe(export_name = "_ZN19btSdfCollisionShapeD0Ev")]
     unsafe extern "C" fn dispose(p: Raw) {
         unsafe {
             destroy(p);
             release(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN19btSdfCollisionShapeD1Ev")]
     unsafe extern "C" fn destroy(p: Raw) {
         unsafe fn free<T>(a: &mut Array<Array<T>>) {
             unsafe {
@@ -656,21 +663,18 @@ pub(super) mod abi {
             free(&mut d.sdf.map)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN19btSdfCollisionShapeD2Ev")]
     unsafe extern "C" fn drop_base(p: Raw) {
         unsafe { destroy(p) }
     }
-    #[unsafe(export_name = "_ZNK19btSdfCollisionShape15getLocalScalingEv")]
     unsafe extern "C" fn scale(p: Object) -> *const Vector {
         unsafe { &raw const (*data(p)).scale }
     }
-    #[unsafe(export_name = "_ZNK19btSdfCollisionShape19processAllTrianglesEP18btTriangleCallbackRK9btVector3S4_")]
     extern "C" fn triangles(_p: Object, _cb: Raw, _lo: &Vector, _hi: &Vector) {}
-    #[unsafe(export_name = "_ZNK19btSdfCollisionShape21calculateLocalInertiaEfR9btVector3")]
     unsafe extern "C" fn inertia(_p: Object, _mass: f32, out: *mut Vector) {
         unsafe { out.write(vector([0.; 3])) }
     }
-    #[unsafe(export_name = "_ZNK19btSdfCollisionShape7getAabbERK11btTransformR9btVector3S4_")]
     unsafe extern "C" fn bounds(p: Object, t: &Transform, a: *mut Vector, b: *mut Vector) {
         let mut pair = [vector([0.; 3]); 2];
         unsafe {
@@ -682,11 +686,9 @@ pub(super) mod abi {
             b.write(pair[1])
         }
     }
-    #[unsafe(export_name = "_ZNK19btSdfCollisionShape7getNameEv")]
     extern "C" fn name(_p: Object) -> *const std::ffi::c_char {
         c"btSdfCollisionShape".as_ptr()
     }
-    #[unsafe(export_name = "_ZNK19btSdfCollisionShape9getMarginEv")]
     unsafe extern "C" fn margin(p: Object) -> f32 {
         unsafe { (*data(p)).margin }
     }

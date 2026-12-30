@@ -8,7 +8,7 @@ mod pool;
 pub use marker::{enter, inside};
 pub use pool::workers;
 pub(crate) use pool::{
-    busy_ms, chunks, ordered, prepare_loader, schedule, shutdown, simulation, start,
+    busy_ms, chunks, ordered, prepare_loader, shutdown, simulation, start,
 };
 use std::{
     collections::BTreeSet,

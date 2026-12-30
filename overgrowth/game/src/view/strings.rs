@@ -1,7 +1,6 @@
 //! Owned string fields separated by plain data. Inline strings point into
 //! their parent, so neither a byte copy nor a bitwise move of the whole
 //! record is valid. Keep scalar regions (including padding) opaque.
-use super::element::{delete_bytes, new_bytes};
 use crate::{Ptr, text};
 
 pub(crate) struct Record {
@@ -59,23 +58,6 @@ impl Record {
     pub(crate) unsafe fn destroy(&self, data: Ptr) {
         for &offset in self.offsets.iter().rev() {
             unsafe { text::destroy(data.add(offset)) }
-        }
-    }
-
-    pub(crate) unsafe fn allocate_copy(&self, src: Ptr) -> Ptr {
-        unsafe {
-            let data = new_bytes(self.size);
-            self.copy(data, src);
-            data
-        }
-    }
-
-    pub(crate) unsafe fn delete(&self, data: Ptr) {
-        if !data.is_null() {
-            unsafe {
-                self.destroy(data);
-                delete_bytes(data, self.size);
-            }
         }
     }
 }

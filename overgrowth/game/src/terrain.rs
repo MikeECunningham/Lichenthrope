@@ -3,19 +3,20 @@
 //! A patch only contains face IDs, ordered exactly as in the source mesh.
 use crate::collision::{cross, lich_barycentric, normalize, sub};
 use crate::mesh::{input, output};
-use std::{array::from_fn, collections::BTreeMap, ffi::c_void};
+use std::{array::from_fn, collections::BTreeMap};
+#[cfg(any(lich_reference, not(lich_client)))]
+use std::ffi::c_void;
 type V = [f32; 3];
 type Face = [u32; 3];
 type Tex = [f32; 2];
 
-type Sample = extern "C" fn(*const c_void, i32, i32) -> f32;
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_terrain_vertices(
-    out: *mut V,
-    n: usize,
-    src: *const c_void,
-    height: Sample,
-) {
+#[cfg(any(lich_reference, not(lich_client)))]
+#[unsafe(export_name = "lich_terrain_vertices")]
+unsafe extern "C" fn fixture_vertices(out:*mut V,n:usize,src:*const c_void, height:extern "C" fn(*const c_void,i32,i32)->f32) {
+    unsafe { lich_terrain_vertices(out,n,|x,z|height(src,x,z)) }
+}
+
+pub(crate) unsafe fn lich_terrain_vertices(out:*mut V,n:usize,height:impl Fn(i32,i32)->f32) {
     if n == 0 {
         return;
     }
@@ -26,14 +27,14 @@ unsafe extern "C" fn lich_terrain_vertices(
         for (z, p) in row.iter_mut().enumerate() {
             *p = [
                 coord(x),
-                height(src, x as i32, z as i32) * 0.1 * 2.,
+                height(x as i32, z as i32) * 0.1 * 2.,
                 coord(z),
             ];
         }
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_terrain_faces(out: *mut [Face; 2], n: usize) {
+#[cfg_attr(any(lich_reference, not(lich_client)), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_terrain_faces(out: *mut [Face; 2], n: usize) {
     if n < 2 {
         return;
     }
@@ -46,8 +47,8 @@ unsafe extern "C" fn lich_terrain_faces(out: *mut [Face; 2], n: usize) {
         }
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_terrain_texture(
+#[cfg_attr(any(lich_reference, not(lich_client)), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_terrain_texture(
     vertices: *const V,
     len: usize,
     size: f32,
@@ -97,8 +98,8 @@ fn mark_doubles(faces: &mut [Face], normals: &[V]) {
         faces[id] = [0; 3];
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_terrain_doubles(
+#[cfg_attr(any(lich_reference, not(lich_client)), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_terrain_doubles(
     tri: *mut Face,
     len: usize,
     normals: *const V,
@@ -106,7 +107,7 @@ unsafe extern "C" fn lich_terrain_doubles(
 ) {
     unsafe { mark_doubles(output(tri, len), input(normals, count)) }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(any(lich_reference, not(lich_client)), unsafe(no_mangle))]
 extern "C" fn lich_terrain_alpha(p: &V) -> f32 {
     let [x, _, z] = *p;
     let edge = |d: f32| (d * 0.02).min(1.);
@@ -121,18 +122,13 @@ fn patch(points: [V; 3], low: &V, high: &V) -> (usize, bool) {
     let edge = points.iter().any(|p| lich_terrain_alpha(p) != 1.);
     (index(0) * 6 + index(2), edge)
 }
-type Deliver = extern "C" fn(*mut c_void, usize, bool, *const i32, usize);
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_terrain_patches(
-    v: *const V,
-    count: usize,
-    f: *const Face,
-    len: usize,
-    low: &V,
-    high: &V,
-    ctx: *mut c_void,
-    deliver: Deliver,
-) {
+#[cfg(any(lich_reference, not(lich_client)))]
+#[unsafe(export_name = "lich_terrain_patches")]
+unsafe extern "C" fn fixture_patches(v:*const V,count:usize,f:*const Face,len:usize,low:&V,high:&V,ctx:*mut c_void,deliver:extern "C" fn(*mut c_void,usize,bool,*const i32,usize)) {
+    unsafe { lich_terrain_patches(v,count,f,len,low,high,|i,e,ids| deliver(ctx,i,e,ids.as_ptr(),ids.len())) }
+}
+
+pub(crate) unsafe fn lich_terrain_patches(v:*const V,count:usize,f:*const Face,len:usize,low:&V,high:&V,mut deliver:impl FnMut(usize,bool,&[i32])) {
     let (points, faces) = unsafe { (input(v, count), input(f, len)) };
     let mut patches: [[Vec<i32>; 2]; 36] = from_fn(|_| Default::default());
     for (i, &face) in faces.iter().enumerate() {
@@ -145,7 +141,7 @@ unsafe extern "C" fn lich_terrain_patches(
     for (index, bucket) in patches.iter().enumerate() {
         for (edge, ids) in bucket.iter().enumerate() {
             if !ids.is_empty() {
-                deliver(ctx, index, edge == 1, ids.as_ptr(), ids.len());
+                deliver(index, edge == 1, ids);
             }
         }
     }
@@ -165,8 +161,8 @@ fn interpolate(point: &V, [a, b, c]: [V; 3], uv: [Tex; 3]) -> Tex {
     };
     from_fn(|i| uv[0][i] * r + uv[1][i] * s + uv[2][i] * t)
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_terrain_uv(
+#[cfg_attr(any(lich_reference, not(lich_client)), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_terrain_uv(
     vertices: *const V,
     count: usize,
     texture: *const Tex,
@@ -186,8 +182,8 @@ unsafe extern "C" fn lich_terrain_uv(
         face.map(|i| uv[i as usize]),
     );
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_terrain_material(weights: &[f32; 4]) -> i32 {
+#[cfg_attr(any(lich_reference, not(lich_client)), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_terrain_material(weights: &[f32; 4]) -> i32 {
     let mut best = 0;
     for i in 1..4 {
         if weights[i] > weights[best] {

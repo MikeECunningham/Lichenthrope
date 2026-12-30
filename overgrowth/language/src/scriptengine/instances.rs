@@ -7,25 +7,14 @@ use std::ffi::CStr;
 
 const CDECL_OBJECT_LAST: u32 = 4;
 
-unsafe extern "C-unwind" {
-    #[link_name = "_Z22ScriptObject_ConstructP13asCObjectTypeP15asCScriptObject"]
-    fn construct(ty: Ptr, object: Ptr);
-    #[link_name = "_Z23ScriptObject_AssignmentP15asCScriptObjectS0_"]
-    fn assign(other: Ptr, object: Ptr) -> Ptr;
-    #[link_name = "_ZN15asCScriptObject14EnumReferencesEP15asIScriptEngine"]
-    fn enumerate(object: Ptr, engine: Ptr);
-    #[link_name = "_ZN15asCScriptObject17ReleaseAllHandlesEP15asIScriptEngine"]
-    fn unlink(object: Ptr, engine: Ptr);
-}
+use crate::script_vm::object::construct;
+use crate::script_vm::object::copy::assign;
+use crate::script_vm::object::fields::enumerate;
+use crate::script_vm::object::fields::unlink;
 
-unsafe extern "C" {
-    #[link_name = "_ZN15asCScriptObject11GetRefCountEv"]
-    fn count(object: Ptr) -> i32;
-    #[link_name = "_ZN15asCScriptObject7SetFlagEv"]
-    fn set_mark(object: Ptr);
-    #[link_name = "_ZN15asCScriptObject7GetFlagEv"]
-    fn marked(object: Ptr) -> bool;
-}
+use crate::script_vm::object::count;
+use crate::script_vm::object::mark as set_mark;
+use crate::script_vm::object::marked;
 
 enum Entry {
     Direct(Ptr),
@@ -33,7 +22,6 @@ enum Entry {
     Virtual(usize),
 }
 
-#[unsafe(export_name = "_Z20RegisterScriptObjectP15asCScriptEngine")]
 pub(super) unsafe extern "C" fn register(engine: Ptr) {
     use Entry::*;
     unsafe {

@@ -1,7 +1,7 @@
 //! The long-lived singleton services are not work-stealing tasks. Audio,
 //! sockets and the optional test bridge each own one OS thread. A handle
 //! is retained even after its thread returns, until joined by the owner.
-use crate::Ptr;
+#![forbid(unsafe_code)]
 use std::{
     sync::Mutex,
     thread::{Builder, JoinHandle},
@@ -14,20 +14,6 @@ pub(crate) static AUDIO: Service = Service::new("Overgrowth audio");
 pub(crate) struct Service {
     name: &'static str,
     worker: Mutex<Option<JoinHandle<()>>>,
-}
-
-struct Entry {
-    context: Ptr,
-    callback: unsafe extern "C" fn(Ptr),
-}
-// SAFETY: constructed by start_owner only. The parent owns the object
-// through join. The transport and bridge coordinate through their existing
-// atomics and thread-safe queues, with one worker apiece.
-unsafe impl Send for Entry {}
-impl Entry {
-    unsafe fn call(self) {
-        unsafe { (self.callback)(self.context) }
-    }
 }
 
 impl Service {
@@ -58,18 +44,6 @@ impl Service {
                 false
             }
         }
-    }
-
-    /// # Safety
-    /// The owner must signal shutdown and join before releasing or reusing
-    /// the context. The callback must allow concurrent main-thread updates.
-    pub(crate) unsafe fn start_owner(
-        &self,
-        context: Ptr,
-        callback: unsafe extern "C" fn(Ptr),
-    ) -> bool {
-        let entry = Entry { context, callback };
-        self.start(move || unsafe { entry.call() })
     }
 
     pub(crate) fn joinable(&self) -> bool {

@@ -42,17 +42,21 @@ pub unsafe extern "C" fn rust_commands(
             p(6),
             p(7),
         );
-        draw::path_line(list, p(0));
-        draw::clear_path(list);
-        for i in 0..4 {
-            draw::path_line(list, p(i));
-        }
-        draw::path_fill(list, 0xff113355);
-        for i in 4..count {
-            draw::path_merge(list, p(i));
-            draw::path_merge(list, p(i));
-        }
-        draw::path_stroke(list, 0xffbbccdd, 1, 1.5);
+        // Script path commands share the canvas backing the draw list.
+        // The probe has no current script window, so select its layer here.
+        controls::with(|u| {
+            use lichenthrope_interface::{FRONT, Pos2};
+            let point = |i| Pos2::from(p(i).cast::<[f32; 2]>().read_unaligned());
+            u.canvas.path(FRONT).push(point(0));
+            u.canvas.path(FRONT).clear();
+            u.canvas.path(FRONT).extend((0..4).map(point));
+            u.canvas.path_fill(FRONT, 0xff113355);
+            for i in 4..count {
+                u.canvas.path_merge(FRONT, point(i));
+                u.canvas.path_merge(FRONT, point(i));
+            }
+            u.canvas.path_stroke(FRONT, 0xffbbccdd, true, 1.5);
+        });
     }
     controls::ui_pop_clip_rect(list);
     controls::with(|u| {

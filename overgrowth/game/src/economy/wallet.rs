@@ -85,10 +85,10 @@ impl Wallet {
     }
 }
 
-#[cfg(not(lich_reference))]
+#[cfg(any(lich_client, not(lich_reference)))]
 use crate::json::jsoncpp::Value;
 
-#[cfg(not(lich_reference))]
+#[cfg(any(lich_client, not(lich_reference)))]
 impl Wallet {
     pub(crate) fn encode(self) -> Value {
         let mut row = Value::object();

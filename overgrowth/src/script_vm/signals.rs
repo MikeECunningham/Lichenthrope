@@ -12,7 +12,6 @@ use std::sync::atomic::{
     Ordering::{AcqRel, Acquire, Release},
 };
 
-#[unsafe(export_name = "_ZNK10asCContext8GetStateEv")]
 pub(super) unsafe extern "C-unwind" fn state(c: Ptr) -> i32 {
     unsafe { AtomicI32::from_ptr(c.add(STATUS).cast()).load(Acquire) }
 }
@@ -72,11 +71,9 @@ unsafe fn request(c: Ptr, abort: bool) -> i32 {
         0
     }
 }
-#[unsafe(export_name = "_ZN10asCContext5AbortEv")]
 pub(super) unsafe extern "C-unwind" fn abort(c: Ptr) -> i32 {
     unsafe { request(c, true) }
 }
-#[unsafe(export_name = "_ZN10asCContext7SuspendEv")]
 pub(super) unsafe extern "C-unwind" fn suspend(c: Ptr) -> i32 {
     unsafe { request(c, false) }
 }

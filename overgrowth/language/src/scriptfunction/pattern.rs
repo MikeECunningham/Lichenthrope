@@ -2,7 +2,6 @@
 //! with no successor. The caller is responsible for copying or joining links.
 use super::*;
 
-#[unsafe(export_name = "_ZN18asSListPatternNode9DuplicateEv")]
 unsafe extern "C" fn duplicate(this: Ptr) -> Ptr {
     unsafe {
         let out = as_memory::allocate(24);
@@ -19,7 +18,6 @@ crate::class::root_class!("18asSListPatternNode";
     drop_members,
     delete,
     duplicate);
-#[unsafe(export_name = "_ZN18asSListPatternNodeC1E22asEListPatternNodeType")]
 pub(crate) unsafe extern "C" fn new(this: Ptr, kind: u32) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -31,21 +29,11 @@ pub(crate) unsafe extern "C" fn new(this: Ptr, kind: u32) {
             .write(NULL);
     }
 }
-#[unsafe(export_name = "_ZN18asSListPatternNodeC2E22asEListPatternNodeType")]
-unsafe extern "C" fn new_base(this: Ptr, kind: u32) {
-    unsafe { new(this, kind) }
-}
-#[unsafe(export_name = "_ZN18asSListPatternNodeD1Ev")]
 pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
     }
 }
-#[unsafe(export_name = "_ZN18asSListPatternNodeD2Ev")]
-unsafe extern "C" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN18asSListPatternNodeD0Ev")]
 unsafe extern "C" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);
@@ -54,7 +42,6 @@ unsafe extern "C" fn delete(this: Ptr) {
 }
 pub(crate) mod typed {
     use super::*;
-    #[unsafe(export_name = "_ZN26asSListPatternDataTypeNode9DuplicateEv")]
     unsafe extern "C" fn duplicate(this: Ptr) -> Ptr {
         unsafe {
             let out = as_memory::allocate(48);
@@ -69,8 +56,7 @@ pub(crate) mod typed {
         delete as *const (),
         duplicate as *const (),
     ];
-    crate::class::derived_class!("26asSListPatternDataTypeNode","18asSListPatternNode"; @table 3, METHODS);
-    #[unsafe(export_name = "_ZN26asSListPatternDataTypeNodeC1ERK11asCDataType")]
+    crate::class::derived_class!("26asSListPatternDataTypeNode", super::INFO; @table 3, METHODS);
     pub(crate) unsafe extern "C" fn new(this: Ptr, data_type: Ptr) {
         unsafe {
             super::new(this, AS_LPT_TYPE);
@@ -81,11 +67,6 @@ pub(crate) mod typed {
             );
         }
     }
-    #[unsafe(export_name = "_ZN26asSListPatternDataTypeNodeC2ERK11asCDataType")]
-    unsafe extern "C" fn new_base(this: Ptr, data_type: Ptr) {
-        unsafe { new(this, data_type) }
-    }
-    #[unsafe(export_name = "_ZN26asSListPatternDataTypeNodeD1Ev")]
     pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
         unsafe {
             this.cast::<*const ()>().write(VIRTUALS);
@@ -93,11 +74,6 @@ pub(crate) mod typed {
             super::drop_members(this);
         }
     }
-    #[unsafe(export_name = "_ZN26asSListPatternDataTypeNodeD2Ev")]
-    unsafe extern "C" fn drop_base(this: Ptr) {
-        unsafe { drop_members(this) }
-    }
-    #[unsafe(export_name = "_ZN26asSListPatternDataTypeNodeD0Ev")]
     unsafe extern "C" fn delete(this: Ptr) {
         unsafe {
             drop_members(this);

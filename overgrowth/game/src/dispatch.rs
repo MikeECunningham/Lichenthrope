@@ -25,5 +25,6 @@ pub(crate) mod values;
 pub(crate) mod widget;
 #[path = "dispatch/world.rs"]
 pub(crate) mod world;
+#[cfg(not(any(lich_addon_fixture, lich_dispatch_fixture)))]
 #[path = "dispatch/xml.rs"]
 pub(crate) mod xml;

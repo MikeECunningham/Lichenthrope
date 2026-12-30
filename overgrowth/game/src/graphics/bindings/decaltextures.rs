@@ -16,11 +16,9 @@ pub(super) use crate::graphics::textures::textures_get_height_2 as textures_get_
 
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::textures_instance;
-unsafe extern "C" {
-    #[link_name = "_ZN13AtlasNodeTree12AtlasNodeRef5validEv"] pub(super) fn atlas_node_ref_valid(object: Ptr) -> bool;
-    #[link_name = "_ZN13AtlasNodeTree8FreeNodeERKNS_12AtlasNodeRefE"] pub(super) fn atlas_node_tree_free_node(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN13AtlasNodeTree5ClearEv"] pub(super) fn atlas_node_tree_clear(object: Ptr);
-}
+pub(super) use crate::presentation::valid as atlas_node_ref_valid;
+pub(super) use crate::presentation::free as atlas_node_tree_free_node;
+pub(super) use crate::presentation::clear as atlas_node_tree_clear;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetmanager::sync::texture_asset::open as asset_manager_load_sync;
 pub(super) use crate::view::borrow::second as reference_counter_get;

@@ -37,21 +37,21 @@ const UP: V = [0.0, 1.0, 0.0];
 use crate::movement::affine::IDENTITY;
 use crate::movement::affine::inverse_view;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_advance(progress: i32, steps: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_advance(progress: i32, steps: i32) -> i32 {
     let next = progress.saturating_add(1);
     if next >= steps { 0 } else { next }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_mix(old: f32, new: f32, weight: f32) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_mix(old: f32, new: f32, weight: f32) -> f32 {
     old * (1.0 - weight) + new * weight
 }
 
 // Maintain a continuous orbit through 0 degrees. Half turns choose the
 // positive side because the original does both adjustments in this order.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_previous_yaw(mut old: f32, yaw: f32) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_previous_yaw(mut old: f32, yaw: f32) -> f32 {
     while old >= yaw + 180.0 {
         old -= 360.0;
     }
@@ -64,8 +64,8 @@ pub extern "C" fn lich_camera_previous_yaw(mut old: f32, yaw: f32) -> f32 {
 // Match the two historical degree conversions, including their different
 // approximations of pi, so scripted camera targets keep their exact framing.
 #[allow(clippy::approx_constant)]
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_angles(pos: &V, target: &V, yaw: &mut f32, pitch: &mut f32) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_angles(pos: &V, target: &V, yaw: &mut f32, pitch: &mut f32) {
     let [x, y, z] = normalize(sub(*target, *pos));
     let horizontal = normalize([x, 0.0, z]);
     let angle = horizontal[2].acos() / 3.1415 * 180.0;
@@ -83,18 +83,18 @@ fn rotate(mut v: V, axis: usize, degrees: f32) -> V {
     v
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_facing(pitch: f32, yaw: f32, facing: &mut V, flat: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_facing(pitch: f32, yaw: f32, facing: &mut V, flat: &mut V) {
     *facing = rotate(rotate(FORWARD, 0, pitch), 1, yaw);
     *flat = rotate(FORWARD, 1, yaw);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_up(pitch: f32, yaw: f32, roll: f32, up: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_up(pitch: f32, yaw: f32, roll: f32, up: &mut V) {
     *up = rotate(rotate(rotate(UP, 2, roll), 0, pitch), 1, yaw);
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_camera_relative(
     point: &V,
     eye: &V,
@@ -107,13 +107,13 @@ pub extern "C" fn lich_camera_relative(
     *out = rotate(rotate(v, 0, -pitch), 2, -roll);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_position(center: &V, facing: &V, distance: f32, eye: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_position(center: &V, facing: &V, distance: f32, eye: &mut V) {
     *eye = from_fn(|i| center[i] - facing[i] * distance);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_velocity(old: &V, pos: &V, rate: f32, steps: f32, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_velocity(old: &V, pos: &V, rate: f32, steps: f32, out: &mut V) {
     *out = from_fn(|i| (pos[i] - old[i]) * rate / steps);
 }
 
@@ -150,8 +150,8 @@ pub struct CameraSample {
     chase: f32,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_frame(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_frame(
     samples: &[CameraSample; 2],
     weight: f32,
     facing: &mut V,
@@ -177,8 +177,8 @@ pub extern "C" fn lich_camera_frame(
     *inverse = inverse_view(*view);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_shadow(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_shadow(
     direction: &V,
     center: &V,
     scale: f32,
@@ -202,12 +202,12 @@ pub extern "C" fn lich_camera_shadow(
     *view = view_matrix(eye, sub(*center, *direction), UP);
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_camera_min_fov(horizontal: f32) -> f32 {
     horizontal / (4.0 / 3.0)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_camera_vertical_fov(horizontal: f32, aspect: f32) -> f32 {
     let unit = precision::tanf(horizontal * DEG_TO_RAD * 0.5) / aspect;
     let angle = precision::atanf(unit) * 2.0 * RAD_TO_DEG;
@@ -215,8 +215,8 @@ pub extern "C" fn lich_camera_vertical_fov(horizontal: f32, aspect: f32) -> f32 
     if angle < minimum { minimum } else { angle }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_perspective(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_perspective(
     fov: f32,
     aspect: f32,
     near: f32,
@@ -236,8 +236,8 @@ pub extern "C" fn lich_camera_perspective(
     out[14] = near; // Reversed depth is near / distance, with infinity at zero.
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_jitter(matrix: &mut Matrix, x: f32, y: f32) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_jitter(matrix: &mut Matrix, x: f32, y: f32) {
     if x != 0.0 || y != 0.0 {
         for column in matrix.as_chunks_mut::<4>().0 {
             column[0] += x * column[3];
@@ -252,8 +252,8 @@ fn transform(matrix: &Matrix, [x, y, z, w]: [f32; 4]) -> [f32; 4] {
 
 // DrawSafeZone always uses the flexible projection, including when the scene
 // uses a fixed vertical FOV. The overlay takes xyz directly, without w division.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_safe_zone(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_safe_zone(
     horizontal: f32,
     aspect: f32,
     near: f32,
@@ -284,8 +284,8 @@ pub extern "C" fn lich_camera_safe_zone(
     guide[1] = [x * 2.0, -y * 0.5, z];
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_project(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_project(
     view: &Matrix,
     projection: &Matrix,
     viewport: &[i32; 4],
@@ -343,8 +343,8 @@ fn unproject(inverse: &Matrix, viewport: &[i32; 4], x: f32, y: f32) -> V {
     from_fn(|i| world[i] / world[3])
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_unproject(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_unproject(
     view: &Matrix,
     projection: &Matrix,
     viewport: &[i32; 4],
@@ -355,13 +355,13 @@ pub extern "C" fn lich_camera_unproject(
     *out = unproject(&inverse_clip(view, projection), viewport, x, y);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_ray(point: &V, eye: &V, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_ray(point: &V, eye: &V, out: &mut V) {
     *out = normalize(sub(*point, *eye));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_mouse(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_mouse(
     view: &Matrix,
     projection: &Matrix,
     viewport: &[i32; 4],
@@ -385,8 +385,8 @@ pub extern "C" fn lich_camera_mouse(
     *out = sub(mouse, *eye).map(|v| v / length);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_frustum(proj: &Matrix, view: &Matrix, planes: &mut Planes) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_frustum(proj: &Matrix, view: &Matrix, planes: &mut Planes) {
     // Transform columns independently, then combine rows in engine order.
     for (i, col) in view.as_chunks::<4>().0.iter().enumerate() {
         let [x, y, z, w] = transform(proj, *col);
@@ -413,8 +413,8 @@ fn distance([x, y, z, d]: [f32; 4], point: V) -> f32 {
     dot([x, y, z], point) + d
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_sphere(planes: &Planes, center: &V, radius: f32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_sphere(planes: &Planes, center: &V, radius: f32) -> i32 {
     let mut result = 2;
     for &plane in planes {
         let d = distance(plane, *center);
@@ -428,8 +428,8 @@ pub extern "C" fn lich_camera_sphere(planes: &Planes, center: &V, radius: f32) -
     result
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_camera_box(planes: &Planes, low: &V, high: &V) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_camera_box(planes: &Planes, low: &V, high: &V) -> i32 {
     let mut result = 2;
     for &plane in planes {
         let mut outside = 0;
@@ -456,8 +456,8 @@ pub extern "C" fn lich_camera_box(planes: &Planes, low: &V, high: &V) -> i32 {
 /// # Safety
 /// For positive count, x/y/z each reference count initialized floats. The
 /// output contains count writable u32 slots and overlaps none of the inputs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_camera_spheres(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_camera_spheres(
     planes: &Planes,
     eye: &V,
     count: i32,
@@ -521,11 +521,11 @@ pub unsafe extern "C" fn lich_camera_spheres(
 }
 
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!(
+    crate::diagnostics::suite!(
         "Camera",
         camera_progress_cycles_at_the_script_update_period,
         yaw_wraps_across_zero_and_roll_does_not_change_facing,

@@ -4,6 +4,7 @@
 use lichenthrope_game::job::data_pool;
 
 pub(crate) mod checkpoint;
+pub(crate) mod controls;
 mod diagnostics;
 mod entry;
 mod environment;
@@ -15,7 +16,7 @@ mod library;
 mod link;
 mod match_setup;
 mod menu;
-pub(crate) mod mod_sync;
+use lichenthrope_game::timeline::accumulators as mod_sync;
 pub(crate) mod orders;
 pub(crate) mod reduce;
 mod resume;
@@ -30,7 +31,7 @@ use inputs::{Action, Change, Hold, Keys, State};
 use lichenthrope_game::Measurements;
 use std::{
     cell::{Cell, RefCell},
-    ffi::{OsString, c_void},
+    ffi::OsString,
     fs::File,
     io::{BufWriter, Write},
     path::PathBuf,
@@ -193,10 +194,10 @@ fn digest_actors(rows: &Measurements, hash: &mut blake3::Hasher) {
         }
     }
 }
-enum PlacementPass<'a> {
+struct PlacementPass<'a> {
     #[cfg(target_endian = "little")]
-    Cached(&'a mut scenery::Cache, Option<&'a rayon_core::ThreadPool>),
-    Parallel(&'a rayon_core::ThreadPool),
+    cache: &'a mut scenery::Cache,
+    pool: Option<&'a bevy_tasks::TaskPool>,
 }
 
 fn finish_digest(
@@ -204,7 +205,7 @@ fn finish_digest(
     rows: &Measurements,
     prefix: &[u8],
     rules: &[u8],
-    mut scenery: Option<PlacementPass<'_>>,
+    scenery: Option<PlacementPass<'_>>,
 ) -> Digest {
     if !prefix.is_empty() || !rules.is_empty() || !rows.placements.is_empty() {
         // World placements precede the rule stream. Hash the
@@ -216,22 +217,15 @@ fn finish_digest(
         #[cfg(target_endian = "little")]
         {
             let bytes = rows.placement_bytes();
-            if let Some(PlacementPass::Cached(state, pool)) = &mut scenery
-                && let Some(version) = rows.placement_versions()
-                && let Some(sum) = state.finish(hash, bytes, prefix, rules, *pool, version)
-            {
-                return sum.as_bytes()[..16].try_into().unwrap();
+            if let Some(pass) = scenery {
+                let versions = rows.placement_versions();
+                if let Some(sum) = pass.cache.finish(hash, bytes, prefix, rules, pass.pool, |span| {
+                    versions.as_ref().map(|version| version(span))
+                }) {
+                    return sum.as_bytes()[..16].try_into().unwrap();
+                }
             }
-            if let Some(
-                PlacementPass::Parallel(workers) | PlacementPass::Cached(_, Some(workers)),
-            ) = scenery
-            {
-                workers.install(|| {
-                    hash.update_rayon(bytes);
-                });
-            } else {
-                hash.update(bytes);
-            }
+            hash.update(bytes);
         }
         #[cfg(target_endian = "big")]
         for word in &rows.placements {
@@ -262,7 +256,6 @@ struct Session {
     link: Option<link::Link>,
     rollback: rollback::Window,
     outgoing: Vec<Change>,
-    local_only: bool,
     current: Keys,
     previous: Keys,
     trace_bodies: diagnostics::Bodies,
@@ -275,7 +268,6 @@ struct Session {
 thread_local! {
     static SESSION:RefCell<Option<Session>>=const{RefCell::new(None)};
     static ENTRY_PENDING:Cell<bool>=const{Cell::new(false)};
-    static NOW:Cell<Option<u32>>=const{Cell::new(None)};
 }
 pub use lichenthrope_game::timeline::active;
 pub fn failed() -> bool {
@@ -407,10 +399,6 @@ pub(crate) fn save_prefix(
         }
         Ok(prefix)
     })
-}
-#[unsafe(no_mangle)]
-extern "C" fn lich_sim_millis(real: u32) -> u32 {
-    NOW.get().unwrap_or(real)
 }
 fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     SESSION.with_borrow_mut(|v| f(v.as_mut().expect("active replay on engine thread")))
@@ -633,7 +621,6 @@ fn build(launch: &mut crate::Options) -> Result<Option<Session>, String> {
         link,
         rollback: rollback::Window::new(o.probe.map(|p| p.width).or(o.link.prediction)),
         outgoing: vec![],
-        local_only: false,
         current: Keys::new(),
         previous: Keys::new(),
         trace_bodies: diagnostics::Bodies::requested(),
@@ -690,7 +677,7 @@ pub fn streaming() -> bool {
 pub(crate) fn floor_claim_key() -> Option<(u32, u64)> {
     active().then(|| with(|s| (s.seed, s.frame)))
 }
-/// Sampled at the same boundary as NOW. Settling builds the initial pose
+/// The script and simulation clocks share this tick. Settling builds the pose
 /// without consuming an input or a tick. During prediction the session frame
 /// is rewound, so no elapsed time leaks from a previously simulated future.
 pub(crate) fn script_tick(advance: bool) -> Option<u64> {
@@ -707,37 +694,6 @@ pub(crate) enum Poll {
     Advance,
     Wait,
     Paused,
-}
-
-/// Restore local hardware before SDL polling. A network stall or a linked
-/// pause still has a live personal menu, but must not consume, replace or
-/// advance the current simulation row. Carry held private buttons through
-/// those polls so Start/Escape toggles once even across a correction.
-pub(crate) fn poll_local(mut step: impl FnMut(lichenthrope_game::EngineOp) -> i32, poll: Poll) {
-    use lichenthrope_game::EngineOp::*;
-    let menu_only = poll != Poll::Advance;
-    with(|s| s.local_only = true);
-    step(Inject);
-    with(|s| {
-        s.link.as_mut().expect("command peer").private.clear();
-        s.local_only = menu_only;
-    });
-    if menu_only {
-        step(UiInput);
-        step(Toggle);
-        let menus = step(Capture) as u32;
-        with(|s| {
-            let link = s.link.as_mut().expect("command peer");
-            if poll == Poll::Wait {
-                link.stall.finish(&link.sampled, menus);
-            } else {
-                // A deliberate world pause cancels uncommitted actions.
-                link.stall = stall::Buffer::default();
-            }
-            s.local_only = false;
-        });
-        step(Inject);
-    }
 }
 
 // An occupied menu consumes gameplay commands on that actor, including
@@ -815,11 +771,9 @@ pub fn settle(run: impl FnOnce()) {
         return;
     };
     crate::portable::rounding();
-    NOW.set(Some((u128::from(frame) * 1000 / 120) as u32));
     crate::random::enter_step(seed, !frame);
     run();
     crate::random::leave_step();
-    NOW.set(None);
     with(|s| {
         s.current = prior;
         // Chapter selection runs before the new graph exists. By this
@@ -877,7 +831,6 @@ pub fn begin() -> bool {
         if s.link.is_some() && s.reader.is_none() {
             crate::profiles::PendingAwards::begin();
         }
-        NOW.set(Some(((u128::from(s.frame) + 1) * 1000 / 120) as u32));
         mod_sync::begin(s.seed, s.frame + 1);
         crate::script_vm::begin_step(true);
         lichenthrope_game::random::begin_contacts(s.seed, s.frame);
@@ -886,6 +839,13 @@ pub fn begin() -> bool {
         true
     })
 }
+
+pub(crate) fn finish_mods() {
+    if let Err(reason) = mod_sync::commit() {
+        with(|s| s.error = Some(format!("Tick {}: {reason}", s.frame + 1)));
+    }
+}
+
 impl Session {
     fn streaming(&self) -> bool {
         self.destination.is_some()
@@ -913,7 +873,9 @@ impl Session {
         Ok(())
     }
     fn commit_tick(&mut self, result: rollback::Outcome) -> Result<(), String> {
-        if let Some(trace) = self.trace.as_mut() {
+        if let Some(trace) = self.trace.as_mut()
+            && !result.trace.is_empty()
+        {
             trace.write_all(&result.trace).map_err(|e| e.to_string())?;
             trace.write_all(b"\n").map_err(|e| e.to_string())?;
         }
@@ -974,7 +936,6 @@ impl Session {
 }
 
 pub(crate) fn end(results: &mut reduce::Results) -> bool {
-    NOW.set(None);
     crate::random::leave_step();
     let stop = with(|s| {
         if !s.streaming() {
@@ -1110,54 +1071,4 @@ fn close(mut s: Session, automatic: bool) -> Result<(), String> {
         );
     }
     Ok(())
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_read_key(player: u32, name: *const u8, len: usize, key: &State) {
-    if *key == State::default() {
-        return;
-    }
-    let name = unsafe { std::slice::from_raw_parts(name, len) };
-    // Never transmit a private menu edge as a held gameplay button. The
-    // confirmed world effect is recorded independently of the GUI.
-    with(|s| {
-        if matches!(name, b"quit" | b"menu_pause_shortcut") {
-            if let Some(link) = &mut s.link
-                && player < link.local_count
-            {
-                link.private.insert(Action(player, name.to_vec()), *key);
-            }
-        } else if s.local_only {
-            if let Some(link) = &mut s.link
-                && player < link.local_count
-            {
-                link.stall.read(player, name, *key);
-            }
-        } else if name != MENU_FOCUS {
-            s.current.insert(Action(player, name.to_vec()), *key);
-        }
-    });
-}
-#[unsafe(no_mangle)]
-extern "C" fn lich_write_keys(
-    player: u32,
-    pad: *mut c_void,
-    set: extern "C" fn(*mut c_void, *const u8, usize, &State),
-) {
-    with(|s| {
-        let write = |keys: &Keys| {
-            for (action, state) in keys {
-                if action.0 == player && !orders::reserved(&action.1) && action.1 != MENU_FOCUS {
-                    set(pad, action.1.as_ptr(), action.1.len(), state);
-                }
-            }
-        };
-        if s.local_only {
-            let link = s.link.as_ref().expect("network controller restore");
-            write(link.stall.restore(&link.sampled));
-            write(&link.private);
-        } else {
-            write(&s.current);
-        }
-    });
 }

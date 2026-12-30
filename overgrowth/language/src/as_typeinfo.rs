@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -94,23 +93,19 @@ unsafe fn initialize_as_c_type_info_as_c_type_info_2(this: Ptr, mut in_engine: P
 }
 
 // asCTypeInfo::~asCTypeInfo
-unsafe fn destroy_as_c_type_info_as_c_type_info(this: Ptr) {
-    unsafe {}
-}
+fn destroy_as_c_type_info_as_c_type_info(_: Ptr) {}
 
 // asCTypeInfo::AddRef
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo6AddRefEv")]
-unsafe extern "C" fn as_c_type_info_add_ref(this: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn as_c_type_info_add_ref(this: Ptr) -> i32 {
     unsafe { (super::as_atomic::increment(this.add(AS_C_TYPE_INFO_EXTERNAL_REF_COUNT)) as i32) }
 }
 
 // asCTypeInfo::Release
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo7ReleaseEv")]
-unsafe extern "C" fn as_c_type_info_release(this: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn as_c_type_info_release(this: Ptr) -> i32 {
     unsafe {
         let mut r: i32 =
             (super::as_atomic::decrement(this.add(AS_C_TYPE_INFO_EXTERNAL_REF_COUNT)) as i32);
@@ -131,13 +126,11 @@ unsafe extern "C" fn as_c_type_info_release(this: Ptr) -> i32 {
 }
 
 // asCTypeInfo::AddRefInternal
-#[unsafe(export_name = "_ZN11asCTypeInfo14AddRefInternalEv")]
 unsafe extern "C" fn as_c_type_info_add_ref_internal(this: Ptr) -> i32 {
     unsafe { (super::as_atomic::increment(this.add(AS_C_TYPE_INFO_INTERNAL_REF_COUNT)) as i32) }
 }
 
 // asCTypeInfo::ReleaseInternal
-#[unsafe(export_name = "_ZN11asCTypeInfo15ReleaseInternalEv")]
 unsafe extern "C" fn as_c_type_info_release_internal(this: Ptr) -> i32 {
     unsafe {
         let mut r: i32 =
@@ -161,13 +154,11 @@ unsafe extern "C" fn as_c_type_info_release_internal(this: Ptr) -> i32 {
 // asCTypeInfo::GetModule
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo9GetModuleEv")]
 unsafe extern "C" fn as_c_type_info_get_module(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_TYPE_INFO_MODULE).cast::<Ptr>() }
 }
 
 // asCTypeInfo::SetUserData
-#[unsafe(export_name = "_ZN11asCTypeInfo11SetUserDataEPvm")]
 unsafe extern "C" fn as_c_type_info_set_user_data(
     this: Ptr,
     mut data: Ptr,
@@ -227,7 +218,6 @@ unsafe extern "C" fn as_c_type_info_set_user_data(
 }
 
 // asCTypeInfo::GetUserData
-#[unsafe(export_name = "_ZNK11asCTypeInfo11GetUserDataEm")]
 unsafe extern "C" fn as_c_type_info_get_user_data(this: Ptr, mut type_value: u64) -> Ptr {
     unsafe {
         super::as_thread::shared(
@@ -265,15 +255,13 @@ unsafe extern "C" fn as_c_type_info_get_user_data(this: Ptr, mut type_value: u64
 // asCTypeInfo::GetName
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo7GetNameEv")]
-unsafe extern "C" fn as_c_type_info_get_name(this: Ptr) -> Ptr {
+pub(crate) unsafe extern "C" fn as_c_type_info_get_name(this: Ptr) -> Ptr {
     unsafe { super::as_string::address_const(this.add(AS_C_TYPE_INFO_NAME)) }
 }
 
 // asCTypeInfo::GetNamespace
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo12GetNamespaceEv")]
 unsafe extern "C" fn as_c_type_info_get_namespace(this: Ptr) -> Ptr {
     unsafe {
         if (!(*this.add(AS_C_TYPE_INFO_NAME_SPACE).cast::<Ptr>()).is_null()) {
@@ -288,7 +276,6 @@ unsafe extern "C" fn as_c_type_info_get_namespace(this: Ptr) -> Ptr {
 // asCTypeInfo::GetFlags
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo8GetFlagsEv")]
 unsafe extern "C" fn as_c_type_info_get_flags(this: Ptr) -> u32 {
     unsafe { *this.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() }
 }
@@ -296,7 +283,6 @@ unsafe extern "C" fn as_c_type_info_get_flags(this: Ptr) -> u32 {
 // asCTypeInfo::GetSize
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo7GetSizeEv")]
 unsafe extern "C" fn as_c_type_info_get_size(this: Ptr) -> u32 {
     unsafe { (*this.add(AS_C_TYPE_INFO_SIZE).cast::<i32>() as u32) }
 }
@@ -304,8 +290,7 @@ unsafe extern "C" fn as_c_type_info_get_size(this: Ptr) -> u32 {
 // asCTypeInfo::GetTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo9GetTypeIdEv")]
-unsafe extern "C" fn as_c_type_info_get_type_id(this: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn as_c_type_info_get_type_id(this: Ptr) -> i32 {
     unsafe {
         if (*this.add(AS_C_TYPE_INFO_TYPE_ID).cast::<i32>() == 1i32.wrapping_neg()) {
             // We need a non const pointer to create the asCDataType object.
@@ -330,7 +315,6 @@ unsafe extern "C" fn as_c_type_info_get_type_id(this: Ptr) -> i32 {
 // asCTypeInfo::GetEngine
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo9GetEngineEv")]
 unsafe extern "C" fn as_c_type_info_get_engine(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_TYPE_INFO_ENGINE).cast::<Ptr>() }
 }
@@ -338,7 +322,6 @@ unsafe extern "C" fn as_c_type_info_get_engine(this: Ptr) -> Ptr {
 // asCTypeInfo::GetConfigGroup
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo14GetConfigGroupEv")]
 unsafe extern "C" fn as_c_type_info_get_config_group(this: Ptr) -> Ptr {
     unsafe {
         let mut group: Ptr =
@@ -356,7 +339,6 @@ unsafe extern "C" fn as_c_type_info_get_config_group(this: Ptr) -> Ptr {
 // asCTypeInfo::GetAccessMask
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo13GetAccessMaskEv")]
 unsafe extern "C" fn as_c_type_info_get_access_mask(this: Ptr) -> u32 {
     unsafe { *this.add(AS_C_TYPE_INFO_ACCESS_MASK).cast::<u32>() }
 }
@@ -364,7 +346,6 @@ unsafe extern "C" fn as_c_type_info_get_access_mask(this: Ptr) -> u32 {
 // asCTypeInfo::GetProperty
 
 // interface
-#[unsafe(export_name = "_ZNK11asCTypeInfo11GetPropertyEjPPKcPiPbS4_S3_S4_PjS3_S4_")]
 unsafe extern "C" fn as_c_type_info_get_property(
     this: Ptr,
     mut index: u32,
@@ -416,8 +397,7 @@ unsafe extern "C" fn as_c_type_info_get_property(
 // CastToObjectType
 
 // internal
-#[unsafe(export_name = "_Z16CastToObjectTypeP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn cast_to_object_type(mut ti: Ptr) -> Ptr {
+pub(crate) unsafe fn cast_to_object_type(mut ti: Ptr) -> Ptr {
     unsafe {
         // Allow call on null pointer
         if ti.is_null() {
@@ -439,8 +419,7 @@ pub(crate) unsafe extern "C" fn cast_to_object_type(mut ti: Ptr) -> Ptr {
 // CastToEnumType
 
 // internal
-#[unsafe(export_name = "_Z14CastToEnumTypeP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn cast_to_enum_type(mut ti: Ptr) -> Ptr {
+pub(crate) unsafe fn cast_to_enum_type(mut ti: Ptr) -> Ptr {
     unsafe {
         // Allow call on null pointer
         if ti.is_null() {
@@ -456,8 +435,7 @@ pub(crate) unsafe extern "C" fn cast_to_enum_type(mut ti: Ptr) -> Ptr {
 // CastToTypedefType
 
 // internal
-#[unsafe(export_name = "_Z17CastToTypedefTypeP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn cast_to_typedef_type(mut ti: Ptr) -> Ptr {
+pub(crate) unsafe fn cast_to_typedef_type(mut ti: Ptr) -> Ptr {
     unsafe {
         // Allow call on null pointer
         if ti.is_null() {
@@ -473,8 +451,7 @@ pub(crate) unsafe extern "C" fn cast_to_typedef_type(mut ti: Ptr) -> Ptr {
 // CastToFuncdefType
 
 // internal
-#[unsafe(export_name = "_Z17CastToFuncdefTypeP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn cast_to_funcdef_type(mut ti: Ptr) -> Ptr {
+pub(crate) unsafe fn cast_to_funcdef_type(mut ti: Ptr) -> Ptr {
     unsafe {
         // Allow call on null pointer
         if ti.is_null() {
@@ -490,8 +467,7 @@ pub(crate) unsafe extern "C" fn cast_to_funcdef_type(mut ti: Ptr) -> Ptr {
 // asCTypeInfo::CleanUserData
 
 // internal
-#[unsafe(export_name = "_ZN11asCTypeInfo13CleanUserDataEv")]
-pub(crate) unsafe extern "C" fn as_c_type_info_clean_user_data(this: Ptr) {
+pub(crate) unsafe fn as_c_type_info_clean_user_data(this: Ptr) {
     unsafe {
         {
             let mut n: u32 = (0i32 as u32);
@@ -550,8 +526,7 @@ pub(crate) unsafe extern "C" fn as_c_type_info_clean_user_data(this: Ptr) {
 // asCTypeInfo::IsShared
 
 // internal
-#[unsafe(export_name = "_ZNK11asCTypeInfo8IsSharedEv")]
-pub(crate) unsafe extern "C" fn as_c_type_info_is_shared(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_type_info_is_shared(this: Ptr) -> bool {
     unsafe {
         // Types that can be declared by scripts need to have the explicit flag asOBJ_SHARED
         if ((*this.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>()
@@ -597,7 +572,6 @@ unsafe fn destroy_as_c_enum_type_as_c_enum_type(this: Ptr) {
 // asCEnumType::GetEnumValueCount
 
 // interface
-#[unsafe(export_name = "_ZNK11asCEnumType17GetEnumValueCountEv")]
 unsafe extern "C" fn as_c_enum_type_get_enum_value_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_ENUM_TYPE_ENUM_VALUES)) }
 }
@@ -605,7 +579,6 @@ unsafe extern "C" fn as_c_enum_type_get_enum_value_count(this: Ptr) -> u32 {
 // asCEnumType::GetEnumValueByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK11asCEnumType19GetEnumValueByIndexEjPi")]
 unsafe extern "C" fn as_c_enum_type_get_enum_value_by_index(
     this: Ptr,
     mut index: u32,
@@ -640,7 +613,6 @@ unsafe fn destroy_as_c_typedef_type_as_c_typedef_type(this: Ptr) {
 }
 
 // asCTypedefType::DestroyInternal
-#[unsafe(export_name = "_ZN14asCTypedefType15DestroyInternalEv")]
 unsafe extern "C" fn as_c_typedef_type_destroy_internal(this: Ptr) {
     unsafe {
         if (*this.add(AS_C_TYPE_INFO_ENGINE).cast::<Ptr>()).is_null() {
@@ -677,7 +649,6 @@ unsafe extern "C" fn as_c_typedef_type_destroy_internal(this: Ptr) {
 // asCTypedefType::GetTypedefTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK14asCTypedefType16GetTypedefTypeIdEv")]
 unsafe extern "C" fn as_c_typedef_type_get_typedef_type_id(this: Ptr) -> i32 {
     unsafe {
         super::as_scriptengine::as_c_script_engine_get_type_id_from_data_type(
@@ -722,7 +693,6 @@ unsafe fn destroy_as_c_funcdef_type_as_c_funcdef_type(this: Ptr) {
 }
 
 // asCFuncdefType::DestroyInternal
-#[unsafe(export_name = "_ZN14asCFuncdefType15DestroyInternalEv")]
 unsafe extern "C" fn as_c_funcdef_type_destroy_internal(this: Ptr) {
     unsafe {
         if (*this.add(AS_C_TYPE_INFO_ENGINE).cast::<Ptr>()).is_null() {
@@ -763,7 +733,6 @@ unsafe extern "C" fn as_c_funcdef_type_destroy_internal(this: Ptr) {
 // asCFuncdefType::GetFuncdefSignature
 
 // interface
-#[unsafe(export_name = "_ZNK14asCFuncdefType19GetFuncdefSignatureEv")]
 unsafe extern "C" fn as_c_funcdef_type_get_funcdef_signature(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_FUNCDEF_TYPE_FUNCDEF).cast::<Ptr>() }
 }
@@ -771,7 +740,6 @@ unsafe extern "C" fn as_c_funcdef_type_get_funcdef_signature(this: Ptr) -> Ptr {
 // asCFuncdefType::GetParentType
 
 // interface
-#[unsafe(export_name = "_ZNK14asCFuncdefType13GetParentTypeEv")]
 unsafe extern "C" fn as_c_funcdef_type_get_parent_type(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_FUNCDEF_TYPE_PARENT_CLASS).cast::<Ptr>() }
 }

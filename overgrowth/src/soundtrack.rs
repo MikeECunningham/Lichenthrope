@@ -3,27 +3,21 @@
 //! 32-bit domain, then narrow exactly once at the OpenAL boundary.
 use crate::audio::{Pcm, SAMPLES, Wide};
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_audio_widen(out: &mut Wide, input: &Pcm) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_audio_widen(out: &mut Wide, input: &Pcm) {
     out.rate = input.rate;
     out.channels = input.channels;
-    for (i, &v) in input.data().iter().enumerate() {
-        out.write(i, v as i32);
-    }
-    out.bytes = input.data().len() * 4;
+    out.replace(input.data().iter().map(|&sample| sample as i32));
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_audio_narrow(out: &mut Pcm, input: &Wide) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_audio_narrow(out: &mut Pcm, input: &Wide) {
     out.rate = input.rate;
     out.channels = input.channels;
-    for (i, &v) in input.data().iter().enumerate() {
-        out.write(i, v as i16);
-    }
-    out.bytes = input.data().len() * 2;
+    out.replace(input.data().iter().map(|&sample| sample as i16));
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_audio_add(out: &mut Wide, input: &Wide, enabled: bool) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_audio_add(out: &mut Wide, input: &Wide, enabled: bool) {
     if enabled {
         for (a, b) in out.data_mut().iter_mut().zip(input.data()) {
             *a = a.wrapping_add(*b);
@@ -55,8 +49,8 @@ impl Ramp {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_channel_gain(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_channel_gain(
     b: &mut Pcm,
     step: &mut i32,
     from: &mut f32,
@@ -64,7 +58,7 @@ extern "C" fn lich_channel_gain(
     current: &mut f32,
     speed: f32,
 ) {
-    if b.bytes == 0 || b.channels == 0 || b.channels > SAMPLES {
+    if b.bytes() == 0 || b.channels == 0 || b.channels > SAMPLES {
         return;
     }
     let ramp = Ramp {
@@ -80,11 +74,11 @@ extern "C" fn lich_channel_gain(
             *v = (*v as f32 * *current) as i32 as i16;
         }
     }
-    ramp.advance(b.bytes, from, step);
+    ramp.advance(b.bytes(), from, step);
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_master_gain(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_master_gain(
     b: &mut Wide,
     step: &mut i32,
     from: &mut f32,
@@ -108,7 +102,7 @@ extern "C" fn lich_master_gain(
             }
         }
     }
-    ramp.advance(b.bytes, from, step);
+    ramp.advance(b.bytes(), from, step);
 }
 
 #[cfg(test)]
@@ -117,10 +111,7 @@ mod tests {
     #[test]
     fn layer_and_narrow() {
         let mut block = Pcm::empty();
-        for (i, v) in [-32768, 32767, 0, 1].into_iter().enumerate() {
-            block.write(i, v);
-        }
-        block.bytes = 8;
+        block.append(&[-32768, 32767, 0, 1]);
         block.rate = 44100;
         block.channels = 2;
         let mut first = Wide::empty();
@@ -138,10 +129,7 @@ mod tests {
     #[test]
     fn stereo_master_ramp() {
         let mut block = Wide::empty();
-        for i in 0..8 {
-            block.write(i, 800);
-        }
-        block.bytes = 32;
+        block.append(&[800; 8]);
         block.channels = 2;
         block.rate = 8;
         let mut start = 0.;

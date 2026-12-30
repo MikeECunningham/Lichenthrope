@@ -65,7 +65,6 @@ pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::sdk::vector_push_back_v5 as vector_push_back;
 pub(super) use crate::online::lobby::online_get_local_player_states as online_get_local_player_states;
 pub(super) use crate::gui::local_player_menus::local_player_menus_context_for as local_player_menus_context_for;
-pub(super) use crate::globals::global_awake;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::input_instance;

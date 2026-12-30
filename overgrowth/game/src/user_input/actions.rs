@@ -12,9 +12,9 @@ use std::ffi::CStr;
 #[repr(C)]
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct Key {
-    count: i32,
-    depth_count: i32,
-    depth: f32,
+    pub(super) count: i32,
+    pub(super) depth_count: i32,
+    pub(super) depth: f32,
 }
 
 impl Key {

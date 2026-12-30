@@ -95,16 +95,16 @@ pub(crate) fn mix(anim: f32, script: f32, weight: f32, limit: bool) -> f32 {
 
 #[allow(clippy::manual_clamp)] // The display path applies min before max, giving one on NaN.
 pub(crate) fn pose(old: f32, weight: f32, t: f32, count: i32, remote: Option<f32>) -> Pose {
+    // A remote rig may be waiting for its first local animation tick.
+    let t = if t.is_finite() { t.clamp(0., 1.) } else { 1. };
     let interp = mix(old, weight, t, false) * count.max(1) as f32;
     let display = interp.min(1.0).max(0.0);
     let local = (interp - 1.0).max(0.0);
     let last = (count - 1).max(0);
-    let index = |v: f32| (v as i32).clamp(0, last);
-    let alpha = local - index(local) as f32;
-    // The proxy selects incoming parts but keeps the local interpolation
-    // fraction. This is the ordering in MorphTarget::PreDrawCamera.
-    let value = remote.unwrap_or(local);
-    let start = index(value);
+    // Use the same sample for the expression keys and the fraction between them.
+    let value = remote.unwrap_or(local).max(0.).min(last as f32);
+    let start = value as i32;
+    let alpha = value - start as f32;
     let end = (start + 1).min(last);
     Pose {
         weight: value,
@@ -149,7 +149,7 @@ mod tests {
     use super::*;
     crate::diagnostics::suite!(
         "Morph animation",
-        remote_morph_selects_parts_and_preserves_local_interpolation,
+        remote_morph_selects_both_keys_and_their_fraction,
         fur_copies_combined_body_offsets_at_seams_and_channels_reset_each_frame,
         script_blend_keeps_simulation_and_display_clamp_order,
         updates_accumulate_below_wire_threshold,
@@ -181,18 +181,24 @@ mod tests {
         assert!(active(0., 1., 0., 0.));
     }
     #[cfg_attr(test, test)]
-    fn remote_morph_selects_parts_and_preserves_local_interpolation() {
+    fn remote_morph_selects_both_keys_and_their_fraction() {
         let result = pose(0.25, 0.5, 0.5, 4, Some(2.25));
         assert_eq!(
             (result.start, result.end, result.weight, result.alpha),
-            (2, 3, 2.25, 0.5)
+            (2, 3, 2.25, 0.25)
         );
         let a = [0.0, 1.0, 2.0, 3.0];
         let b = [1.0, 2.0, 3.0, 4.0];
         let mut out = [-1.0; 4];
         let indices = [1, -1, 2];
         blend::<2>(&mut out, &a, &b, &indices, result.alpha);
-        assert_eq!(out, [-1.0, -1.0, 2.5, 3.5]);
+        assert_eq!(out, [-1.0, -1.0, 2.25, 3.25]);
+        for t in [f32::INFINITY, f32::NAN, -2., 100.] {
+            let sample = pose(0., 1., t, 4, Some(1.75));
+            assert_eq!((sample.start, sample.end, sample.alpha), (1, 2, 0.75));
+            let end = pose(0., 1., t, 4, Some(32.767));
+            assert_eq!((end.start, end.end, end.alpha), (3, 3, 0.));
+        }
         assert_eq!(mix(1.25, 0.75, 0.25, true), 1.0);
     }
     #[cfg_attr(test, test)]

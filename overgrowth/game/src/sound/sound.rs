@@ -33,7 +33,7 @@
 #[rustfmt::skip]
 #[path = "bindings/sound.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, array_element, c_text, view, zero_bytes};
+use crate::{NULL, Ptr, Storage, array_element, c_text, view};
 
 const SOUND_M_LAST_GAME_TIME_SCALE: usize = 0;
 const SOUND_M_LAST_GAME_TIMESTEP: usize = 4;
@@ -89,14 +89,11 @@ pub(crate) unsafe fn initialize_sound_sound(this: Ptr, preferred_device: Ptr) {
         ffi::init_unique_ptr(this.add(SOUND_M_AIR_WHOOSH_SOUND));
         *this.add(SOUND_WHOOSH_ACTIVE_COUNTDOWN).cast::<i32>() = 0i32;
         ffi::init_vector(this.add(SOUND_AMBIENT_TRIANGLES));
-        zero_bytes(this.add(SOUND_PLAY_GROUP_RAND_STATE), 16);
         ffi::al_audio_set_distance_model(this.add(SOUND_M_AUDIO), 53250i32);
         ffi::al_audio_subscribe(this.add(SOUND_M_AUDIO), this.add(SOUND_M_SOUNDTRACK));
-        ffi::pcg32_srandom_r(
-            this.add(SOUND_PLAY_GROUP_RAND_STATE),
-            3735928559u32 as u64,
-            4207869677u32 as u64,
-        );
+        this.add(SOUND_PLAY_GROUP_RAND_STATE)
+            .cast::<crate::pcg::Stream>()
+            .write(crate::pcg::Stream::seeded(0xdeadbeef, 0xfacefeed));
     }
 }
 
@@ -445,14 +442,6 @@ pub(crate) unsafe extern "C" fn sound_set_air_whoosh(this: Ptr, mut amount: f32,
     }
 }
 
-// Sound::GetActiveSounds
-pub(crate) unsafe extern "C" fn sound_get_active_sounds(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::al_audio_get_active_sounds(output, this.add(SOUND_M_AUDIO));
-        output
-    }
-}
-
 // Sound::IsHandleValid
 pub(crate) unsafe extern "C" fn sound_is_handle_valid(this: Ptr, handle: Ptr) -> bool {
     unsafe { ffi::al_audio_is_handle_valid(this.add(SOUND_M_AUDIO), handle) }
@@ -484,14 +473,6 @@ pub(crate) unsafe extern "C" fn sound_set_velocity(this: Ptr, handle: Ptr, new_v
     unsafe {
         ffi::al_audio_set_velocity(this.add(SOUND_M_AUDIO), handle, new_vel);
     }
-}
-
-// Sound::GetPosition
-pub(crate) unsafe extern "C" fn sound_get_position(
-    this: Ptr,
-    handle: Ptr,
-) -> crate::view::Components<3> {
-    unsafe { ffi::al_audio_get_position(this.add(SOUND_M_AUDIO), handle) }
 }
 
 // Sound::SetPitch
@@ -568,62 +549,6 @@ pub(crate) unsafe extern "C" fn sound_set_song(this: Ptr, string: Ptr) {
 pub(crate) unsafe extern "C" fn sound_set_layer_gain(this: Ptr, layer: Ptr, v: f32) {
     unsafe {
         ffi::soundtrack_set_layer_gain(this.add(SOUND_M_SOUNDTRACK), layer, v);
-    }
-}
-
-// Sound::GetSegment
-pub(crate) unsafe extern "C" fn sound_get_segment(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::soundtrack_get_segment(output, this.add(SOUND_M_SOUNDTRACK));
-        output
-    }
-}
-
-// Sound::GetLayerGains
-pub(crate) unsafe extern "C" fn sound_get_layer_gains(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::soundtrack_get_layer_gains(output, this.add(SOUND_M_SOUNDTRACK));
-        output
-    }
-}
-
-// Sound::GetLayerNames
-pub(crate) unsafe extern "C" fn sound_get_layer_names(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::soundtrack_get_layer_names(output, this.add(SOUND_M_SOUNDTRACK));
-        output
-    }
-}
-
-// Sound::GetSongName
-pub(crate) unsafe extern "C" fn sound_get_song_name(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::soundtrack_get_song_name(output, this.add(SOUND_M_SOUNDTRACK));
-        output
-    }
-}
-
-// Sound::GetSongType
-pub(crate) unsafe extern "C" fn sound_get_song_type(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::soundtrack_get_song_type(output, this.add(SOUND_M_SOUNDTRACK));
-        output
-    }
-}
-
-// Sound::GetNextSongName
-pub(crate) unsafe extern "C" fn sound_get_next_song_name(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::soundtrack_get_next_song_name(output, this.add(SOUND_M_SOUNDTRACK));
-        output
-    }
-}
-
-// Sound::GetNextSongType
-pub(crate) unsafe extern "C" fn sound_get_next_song_type(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::soundtrack_get_next_song_type(output, this.add(SOUND_M_SOUNDTRACK));
-        output
     }
 }
 
@@ -764,11 +689,6 @@ pub(crate) unsafe extern "C" fn sound_add_ambient_triangle(this: Ptr, path: Ptr)
     }
 }
 
-// Sound::GetAmbientTriangles
-pub(crate) unsafe extern "C" fn sound_get_ambient_triangles(this: Ptr) -> Ptr {
-    unsafe { this.add(SOUND_AMBIENT_TRIANGLES) }
-}
-
 // Sound::ClearTransient
 pub(crate) unsafe extern "C" fn sound_clear_transient(this: Ptr) {
     unsafe {
@@ -825,7 +745,7 @@ pub(crate) unsafe extern "C" fn air_whoosh_at_normal_pitch(this: Ptr, amount: f3
 // The latter use placement storage and must not free the caller's memory.
 pub(crate) unsafe extern "C" fn release(p: Ptr) {
     unsafe {
-        super::threaded_sound_wrapper::bridge::TRIANGLES.free(p.add(SOUND_AMBIENT_TRIANGLES));
+        crate::view::records::attachments::AMBIENT.free(p.add(SOUND_AMBIENT_TRIANGLES));
         crate::view::allocations::ambient::destroy(p.add(SOUND_M_AIR_WHOOSH_SOUND));
         super::soundtrack::player::complete(p.add(SOUND_M_SOUNDTRACK));
         super::al_audio::release(p.add(SOUND_M_AUDIO));
@@ -836,6 +756,22 @@ pub(crate) unsafe fn delete(p: Ptr) {
         unsafe {
             release(p);
             crate::view::allocations::delete_scalar::<66368>(p);
+        }
+    }
+}
+
+/// Called by the owning mixer between updates. No device object or
+/// address-dependent SDK string may escape to a reader.
+pub(super) unsafe fn observe(this: Ptr, out: &mut super::threaded_sound_wrapper::bridge::Snapshot) {
+    unsafe {
+        super::soundtrack::report::collect(this.add(SOUND_M_SOUNDTRACK), &mut out.music);
+        super::al_audio::observe_sources(this.add(SOUND_M_AUDIO), &mut out.sources);
+        let triangles = view::elements::<104>(this.add(SOUND_AMBIENT_TRIANGLES)).iter();
+        out.ambient.resize_with(triangles.len(), Default::default);
+        for (path, triangle) in out.ambient.iter_mut().zip(triangles) {
+            path.clear();
+            path.extend_from_slice(crate::text::bytes(triangle.add(AMBIENT_TRIANGLE_PATH)));
+            path.push(0);
         }
     }
 }

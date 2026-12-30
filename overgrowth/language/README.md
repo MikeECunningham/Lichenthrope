@@ -1,13 +1,13 @@
 # AngelScript in Lichenthrope
 
-This crate implements the AngelScript 2.32 compiler and engine in Rust. The game keeps its existing `.as` files, registered host types, add-on conventions and module bytecode format. Normal builds read the SDK headers and check the binary interface. Only the comparison program needs the original AngelScript library.
+This crate implements the AngelScript 2.32 compiler and engine in Rust. The game keeps its existing `.as` files, registered host types, add-on conventions and module bytecode format. The [crate root](src/lib.rs) builds the compiler and VM together. The comparison suite uses the original SDK headers and AngelScript library to check the binary interface and execution results.
 
 ## Following a script
 
-1. [Script input](src/as_scriptcode.rs) tracks source sections and line positions. The [tokenizer](src/as_tokenizer.rs) and [parser](src/as_parser.rs) build syntax trees. The SDK build checks the token table against the matching headers.
+1. [Script input](src/as_scriptcode.rs) tracks source sections and line positions. The [tokenizer](src/as_tokenizer.rs) and [parser](src/as_parser.rs) build syntax trees. The [literal scanner](src/literal.rs) works on bounded slices of the source.
 2. The [builder](src/as_builder.rs) resolves declarations through the [symbol table](src/symbols.rs). The [ordered map](src/map.rs) preserves cursors through erasure. Name lookup has to preserve the order of overloads when a declaration moves to fill a hole.
 3. The [compiler](src/as_compiler.rs) generates [bytecode](src/as_bytecode.rs). [Data types](src/as_datatype.rs), [object types](src/as_objecttype.rs), [functions](src/as_scriptfunction.rs), [modules](src/as_module.rs) and the [engine](src/as_scriptengine.rs) manage registration and object ownership. [Archive handling](src/as_restore.rs) writes and relocates modules. Numeric parsing and constant folding use the active recording's [math policy](src/arithmetic.rs).
-4. The [Rust VM](../src/script_vm.rs) executes the instructions. Its [host adapter](../src/script_vm/sysv/dispatch.rs) uses the platform calling convention for Linux or Windows x86-64 game methods. [Exceptions](../src/script_vm/unwind.rs), [script objects](../src/script_vm/object.rs) and [collection](../src/script_vm/gc.rs) use the same module and function descriptors.
+4. The [Rust VM](../src/script_vm/mod.rs) executes the instructions. Its [host adapter](../src/script_vm/sysv/dispatch.rs) uses the platform calling convention for Linux or Windows x86-64 game methods. [Exceptions](../src/script_vm/unwind.rs), [script objects](../src/script_vm/object.rs) and [collection](../src/script_vm/gc.rs) use the same module and function descriptors.
 
 ## Ownership and deterministic execution
 

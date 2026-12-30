@@ -9,9 +9,7 @@ pub(super) use crate::testing::test_bridge::test_bridge_pointer_state as test_br
 pub(super) use crate::user_input::mouse::mouse_add_key_code_buffer_item as mouse_add_key_code_buffer_item;
 
 pub(super) use crate::services::graphics_instance;
-unsafe extern "C" {
-    #[link_name = "_Z15SDL_TS_GetTicksv"] pub(super) fn sdl_ts_get_ticks() -> u32;
-}
+pub(super) use crate::host_time::ticks as sdl_ts_get_ticks;
 pub(super) use crate::view::owners::free as drop_vector;
 pub(super) use crate::view::owners::vector as init_vector;
 pub(super) use crate::view::owners::take as init_vector_2;

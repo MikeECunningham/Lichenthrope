@@ -93,25 +93,13 @@ pub extern "C" fn path_line_to(value: &Point) {
     draw(|c, l| c.path(l).push(point(value)));
 }
 pub extern "C" fn path_line_to_merge_duplicate(value: &Point) {
-    draw(|c, l| {
-        let p = point(value);
-        let path = c.path(l);
-        if path.last() != Some(&p) {
-            path.push(p);
-        }
-    });
+    draw(|c, l| c.path_merge(l, point(value)));
 }
 pub extern "C" fn path_fill_convex(col: u32) {
-    draw(|c, l| {
-        let path = std::mem::take(c.path(l));
-        c.fill(l, path, col)
-    });
+    draw(|c, l| c.path_fill(l, col));
 }
 pub extern "C" fn path_stroke(col: u32, closed: bool, width: f32) {
-    draw(|c, l| {
-        let path = std::mem::take(c.path(l));
-        c.line(l, path, closed, col, width)
-    });
+    draw(|c, l| c.path_stroke(l, col, closed, width));
 }
 pub extern "C" fn path_arc_to(center: &Point, radius: f32, from: f32, to: f32, n: i32) {
     draw(|c, l| c.arc(l, point(center), radius, from, to, n));

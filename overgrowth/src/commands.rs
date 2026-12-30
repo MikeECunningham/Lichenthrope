@@ -2,7 +2,7 @@
 //! The keyboard remains owned by SDL. No pointer is retained between calls.
 use std::{
     cmp::Reverse,
-    ffi::{CStr, c_char, c_void},
+    ffi::CStr,
     sync::Mutex,
 };
 const PRESS: i32 = 0;
@@ -112,11 +112,27 @@ impl Command {
     }
 }
 
-type Lookup = extern "C" fn(*const u8, usize) -> i32;
-type Down = extern "C" fn(*const c_void, i32) -> bool;
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_chord_bind(line: *const c_char, lookup: Lookup) -> i32 {
-    let bytes = unsafe { CStr::from_ptr(line) }.to_bytes();
+#[cfg(not(lich_client))]
+mod fixture {
+    use std::ffi::{c_char, c_void, CStr};
+    type Lookup = extern "C" fn(*const u8, usize) -> i32;
+    type Down = extern "C" fn(*const c_void, i32) -> bool;
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn lich_chord_bind(line:*const c_char, lookup:Lookup)->i32 {
+        super::lich_chord_bind(unsafe { CStr::from_ptr(line) }, |s| lookup(s.as_ptr(), s.len()))
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn lich_chord_press(sc:i32, keys:*const c_void, down:Down) {
+        super::lich_chord_press(sc, |key| down(keys,key))
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn lich_chord_check(label:i32, pressed:bool, modes:u32, mask:u32,keys:*const c_void,down:Down)->bool{
+        super::lich_chord_check(label, pressed, modes, mask, |key| down(keys,key))
+    }
+}
+
+pub(crate) fn lich_chord_bind(line: &CStr, lookup: impl Fn(&[u8]) -> i32) -> i32 {
+    let bytes = line.to_bytes();
     let Some(split) = bytes.iter().position(|&b| b == b':') else {
         return 0;
     };
@@ -128,7 +144,7 @@ unsafe extern "C" fn lich_chord_bind(line: *const c_char, lookup: Lookup) -> i32
         return 0;
     };
     let Some(mut fresh) = Command::parse(&bytes[..split], |s| {
-        let sc = lookup(s.as_ptr(), s.len());
+        let sc = lookup(s);
         (sc >= 0).then_some(sc)
     }) else {
         return -1;
@@ -140,8 +156,8 @@ unsafe extern "C" fn lich_chord_bind(line: *const c_char, lookup: Lookup) -> i32
     1
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_chord_order() {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_chord_order() {
     let Bindings { rows, order } = &mut *BINDINGS.lock().unwrap();
     sort_commands(rows, order);
 }
@@ -166,22 +182,19 @@ fn press(rows: &mut [Command], order: &[u32], sc: i32, down: impl Fn(i32) -> boo
         }
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_chord_press(sc: i32, keys: *const c_void, down: Down) {
+pub(crate) fn lich_chord_press(sc: i32, down: impl Fn(i32)->bool) {
     // Down performs a read-only keyboard query. Only press state is
     // written, leaving the command order and display text untouched.
     let Bindings { rows, order } = &mut *BINDINGS.lock().unwrap();
-    press(rows, order, sc, |key| down(keys, key));
+    press(rows, order, sc, down);
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_chord_check(
+pub(crate) fn lich_chord_check(
     label: i32,
     pressed: bool,
     modes: u32,
     mask: u32,
-    keys: *const c_void,
-    down: Down,
+    down: impl Fn(i32)->bool,
 ) -> bool {
     if modes & mask == 0 {
         return false;
@@ -193,12 +206,12 @@ extern "C" fn lich_chord_check(
         && if pressed {
             cmd.state == PRESS
         } else {
-            cmd.matches(None, |k| down(keys, k))
+            cmd.matches(None, down)
         }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_chord_clear(initialize: bool) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_chord_clear(initialize: bool) {
     let mut bindings = BINDINGS.lock().unwrap();
     for cmd in &mut bindings.rows {
         if initialize {
@@ -211,8 +224,8 @@ extern "C" fn lich_chord_clear(initialize: bool) {
 
 /// As with the original GetDisplayText, the caller must finish reading the
 /// borrowed string before rebinding a command. Storage itself never moves.
-#[unsafe(no_mangle)]
-extern "C" fn lich_chord_display(label: i32) -> *const u8 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_chord_display(label: i32) -> *const u8 {
     BINDINGS
         .lock()
         .unwrap()

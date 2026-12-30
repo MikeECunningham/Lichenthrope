@@ -620,3 +620,4 @@ pub(crate) unsafe extern "C" fn path_point_object_remap_references(this: Ptr, id
 }
 
 pub(in crate::objects) mod lifetime;
+pub(crate) use lifetime::INFO as CLASS;

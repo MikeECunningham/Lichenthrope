@@ -4,9 +4,6 @@
 use crate::Ptr;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering::SeqCst};
 
-pub(crate) unsafe fn atomic_as_bool(p: Ptr) -> bool {
-    unsafe { AtomicBool::from_ptr(p.cast()).load(SeqCst) }
-}
 pub(crate) unsafe fn atomic_assign(p: Ptr, value: bool) -> bool {
     unsafe { AtomicBool::from_ptr(p.cast()).store(value, SeqCst) }
     value

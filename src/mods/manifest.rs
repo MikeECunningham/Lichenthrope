@@ -30,6 +30,8 @@ pub struct Package {
     pub hooks: Vec<String>,
 }
 impl Package {
+    /// Recognize a versioned manifest for the prototype's rule subset.
+    /// Keep network and save versions paired. The game uses its own loader.
     pub fn adapter(&self) -> Option<&'static str> {
         match (
             self.id.as_str(),
@@ -37,11 +39,13 @@ impl Package {
             self.network,
             self.save,
         ) {
-            ("og-online-progression", "progression", 26, 11) => Some("progression"),
+            ("og-online-progression", "progression", 26, 11)
+            | ("og-online-progression", "progression", 28, 12) => Some("progression"),
             ("og-online-deathmatch", "deathmatch", 4, 1) => Some("deathmatch"),
-            ("og-online-survival", "survival", 15, 1) => Some("survival"),
+            ("og-online-survival", "survival", 15, 1)
+            | ("og-online-survival", "survival", 17, 2) => Some("survival"),
             ("og-online-ctf", "ctf", 3, 1) => Some("ctf"),
-            ("og-online-scaling", "scaling", 8, 1) => Some("scaling"),
+            ("og-online-scaling", "scaling", 8 | 9, 1) => Some("scaling"),
             ("com-dynamicai", _, _, _) if self.version == "1.5.1" => Some("aggression"),
             ("crxhvrd-overhaul", _, _, _) if self.version == "0.41.36" => Some("overhaul"),
             ("seans-smarter-deaths", _, _, _) if self.version == "1.2.5" => Some("recovery"),

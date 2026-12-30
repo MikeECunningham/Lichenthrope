@@ -253,7 +253,7 @@ pub(crate) unsafe extern "C" fn decal_file_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "9DecalFile", "9AssetInfo", 160;
+    "9DecalFile", crate::asset::assetinfobase::INFO, 160;
     super::decal_file_report_load, super::decal_file_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::decal_file_return_paths;
     members {
         56 => crate::view::nodes::Text,

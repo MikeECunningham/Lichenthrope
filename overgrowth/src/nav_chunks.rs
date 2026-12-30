@@ -200,8 +200,8 @@ pub(super) fn query(nodes: &[Node], a: Point, b: Point, segment: bool, out: &mut
 // Commit both owned arrays only after both allocations succeed.
 use lichenthrope_storage::{free as delete_array, try_allocate as new_array};
 
-#[unsafe(export_name = "_Z21rcCreateChunkyTriMeshPKfPKiiiP15rcChunkyTriMesh")]
-unsafe extern "C" fn build(
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z21rcCreateChunkyTriMeshPKfPKiiiP15rcChunkyTriMesh"))]
+pub(crate) unsafe extern "C" fn build(
     verts: *const [f32; 3],
     tris: *const [i32; 3],
     n: i32,
@@ -283,8 +283,8 @@ unsafe fn collect(
     }
 }
 
-#[unsafe(export_name = "_Z26rcGetChunksOverlappingRectPK15rcChunkyTriMeshPfS2_Pii")]
-unsafe extern "C" fn rect(
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z26rcGetChunksOverlappingRectPK15rcChunkyTriMeshPfS2_Pii"))]
+pub(crate) unsafe extern "C" fn rect(
     mesh: *const Mesh,
     a: *const Point,
     b: *const Point,
@@ -294,7 +294,7 @@ unsafe extern "C" fn rect(
     unsafe { collect(mesh, a, b, out, max, false) }
 }
 
-#[unsafe(export_name = "_Z29rcGetChunksOverlappingSegmentPK15rcChunkyTriMeshPfS2_Pii")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z29rcGetChunksOverlappingSegmentPK15rcChunkyTriMeshPfS2_Pii"))]
 unsafe extern "C" fn line(
     mesh: *const Mesh,
     a: *const Point,

@@ -12,10 +12,10 @@ pub(super) use crate::text::assign_c as basic_string_assign_2;
 pub(super) use crate::runtime::relocate as memmove;
 pub(super) use crate::globals::global_asprofiler_active_contexts as global_active_contexts;
 pub(super) use crate::internal::path::original as path_get_original_path;
+pub(super) use crate::host_time::precise as get_precision_time;
+pub(super) use crate::host_time::ns as to_nanoseconds;
 unsafe extern "C" {
 
-    #[link_name = "_Z16GetPrecisionTimev"] pub(super) fn get_precision_time() -> u64;
-    #[link_name = "_Z13ToNanosecondsm"] pub(super) fn to_nanoseconds(a0: u64) -> u64;
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
 }
 pub(super) use crate::view::iter::copy as init_normal_iterator;

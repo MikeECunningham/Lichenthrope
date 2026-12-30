@@ -40,6 +40,22 @@ fn cell(index: i32, count: i32) -> Rect {
     }
 }
 
+/// Center a landscape 16:9 preview in one rendered viewport. Round the
+/// shared edges before cropping, just as the viewport setup does.
+pub(crate) fn preview(index: i32, count: i32, w: i32, h: i32) -> Option<[i32; 4]> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let r = cell(index, count);
+    let x = (r.left * w as f32) as i32;
+    let y = (r.bottom * h as f32) as i32;
+    let width = (r.right * w as f32) as i32 - x;
+    let height = (r.top * h as f32) as i32 - y;
+    let cw = i64::from(width).min(i64::from(height) * 16 / 9) as i32;
+    let ch = i64::from(height).min(i64::from(width) * 9 / 16) as i32;
+    (cw > 0 && ch > 0).then_some([x + (width - cw) / 2, y + (height - ch) / 2, cw, ch])
+}
+
 pub(crate) unsafe fn for_player(output: Ptr, index: i32, count: i32) {
     unsafe { output.cast::<Rect>().write(cell(index, count)) }
 }
@@ -61,6 +77,26 @@ mod tests {
         assert_eq!(grid(i32::MAX), (46341, 46341));
         for (i, n) in [(0, 0), (1, 1), (-1, 3), (i32::MIN, -2)] {
             assert_eq!(cell(i, n), Rect::default());
+        }
+    }
+
+    #[test]
+    fn save_previews_stay_inside_the_rendered_view() {
+        assert_eq!(preview(0, 1, 1920, 1080), Some([0, 0, 1920, 1080]));
+        assert_eq!(preview(0, 2, 1920, 1080), Some([480, 540, 960, 540]));
+        assert_eq!(preview(1, 2, 1920, 1080), Some([480, 0, 960, 540]));
+        assert_eq!(preview(0, 1, 1440, 1080), Some([0, 135, 1440, 810]));
+        assert_eq!(preview(1, 1, 1920, 1080), None);
+        assert_eq!(preview(0, 1, 0, 1080), None);
+        assert_eq!(preview(0, 2, 1, 1), None);
+        for n in 1..=16 {
+            for i in 0..n {
+                let [x, y, w, h] = preview(i, n, 1919, 1001).unwrap();
+                let r = cell(i, n);
+                assert!(x >= (r.left * 1919.) as i32 && y >= (r.bottom * 1001.) as i32);
+                assert!(x + w <= (r.right * 1919.) as i32 && y + h <= (r.top * 1001.) as i32);
+                assert!((9 * w - 16 * h).abs() < 16);
+            }
         }
     }
 

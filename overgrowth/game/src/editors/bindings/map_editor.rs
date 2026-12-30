@@ -320,12 +320,9 @@ pub(super) use crate::xml::nodes::{
     link as ti_xml_node_link_end_child,
     save as ti_xml_document_save_file,
 };
-unsafe extern "C" {
-    #[link_name = "_Z21CStringFromEntityType10EntityType"] pub(super) fn c_string_from_entity_type(a0: u32) -> Ptr;
-
-    #[link_name = "_Z6lengthRK4vec3"] pub(super) fn length(a0: Ptr) -> f32;
-    #[link_name = "_Z6lengthRK4vec4"] pub(super) fn length_2(a0: Ptr) -> f32;
-}
+pub(super) use crate::registry::entity as c_string_from_entity_type;
+pub(super) use crate::engine_math::spatial_length as length;
+pub(super) use crate::engine_math::spatial_length as length_2;
 pub(super) use crate::view::tree::init as init_rb_tree_iterator;
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::different as std_different_4;

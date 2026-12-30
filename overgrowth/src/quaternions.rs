@@ -7,29 +7,29 @@ use crate::movement::{BoneTransform, Quaternion, Vec3};
 use crate::physics::scalar::{acos, asin, atan2, cos, sin};
 use std::f32::consts::{FRAC_PI_2, PI};
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_dot(a: &Quaternion, b: &Quaternion) -> f32 {
     a.axis.dot(b.axis) + a.w * b.w
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_equal(a: &Quaternion, b: &Quaternion) -> bool {
     a == b
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_sum(a: &Quaternion, b: &Quaternion) -> Quaternion {
     Quaternion {
         axis: a.axis + b.axis,
         w: a.w + b.w,
     }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_scale(q: &Quaternion, t: f32) -> Quaternion {
     Quaternion {
         axis: q.axis * t,
         w: q.w * t,
     }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_normalize(q: &Quaternion, squared: bool) -> Quaternion {
     if !squared {
         return normalize(*q);
@@ -41,7 +41,7 @@ pub extern "C" fn lich_q_normalize(q: &Quaternion, squared: bool) -> Quaternion 
         w: q.w / norm,
     }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_inverse(q: &Quaternion, unit: bool) -> Quaternion {
     if unit {
         let Vec3(x, y, z) = q.axis;
@@ -73,7 +73,7 @@ fn direct(a: Quaternion, b: Quaternion) -> Quaternion {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_product(a: &Quaternion, b: &Quaternion, operator: bool) -> Quaternion {
     if operator {
         a.multiply(*b)
@@ -81,7 +81,7 @@ pub extern "C" fn lich_q_product(a: &Quaternion, b: &Quaternion, operator: bool)
         direct(*a, *b)
     }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_vector_product(p: &Vec3, q: &Quaternion) -> Quaternion {
     let Vec3(x, y, z) = *p;
     let Vec3(i, j, k) = q.axis;
@@ -94,12 +94,12 @@ pub extern "C" fn lich_q_vector_product(p: &Vec3, q: &Quaternion) -> Quaternion 
         w: -p.dot(q.axis),
     }
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_rotate_point(q: &Quaternion, p: &Vec3) -> Vec3 {
     q.rotate(*p)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_rotate_cached(
     q: &Quaternion,
     inverse: &Quaternion,
@@ -107,7 +107,7 @@ pub extern "C" fn lich_q_rotate_cached(
 ) -> Quaternion {
     direct(*q, lich_q_vector_product(p, inverse))
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_direction(q: &Quaternion) -> Vec3 {
     // Quat2Vector discarded QNormalize's return value.
     let (Vec3(x, y, z), w) = (q.axis, q.w);
@@ -118,7 +118,7 @@ pub extern "C" fn lich_q_direction(q: &Quaternion) -> Vec3 {
     )
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_axis(axis: &Vec3, angle: f32, normalize: bool) -> Quaternion {
     let axis = if normalize { axis.normalized() } else { *axis };
     Quaternion {
@@ -127,13 +127,13 @@ pub extern "C" fn lich_q_axis(axis: &Vec3, angle: f32, normalize: bool) -> Quate
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_rotate(q: &Quaternion, axis: &Vec3, angle: f32) -> Quaternion {
     direct(*q, lich_q_axis(axis, angle, true))
 }
 
 // POD xyzw return layout doubles as axis.xyz, angle.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_to_axis(q: &Quaternion, unit: bool) -> Quaternion {
     if unit {
         // Quat_2_AA assumes a unit input but special-cases the identity.
@@ -161,7 +161,7 @@ pub extern "C" fn lich_q_to_axis(q: &Quaternion, unit: bool) -> Quaternion {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_euler(angles: &Vec3, degrees: bool, constructor: bool) -> Quaternion {
     let radians = if degrees {
         *angles * PI / 180.
@@ -184,7 +184,7 @@ pub extern "C" fn lich_q_euler(angles: &Vec3, degrees: bool, constructor: bool) 
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_to_euler(q: &Quaternion) -> Vec3 {
     let (Vec3(x, y, z), w) = (q.axis, q.w);
     let pitch = 2. * (w * y - z * x);
@@ -199,21 +199,21 @@ pub extern "C" fn lich_q_to_euler(q: &Quaternion) -> Vec3 {
     )
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_slerp(a: Option<&Quaternion>, b: &Quaternion, t: f32) -> Quaternion {
     a.copied()
         .unwrap_or(BoneTransform::IDENTITY.rotation)
         .slerp(*b, t)
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_from_matrix(m: &[f32; 16]) -> Quaternion {
     relative_rotation(m)
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_to_mat4(q: &Quaternion, out: &mut [f32; 16]) {
     *out = matrix_from_quaternion(*q);
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_q_to_mat3(q: &Quaternion, out: &mut [f32; 9]) {
     let m = matrix_from_quaternion(*q);
     *out = std::array::from_fn(|i| m[i / 3 * 4 + i % 3]);

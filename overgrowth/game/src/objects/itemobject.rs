@@ -1412,6 +1412,28 @@ pub(crate) unsafe extern "C" fn item_object_get_physics_position(
     }
 }
 
+/// Restore the saved model transform before the first draw. The render
+/// transform can be stale or still at the origin. A teleport also must not
+/// impart the velocities inferred by SetPhysicsTransform for carried items.
+pub(crate) unsafe fn restore_floor_pose(
+    this: Ptr, position: Ptr, rotation: Ptr, mut linear: [f32; 3], mut angular: [f32; 3],
+) {
+    unsafe {
+        let body = *this.add(ITEM_OBJECT_BULLET_OBJECT).cast::<Ptr>();
+        if body.is_null() {
+            return;
+        }
+        let mut pose = [0.0f32; 16];
+        let model = pose.as_mut_ptr().cast();
+        ffi::mat4_from_quaternion(model, rotation);
+        ffi::mat4_set_translation_part(model, position);
+        item_object_set_physics_transform(this, model);
+        ffi::bullet_object_set_linear_velocity(body, linear.as_mut_ptr().cast());
+        ffi::bullet_object_set_angular_velocity(body, angular.as_mut_ptr().cast());
+        item_object_activate_physics(this);
+    }
+}
+
 // ItemObject::SetPhysicsTransform
 pub(crate) unsafe extern "C" fn item_object_set_physics_transform(this: Ptr, transform: Ptr) {
     unsafe {
@@ -4260,7 +4282,7 @@ pub(crate) unsafe fn in_flight(item: Ptr) -> bool {
 }
 
 mod vertex_source {
-    crate::class::derived_class!("45ItemObjectBloodSurfaceTransformedVertexGetter","N12BloodSurface23TransformedVertexGetterE";super::item_object_blood_surface_transformed_vertex_getter_get_transformed_vertex);
+    crate::class::derived_class!("45ItemObjectBloodSurfaceTransformedVertexGetter", crate::graphics::bloodsurface::VERTEX_GETTER;super::item_object_blood_surface_transformed_vertex_getter_get_transformed_vertex);
     pub(super) unsafe fn init(p: crate::Ptr, owner: crate::Ptr) {
         unsafe {
             p.cast::<*const ()>().write(VIRTUALS);

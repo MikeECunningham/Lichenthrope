@@ -2,7 +2,8 @@
 // renderer, asset code, existing scripts and the physics test driver all
 // construct Bullet objects. Metadata encodes inheritance for dynamic_cast
 // and callbacks installed from either side. It contains no code addresses
-// from the reference binary.
+// from the reference binary. Parent descriptors are Rust paths.
+// Only the standalone comparison adapter needs externally named symbols.
 pub(super) use lichenthrope_storage::Metadata as Pointers;
 pub use lichenthrope_storage::{DERIVED as BASE, ROOT};
 pub fn allocate_record(bytes: usize) -> Raw {
@@ -13,10 +14,10 @@ pub unsafe fn delete(p: *mut (), bytes: usize) {
 }
 macro_rules! bt_meta {
     ($id:literal) => {
-        #[unsafe(export_name=concat!("_ZTS",$id))]
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTS",$id)))]
         static NAME: [u8; $id.len() + 1] = *concat!($id, "\0").as_bytes().first_chunk().unwrap();
-        #[unsafe(export_name=concat!("_ZTI",$id))]
-        static INFO: Pointers<2> = Pointers([
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTI",$id)))]
+        pub(in crate::physics) static INFO: Pointers<2> = Pointers([
             (&raw const bt_abi::ROOT)
                 .cast::<usize>()
                 .wrapping_add(2)
@@ -24,29 +25,25 @@ macro_rules! bt_meta {
             NAME.as_ptr().cast(),
         ]);
     };
-    ($id:literal,$parent:literal) => {
-        #[unsafe(export_name=concat!("_ZTS",$id))]
+    ($id:literal,$parent:path) => {
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTS",$id)))]
         static NAME: [u8; $id.len() + 1] = *concat!($id, "\0").as_bytes().first_chunk().unwrap();
-        unsafe extern "C" {
-            #[link_name=concat!("_ZTI",$parent)]
-            static PARENT: u8;
-        }
-        #[unsafe(export_name=concat!("_ZTI",$id))]
-        static INFO: Pointers<3> = Pointers([
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTI",$id)))]
+        pub(in crate::physics) static INFO: Pointers<3> = Pointers([
             (&raw const bt_abi::BASE)
                 .cast::<usize>()
                 .wrapping_add(2)
                 .cast(),
             NAME.as_ptr().cast(),
-            (&raw const PARENT).cast(),
+            (&raw const $parent).cast(),
         ]);
     };
 }
 macro_rules! bt_table{
-    ($id:literal $(,$parent:literal)?; $($slot:expr),+ $(,)?)=>{
+    ($id:literal $(,$parent:path)?; $($slot:expr),+ $(,)?)=>{
         use super::super::bullet_abi::{self as bt_abi,Pointers};
         bt_meta!($id $(,$parent)?);
-        #[unsafe(export_name=concat!("_ZTV",$id))]
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTV",$id)))]
         static VTABLE:Pointers<{2 $(+{let _=stringify!($slot);1})+}>=Pointers([
             std::ptr::null(),(&raw const INFO).cast(),$($slot as *const ()),+
         ]);
@@ -76,10 +73,10 @@ pub(super) const fn derive<const P: usize, const N: usize>(
     entries
 }
 macro_rules! bt_class{
-    ($id:literal $(,$parent:literal)?; $len:expr,$base:expr; $($idx:literal => $slot:expr),* $(,)?)=>{
+    ($id:literal $(,$parent:path)?; $len:expr,$base:expr; $($idx:literal => $slot:expr),* $(,)?)=>{
         bt_meta!($id $(,$parent)?);
         pub(super) const SLOTS:[*const ();$len]=bt_abi::derive($base,&[$(($idx,$slot as *const ())),*]);
-        #[unsafe(export_name=concat!("_ZTV",$id))]
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTV",$id)))]
         static VTABLE:Pointers<{$len+2}>=Pointers({
             let mut words=[std::ptr::null();$len+2];
             words[1]=(&raw const INFO).cast();

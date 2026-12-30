@@ -9,11 +9,24 @@
 //! of the call. The corresponding owner serializes mutation. Stack payloads
 //! and block payloads are never interpreted or borrowed here.
 
+#[cfg(not(lich_client))]
 #[path = "block_pool.rs"]
 mod block_pool;
+#[cfg(not(lich_client))]
 use std::ffi::c_void;
-use std::ptr::{null_mut, write};
 
+#[cfg(not(lich_client))]
+#[repr(C)]
+struct Block {
+    index: usize,
+    count: u16,
+    address: *mut c_void,
+}
+#[cfg(not(lich_client))]
+use std::ptr::write;
+use std::ptr::null_mut;
+
+#[cfg(not(lich_client))]
 unsafe extern "C" {
     #[link_name = "_Z10FatalErrorPKcS0_z"]
     fn fatal_error(title: *const std::ffi::c_char, message: *const std::ffi::c_char, ...) -> !;
@@ -30,6 +43,7 @@ struct Bitmap {
 }
 
 impl Bitmap {
+    #[cfg(not(lich_client))]
     fn make(size: usize) -> Self {
         let count = size.div_ceil(64);
         let words = if count == 0 {
@@ -48,6 +62,7 @@ impl Bitmap {
         Self { size, words }
     }
 
+    #[cfg(not(lich_client))]
     fn release(&mut self) {
         if !self.words.is_null() {
             unsafe { og_free(self.words.cast()) };
@@ -88,89 +103,87 @@ impl Bitmap {
     }
 }
 
-#[unsafe(export_name = "_ZN8BitarrayC1Em")]
-unsafe extern "C" fn bitmap_new(this: *mut Bitmap, size: usize) {
-    unsafe { write(this, Bitmap::make(size)) };
-}
-#[unsafe(export_name = "_ZN8BitarrayC2Em")]
-unsafe extern "C" fn bitmap_sub(this: *mut Bitmap, size: usize) {
-    unsafe { bitmap_new(this, size) }
-}
-#[unsafe(export_name = "_ZN8BitarrayD1Ev")]
-extern "C" fn bitmap_delete(this: &mut Bitmap) {
-    this.release();
-}
-#[unsafe(export_name = "_ZN8BitarrayD2Ev")]
-extern "C" fn bitmap_delete_sub(this: &mut Bitmap) {
-    this.release();
-}
-#[unsafe(export_name = "_ZN8Bitarray14ResizeAndResetEm")]
-extern "C" fn bitmap_reset(this: &mut Bitmap, size: usize) {
-    this.release();
-    *this = Bitmap::make(size);
-}
-#[unsafe(export_name = "_ZN8Bitarray16GetFirstFreeSlotEm")]
-extern "C" fn bitmap_first(this: &Bitmap, needed: usize) -> i32 {
-    this.first(needed)
-}
-#[unsafe(export_name = "_ZN8Bitarray6GetBitEm")]
-// The C++ caller consumes the entire low byte. Require a zero-extended
-// value even when LLVM implements a bit test with a variable shift.
-extern "C" fn bitmap_get(this: &Bitmap, i: usize) -> u8 {
-    u8::from(this.get(i))
-}
-#[unsafe(export_name = "_ZN8Bitarray6SetBitEm")]
-extern "C" fn bitmap_set(this: &mut Bitmap, i: usize) {
-    this.assign(i, 1, true);
-}
-#[unsafe(export_name = "_ZN8Bitarray7FreeBitEm")]
-extern "C" fn bitmap_free(this: &mut Bitmap, i: usize) {
-    this.assign(i, 1, false);
-}
-#[unsafe(export_name = "_ZN8Bitarray7SetBitsEmm")]
-extern "C" fn bitmap_fill(this: &mut Bitmap, i: usize, count: usize) {
-    this.assign(i, count, true);
-}
-#[unsafe(export_name = "_ZN8Bitarray8FreeBitsEmm")]
-extern "C" fn bitmap_clear(this: &mut Bitmap, i: usize, count: usize) {
-    this.assign(i, count, false);
-}
-
-#[repr(C)]
-struct Block {
-    index: usize,
-    count: u16,
-    address: *mut c_void,
-}
-
-#[unsafe(export_name = "_ZN15BlockAllocationC1EmmPv")]
-unsafe extern "C" fn block_new(this: *mut Block, index: usize, count: usize, address: *mut c_void) {
-    unsafe {
-        write(
-            this,
-            Block {
-                index,
-                count: count as u16,
-                address,
-            },
-        )
+// Only the standalone oracle links the allocator constructors and bitmap ABI.
+#[cfg(not(lich_client))]
+mod fixture {
+    use super::*;
+    #[unsafe(export_name = "_ZN8BitarrayC1Em")]
+    unsafe extern "C" fn bitmap_new(this: *mut Bitmap, size: usize) {
+        unsafe { write(this, Bitmap::make(size)) };
     }
-}
-#[unsafe(export_name = "_ZN15BlockAllocationC2EmmPv")]
-unsafe extern "C" fn block_sub(this: *mut Block, index: usize, count: usize, address: *mut c_void) {
-    unsafe { block_new(this, index, count, address) }
-}
-#[unsafe(export_name = "_ZN15BlockAllocationC1Ev")]
-unsafe extern "C" fn block_empty(this: *mut Block) {
-    unsafe { block_new(this, 0, 0, null_mut()) }
-}
-#[unsafe(export_name = "_ZN15BlockAllocationC2Ev")]
-unsafe extern "C" fn block_empty_sub(this: *mut Block) {
-    unsafe { block_empty(this) }
-}
-#[unsafe(export_name = "_ZN15BlockAllocation7IsValidEv")]
-extern "C" fn valid(this: &Block) -> bool {
-    this.count != 0
+    #[unsafe(export_name = "_ZN8BitarrayC2Em")]
+    unsafe extern "C" fn bitmap_sub(this: *mut Bitmap, size: usize) {
+        unsafe { bitmap_new(this, size) }
+    }
+    #[unsafe(export_name = "_ZN8BitarrayD1Ev")]
+    extern "C" fn bitmap_delete(this: &mut Bitmap) {
+        this.release();
+    }
+    #[unsafe(export_name = "_ZN8BitarrayD2Ev")]
+    extern "C" fn bitmap_delete_sub(this: &mut Bitmap) {
+        this.release();
+    }
+    #[unsafe(export_name = "_ZN8Bitarray14ResizeAndResetEm")]
+    extern "C" fn bitmap_reset(this: &mut Bitmap, size: usize) {
+        this.release();
+        *this = Bitmap::make(size);
+    }
+    #[unsafe(export_name = "_ZN8Bitarray16GetFirstFreeSlotEm")]
+    extern "C" fn bitmap_first(this: &Bitmap, needed: usize) -> i32 {
+        this.first(needed)
+    }
+    #[unsafe(export_name = "_ZN8Bitarray6GetBitEm")]
+    // The C++ caller consumes the entire low byte. Require a zero-extended
+    // value even when LLVM implements a bit test with a variable shift.
+    extern "C" fn bitmap_get(this: &Bitmap, i: usize) -> u8 {
+        u8::from(this.get(i))
+    }
+    #[unsafe(export_name = "_ZN8Bitarray6SetBitEm")]
+    extern "C" fn bitmap_set(this: &mut Bitmap, i: usize) {
+        this.assign(i, 1, true);
+    }
+    #[unsafe(export_name = "_ZN8Bitarray7FreeBitEm")]
+    extern "C" fn bitmap_free(this: &mut Bitmap, i: usize) {
+        this.assign(i, 1, false);
+    }
+    #[unsafe(export_name = "_ZN8Bitarray7SetBitsEmm")]
+    extern "C" fn bitmap_fill(this: &mut Bitmap, i: usize, count: usize) {
+        this.assign(i, count, true);
+    }
+    #[unsafe(export_name = "_ZN8Bitarray8FreeBitsEmm")]
+    extern "C" fn bitmap_clear(this: &mut Bitmap, i: usize, count: usize) {
+        this.assign(i, count, false);
+    }
+
+    #[unsafe(export_name = "_ZN15BlockAllocationC1EmmPv")]
+    unsafe extern "C" fn block_new(this: *mut Block, index: usize, count: usize, address: *mut c_void) {
+        unsafe {
+            write(
+                this,
+                Block {
+                    index,
+                    count: count as u16,
+                    address,
+                },
+            )
+        }
+    }
+    #[unsafe(export_name = "_ZN15BlockAllocationC2EmmPv")]
+    unsafe extern "C" fn block_sub(this: *mut Block, index: usize, count: usize, address: *mut c_void) {
+        unsafe { block_new(this, index, count, address) }
+    }
+    #[unsafe(export_name = "_ZN15BlockAllocationC1Ev")]
+    unsafe extern "C" fn block_empty(this: *mut Block) {
+        unsafe { block_new(this, 0, 0, null_mut()) }
+    }
+    #[unsafe(export_name = "_ZN15BlockAllocationC2Ev")]
+    unsafe extern "C" fn block_empty_sub(this: *mut Block) {
+        unsafe { block_empty(this) }
+    }
+    #[unsafe(export_name = "_ZN15BlockAllocation7IsValidEv")]
+    extern "C" fn valid(this: &Block) -> bool {
+        this.count != 0
+    }
 }
 
 #[repr(C)]
@@ -194,15 +207,17 @@ impl Stack {
         }
     }
 }
+#[cfg(not(lich_client))]
 #[unsafe(export_name = "_ZN14StackAllocator4InitEPvm")]
 unsafe extern "C" fn stack_init(this: *mut Stack, mem: *mut u8, size: usize) {
     unsafe { write(this, Stack::init(mem, size)) }
 }
+#[cfg(not(lich_client))]
 #[unsafe(export_name = "_ZN14StackAllocator7DisposeEv")]
 extern "C" fn dispose(this: &mut Stack) {
     *this = Stack::init(null_mut(), 0);
 }
-#[unsafe(export_name = "_ZN14StackAllocator5AllocEm")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN14StackAllocator5AllocEm"))]
 extern "C" fn alloc(this: &mut Stack, requested: usize) -> *mut u8 {
     this.frame = this.frame.wrapping_add(1);
     this.current = this.current.wrapping_add(1);
@@ -220,9 +235,12 @@ extern "C" fn alloc(this: &mut Stack, requested: usize) -> *mut u8 {
     eprintln!("Stack allocation failed for {requested} bytes at depth {top}");
     null_mut()
 }
-#[unsafe(export_name = "_ZN14StackAllocator4FreeEPv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN14StackAllocator4FreeEPv"))]
 extern "C" fn free_block(this: &mut Stack, ptr: *mut u8) {
     if this.top == 0 {
+        #[cfg(lich_client)]
+        panic!("memory stack underflow");
+        #[cfg(not(lich_client))]
         unsafe {
             fatal_error(
                 c"Memory stack underflow".as_ptr(),
@@ -236,7 +254,7 @@ extern "C" fn free_block(this: &mut Stack, ptr: *mut u8) {
         eprintln!("Freed a block outside the top of the memory stack");
     }
 }
-#[unsafe(export_name = "_ZN14StackAllocator12TopBlockSizeEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN14StackAllocator12TopBlockSizeEv"))]
 extern "C" fn top_size(this: &Stack) -> usize {
     if this.top == 0 {
         0
@@ -244,15 +262,15 @@ extern "C" fn top_size(this: &Stack) -> usize {
         used(this) - this.slots[this.top as usize - 1]
     }
 }
-#[unsafe(export_name = "_ZN14StackAllocator21AllocatedAmountMemoryEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN14StackAllocator21AllocatedAmountMemoryEv"))]
 extern "C" fn used(this: &Stack) -> usize {
     this.slots[this.top as usize]
 }
-#[unsafe(export_name = "_ZN14StackAllocator21GetCurrentAllocationsEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN14StackAllocator21GetCurrentAllocationsEv"))]
 extern "C" fn current(this: &Stack) -> u32 {
     this.current
 }
-#[unsafe(export_name = "_ZN14StackAllocator26GetAndResetAllocationCountEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN14StackAllocator26GetAndResetAllocationCountEv"))]
 extern "C" fn reset_count(this: &mut Stack) -> u32 {
     std::mem::take(&mut this.frame)
 }

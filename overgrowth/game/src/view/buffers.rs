@@ -5,8 +5,10 @@ use super::{owners, vector::Ops};
 use crate::{NULL, Ptr};
 
 const BYTES: Ops = Ops::plain(1);
+#[cfg(not(lich_client))]
 const INTS: Ops = Ops::plain(4);
 
+#[cfg(not(lich_client))]
 #[repr(C)]
 struct Span {
     data: Ptr,
@@ -17,18 +19,21 @@ unsafe fn start(owner: Ptr) -> Ptr {
     unsafe { owner.cast::<Ptr>().read() }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_std_count(strings: Ptr) -> usize {
+#[cfg(not(lich_client))]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_std_count(strings: Ptr) -> usize {
     unsafe { Ops::plain(32).len(strings) }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_std_at(strings: Ptr, index: usize) -> Ptr {
+#[cfg(not(lich_client))]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_std_at(strings: Ptr, index: usize) -> Ptr {
     unsafe { Ops::plain(32).at(strings, index as u64) }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_std_names(names: Ptr, pairs: bool, index: usize) -> Ptr {
+#[cfg(not(lich_client))]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_std_names(names: Ptr, pairs: bool, index: usize) -> Ptr {
     let elements = Ops::plain(if pairs {
         2 * size_of::<Ptr>()
     } else {
@@ -139,6 +144,7 @@ fn append_rebases_source_and_short_reads_leave_cursor_unchanged() {
     }
 }
 
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn lich_std_ints(v: Ptr) -> Span {
     unsafe {
@@ -148,8 +154,9 @@ unsafe extern "C" fn lich_std_ints(v: Ptr) -> Span {
         }
     }
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn lich_std_int_result(out: Ptr, data: Ptr, count: usize) {
+pub(crate) unsafe extern "C" fn lich_std_int_result(out: Ptr, data: Ptr, count: usize) {
     unsafe {
         if count == 0 {
             owners::vector(out);

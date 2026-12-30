@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -25,19 +24,7 @@ const MESSAGE_T_MSG: usize = 40;
 const AS_S_MESSAGE_INFO_MESSAGE: usize = 24;
 const AS_S_SYSTEM_FUNCTION_INTERFACE_CALL_CONV: usize = 12;
 const ICC_THISCALL: u32 = 6u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvS0_P26asSSystemFunctionInterfaceP17asCScriptFunction"]
-        pub(super) fn as_c_script_engine_call_object_method(
-            object: Ptr,
-            a0: Ptr,
-            a1: Ptr,
-            a2: Ptr,
-            a3: Ptr,
-        );
-    }
-}
+use crate::behavior::direct_arg as as_c_script_engine_call_object_method;
 // asCOutputBuffer::~asCOutputBuffer
 unsafe extern "C" fn destroy_as_c_output_buffer_as_c_output_buffer(this: Ptr) {
     unsafe {
@@ -46,8 +33,7 @@ unsafe extern "C" fn destroy_as_c_output_buffer_as_c_output_buffer(this: Ptr) {
 }
 
 // asCOutputBuffer::Clear
-#[unsafe(export_name = "_ZN15asCOutputBuffer5ClearEv")]
-pub(crate) unsafe extern "C" fn as_c_output_buffer_clear(this: Ptr) {
+pub(crate) unsafe fn as_c_output_buffer_clear(this: Ptr) {
     unsafe {
         {
             let mut n: u32 = (0i32 as u32);
@@ -82,7 +68,6 @@ pub(crate) unsafe extern "C" fn as_c_output_buffer_clear(this: Ptr) {
 }
 
 // asCOutputBuffer::Callback
-#[unsafe(export_name = "_ZN15asCOutputBuffer8CallbackEP14asSMessageInfo")]
 pub(super) unsafe extern "C" fn as_c_output_buffer_callback(this: Ptr, mut msg: Ptr) {
     unsafe {
         let mut msg_info: Ptr = {
@@ -113,8 +98,7 @@ pub(super) unsafe extern "C" fn as_c_output_buffer_callback(this: Ptr, mut msg: 
 }
 
 // asCOutputBuffer::Append
-#[unsafe(export_name = "_ZN15asCOutputBuffer6AppendERS_")]
-pub(crate) unsafe extern "C" fn as_c_output_buffer_append(this: Ptr, mut in_value: Ptr) {
+pub(crate) unsafe fn as_c_output_buffer_append(this: Ptr, mut in_value: Ptr) {
     unsafe {
         {
             let mut n: u32 = (0i32 as u32);
@@ -133,8 +117,7 @@ pub(crate) unsafe extern "C" fn as_c_output_buffer_append(this: Ptr, mut in_valu
 }
 
 // asCOutputBuffer::SendToCallback
-#[unsafe(export_name = "_ZN15asCOutputBuffer14SendToCallbackEP15asCScriptEngineP26asSSystemFunctionInterfacePv")]
-pub(crate) unsafe extern "C" fn as_c_output_buffer_send_to_callback(
+pub(crate) unsafe fn as_c_output_buffer_send_to_callback(
     this: Ptr,
     mut engine: Ptr,
     mut func: Ptr,
@@ -187,7 +170,7 @@ pub(crate) unsafe extern "C" fn as_c_output_buffer_send_to_callback(
                             null_mut::<u8>(),
                         );
                     } else {
-                        ffi::as_c_script_engine_call_object_method(
+                        as_c_script_engine_call_object_method(
                             engine,
                             obj,
                             msg,
@@ -204,14 +187,9 @@ pub(crate) unsafe extern "C" fn as_c_output_buffer_send_to_callback(
 }
 
 // asCOutputBuffer member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN15asCOutputBufferD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_output_buffer(this: Ptr) {
     unsafe {
         destroy_as_c_output_buffer_as_c_output_buffer(this);
         super::array::Array::<Ptr>::destroy(this);
     }
-}
-#[unsafe(export_name = "_ZN15asCOutputBufferD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_output_buffer(this: Ptr) {
-    unsafe { dispose_as_c_output_buffer(this) }
 }

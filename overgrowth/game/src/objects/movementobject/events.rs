@@ -135,9 +135,7 @@ unsafe fn action(actor: Ptr, name: Ptr, ints: &[i32]) -> bool {
             ffi::global_active_context_stack(),
         ) >= 32
         {
-            unsafe extern "C" {
-                fn asGetActiveContext() -> Ptr;
-            }
+            use lichenthrope_language::host::current as asGetActiveContext;
             let caller = asGetActiveContext();
             if !caller.is_null() {
                 crate::dispatch::script::context_set_exception(

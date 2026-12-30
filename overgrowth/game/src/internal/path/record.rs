@@ -7,6 +7,7 @@ use lichenthrope_storage::OsStrExt;
 use std::ffi::OsStr;
 
 pub(super) const CAP: usize = 2048;
+#[derive(Clone)]
 #[repr(C)]
 pub struct AssetPath {
     pub(super) module: i32,

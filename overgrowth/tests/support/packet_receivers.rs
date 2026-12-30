@@ -224,7 +224,7 @@ unsafe extern "C" {
     pub(super) fn accept(this: Ptr, from: u8, channel: Ptr, text: Ptr) -> bool;
     #[link_name = "_ZN6Online19QueueScriptDeliveryEiRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES7_"]
     pub(super) fn queue(this: Ptr, from: i32, channel: Ptr, text: Ptr);
-    #[link_name = "_ZN6Online20ReceiveCampaignScaleEiffffifh"]
+    #[link_name = "_ZN6Online20ReceiveCampaignScaleEiffffifhth"]
     pub(super) fn receive_scale(
         this: Ptr,
         character: i32,
@@ -235,6 +235,8 @@ unsafe extern "C" {
         armor_regions: i32,
         base: f32,
         throw_ranks: u8,
+        drills: u16,
+        archetype: u8,
     );
     #[link_name = "_ZN6Online20ReceiveHealthRestoreEibf"]
     pub(super) fn restore(this: Ptr, id: i32, phase: bool, fraction: f32);

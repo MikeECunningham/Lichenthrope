@@ -76,13 +76,19 @@ pub(super) fn parse(data: &[u8]) -> Option<Archive<'_>> {
     Some(Archive { params, tiles })
 }
 
+pub(crate) fn header(params: &Parameters, count: u32) -> [u8; 40] {
+    let mut head = [0u8; 40];
+    head[..4].copy_from_slice(&MAGIC.to_le_bytes());
+    head[4..8].copy_from_slice(&1u32.to_le_bytes());
+    head[8..12].copy_from_slice(&count.to_le_bytes());
+    head[12..].copy_from_slice(params);
+    head
+}
+
+#[cfg(any(test, not(lich_client)))]
 impl Archive<'_> {
     pub(super) fn write(&self, mut put: impl FnMut(&[u8]) -> bool) -> bool {
-        let mut head = [0u8; 40];
-        head[..4].copy_from_slice(&MAGIC.to_le_bytes());
-        head[4..8].copy_from_slice(&1u32.to_le_bytes());
-        head[8..12].copy_from_slice(&(self.tiles.len() as u32).to_le_bytes());
-        head[12..].copy_from_slice(self.params);
+        let head = header(self.params, self.tiles.len() as u32);
         if !put(&head) {
             return false;
         }

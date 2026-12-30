@@ -434,6 +434,20 @@ impl Canvas {
     pub fn path(&mut self, id: Layer) -> &mut Vec<Pos2> {
         &mut self.paths.entry(id).or_default().points
     }
+    pub fn path_merge(&mut self, id: Layer, p: Pos2) {
+        let path = self.path(id);
+        if path.last() != Some(&p) {
+            path.push(p);
+        }
+    }
+    pub fn path_fill(&mut self, id: Layer, color: u32) {
+        let path = std::mem::take(self.path(id));
+        self.fill(id, path, color);
+    }
+    pub fn path_stroke(&mut self, id: Layer, color: u32, closed: bool, width: f32) {
+        let path = std::mem::take(self.path(id));
+        self.line(id, path, closed, color, width);
+    }
     pub fn arc(&mut self, id: Layer, center: Pos2, r: f32, from: f32, to: f32, n: i32) {
         let n = if n > 0 {
             n.min(4096)

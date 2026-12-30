@@ -13,18 +13,8 @@ pub(super) use crate::internal::filesystem::get_write_path;
 pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::text::empty as init_basic_string;
 pub(super) use crate::text::from_c as init_basic_string_2;
+pub(super) use crate::detail::lich_detail_sample;
 unsafe extern "C" {
-    #[link_name = "lich_detail_sample"]
-    pub(super) fn lich_detail_sample(
-        a0: Ptr,
-        a1: u64,
-        a2: i32,
-        a3: i32,
-        a4: f32,
-        a5: f32,
-        a6: bool,
-        a7: Ptr,
-    );
     #[link_name = "fread"]
     pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[cfg_attr(unix, link_name = "__errno_location")]

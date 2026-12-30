@@ -54,20 +54,10 @@ pub(super) use crate::sdk::std_add_v4 as std_add;
 pub(super) use crate::text::replace as basic_string_assign;
 pub(super) use crate::text::assign as basic_string_assign_2;
 pub(super) use crate::text::assign_c as basic_string_assign_3;
-pub(super) use crate::sound::al_audio::al_audio_get_active_sounds as al_audio_get_active_sounds;
-pub(super) use crate::sound::al_audio::al_audio_get_position as al_audio_get_position;
-pub(super) use crate::sound::soundtrack::soundtrack_get_segment as soundtrack_get_segment;
-pub(super) use crate::sound::soundtrack::soundtrack_get_layer_gains as soundtrack_get_layer_gains;
-pub(super) use crate::sound::soundtrack::soundtrack_get_layer_names as soundtrack_get_layer_names;
-pub(super) use crate::sound::soundtrack::soundtrack_get_song_name as soundtrack_get_song_name;
-pub(super) use crate::sound::soundtrack::soundtrack_get_song_type as soundtrack_get_song_type;
-pub(super) use crate::sound::soundtrack::soundtrack_get_next_song_name as soundtrack_get_next_song_name;
-pub(super) use crate::sound::soundtrack::soundtrack_get_next_song_type as soundtrack_get_next_song_type;
 pub(super) use crate::sound::al_audio::al_audio_get_used_device as al_audio_get_used_device;
 pub(super) use crate::sound::al_audio::al_audio_get_available_devices as al_audio_get_available_devices;
+pub(super) use crate::playback::sound as init_sound_play_info;
 unsafe extern "C" {
-    #[link_name = "pcg32_srandom_r"] pub(super) fn pcg32_srandom_r(a0: Ptr, a1: u64, a2: u64);
-    #[link_name = "_ZN13SoundPlayInfoC1Ev"] pub(super) fn init_sound_play_info(object: Ptr);
 }
 pub(super) use crate::view::owners::vector as init_vector;
 

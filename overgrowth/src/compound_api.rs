@@ -32,7 +32,7 @@ const _: () = {
         std::mem::offset_of!(Compound, list) == 32 && std::mem::offset_of!(Compound, tree) == 96
     );
 };
-bt_class!("15btCompoundShape","16btCollisionShape";18,shape::BASE;
+bt_class!("15btCompoundShape", super::super::shapes::api::base::INFO;18,shape::BASE;
     0=>destroy,1=>dispose,2=>bounds,6=>set_scale,7=>scale_local,8=>inertia,
     9=>name,11=>set_margin,12=>margin,13=>bytes,14=>serialize,16=>remove_all,17=>rebuild);
 
@@ -70,6 +70,7 @@ unsafe extern "C" fn get_child_scale(p: Raw, out: &mut Vector) {
 unsafe extern "C" fn set_child_scale(p: Raw, s: &Vector) {
     unsafe { method::<extern "C" fn(Raw, &Vector)>(p, 6)(p, s) }
 }
+#[cfg(not(feature = "game"))]
 unsafe extern "C" fn child_inertia(p: Raw, m: f32, v: &mut Vector) {
     unsafe { method::<extern "C" fn(Raw, f32, *mut Vector)>(p, 8)(p, m, v) }
 }
@@ -93,7 +94,7 @@ unsafe fn invalidate(t: &mut Compound) {
     let p = ptr::from_mut(t).cast();
     unsafe { method::<extern "C" fn(Raw)>(p, 17)(p) }
 }
-#[unsafe(export_name = "_ZN15btCompoundShape13addChildShapeERK11btTransformP16btCollisionShape")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN15btCompoundShape13addChildShapeERK11btTransformP16btCollisionShape"))]
 pub(in crate::physics) unsafe extern "C" fn add_child(
     t: &mut Compound,
     pose: &Transform,
@@ -112,7 +113,7 @@ pub(in crate::physics) unsafe extern "C" fn add_child(
         t.list.push(child)
     }
 }
-#[unsafe(export_name = "_ZN15btCompoundShape15setLocalScalingERK9btVector3")]
+
 unsafe extern "C" fn set_scale(p: *mut Compound, next: *const Vector) {
     unsafe {
         let scale = *next;
@@ -131,7 +132,7 @@ unsafe extern "C" fn set_scale(p: *mut Compound, next: *const Vector) {
         invalidate(t)
     }
 }
-#[unsafe(export_name = "_ZN15btCompoundShape16removeChildShapeEP16btCollisionShape")]
+
 unsafe extern "C" fn remove_all(t: &mut Compound, p: Raw) {
     unsafe {
         t.list.len = lich_shape_compound_remove(
@@ -146,10 +147,11 @@ unsafe extern "C" fn remove_all(t: &mut Compound, p: Raw) {
         invalidate(t)
     }
 }
-#[unsafe(export_name = "_ZN15btCompoundShape20recalculateLocalAabbEv")]
+
 unsafe extern "C" fn rebuild(t: &mut Compound) {
     unsafe { lich_shape_compound_recalc(query, t.list.data, t.list.len, &mut t.local) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN15btCompoundShape20updateChildTransformEiRK11btTransformb")]
 unsafe extern "C" fn set_child(t: &mut Compound, index: i32, pose: *const Transform, recalc: bool) {
     if (0..t.list.len).contains(&index) {
@@ -161,6 +163,7 @@ unsafe extern "C" fn set_child(t: &mut Compound, index: i32, pose: *const Transf
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN15btCompoundShape23removeChildShapeByIndexEi")]
 unsafe extern "C" fn remove_index(t: &mut Compound, index: i32) {
     if (0..t.list.len).contains(&index) {
@@ -177,7 +180,7 @@ unsafe extern "C" fn remove_index(t: &mut Compound, index: i32) {
         }
     }
 }
-#[unsafe(export_name = "_ZN15btCompoundShape26createAabbTreeFromChildrenEv")]
+
 unsafe extern "C" fn build(t: &mut Compound) {
     if !t.tree.is_null() {
         return;
@@ -189,7 +192,7 @@ unsafe extern "C" fn build(t: &mut Compound) {
         lich_shape_compound_build(&OPS, t.tree, t.list.data, t.list.len)
     }
 }
-#[unsafe(export_name = "_ZN15btCompoundShapeC1Ebi")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN15btCompoundShapeC1Ebi"))]
 pub(in crate::physics) unsafe extern "C" fn init(p: *mut Compound, tree: bool, cap: i32) {
     unsafe {
         p.write(Compound {
@@ -210,18 +213,19 @@ pub(in crate::physics) unsafe extern "C" fn init(p: *mut Compound, tree: bool, c
         (*p).list.reserve(cap)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN15btCompoundShapeC2Ebi")]
 unsafe extern "C" fn init_base(p: *mut Compound, tree: bool, cap: i32) {
     unsafe { init(p, tree, cap) }
 }
-#[unsafe(export_name = "_ZN15btCompoundShapeD0Ev")]
+
 unsafe extern "C" fn dispose(p: *mut Compound) {
     unsafe {
         destroy(&mut *p);
         release(p.cast())
     }
 }
-#[unsafe(export_name = "_ZN15btCompoundShapeD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN15btCompoundShapeD1Ev"))]
 unsafe extern "C" fn destroy(t: &mut Compound) {
     unsafe {
         if !t.tree.is_null() {
@@ -231,6 +235,7 @@ unsafe extern "C" fn destroy(t: &mut Compound) {
         t.list.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN15btCompoundShapeD2Ev")]
 unsafe extern "C" fn drop_base(t: &mut Compound) {
     unsafe { destroy(t) }
@@ -241,7 +246,7 @@ fn unit() -> Transform {
         origin: vector(ZERO),
     }
 }
-#[unsafe(export_name = "_ZNK15btCompoundShape21calculateLocalInertiaEfR9btVector3")]
+
 unsafe extern "C" fn inertia(p: Object, mass: f32, out: *mut Vector) {
     let mut v = vector(ZERO);
     unsafe {
@@ -249,6 +254,7 @@ unsafe extern "C" fn inertia(p: Object, mass: f32, out: *mut Vector) {
         (*out).0 = v.0
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK15btCompoundShape31calculatePrincipalAxisTransformEPKfR11btTransformR9btVector3")]
 unsafe extern "C" fn principal(
     t: &Compound,
@@ -271,7 +277,7 @@ unsafe extern "C" fn principal(
         out.write(v)
     }
 }
-#[unsafe(export_name = "_ZNK15btCompoundShape7getAabbERK11btTransformR9btVector3S4_")]
+
 unsafe extern "C" fn bounds(t: &Compound, pose: &Transform, lo: *mut Vector, hi: *mut Vector) {
     let p = ptr::from_ref(t).cast();
     let m = unsafe { method::<extern "C" fn(Object) -> f32>(p, 12)(p) };
@@ -283,7 +289,7 @@ unsafe extern "C" fn bounds(t: &Compound, pose: &Transform, lo: *mut Vector, hi:
         hi.write(pair[1])
     }
 }
-#[unsafe(export_name = "_ZNK15btCompoundShape9serializeEPvP12btSerializer")]
+
 unsafe extern "C" fn serialize(t: &Compound, out: Raw, s: Raw) -> Name {
     unsafe {
         shape::base::serialize(ptr::from_ref(t).cast(), out, s);

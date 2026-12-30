@@ -61,7 +61,7 @@ pub(in super::super) extern "C" fn bytes<const N: i32>(_p: Object) -> i32 {
 pub(in super::super) unsafe extern "C" fn dispose(p: Raw) {
     unsafe { release(p.cast()) }
 }
-#[unsafe(export_name = "_ZN17btTypedConstraint12getFixedBodyEv")]
+
 pub(in super::super) extern "C" fn fixed() -> *mut Rigid {
     // Keep the anchor at a stable address for process lifetime. Initialize
     // it once, never race other islands by writing its zero mass on reads.
@@ -72,27 +72,32 @@ pub(in super::super) extern "C" fn fixed() -> *mut Rigid {
         p as usize
     }) as *mut Rigid
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN17btTypedConstraint14getMotorFactorEfffff")]
 extern "C" fn factor(_p: Object, p: f32, lo: f32, hi: f32, v: f32, t: f32) -> f32 {
     lich_bt_motor_factor(p, lo, hi, v, t)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN17btTypedConstraintC1E21btTypedConstraintTypeR11btRigidBody")]
 unsafe extern "C" fn one(p: *mut Joint, kind: i32, a: *mut Rigid) {
     unsafe { two(p, kind, a, fixed()) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN17btTypedConstraintC1E21btTypedConstraintTypeR11btRigidBodyS2_")]
 unsafe extern "C" fn two(p: *mut Joint, kind: i32, a: *mut Rigid, b: *mut Rigid) {
     unsafe { p.write(Joint::new(VIRTUALS, kind, a, b)) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN17btTypedConstraintC2E21btTypedConstraintTypeR11btRigidBody")]
 unsafe extern "C" fn one_base(p: *mut Joint, kind: i32, a: *mut Rigid) {
     unsafe { one(p, kind, a) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN17btTypedConstraintC2E21btTypedConstraintTypeR11btRigidBodyS2_")]
 unsafe extern "C" fn two_base(p: *mut Joint, kind: i32, a: *mut Rigid, b: *mut Rigid) {
     unsafe { two(p, kind, a, b) }
 }
-#[unsafe(export_name = "_ZNK17btTypedConstraint9serializeEPvP12btSerializer")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK17btTypedConstraint9serializeEPvP12btSerializer"))]
 pub(in super::super) unsafe extern "C" fn serialize(j: &Joint, out: Raw, s: Raw) -> Name {
     let p = ptr::from_ref(j).cast();
     unsafe {
@@ -125,29 +130,31 @@ struct Limit {
     sign: f32,
     solve: bool,
 }
-#[unsafe(export_name = "_ZN14btAngularLimit3setEfffff")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN14btAngularLimit3setEfffff"))]
 extern "C" fn set(l: &mut Limit, lo: f32, hi: f32, s: f32, b: f32, r: f32) {
     lich_bt_angular_range(lo, hi, &mut l.center, &mut l.half);
     l.softness = s;
     l.bias = b;
     l.relaxation = r
 }
-#[unsafe(export_name = "_ZN14btAngularLimit4testEf")]
+
 extern "C" fn test(l: &mut Limit, a: f32) {
     l.solve = lich_bt_angular_test(a, l.center, l.half, &mut l.correction, &mut l.sign) != 0
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK14btAngularLimit3fitERf")]
 extern "C" fn fit(l: &Limit, a: &mut f32) {
     *a = lich_bt_angular_fit(*a, l.center, l.half)
 }
-#[unsafe(export_name = "_ZNK14btAngularLimit6getLowEv")]
+
 extern "C" fn low(l: &Limit) -> f32 {
     lich_bt_wrap(l.center - l.half)
 }
-#[unsafe(export_name = "_ZNK14btAngularLimit7getHighEv")]
+
 extern "C" fn high(l: &Limit) -> f32 {
     lich_bt_wrap(l.center + l.half)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK14btAngularLimit8getErrorEv")]
 extern "C" fn error(l: &Limit) -> f32 {
     l.correction * l.sign
@@ -241,9 +248,8 @@ pub(in super::super) mod point_joint {
         clamp: f32,
     }
     const _: () = assert!(size_of::<Point>() == 384 && std::mem::offset_of!(Point, pa) == 324);
-    bt_class!("23btPoint2PointConstraint","17btTypedConstraint";11,super::SLOTS;
+    bt_class!("23btPoint2PointConstraint", super::INFO;11,super::SLOTS;
         0=>ignore,1=>dispose,2=>build,4=>count,5=>rows_for,7=>set_param,8=>get_param,9=>bytes::<96>,10=>save);
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraint13buildJacobianEv")]
     unsafe extern "C" fn build(p: &mut Point) {
         p.joint.applied = 0.;
         let (a, b) = unsafe { p.joint.pair() };
@@ -254,26 +260,21 @@ pub(in super::super) mod point_joint {
             jacobian(a, b, axis, Some(anchors))
         }));
     }
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraint18getInfo1NonVirtualEPN17btTypedConstraint17btConstraintInfo1E")]
     unsafe extern "C" fn base_count(p: &Point, out: *mut [i32; 2]) {
         unsafe { out.write(if p.old { [0, 0] } else { [3, 3] }) }
     }
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraint18getInfo2NonVirtualEPN17btTypedConstraint17btConstraintInfo2ERK11btTransformS5_")]
     extern "C" fn fill(p: &Point, r: &mut Rows, a: &Transform, b: &Transform) {
         lich_bt_point(
             r, a, b, &p.pa.xyz, &p.pb.xyz, p.flags, p.erp, p.cfm, p.clamp, p.damping,
         )
     }
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraint8getInfo1EPN17btTypedConstraint17btConstraintInfo1E")]
     unsafe extern "C" fn count(p: &Point, out: *mut [i32; 2]) {
         unsafe { base_count(p, out) }
     }
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraint8getInfo2EPN17btTypedConstraint17btConstraintInfo2E")]
     unsafe extern "C" fn rows_for(p: &Point, r: &mut Rows) {
         let (a, b) = unsafe { p.joint.pair() };
         fill(p, r, &a.co.world, &b.co.world)
     }
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraint8setParamEifi")]
     extern "C" fn set_param(p: &mut Point, num: i32, v: f32, axis: i32) {
         if axis == -1 {
             match num {
@@ -289,13 +290,13 @@ pub(in super::super) mod point_joint {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btPoint2PointConstraint9updateRHSEf")]
     extern "C" fn rhs(_p: Raw, _dt: f32) {}
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraintC1ER11btRigidBodyRK9btVector3")]
     unsafe extern "C" fn world(p: *mut Point, a: *mut Rigid, x: &Vector) {
         unsafe { both(p, a, fixed(), x, &Vector::new(point(&(*a).co.world, x.xyz))) }
     }
-    #[unsafe(export_name = "_ZN23btPoint2PointConstraintC1ER11btRigidBodyS1_RK9btVector3S4_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btPoint2PointConstraintC1ER11btRigidBodyS1_RK9btVector3S4_"))]
     unsafe extern "C" fn both(p: *mut Point, a: *mut Rigid, b: *mut Rigid, x: &Vector, y: &Vector) {
         unsafe {
             p.write(Point {
@@ -313,10 +314,12 @@ pub(in super::super) mod point_joint {
             })
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btPoint2PointConstraintC2ER11btRigidBodyRK9btVector3")]
     unsafe extern "C" fn world_base(p: *mut Point, a: *mut Rigid, x: &Vector) {
         unsafe { world(p, a, x) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btPoint2PointConstraintC2ER11btRigidBodyS1_RK9btVector3S4_")]
     unsafe extern "C" fn both_base(
         p: *mut Point,
@@ -327,7 +330,6 @@ pub(in super::super) mod point_joint {
     ) {
         unsafe { both(p, a, b, x, y) }
     }
-    #[unsafe(export_name = "_ZNK23btPoint2PointConstraint8getParamEii")]
     extern "C" fn get_param(p: &Point, num: i32, axis: i32) -> f32 {
         match (axis, num) {
             (-1, 1 | 2) => p.erp,

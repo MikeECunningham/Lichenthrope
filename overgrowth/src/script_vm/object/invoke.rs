@@ -5,12 +5,8 @@ use super::{
     *,
 };
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZN15asCScriptEngine14RequestContextEv"]
-    fn request(engine: Ptr) -> Ptr;
-    #[link_name = "_ZN15asCScriptEngine13ReturnContextEP16asIScriptContext"]
-    fn give_back(engine: Ptr, ctx: Ptr);
-}
+use crate::as_scriptengine::as_c_script_engine_request_context as request;
+use crate::as_scriptengine::as_c_script_engine_return_context as give_back;
 
 pub(super) unsafe fn function(engine: Ptr, id: i32) -> Ptr {
     unsafe {
@@ -81,8 +77,7 @@ impl Drop for Call {
     }
 }
 
-#[unsafe(export_name = "_Z19ScriptObjectFactoryPK13asCObjectTypeP15asCScriptEngine")]
-unsafe extern "C-unwind" fn factory(ty: Ptr, engine: Ptr) -> Ptr {
+pub(crate) unsafe extern "C-unwind" fn factory(ty: Ptr, engine: Ptr) -> Ptr {
     unsafe {
         let Some(mut call) = Call::get(engine) else {
             return NULL;

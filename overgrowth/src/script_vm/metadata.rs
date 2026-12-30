@@ -6,10 +6,7 @@
 //! the native call can pass several words from the pointed-to object.
 use super::{Ptr, sdk::*};
 
-unsafe extern "C" {
-    // The language crate owns the qualifier representation for all types.
-    fn lich_as_qualifiers(ty: Ptr) -> u32;
-}
+use crate::execution::lich_as_qualifiers;
 
 #[derive(Clone, Copy)]
 pub(super) struct Type {

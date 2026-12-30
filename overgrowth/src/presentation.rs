@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Size(i32, i32);
+pub(crate) struct Size(i32, i32);
 
 #[repr(C)]
 #[derive(Default)]
-struct Node {
+pub(crate) struct Node {
     allocated: bool,
     suballocated: bool,
     children: [*mut Node; 4],
@@ -28,7 +28,7 @@ struct Node {
 }
 
 #[repr(C)]
-struct Tree {
+pub(crate) struct Tree {
     count: i32,
     data: *mut Node,
     id: i32,
@@ -36,9 +36,9 @@ struct Tree {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct NodeRef {
+pub(crate) struct NodeRef {
     tree_id: i32,
-    node: *mut Node,
+    pub(crate) node: *mut Node,
 }
 
 // Constructors in the editor and renderer used two counters. Reserve one
@@ -112,7 +112,7 @@ impl Branch {
     }
 }
 
-#[unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC1Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC1Ev"))]
 unsafe extern "C" fn default_node(out: *mut Node) {
     unsafe {
         out.write(Node {
@@ -121,12 +121,12 @@ unsafe extern "C" fn default_node(out: *mut Node) {
         })
     }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC2Ev"))]
 unsafe extern "C" fn default_node_base(out: *mut Node) {
     unsafe { default_node(out) }
 }
 
-#[unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC1E5ivec2S1_S1_PS0_iS2_S2_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC1E5ivec2S1_S1_PS0_iS2_S2_"))]
 unsafe extern "C" fn node_ctor(
     out: *mut Node,
     pos: Size,
@@ -148,7 +148,7 @@ unsafe extern "C" fn node_ctor(
     };
     unsafe { out.write(root.build(mem, count)) }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC2E5ivec2S1_S1_PS0_iS2_S2_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNodeC2E5ivec2S1_S1_PS0_iS2_S2_"))]
 unsafe extern "C" fn node_ctor_base(
     out: *mut Node,
     pos: Size,
@@ -162,8 +162,8 @@ unsafe extern "C" fn node_ctor_base(
     unsafe { node_ctor(out, pos, dim, top, mem, count, parent, address) }
 }
 
-#[unsafe(export_name = "_ZN13AtlasNodeTreeC1E5ivec2j")]
-unsafe extern "C" fn tree_ctor(out: *mut Tree, dim: Size, minimum: u32) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTreeC1E5ivec2j"))]
+pub(crate) unsafe extern "C" fn tree_ctor(out: *mut Tree, dim: Size, minimum: u32) {
     let id = TREE_ID.fetch_add(1, Ordering::Relaxed);
     let Some(count) = node_count(dim, minimum) else {
         unsafe {
@@ -193,12 +193,12 @@ unsafe extern "C" fn tree_ctor(out: *mut Tree, dim: Size, minimum: u32) {
         out.write(Tree { count, data, id });
     }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTreeC2E5ivec2j")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTreeC2E5ivec2j"))]
 unsafe extern "C" fn tree_ctor_base(out: *mut Tree, dim: Size, minimum: u32) {
     unsafe { tree_ctor(out, dim, minimum) }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTreeD1Ev")]
-unsafe extern "C" fn tree_drop(tree: &mut Tree) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTreeD1Ev"))]
+pub(crate) unsafe extern "C" fn tree_drop(tree: &mut Tree) {
     if !tree.data.is_null() {
         // Only this destructor owns the arena, including on the native side.
         let raw = slice_from_raw_parts_mut(tree.data, tree.count as usize);
@@ -207,36 +207,36 @@ unsafe extern "C" fn tree_drop(tree: &mut Tree) {
         tree.data = null_mut();
     }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTreeD2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTreeD2Ev"))]
 unsafe extern "C" fn tree_drop_base(tree: &mut Tree) {
     unsafe { tree_drop(tree) }
 }
 
-#[unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC1EiPNS_9AtlasNodeE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC1EiPNS_9AtlasNodeE"))]
 unsafe extern "C" fn reference(out: *mut NodeRef, tree_id: i32, node: *mut Node) {
     unsafe { out.write(NodeRef { tree_id, node }) }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC2EiPNS_9AtlasNodeE")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC2EiPNS_9AtlasNodeE"))]
 unsafe extern "C" fn reference_base(out: *mut NodeRef, id: i32, node: *mut Node) {
     unsafe { reference(out, id, node) }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC1Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC1Ev"))]
 unsafe extern "C" fn default_reference(out: *mut NodeRef) {
     unsafe { reference(out, -1, null_mut()) }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRefC2Ev"))]
 unsafe extern "C" fn default_reference_base(out: *mut NodeRef) {
     unsafe { default_reference(out) }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRef5validEv")]
-extern "C" fn valid(reference: &NodeRef) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree12AtlasNodeRef5validEv"))]
+pub(crate) extern "C" fn valid(reference: &NodeRef) -> bool {
     !reference.node.is_null() && reference.tree_id != -1
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNode6IsUsedEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNode6IsUsedEv"))]
 extern "C" fn used(node: &Node) -> bool {
     node.suballocated && node.allocated
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNode17LiftSubAllocationEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNode17LiftSubAllocationEv"))]
 unsafe extern "C" fn lift(mut node: *mut Node) {
     while !node.is_null() {
         unsafe {
@@ -245,7 +245,7 @@ unsafe extern "C" fn lift(mut node: *mut Node) {
         }
     }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNode14SinkAllocationEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree9AtlasNode14SinkAllocationEv"))]
 unsafe extern "C" fn sink(node: *mut Node) {
     unsafe {
         (*node).allocated = true;
@@ -256,8 +256,8 @@ unsafe extern "C" fn sink(node: *mut Node) {
         }
     }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree12RetrieveNodeE5ivec2")]
-unsafe extern "C" fn retrieve(tree: &mut Tree, dim: Size) -> NodeRef {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree12RetrieveNodeE5ivec2"))]
+pub(crate) unsafe extern "C" fn retrieve(tree: &mut Tree, dim: Size) -> NodeRef {
     let needed = dim.0.wrapping_mul(dim.1);
     let mut best = i32::MAX;
     let mut chosen = null_mut();
@@ -289,8 +289,8 @@ unsafe extern "C" fn retrieve(tree: &mut Tree, dim: Size) -> NodeRef {
     }
 }
 
-#[unsafe(export_name = "_ZN13AtlasNodeTree8FreeNodeERKNS_12AtlasNodeRefE")]
-unsafe extern "C" fn free(tree: &mut Tree, reference: &NodeRef) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree8FreeNodeERKNS_12AtlasNodeRefE"))]
+pub(crate) unsafe extern "C" fn free(tree: &mut Tree, reference: &NodeRef) {
     use std::io::Write;
     let offset = reference.node.addr().wrapping_sub(tree.data.addr());
     if tree.id != reference.tree_id {
@@ -310,8 +310,8 @@ unsafe extern "C" fn free(tree: &mut Tree, reference: &NodeRef) {
         node.suballocated = false;
     }
 }
-#[unsafe(export_name = "_ZN13AtlasNodeTree5ClearEv")]
-unsafe extern "C" fn clear(tree: &mut Tree) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13AtlasNodeTree5ClearEv"))]
+pub(crate) unsafe extern "C" fn clear(tree: &mut Tree) {
     for i in 0..tree.count {
         let node = unsafe { &mut *tree.data.add(i as usize) };
         node.allocated = false;
@@ -329,11 +329,11 @@ struct Rgba([f32; 4]);
 #[path = "../game/src/images/colour.rs"]
 #[allow(dead_code)]
 mod colour;
-#[unsafe(export_name = "_Z8RGBtoHSVRK4vec3")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8RGBtoHSVRK4vec3"))]
 extern "C" fn rgb_to_hsv(rgb: &Triple) -> Triple {
     Triple(colour::hsv(rgb.0))
 }
-#[unsafe(export_name = "_Z8RGBtoHSVRK4vec4RfS2_S2_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8RGBtoHSVRK4vec4RfS2_S2_"))]
 unsafe extern "C" fn rgba_to_hsv(rgb: *const Rgba, h: *mut f32, s: *mut f32, v: *mut f32) {
     // Channels may be written into the input colour.
     let [r, g, b, _] = unsafe { (*rgb).0 };
@@ -345,7 +345,7 @@ unsafe extern "C" fn rgba_to_hsv(rgb: *const Rgba, h: *mut f32, s: *mut f32, v: 
     }
 }
 
-#[unsafe(export_name = "_Z8HSVtoRGBRK4vec3")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8HSVtoRGBRK4vec3"))]
 extern "C" fn hsv_to_rgb(hsv: &Triple) -> Triple {
     let [mut h, s, v] = hsv.0;
     while h < 0. {
@@ -370,63 +370,63 @@ extern "C" fn hsv_to_rgb(hsv: &Triple) -> Triple {
         _ => [0.; 3],
     })
 }
-#[unsafe(export_name = "_Z8HSVtoRGBfff")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8HSVtoRGBfff"))]
 extern "C" fn hsv_channels(h: f32, s: f32, v: f32) -> Rgba {
     let Triple([r, g, b]) = hsv_to_rgb(&Triple([h, s, v]));
     Rgba([r, g, b, 0.])
 }
-#[unsafe(export_name = "_Z12RotateHueRGBRK4vec4f")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z12RotateHueRGBRK4vec4f"))]
 extern "C" fn rotate_rgb(rgb: &Rgba, angle: f32) -> Rgba {
     let [r, g, b, _] = rgb.0;
     let Triple([h, s, v]) = rgb_to_hsv(&Triple([r, g, b]));
     hsv_channels(h + angle, s, v)
 }
-#[unsafe(export_name = "_Z16GetComplementRGBRK4vec4")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z16GetComplementRGBRK4vec4"))]
 extern "C" fn complement_rgb(rgb: &Rgba) -> Rgba {
     rotate_rgb(rgb, 180.)
 }
-#[unsafe(export_name = "_Z12RotateHueHSVRff")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z12RotateHueHSVRff"))]
 extern "C" fn rotate_hsv(h: &mut f32, angle: f32) {
     *h += angle;
 }
-#[unsafe(export_name = "_Z16GetComplementHSVRfS_S_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z16GetComplementHSVRfS_S_"))]
 extern "C" fn complement_hsv(h: &mut f32, _s: *mut f32, _v: *mut f32) {
     rotate_hsv(h, 180.);
 }
 
 type ByteColor = [u8; 3];
-#[unsafe(export_name = "_ZN9ByteColor3SetEhhh")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9ByteColor3SetEhhh"))]
 unsafe extern "C" fn set(out: *mut ByteColor, r: u8, g: u8, b: u8) {
     unsafe { out.write([r, g, b]) }
 }
-#[unsafe(export_name = "_ZN9ByteColorC1Ev")]
-unsafe extern "C" fn byte_default(out: *mut ByteColor) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9ByteColorC1Ev"))]
+pub(crate) unsafe extern "C" fn byte_default(out: *mut ByteColor) {
     unsafe { set(out, 0, 0, 0) }
 }
-#[unsafe(export_name = "_ZN9ByteColorC2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9ByteColorC2Ev"))]
 unsafe extern "C" fn byte_default_base(out: *mut ByteColor) {
     unsafe { byte_default(out) }
 }
-#[unsafe(export_name = "_ZN9ByteColorC1Ehhh")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9ByteColorC1Ehhh"))]
 unsafe extern "C" fn byte_ctor(out: *mut ByteColor, r: u8, g: u8, b: u8) {
     unsafe { set(out, r, g, b) }
 }
-#[unsafe(export_name = "_ZN9ByteColorC2Ehhh")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9ByteColorC2Ehhh"))]
 unsafe extern "C" fn byte_ctor_base(out: *mut ByteColor, r: u8, g: u8, b: u8) {
     unsafe { set(out, r, g, b) }
 }
-#[unsafe(export_name = "_ZN9ByteColoraSERKS_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN9ByteColoraSERKS_"))]
 unsafe extern "C" fn byte_assign(out: *mut ByteColor, other: *const ByteColor) -> *const ByteColor {
     // Self assignment is legal.
     unsafe { out.write(other.read()) }
     out
 }
-#[unsafe(export_name = "_Z16distance_squaredRK9ByteColorS1_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z16distance_squaredRK9ByteColorS1_"))]
 extern "C" fn distance_squared(a: &ByteColor, b: &ByteColor) -> u32 {
     let d = |i: usize| (i32::from(a[i]) - i32::from(b[i])).pow(2) as u32;
     d(0) + d(1) + d(2)
 }
-#[unsafe(export_name = "_Z31hue_saturation_distance_squaredRK9ByteColorS1_")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z31hue_saturation_distance_squaredRK9ByteColorS1_"))]
 extern "C" fn hue_distance_squared(a: &ByteColor, b: &ByteColor) -> f32 {
     colour::distance(colour::hsv_bytes(*a), colour::hsv_bytes(*b))
 }
@@ -439,7 +439,7 @@ unsafe extern "C" {
     fn texture_width(data: *const c_void) -> u32;
 }
 #[cfg(not(lich_client))]
-#[unsafe(export_name = "_Z11WeightIndexRK11TextureDataii")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z11WeightIndexRK11TextureDataii"))]
 unsafe extern "C" fn weight_index(data: *const c_void, x: i32, y: i32) -> i32 {
     // C++ promotes coordinates to unsigned on multiplication by texture width.
     let width = unsafe { texture_width(data) };
@@ -459,11 +459,11 @@ use state::GlState;
 use state::next_render_id;
 
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!(
+    crate::diagnostics::suite!(
         "AtlasNodeTree",
         native_layout,
         quadtree_depth_first_layout_and_uv_extents,

@@ -142,7 +142,7 @@ pub(crate) unsafe extern "C" fn cache_file_check_for_cache_latest(
                     i = i.wrapping_add(1i32);
                 }
             }
-            ffi::lich_latest_cache(dates, count)
+            ffi::lich_latest_cache(dates.cast(), count)
         }
     }
 }

@@ -19,6 +19,36 @@
 
 #[path = "navigation_detour.rs"]
 mod detour;
+#[cfg(lich_client)]
+pub(crate) use detour::{
+    Graph, mesh::storage::owned::{Navigation, Payload, OwnedMesh, visit, capacity, tile_at},
+    query::query_capacity,
+};
+
+/// Editor query entry points. The game and Detour use the same types.
+#[cfg(lich_client)]
+pub(crate) mod inspector {
+    pub(crate) use super::detour::query::{
+        lich_query_path as path,
+        lich_query_start as start,
+        lich_query_advance as advance,
+        lich_query_finish as finish,
+        lich_query_straight as straight,
+        lich_query_nearest as nearest,
+        lich_query_height as height,
+        lich_query_boundary as boundary,
+        lich_query_closest as closest,
+        lich_query_endpoints as endpoints,
+        lich_query_ray as ray,
+    };
+    pub(crate) use super::detour::query::area::{
+        lich_query_circle as circle,
+        lich_query_shape as shape,
+        lich_query_wall as wall,
+        lich_query_local as local,
+        lich_query_move as along_surface,
+    };
+}
 
 #[cfg(lich_client)]
 use crate::precision;
@@ -81,8 +111,8 @@ fn complete(status: Status, last: Poly, destination: Poly) -> bool {
     status & SUCCESS != 0 && status & PARTIAL == 0 && last == destination
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_nav_path(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_nav_path(
     query: Option<&detour::Graph>,
     start: &V,
     end: &V,
@@ -171,8 +201,8 @@ fn cast(q: &impl Routes, mut start: V, mut end: V, mut depth: i32) -> V {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_nav_cast(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_nav_cast(
     query: Option<&detour::Graph>,
     start: &V,
     end: &V,
@@ -186,8 +216,8 @@ fn nav_cast(query: Option<&impl Routes>, start: &V, end: &V, depth: i32, result:
     *result = query.map_or([0.0; 3], |q| cast(q, *start, *end, depth));
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_nav_point(query: Option<&detour::Graph>, point: &V, result: &mut V) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_nav_point(query: Option<&detour::Graph>, point: &V, result: &mut V) -> i32 {
     nav_point(query, point, result)
 }
 
@@ -297,8 +327,8 @@ pub struct Perimeter {
     count: i32,
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_nav_perimeter(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_nav_perimeter(
     query: Option<&detour::Graph>,
     origin: &V,
     low: &V,

@@ -43,7 +43,7 @@ fn main() {
         .join("../..")
         .canonicalize()
         .unwrap();
-    let source = source_paths::overrides(&project);
+    let source = source_paths::build_overrides(&project);
     let mapgen = source.join("Source/MapGen/generator");
     let module = mapgen.join("mod.rs").canonicalize().unwrap_or_else(|_| {
         panic!(

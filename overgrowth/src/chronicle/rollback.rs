@@ -4,7 +4,7 @@
 //! Never speculate past a heartbeat or the end of the recording.
 pub(crate) mod probe;
 use super::{Change, Keys, Session, checkpoint::Archive, link, reduce::Check};
-use crate::host_abi::Handle;
+use lichenthrope_game::{CheckpointScene, Transition};
 use lichenthrope_game::timeline::persistence;
 
 #[derive(Debug, Eq, PartialEq)]
@@ -252,8 +252,7 @@ pub(crate) fn gate() -> Gate {
 // The engine may only consume a script's queued state change after all
 // input affecting the decision has arrived. A correction cancels the
 // queued actions before running the corrected step again.
-#[unsafe(no_mangle)]
-extern "C" fn lich_transition_gate(scene: Handle) -> i32 {
+pub(crate) fn transition(scene: &mut CheckpointScene) -> Transition {
     let gate = super::with(|s| {
         if !s.rollback.active() || s.error.is_some() {
             return Gate::Advance;
@@ -267,17 +266,16 @@ extern "C" fn lich_transition_gate(scene: Handle) -> i32 {
         }
     });
     match gate {
-        Gate::Wait => 0,
-        Gate::Restore if lich_prediction_anchor(scene, true) => 2,
+        Gate::Wait => Transition::Wait,
+        Gate::Restore if anchor(scene, true) => Transition::Cancel,
         // Never perform a queued map transition if its input was retracted
         // and the correction could not be restored, or a peer has left.
-        Gate::Restore | Gate::Stop => 3,
-        _ => 1,
+        Gate::Restore | Gate::Stop => Transition::Stop,
+        _ => Transition::Advance,
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_prediction_anchor(scene: Handle, restore: bool) -> bool {
+pub(crate) fn anchor(scene: &mut CheckpointScene, restore: bool) -> bool {
     super::with(|s| {
         let window = &mut s.rollback;
         if restore {

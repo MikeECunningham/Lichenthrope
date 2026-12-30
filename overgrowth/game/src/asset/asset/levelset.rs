@@ -198,7 +198,7 @@ pub(crate) unsafe extern "C" fn level_set_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "8LevelSet", "9AssetInfo", 88;
+    "8LevelSet", crate::asset::assetinfobase::INFO, 88;
     super::level_set_report_load, super::level_set_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::level_set_return_paths;
     members {
         56 => crate::asset::lifetime::TextList,

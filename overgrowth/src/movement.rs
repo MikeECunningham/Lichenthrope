@@ -156,7 +156,7 @@ pub fn control_tick(
 }
 
 /// For a ragdoll, position and velocity already come from the physics rig.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_movement_before_pose(
     position: &mut Vec3,
     velocity: &Vec3,
@@ -176,7 +176,7 @@ type Matrix = [f32; 16];
 
 /// Apply animation root motion. The engine uses column-major matrices and
 /// a fast affine path for transformations with bottom row (0, 0, 0, 1).
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_movement_after_pose(
     position: &mut Vec3,
     center_offset: &Vec3,
@@ -211,8 +211,8 @@ pub extern "C" fn lich_movement_after_pose(
     true
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_movement_rotation(facing: &Vec3, rotation: &mut Matrix) -> bool {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_movement_rotation(facing: &Vec3, rotation: &mut Matrix) -> bool {
     if facing.dot(*facing) < 0.00001 {
         return false;
     }
@@ -233,13 +233,13 @@ fn forward(m: &Matrix, w: f32) -> Vec3 {
     Vec3(row(0), row(1), row(2))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_movement_facing(rotation: &Matrix, facing: &mut Vec3) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_movement_facing(rotation: &Matrix, facing: &mut Vec3) {
     *facing = forward(rotation, 1.0);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_movement_editor_facing(transform: &Matrix, facing: &mut Vec3) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_movement_editor_facing(transform: &Matrix, facing: &mut Vec3) {
     let Vec3(x, _, z) = forward(transform, 0.0);
     *facing = Vec3(x, 0.0, z).normalized();
     if facing.dot(*facing) == 0.0 {
@@ -259,8 +259,8 @@ pub struct MassSegment {
     mass: f32,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_movement_center_of_mass(parts: &[MassSegment; 6], center: &mut Vec3) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_movement_center_of_mass(parts: &[MassSegment; 6], center: &mut Vec3) {
     let mut weighted = Vec3::ZERO;
     let mut body_mass = 0.0;
     for part in parts {
@@ -290,8 +290,8 @@ fn midpoint(points: [Vec3; 2]) -> Vec3 {
 
 /// DoHipIKImpl. Constrain both legs twice, then rotate around the torso
 /// root. Keep the initial horizontal midpoint, even on uneven ground.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_movement_hip_ik(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_movement_hip_ik(
     input: &HipInput,
     frames: i32,
     offset: &mut Vec3,

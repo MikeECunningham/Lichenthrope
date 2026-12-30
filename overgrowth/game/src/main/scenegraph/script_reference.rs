@@ -89,6 +89,29 @@ impl SceneReference {
         Ok(unsafe { crate::game::level::level_script_params(level) })
     }
 
+    /// Resolve an initialized parameter table on its first write during
+    /// export. Object IDs are hints only. Level parameters, copied props and
+    /// temporary tables may have a missing or stale owner ID.
+    pub(crate) unsafe fn parameter_owner(params: Ptr) -> Option<(u32, u32)> {
+        unsafe {
+            let graph = Self::graph().ok()?;
+            let id = crate::scripting::scriptparams::script_params_get_object_id(params);
+            if let Ok(id) = i32::try_from(id) {
+                let p = get_id_to_object_map_value(graph.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), id);
+                if !p.is_null()
+                    && crate::view::fields::object_get_script_params(p) == params
+                    && ffi::object_get_id(p) == id
+                {
+                    return Some((id as u32, ffi::object_get_type(p)));
+                }
+            }
+            Self(None, Member::Parameters)
+                .identify(params.cast())
+                .ok()
+                .flatten()
+        }
+    }
+
     /// Borrow the loaded graph for a synchronous script visit.
     ///
     /// # Safety

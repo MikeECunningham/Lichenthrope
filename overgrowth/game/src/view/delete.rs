@@ -17,19 +17,8 @@ macro_rules! dynamic {
     };
 }
 macro_rules! owned {
-    ($name:ident, $size:literal, $symbol:literal) => {
-        pub(crate) unsafe extern "C" fn $name(object: Ptr) {
-            unsafe extern "C" {
-                #[link_name=$symbol]
-                fn complete(object: Ptr);
-            }
-            if !object.is_null() {
-                unsafe {
-                    complete(object);
-                    delete_bytes(object, $size);
-                }
-            }
-        }
+    ($name:ident, $size:literal, $drop:path) => {
+        owned!($name, $size, 0, $drop);
     };
     ($name:ident, $size:literal, $offset:literal, $drop:path) => {
         pub(crate) unsafe extern "C" fn $name(object: Ptr) {
@@ -65,18 +54,41 @@ dynamic!(sample_tool, 1);
 dynamic!(sample_tool_state, 1);
 dynamic!(static_emitter, 1);
 dynamic!(terrain_object, 8);
-owned!(as_collisions, 64, "_ZN12ASCollisionsD1Ev");
-owned!(atlas_node_tree, 24, "_ZN13AtlasNodeTreeD1Ev");
-owned!(bullet_object, 232, "_ZN12BulletObjectD1Ev");
-owned!(bullet_world, 440, "_ZN11BulletWorldD1Ev");
+owned!(
+    as_collisions,
+    64,
+    crate::scripting::angelscript::ascollisions::release
+);
+unsafe fn destroy_tree(object: Ptr) {
+    unsafe { crate::presentation::tree_drop(&mut *object.cast()) }
+}
+owned!(atlas_node_tree, 24, destroy_tree);
+owned!(
+    bullet_object,
+    232,
+    crate::physics::bulletobject::destroy_bullet_object_bullet_object
+);
+owned!(
+    bullet_world,
+    440,
+    crate::physics::bulletworld::destroy_bullet_world_bullet_world
+);
 owned!(
     decal_textures,
     40,
     0,
     crate::graphics::decaltextures::destroy_decal_textures_decal_textures
 );
-owned!(imui_context, 18064, "_ZN11IMUIContextD1Ev");
-owned!(map_editor, 23392, "_ZN9MapEditorD1Ev");
+owned!(
+    imui_context,
+    18064,
+    crate::gui::imui::imui::destroy_imui_context_imui_context
+);
+owned!(
+    map_editor,
+    23392,
+    crate::editors::map_editor::destroy_map_editor_map_editor
+);
 owned!(mat4, 64, 0, release::trivial);
 owned!(nav_path, 56, 0, release::nav_path);
 owned!(
@@ -93,12 +105,28 @@ owned!(
     crate::compat::processpool::destroy_os_process_os_process
 );
 #[cfg(unix)]
-owned!(process_pool, 272, "_ZN11ProcessPoolD1Ev");
-owned!(rc_mesh_loader_obj, 72, "_ZN15rcMeshLoaderObjD1Ev");
-owned!(scene_graph, 33896, "_ZN10SceneGraphD1Ev");
-owned!(simple_json_wrapper, 24, "_ZN4Json5ValueD1Ev");
+owned!(
+    process_pool,
+    272,
+    crate::compat::processpool::destroy_process_pool_process_pool
+);
+owned!(
+    rc_mesh_loader_obj,
+    72,
+    crate::ai::mesh_loader_obj::destroy_rc_mesh_loader_obj_rc_mesh_loader_obj
+);
+owned!(
+    scene_graph,
+    33896,
+    crate::main::scenegraph::destroy_scene_graph_scene_graph
+);
+owned!(simple_json_wrapper, 24, crate::json::jsoncpp::api::destroy);
 owned!(sky_editor, 176, 0, release::trivial);
-owned!(vbo_ring_container, 64, "_ZN16VBORingContainerD1Ev");
+owned!(
+    vbo_ring_container,
+    64,
+    crate::graphics::vboringcontainer::destroy_vbo_ring_container_vbo_ring_container
+);
 
 dynamic!(scene_object, 8);
 

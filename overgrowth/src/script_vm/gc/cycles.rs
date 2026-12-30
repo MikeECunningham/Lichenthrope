@@ -206,8 +206,7 @@ impl Collector {
     }
 }
 
-#[unsafe(export_name = "_ZN19asCGarbageCollector14GCEnumCallbackEPv")]
-unsafe extern "C" fn edge(gc: Ptr, target: Ptr) {
+pub(crate) unsafe extern "C" fn edge(gc: Ptr, target: Ptr) {
     unsafe { Collector::from_owner(gc) }
         .state()
         .cycles

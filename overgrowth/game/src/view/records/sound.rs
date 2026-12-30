@@ -22,7 +22,7 @@ pub(crate) const SEGMENTS: Ops = Ops {
     destroy: Some(drop_segment),
     copy: Some(copy_segment),
     take: Some(copy_segment),
-    ..Ops::plain(328)
+    ..Ops::plain(size_of::<Segment>() as _)
 };
 pub(crate) const SONGS: Ops = Ops {
     relocation: 1,
@@ -31,30 +31,42 @@ pub(crate) const SONGS: Ops = Ops {
     take: Some(counted::copy),
     ..Ops::plain(16)
 };
-const LOADER: usize = 16;
-const SEGMENT: usize = 32;
-const PATH_AND_FLAGS: usize = 288 + 2;
+// The leading pair belongs to PlayedInterface. The remaining 288 bytes
+// of track metadata and two flags may contain uninitialized padding.
+use crate::sound::loader::Decoder;
+use std::mem::MaybeUninit;
+
+#[repr(C)]
+#[derive(Clone)]
+struct Segment {
+    table: *const (),
+    owner: Ptr,
+    decoder: Decoder,
+    track: [MaybeUninit<u8>; 290],
+}
+const _: () = {
+    assert!(size_of::<Segment>() == 328);
+    assert!(std::mem::offset_of!(Segment, decoder) == 16);
+    assert!(std::mem::offset_of!(Segment, track) == 32);
+};
 
 unsafe extern "C" fn copy_segment(to: Ptr, from: Ptr) {
     unsafe {
-        to.copy_from_nonoverlapping(from, LOADER);
-        counted::copy(to.add(LOADER), from.add(LOADER));
-        to.add(SEGMENT)
-            .copy_from_nonoverlapping(from.add(SEGMENT), PATH_AND_FLAGS);
+        to.cast::<Segment>()
+            .write((*from.cast::<Segment>()).clone())
     }
 }
 unsafe extern "C" fn drop_segment(segment: Ptr) {
-    unsafe {
-        soundtrack::destroy(segment.add(LOADER));
-    }
+    unsafe { segment.cast::<Segment>().drop_in_place() }
 }
 pub(crate) unsafe extern "C" fn assign(to: Ptr, from: Ptr) -> Ptr {
     if to != from {
         unsafe {
-            to.add(8).copy_from_nonoverlapping(from.add(8), 8);
-            soundtrack::assign(to.add(LOADER), from.add(LOADER));
-            to.add(SEGMENT)
-                .copy_from_nonoverlapping(from.add(SEGMENT), PATH_AND_FLAGS);
+            let source = &*from.cast::<Segment>();
+            let target = &mut *to.cast::<Segment>();
+            target.owner = source.owner;
+            target.decoder.clone_from(&source.decoder);
+            target.track = source.track;
         }
     }
     to
@@ -64,25 +76,32 @@ pub(crate) unsafe extern "C" fn assign(to: Ptr, from: Ptr) -> Ptr {
 mod tests {
     use super::*;
     #[test]
-    fn segment_queue_and_playback_hold_references_independently() {
-        let (mut a, mut b, mut c) = ([1u64; 41], [0u64; 41], [3u64; 41]);
-        let [x, y, z] = [&mut a, &mut b, &mut c].map(|m| m.as_mut_ptr().cast::<u8>());
+    fn segment_assignment_preserves_the_interface_and_promotes_the_decoder() {
+        let mut from = Segment {
+            table: std::ptr::null(),
+            owner: std::ptr::dangling_mut::<u8>(),
+            decoder: Decoder::Failed,
+            track: [MaybeUninit::new(1); 290],
+        };
+        let table = std::ptr::dangling();
+        let mut to = Segment {
+            table,
+            owner: std::ptr::null_mut(),
+            decoder: Decoder::Silent,
+            track: [MaybeUninit::uninit(); 290],
+        };
+        let mut copy = MaybeUninit::<Segment>::uninit();
+        let queued = copy.as_mut_ptr().cast();
+        let active = (&raw mut to).cast();
         unsafe {
-            counted::adopt(x.add(LOADER), std::ptr::null_mut());
-            counted::adopt(z.add(LOADER), std::ptr::null_mut());
-            copy_segment(y, x);
-            assert_eq!(counted::count(x.add(LOADER)), 2);
-            assign(z, y);
-            assign(z, z);
-            assert_eq!(counted::count(x.add(LOADER)), 3);
-            assert_eq!(c[0], 3);
-            assert_eq!(c[1], 1);
-            assert_eq!(&c[4..40], &a[4..40]);
-            assert_eq!(c[40] & 0xffff, 1);
-            drop_segment(y);
-            drop_segment(x);
-            assert_eq!(counted::count(z.add(LOADER)), 1);
-            drop_segment(z);
+            copy_segment(queued, (&raw mut from).cast());
+            assign(active, queued);
+            assign(active, active);
+            drop_segment(queued);
         }
+        assert_eq!(to.table, table);
+        assert_eq!(to.owner, from.owner);
+        assert!(matches!(to.decoder, Decoder::Failed));
+        assert!(to.track.iter().all(|v| unsafe { v.assume_init() } == 1));
     }
 }

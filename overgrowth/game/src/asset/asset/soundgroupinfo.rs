@@ -282,7 +282,7 @@ pub(crate) unsafe extern "C" fn sound_group_info_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "14SoundGroupInfo", "9AssetInfo", 72;
+    "14SoundGroupInfo", crate::asset::assetinfobase::INFO, 72;
     super::sound_group_info_report_load, super::sound_group_info_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::sound_group_info_return_paths;
     members {
         }

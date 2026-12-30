@@ -23,16 +23,41 @@ use super::*;
 use std::ptr;
 
 #[repr(C)]
-struct Filter {
+pub(crate) struct Filter {
     costs: [f32; 64],
     include: u16,
     exclude: u16,
 }
-struct Query {
+#[derive(Default)]
+pub(crate) struct Query {
     mesh: *const mesh::Mesh,
     budget: i32,
     sliced: Option<(Graph, Search)>,
 }
+#[cfg(lich_client)]
+impl Query {
+    pub(super) fn detach(&mut self) {
+        self.sliced = None;
+        self.mesh = ptr::null();
+        self.budget = 0;
+    }
+
+    pub(super) fn attach(&mut self, mesh: *const mesh::Mesh) {
+        self.sliced = None;
+        self.mesh = mesh;
+        self.budget = 2048;
+    }
+
+    pub(super) fn end_search(&mut self) {
+        self.sliced = None;
+    }
+}
+
+#[cfg(lich_client)]
+pub(crate) unsafe fn query_capacity(q: crate::Ptr) -> i32 {
+    unsafe { q.cast::<Query>().as_ref() }.map_or(0, |q| q.budget)
+}
+
 impl Query {
     fn graph(&self, filter: Option<&Filter>) -> Graph {
         let mut g = Graph {
@@ -50,6 +75,7 @@ impl Query {
         g
     }
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_query_new() -> *mut Query {
     Box::into_raw(Box::new(Query {
@@ -58,12 +84,14 @@ extern "C" fn lich_query_new() -> *mut Query {
         sliced: None,
     }))
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn lich_query_delete(q: *mut Query) {
     if !q.is_null() {
         drop(unsafe { Box::from_raw(q) })
     }
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_query_init(q: &mut Query, mesh: *const mesh::Mesh, budget: i32) -> Status {
     if !(1..=65535).contains(&budget) {
@@ -74,13 +102,14 @@ extern "C" fn lich_query_init(q: &mut Query, mesh: *const mesh::Mesh, budget: i3
     q.sliced = None;
     SUCCESS
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_query_capacity(q: Option<&Query>) -> i32 {
     q.map_or(0, |q| q.budget)
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_path(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_path(
     q: &Query,
     start_ref: Poly,
     end_ref: Poly,
@@ -107,8 +136,8 @@ unsafe extern "C" fn lich_query_path(
     )
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_query_start(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_query_start(
     q: &mut Query,
     start_ref: Poly,
     end_ref: Poly,
@@ -121,16 +150,20 @@ extern "C" fn lich_query_start(
     q.sliced.as_ref().map_or(FAILURE, |(_, s)| s.status)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_query_advance(q: &mut Query, limit: i32, done: Option<&mut i32>) -> Status {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_query_advance(
+    q: &mut Query,
+    limit: i32,
+    done: Option<&mut i32>,
+) -> Status {
     let Some((graph, search)) = &mut q.sliced else {
         return ABORTED;
     };
     search.advance::<true>(graph, limit, done.unwrap_or(&mut 0))
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_finish(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_finish(
     q: &mut Query,
     polys: *mut Poly,
     n: &mut i32,
@@ -150,8 +183,8 @@ unsafe extern "C" fn lich_query_finish(
     )
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_straight(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_straight(
     q: &Query,
     start: &V,
     end: &V,
@@ -203,8 +236,8 @@ unsafe extern "C" fn lich_query_straight(
     result
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_query_nearest(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_query_nearest(
     q: &Query,
     p: &V,
     extent: &V,
@@ -222,13 +255,18 @@ extern "C" fn lich_query_nearest(
     }
     result
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_query_height(q: &Query, id: Poly, p: &V, height: &mut f32) -> Status {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_query_height(q: &Query, id: Poly, p: &V, height: &mut f32) -> Status {
     lich_detour_height(&q.graph(None), id, p, height)
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_boundary(q: &Query, id: Poly, p: *const V, out: *mut V) -> Status {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_boundary(
+    q: &Query,
+    id: Poly,
+    p: *const V,
+    out: *mut V,
+) -> Status {
     let Some(cell) = q.graph(None).cell(id) else {
         return FAILURE;
     };
@@ -236,8 +274,8 @@ unsafe extern "C" fn lich_query_boundary(q: &Query, id: Poly, p: *const V, out: 
     SUCCESS
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_closest(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_closest(
     q: &Query,
     id: Poly,
     p: *const V,
@@ -255,8 +293,8 @@ unsafe extern "C" fn lich_query_closest(
     SUCCESS
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_query_endpoints(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_query_endpoints(
     mesh: *const mesh::Mesh,
     previous: Poly,
     id: Poly,
@@ -287,8 +325,8 @@ extern "C" fn lich_query_endpoints(
     *end = cell.points[usize::from(!reverse)];
     SUCCESS
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_ray(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_ray(
     q: &Query,
     from: Poly,
     start: &V,
@@ -313,7 +351,7 @@ unsafe extern "C" fn lich_query_ray(
 }
 
 #[path = "navigation_area.rs"]
-mod area;
+pub(crate) mod area;
 
 // dtQueryFilter is an in-place member of the upstream inspector layout.
 // Its constructor lives in the game crate alongside other member initializers.

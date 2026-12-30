@@ -127,6 +127,7 @@ unsafe extern "C" fn take_entry(out: Ptr, key: Ptr, _: Ptr) {
         init(out.add(VALUE));
     }
 }
+#[cfg(test)]
 unsafe extern "C" fn move_pair(out: Ptr, src: Ptr, _: Ptr) {
     unsafe {
         text::move_to(out, src);
@@ -140,6 +141,7 @@ unsafe extern "C" fn copy_pair(out: Ptr, src: Ptr, _: Ptr) {
 const NODE_SIZE: usize = 32 + VALUE + SIZE;
 pub(super) const AT: Ops = Ops::owned(NODE_SIZE, VALUE, new_entry, drop_pair);
 const TAKE: Ops = Ops::owned(NODE_SIZE, VALUE, take_entry, drop_pair);
+#[cfg(test)]
 const INSERT: Ops = Ops::owned(NODE_SIZE, VALUE, move_pair, drop_pair);
 const MAP: Ops = Ops::owned(NODE_SIZE, VALUE, copy_pair, drop_pair);
 
@@ -158,6 +160,7 @@ pub(crate) unsafe extern "C" fn index(tree: Ptr, key: Ptr) -> Ptr {
 pub(crate) unsafe extern "C" fn take(tree: Ptr, key: Ptr) -> Ptr {
     unsafe { TAKE.access(Key::Text, tree, key) }
 }
+#[cfg(test)]
 pub(crate) unsafe extern "C" fn insert(out: Ptr, tree: Ptr, value: Ptr) {
     unsafe { INSERT.insert(Key::Text, out, tree, value, std::ptr::null_mut(), true) }
 }
@@ -184,6 +187,62 @@ pub(crate) unsafe extern "C" fn copy_assign(out: Ptr, src: Ptr) -> Ptr {
 mod tests {
     use super::*;
     use crate::view::tree;
+
+    #[test]
+    fn counted_keys_and_repeated_defaults_keep_the_original_typed_value() {
+        unsafe {
+            let params = std::pin::pin!(Storage::<56>::new(Some(drop_params)));
+            let root = params.create(|p| init_params(p));
+            let key = std::pin::pin!(Storage::<32>::new(Some(text::destroy)));
+            let name = b"my\0long script parameter";
+            let key =
+                key.create(|p| text::from_bytes(p, name.as_ptr().cast_mut(), name.len() as u64));
+            assert!(!script_params_has_param(root, key));
+            assert!(!script_params_is_param_int(root, key));
+            script_params_as_add_int(root, key, 17);
+            script_params_as_add_int(root, key, 0);
+            script_params_as_add_float(root, key, -2.5);
+            assert!(script_params_has_param(root, key));
+            assert!(script_params_is_param_int(root, key));
+            assert!(!script_params_is_param_float(root, key));
+            assert_eq!(script_params_as_get_float(root, key), 17.0);
+            assert!(parameter(root, b"my").is_none());
+            let short = std::pin::pin!(Storage::<32>::new(Some(text::destroy)));
+            let short = short.create(|p| text::from_c(p, c_text(c"my")));
+            script_params_as_add_float(root, short, -2.5);
+            assert_eq!(script_params_as_get_int(root, short), -2);
+            assert_eq!(script_params_as_get_int(root, key), 17);
+            assert_eq!(tree::size(root.add(SCRIPT_PARAMS_PARAMETER_MAP)), 2);
+        }
+    }
+
+    #[test]
+    fn parsed_return_owns_nested_json_after_the_parameter_is_removed() {
+        unsafe {
+            let params = std::pin::pin!(Storage::<56>::new(Some(drop_params)));
+            let root = params.create(|p| init_params(p));
+            let key = std::pin::pin!(Storage::<32>::new(Some(text::destroy)));
+            let key = key.create(|p| text::from_c(p, c_text(c"options")));
+            let data = std::pin::pin!(Storage::<32>::new(Some(text::destroy)));
+            let json = cr#"{"rows":[42,"a string longer than inline storage"]}"#;
+            let data = data.create(|p| text::from_c(p, c_text(json)));
+            script_params_as_add_json_from_string(root, key, data);
+            assert!(script_params_is_param_json(root, key));
+            assert!(!script_params_is_param_string(root, key));
+            let result =
+                std::pin::pin!(Storage::<24>::new(Some(crate::json::jsoncpp::api::destroy)));
+            let result = result.create(|out| {
+                script_params_as_get_json(out, root, key);
+            });
+            script_params_as_remove(root, key);
+            assert!(!script_params_has_param(root, key));
+            let encoded = std::pin::pin!(Storage::<32>::new(Some(text::destroy)));
+            let encoded = encoded.create(|out| {
+                ffi::simple_json_wrapper_write_string(out, result, false);
+            });
+            assert_eq!(text::bytes(encoded).trim_ascii(), json.to_bytes());
+        }
+    }
 
     #[test]
     fn remote_edits_preserve_existing_editor_and_copies_own_their_text() {

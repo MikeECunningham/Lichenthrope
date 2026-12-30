@@ -611,7 +611,7 @@ pub(crate) unsafe extern "C" fn particle_type_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "12ParticleType", "5Asset", 800;
+    "12ParticleType", crate::asset::assetbase::INFO, 800;
     super::particle_type_report_load, super::particle_type_new_loader;
     members {
         568 => crate::asset::assetref::Texture,

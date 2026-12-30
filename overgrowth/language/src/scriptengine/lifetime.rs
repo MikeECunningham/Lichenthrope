@@ -7,12 +7,8 @@ use crate::as_objecttype::lifetime as object;
 use crate::map::{Map, Qualified};
 
 const SHARED_SCRIPT_TYPES: usize = 4240;
-unsafe extern "C" {
-    #[link_name = "_ZN19asCGarbageCollectorC1Ev"]
-    fn init_collector(gc: Ptr);
-    #[link_name = "_ZN19asCGarbageCollectorD1Ev"]
-    fn drop_collector(gc: Ptr);
-}
+use crate::script_vm::gc::init as init_collector;
+use crate::script_vm::gc::dispose as drop_collector;
 
 unsafe fn init_message(message: Ptr) {
     unsafe {
@@ -117,8 +113,7 @@ pub(crate) const METHODS: [*const (); 87] = [
     drop_members as *const (),
     delete as *const (),
 ];
-crate::class::derived_class!("15asCScriptEngine","15asIScriptEngine"; @table 87, METHODS);
-#[unsafe(export_name = "_ZN15asCScriptEngineC1Ev")]
+crate::class::derived_class!("15asCScriptEngine", crate::interfaces::engine::INFO; @table 87, METHODS);
 pub(crate) unsafe extern "C" fn new(this: Ptr) {
     unsafe {
         crate::binding::init_engine(this);
@@ -171,11 +166,6 @@ pub(crate) unsafe extern "C" fn new(this: Ptr) {
         initialize_as_c_script_engine_as_c_script_engine(this);
     }
 }
-#[unsafe(export_name = "_ZN15asCScriptEngineC2Ev")]
-unsafe extern "C" fn new_base(this: Ptr) {
-    unsafe { new(this) }
-}
-#[unsafe(export_name = "_ZN15asCScriptEngineD1Ev")]
 pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -228,11 +218,6 @@ pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
         crate::binding::drop_engine(this);
     }
 }
-#[unsafe(export_name = "_ZN15asCScriptEngineD2Ev")]
-unsafe extern "C" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN15asCScriptEngineD0Ev")]
 unsafe extern "C" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

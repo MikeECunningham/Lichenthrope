@@ -428,7 +428,6 @@ pub(crate) unsafe fn initialize_scene_graph_scene_graph(this: Ptr) {
 }
 
 // SceneGraph::~SceneGraph
-#[unsafe(export_name = "_ZN10SceneGraphD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_scene_graph_scene_graph(this: Ptr) {
     meshes::invalidate();
     unsafe {
@@ -855,10 +854,22 @@ pub(crate) unsafe extern "C" fn get_id_to_object_map_value(
 /// # Safety
 /// The caller owns the live scene. Do not hold the result across callbacks.
 pub(crate) unsafe fn actor_by_id(scene: Ptr, id: i32) -> Option<Ptr> {
+    unsafe { object_by_kind(scene, id, MOVEMENT_OBJECT) }
+}
+
+pub(crate) unsafe fn hotspot_by_id(scene: Ptr, id: i32) -> Option<Ptr> {
+    unsafe { object_by_kind(scene, id, HOTSPOT_OBJECT) }
+}
+
+pub(crate) unsafe fn item_by_id(scene: Ptr, id: i32) -> Option<Ptr> {
+    unsafe { object_by_kind(scene, id, ITEM_OBJECT) }
+}
+
+#[inline]
+unsafe fn object_by_kind(scene: Ptr, id: i32, kind: u32) -> Option<Ptr> {
     unsafe {
         let object = get_id_to_object_map_value(scene.add(SCENE_GRAPH_OBJECT_FROM_ID_MAP), id);
-        (!object.is_null() && ffi::object_get_type(object) as u32 == MOVEMENT_OBJECT)
-            .then_some(object)
+        (!object.is_null() && ffi::object_get_type(object) as u32 == kind).then_some(object)
     }
 }
 
@@ -2967,6 +2978,56 @@ pub(crate) unsafe extern "C" fn scene_graph_get_swept_sphere_collision_character
     }
 }
 
+pub(crate) struct CharacterHit {
+    pub id: i32,
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    bone: Option<i32>,
+}
+
+/// Characters are visited in scene order. Shortening the next ray, instead
+/// of comparing distances after the fact, preserves rounding and tie breaks.
+/// No callback may add or remove actors while the slice is borrowed.
+pub(crate) unsafe fn character_ray(
+    scene: Ptr,
+    start: [f32; 3],
+    mut end: [f32; 3],
+    want_bone: bool,
+) -> Option<CharacterHit> {
+    unsafe {
+        let actors =
+            view::elements::<8>(scene.add(SCENE_GRAPH_MOVEMENT_OBJECTS)).read_slice::<Ptr>();
+        let mut best = None;
+        let mut bone = None;
+        for &actor in actors {
+            let skeleton = ffi::rigged_object_skeleton(ffi::movement_object_rigged_object(actor));
+            let Some(hit) = crate::graphics::skeleton::cast_ray(skeleton, start, end) else {
+                continue;
+            };
+            if hit.object.is_null() {
+                continue;
+            }
+            if want_bone {
+                let object = ffi::bt_collision_object_get_user_pointer(hit.object);
+                if !object.is_null() {
+                    let owner = object.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>().read();
+                    if !owner.is_null() {
+                        bone = Some(owner.add(PHYSICS_BONE_BONE).cast::<i32>().read());
+                    }
+                }
+            }
+            end = hit.point;
+            best = Some(CharacterHit {
+                id: ffi::object_get_id(actor),
+                point: hit.point,
+                normal: hit.normal,
+                bone,
+            });
+        }
+        best
+    }
+}
+
 // SceneGraph::CheckRayCollisionCharacters
 pub(crate) unsafe extern "C" fn scene_graph_check_ray_collision_characters(
     this: Ptr,
@@ -2977,69 +3038,24 @@ pub(crate) unsafe extern "C" fn scene_graph_check_ray_collision_characters(
     bone: Ptr,
 ) -> i32 {
     unsafe {
-        let new_end_storage = std::pin::pin!(Storage::<12>::new(None));
-        let new_end = new_end_storage.create(|dst| {
-            copy_bytes(end, dst, 12);
-        });
-        let temp_point_storage = std::pin::pin!(Storage::<12>::new(None));
-        let temp_point = temp_point_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        let temp_normal_storage = std::pin::pin!(Storage::<12>::new(None));
-        let temp_normal = temp_normal_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        let mut char_id: i32 = 1i32.wrapping_neg();
-        {
-            let range1: Ptr = this.add(SCENE_GRAPH_MOVEMENT_OBJECTS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let movement_object: Ptr = view::cursor(begin1);
-                    {
-                        let mo: Ptr = *movement_object.cast::<Ptr>();
-                        let bone_col: Ptr = ffi::skeleton_check_ray_collision(
-                            ffi::rigged_object_skeleton(ffi::movement_object_rigged_object(mo)),
-                            start,
-                            new_end,
-                            temp_point,
-                            temp_normal,
-                        );
-                        if bone_col != NULL {
-                            if !point.is_null() {
-                                view::Components::<3>::load(temp_point).store(point);
-                            }
-                            if !normal.is_null() {
-                                view::Components::<3>::load(temp_normal).store(normal);
-                            }
-                            if !bone.is_null() {
-                                let bullet_obj: Ptr =
-                                    ffi::bt_collision_object_get_user_pointer(bone_col);
-                                if !bullet_obj.is_null() {
-                                    let pb: Ptr =
-                                        *bullet_obj.add(BULLET_OBJECT_OWNER_OBJECT).cast::<Ptr>();
-                                    if !pb.is_null() {
-                                        *bone.cast::<i32>() =
-                                            *pb.add(PHYSICS_BONE_BONE).cast::<i32>();
-                                    }
-                                }
-                            }
-                            view::Components::<3>::load(temp_point).store(new_end);
-                            char_id = ffi::object_get_id(mo);
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 8);
-            }
+        let Some(hit) = character_ray(
+            this,
+            start.cast::<[f32; 3]>().read(),
+            end.cast::<[f32; 3]>().read(),
+            !bone.is_null(),
+        ) else {
+            return -1;
+        };
+        if !point.is_null() {
+            point.cast::<[f32; 3]>().write(hit.point);
         }
-        char_id
+        if !normal.is_null() {
+            normal.cast::<[f32; 3]>().write(hit.normal);
+        }
+        if let Some(index) = hit.bone {
+            bone.cast::<i32>().write(index);
+        }
+        hit.id
     }
 }
 
@@ -4979,7 +4995,7 @@ pub unsafe fn scene_navigation(
 ///
 /// # Safety
 /// The engine thread owns a fully loaded graph, outside object iteration.
-pub unsafe fn scene_update_order(
+pub(super) unsafe fn scene_update_order(
     graph: *mut u8,
     restore: Option<&[i32]>,
 ) -> Result<Vec<i32>, &'static str> {

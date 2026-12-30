@@ -28,6 +28,7 @@ pub mod checkpoint;
 #[path = "bindings/scriptparams.rs"]
 mod ffi;
 pub(crate) mod owned;
+pub(crate) mod export;
 #[path = "remote_params.rs"]
 pub(crate) mod remote_params;
 use crate::scripting::angelscript::callable::HostCall;
@@ -282,201 +283,118 @@ pub(crate) unsafe extern "C" fn script_params_get_string_val(this: Ptr, val: Ptr
     unsafe { string_parameter(this, crate::text::bytes(val)) }
 }
 
-// Native callers with a known key can query the live script map without
-// constructing a script string. Keep the same validation as GetStringVal.
+/// ScriptParams owns a unique-key map. A successful lookup borrows its
+/// value up to the next erase or replacement, including during restoration.
+#[inline]
+unsafe fn parameter(this: Ptr, key: &[u8]) -> Option<Ptr> {
+    unsafe {
+        let map = this.add(SCRIPT_PARAMS_PARAMETER_MAP);
+        let pair = view::tree::lookup::Key::unique_text_pair(map, key)?;
+        Some(pair.add(PAIR_SECOND))
+    }
+}
+
+#[cold]
+fn missing_parameter(key: &[u8]) {
+    let mut error = b"No parameter \"".to_vec();
+    error.extend_from_slice(key);
+    error.extend_from_slice(b"\" of correct type.\0");
+    unsafe { ffi::display_error(c_text(c"Error"), error.as_mut_ptr()) };
+}
+
+/// Read a string only if it exists with the expected type. Keep the node
+/// borrowed for the duration of the read, never across a script callback.
+pub(crate) unsafe fn read_string<R>(
+    this: Ptr,
+    key: &[u8],
+    read: impl FnOnce(&[u8]) -> R,
+) -> Option<R> {
+    unsafe {
+        let value = parameter(this, key)?;
+        ffi::script_param_is_string(value)
+            .then(|| read(crate::text::bytes(value.add(SCRIPT_PARAM_STR_VAL))))
+    }
+}
+
 pub(crate) unsafe fn string_parameter(this: Ptr, key: &[u8]) -> Ptr {
     unsafe {
-        let table = this.add(SCRIPT_PARAMS_PARAMETER_MAP);
-        if let Some(pair) = view::tree::lookup::Key::text_pair(table, key) {
-            ffi::script_param_get_string(pair.add(PAIR_SECOND))
+        if let Some(value) = parameter(this, key) {
+            ffi::script_param_get_string(value)
         } else {
-            let mut error = b"No parameter \"".to_vec();
-            error.extend_from_slice(key);
-            error.extend_from_slice(b"\" of correct type.\0");
-            ffi::display_error(c_text(c"Error"), error.as_mut_ptr());
+            missing_parameter(key);
             ffi::global_null_str()
         }
     }
 }
 
-// ScriptParams::HasParam
-pub(crate) unsafe extern "C" fn script_params_has_param(this: Ptr, val: Ptr) -> bool {
-    unsafe {
-        view::tree::lookup::Key::Text
-            .pair(this.add(SCRIPT_PARAMS_PARAMETER_MAP), val)
-            .is_some()
-    }
+/// Borrow only for the lookup. A save distinguishes a missing field from
+/// an explicitly stored zero. Neither case should create a map node.
+#[inline]
+pub(crate) unsafe fn contains(this: Ptr, key: &[u8]) -> bool {
+    // SAFETY: the caller holds the live ScriptParams for this read.
+    unsafe { parameter(this, key).is_some() }
 }
 
-// ScriptParams::IsParamString
+#[inline]
+pub(crate) unsafe fn read_int(this: Ptr, key: &[u8]) -> Option<i32> {
+    // SAFETY: no callbacks or mutations occur between lookup and conversion.
+    unsafe { parameter(this, key).map(|value| ffi::script_param_get_int(value)) }
+}
+
+pub(crate) unsafe extern "C" fn script_params_has_param(this: Ptr, val: Ptr) -> bool {
+    unsafe { contains(this, crate::text::bytes(val)) }
+}
+
 pub(crate) unsafe extern "C" fn script_params_is_param_string(this: Ptr, val: Ptr) -> bool {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), val);
-        });
-        !{
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_equal(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            ) || !(ffi::script_param_is_string(
-                ffi::rb_tree_const_iterator_get(iter).add(PAIR_SECOND),
-            ))
-        }
+        parameter(this, crate::text::bytes(val)).is_some_and(|p| ffi::script_param_is_string(p))
     }
 }
 
-// ScriptParams::IsParamFloat
 pub(crate) unsafe extern "C" fn script_params_is_param_float(this: Ptr, val: Ptr) -> bool {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), val);
-        });
-        !{
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_equal(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            ) || !(ffi::script_param_is_float(
-                ffi::rb_tree_const_iterator_get(iter).add(PAIR_SECOND),
-            ))
-        }
+        parameter(this, crate::text::bytes(val)).is_some_and(|p| ffi::script_param_is_float(p))
     }
 }
 
-// ScriptParams::IsParamInt
 pub(crate) unsafe extern "C" fn script_params_is_param_int(this: Ptr, val: Ptr) -> bool {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), val);
-        });
-        !{
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_equal(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            ) || !(ffi::script_param_is_int(ffi::rb_tree_const_iterator_get(iter).add(PAIR_SECOND)))
-        }
+        parameter(this, crate::text::bytes(val)).is_some_and(|p| ffi::script_param_is_int(p))
     }
 }
 
-// ScriptParams::IsParamJSON
 pub(crate) unsafe extern "C" fn script_params_is_param_json(this: Ptr, val: Ptr) -> bool {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), val);
-        });
-        !{
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_equal(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            ) || !(ffi::script_param_is_json(
-                ffi::rb_tree_const_iterator_get(iter).add(PAIR_SECOND),
-            ))
-        }
+        parameter(this, crate::text::bytes(val)).is_some_and(|p| ffi::script_param_is_json(p))
     }
 }
 
-// ScriptParams::ASGetFloat
 pub(crate) unsafe extern "C" fn script_params_as_get_float(this: Ptr, key_value: Ptr) -> f32 {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-        });
-        let mut ret_val: f32 = -1.0f32;
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            let sp: Ptr = ffi::rb_tree_iterator_get(iter).add(PAIR_SECOND);
-            ret_val = ffi::script_param_get_float(sp);
+        let key = crate::text::bytes(key_value);
+        if let Some(value) = parameter(this, key) {
+            ffi::script_param_get_float(value)
         } else {
-            {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::display_error(
-                    c_text(c"Error"),
-                    view::characters(tmp_3.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_2.create(|dst| {
-                                ffi::std_add(dst, c_text(c"No parameter \x22"), key_value);
-                            }),
-                            c_text(c"\x22 of correct type."),
-                        );
-                    }))
-                    .first,
-                );
-            }
+            missing_parameter(key);
+            -1.0
         }
-        ret_val
     }
 }
 
-// ScriptParams::ASGetInt
 pub(crate) unsafe extern "C" fn script_params_as_get_int(this: Ptr, key_value: Ptr) -> i32 {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-        });
-        let mut ret_val: i32 = 1i32.wrapping_neg();
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            let sp: Ptr = ffi::rb_tree_iterator_get(iter).add(PAIR_SECOND);
-            ret_val = ffi::script_param_get_int(sp);
-        } else {
-            {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::display_error(
-                    c_text(c"Error"),
-                    view::characters(tmp_3.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_2.create(|dst| {
-                                ffi::std_add(dst, c_text(c"No parameter \x22"), key_value);
-                            }),
-                            c_text(c"\x22 of correct type."),
-                        );
-                    }))
-                    .first,
-                );
-            }
-        }
-        ret_val
+        let key = crate::text::bytes(key_value);
+        read_int(this, key).unwrap_or_else(|| {
+            missing_parameter(key);
+            -1
+        })
     }
 }
 
 // ScriptParams::ASRemove
 pub(crate) unsafe extern "C" fn script_params_as_remove(this: Ptr, key_value: Ptr) {
     unsafe {
+        export::writing(this);
         ffi::map_erase(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
     }
 }
@@ -500,6 +418,7 @@ pub(crate) unsafe extern "C" fn script_params_rename_parameter_key(
     next_name: Ptr,
 ) -> bool {
     unsafe {
+        export::writing(this);
         if ffi::script_params_has_param(this, curr_name) {
             let sp_storage = std::pin::pin!(Storage::<88>::new(Some(ffi::drop_script_param)));
             let sp = sp_storage.create(|dst| {
@@ -522,16 +441,16 @@ pub(crate) unsafe extern "C" fn script_params_rename_parameter_key(
 // ScriptParams::ASSetFloat
 pub(crate) unsafe extern "C" fn script_params_as_set_float(this: Ptr, key_value: Ptr, num: f32) {
     unsafe {
-        ffi::script_param_set_float(
-            ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value),
-            num,
-        );
-        if ffi::online_is_active(ffi::online_instance()) {
+        let exporting = export::writing(this);
+        let field = ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
+        ffi::script_param_set_float(field, num);
+        let online = ffi::online_instance();
+        if !exporting && ffi::online_is_active(online) {
             ffi::online_send_int_float_script_param(
-                ffi::online_instance(),
-                *this.add(SCRIPT_PARAMS_OBJ_ID).cast::<u32>(),
+                online,
+                this.add(SCRIPT_PARAMS_OBJ_ID).cast::<u32>().read(),
                 key_value,
-                ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value),
+                field,
             );
         }
     }
@@ -540,18 +459,29 @@ pub(crate) unsafe extern "C" fn script_params_as_set_float(this: Ptr, key_value:
 // ScriptParams::ASSetInt
 pub(crate) unsafe extern "C" fn script_params_as_set_int(this: Ptr, key_value: Ptr, num: i32) {
     unsafe {
-        ffi::script_param_set_int(
-            ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value),
-            num,
-        );
-        if ffi::online_is_active(ffi::online_instance()) {
+        let exporting = export::writing(this);
+        let field = ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
+        ffi::script_param_set_int(field, num);
+        let online = ffi::online_instance();
+        if !exporting && ffi::online_is_active(online) {
             ffi::online_send_int_float_script_param(
-                ffi::online_instance(),
-                *this.add(SCRIPT_PARAMS_OBJ_ID).cast::<u32>(),
+                online,
+                this.add(SCRIPT_PARAMS_OBJ_ID).cast::<u32>().read(),
                 key_value,
-                ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value),
+                field,
             );
         }
+    }
+}
+
+/// Initialize defaults directly in their final storage. Existing editor
+/// metadata and values are never overwritten by an Add operation.
+unsafe fn vacant_parameter(this: Ptr, key: Ptr) -> Option<Ptr> {
+    unsafe {
+        export::writing(this);
+        let map = this.add(SCRIPT_PARAMS_PARAMETER_MAP);
+        let (value, inserted) = owned::AT.entry(view::tree::lookup::Key::Text, map, key);
+        inserted.then_some(value)
     }
 }
 
@@ -562,37 +492,8 @@ pub(crate) unsafe extern "C" fn script_params_as_add_int(
     default_val: i32,
 ) {
     unsafe {
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                tmp.create(|dst| {
-                    ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            return;
-        }
-        let sp_storage = std::pin::pin!(Storage::<88>::new(Some(ffi::drop_script_param)));
-        let sp = sp_storage.create(|dst| {
-            ffi::init_script_param_2(dst);
-        });
-        ffi::script_param_set_int(sp, default_val);
-        {
-            let tmp_3 = std::pin::pin!(Storage::<120>::new(Some(ffi::drop_pair)));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            tmp_4.create(|dst| {
-                ffi::map_insert(
-                    dst,
-                    this.add(SCRIPT_PARAMS_PARAMETER_MAP),
-                    tmp_3.create(|dst| {
-                        ffi::init_pair(dst, key_value, sp);
-                    }),
-                );
-            });
+        if let Some(field) = vacant_parameter(this, key_value) {
+            ffi::script_param_set_int(field, default_val);
         }
     }
 }
@@ -645,37 +546,8 @@ pub(crate) unsafe extern "C" fn script_params_as_add_float(
     default_val: f32,
 ) {
     unsafe {
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                tmp.create(|dst| {
-                    ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            return;
-        }
-        let sp_storage = std::pin::pin!(Storage::<88>::new(Some(ffi::drop_script_param)));
-        let sp = sp_storage.create(|dst| {
-            ffi::init_script_param_2(dst);
-        });
-        ffi::script_param_set_float(sp, default_val);
-        {
-            let tmp_3 = std::pin::pin!(Storage::<120>::new(Some(ffi::drop_pair)));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            tmp_4.create(|dst| {
-                ffi::map_insert(
-                    dst,
-                    this.add(SCRIPT_PARAMS_PARAMETER_MAP),
-                    tmp_3.create(|dst| {
-                        ffi::init_pair(dst, key_value, sp);
-                    }),
-                );
-            });
+        if let Some(field) = vacant_parameter(this, key_value) {
+            ffi::script_param_set_float(field, default_val);
         }
     }
 }
@@ -687,37 +559,8 @@ pub(crate) unsafe extern "C" fn script_params_as_add_string(
     default_val: Ptr,
 ) {
     unsafe {
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                tmp.create(|dst| {
-                    ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            return;
-        }
-        let sp_storage = std::pin::pin!(Storage::<88>::new(Some(ffi::drop_script_param)));
-        let sp = sp_storage.create(|dst| {
-            ffi::init_script_param_2(dst);
-        });
-        ffi::script_param_set_string(sp, default_val);
-        {
-            let tmp_3 = std::pin::pin!(Storage::<120>::new(Some(ffi::drop_pair)));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            tmp_4.create(|dst| {
-                ffi::map_insert(
-                    dst,
-                    this.add(SCRIPT_PARAMS_PARAMETER_MAP),
-                    tmp_3.create(|dst| {
-                        ffi::init_pair(dst, key_value, sp);
-                    }),
-                );
-            });
+        if let Some(field) = vacant_parameter(this, key_value) {
+            ffi::script_param_set_string(field, default_val);
         }
     }
 }
@@ -729,10 +572,11 @@ pub(crate) unsafe extern "C" fn script_params_insert_script_param(
     sp: Ptr,
 ) {
     unsafe {
+        export::writing(this);
         let map = this.add(SCRIPT_PARAMS_PARAMETER_MAP);
-        if let Some(entry) = view::tree::lookup::Key::Text.pair(map, key_value) {
+        if let Some(value) = parameter(this, crate::text::bytes(key_value)) {
             // A remote edit of an existing field keeps the local widget.
-            script_param_update_values_from_socket(entry.add(PAIR_SECOND), sp);
+            script_param_update_values_from_socket(value, sp);
         } else {
             owned::assign(owned::index(map, key_value), sp);
         }
@@ -746,11 +590,12 @@ pub(crate) unsafe extern "C" fn script_params_insert_new_script_param(
     param: Ptr,
 ) {
     unsafe {
+        let exporting = export::writing(this);
         ffi::script_param_assign(
             ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value),
             param,
         );
-        if ffi::online_is_active(ffi::online_instance()) {
+        if !exporting && ffi::online_is_active(ffi::online_instance()) {
             ffi::online_send_string_script_param(
                 ffi::online_instance(),
                 *this.add(SCRIPT_PARAMS_OBJ_ID).cast::<u32>(),
@@ -768,37 +613,8 @@ pub(crate) unsafe extern "C" fn script_params_as_add_json_from_string(
     default_val: Ptr,
 ) {
     unsafe {
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                tmp.create(|dst| {
-                    ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            return;
-        }
-        let sp_storage = std::pin::pin!(Storage::<88>::new(Some(ffi::drop_script_param)));
-        let sp = sp_storage.create(|dst| {
-            ffi::init_script_param_2(dst);
-        });
-        ffi::script_param_set_json_from_string(sp, default_val);
-        {
-            let tmp_3 = std::pin::pin!(Storage::<120>::new(Some(ffi::drop_pair)));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            tmp_4.create(|dst| {
-                ffi::map_insert(
-                    dst,
-                    this.add(SCRIPT_PARAMS_PARAMETER_MAP),
-                    tmp_3.create(|dst| {
-                        ffi::init_pair(dst, key_value, sp);
-                    }),
-                );
-            });
+        if let Some(field) = vacant_parameter(this, key_value) {
+            ffi::script_param_set_json_from_string(field, default_val);
         }
     }
 }
@@ -806,37 +622,8 @@ pub(crate) unsafe extern "C" fn script_params_as_add_json_from_string(
 // ScriptParams::ASAddJSON
 pub(crate) unsafe extern "C" fn script_params_as_add_json(this: Ptr, key_value: Ptr, details: Ptr) {
     unsafe {
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                tmp.create(|dst| {
-                    ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-                }),
-                tmp_2.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            return;
-        }
-        let sp_storage = std::pin::pin!(Storage::<88>::new(Some(ffi::drop_script_param)));
-        let sp = sp_storage.create(|dst| {
-            ffi::init_script_param_2(dst);
-        });
-        ffi::script_param_set_json(sp, details);
-        {
-            let tmp_3 = std::pin::pin!(Storage::<120>::new(Some(ffi::drop_pair)));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            tmp_4.create(|dst| {
-                ffi::map_insert(
-                    dst,
-                    this.add(SCRIPT_PARAMS_PARAMETER_MAP),
-                    tmp_3.create(|dst| {
-                        ffi::init_pair(dst, key_value, sp);
-                    }),
-                );
-            });
+        if let Some(field) = vacant_parameter(this, key_value) {
+            ffi::script_param_set_json(field, details);
         }
     }
 }
@@ -848,55 +635,14 @@ pub(crate) unsafe extern "C" fn script_params_as_get_json(
     key_value: Ptr,
 ) -> Ptr {
     unsafe {
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
-        });
-        let ret_val_storage =
-            std::pin::pin!(Storage::<24>::new(Some(ffi::drop_simple_json_wrapper)));
-        let ret_val = ret_val_storage.create(|dst| {
-            ffi::init_simple_json_wrapper(dst);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end_2(dst, this.add(SCRIPT_PARAMS_PARAMETER_MAP));
-                }),
-            )
-        } {
-            let sp: Ptr = ffi::rb_tree_iterator_get(iter).add(PAIR_SECOND);
-            {
-                let tmp_2 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_simple_json_wrapper)));
-                ffi::simple_json_wrapper_assign(
-                    ret_val,
-                    tmp_2.create(|dst| {
-                        ffi::script_param_get_json(dst, sp);
-                    }),
-                );
-            }
+        let key = crate::text::bytes(key_value);
+        if let Some(value) = parameter(this, key) {
+            ffi::script_param_get_json(output, value)
         } else {
-            {
-                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::display_error(
-                    c_text(c"Error"),
-                    view::characters(tmp_4.create(|dst| {
-                        ffi::std_add_2(
-                            dst,
-                            tmp_3.create(|dst| {
-                                ffi::std_add(dst, c_text(c"No parameter \x22"), key_value);
-                            }),
-                            c_text(c"\x22 of correct type."),
-                        );
-                    }))
-                    .first,
-                );
-            }
+            missing_parameter(key);
+            ffi::init_simple_json_wrapper(output);
+            output
         }
-        ffi::init_simple_json_wrapper_2(output, ret_val);
-        output
     }
 }
 
@@ -908,6 +654,7 @@ pub(crate) unsafe extern "C" fn script_params_get_parameter_map(this: Ptr) -> Pt
 // ScriptParams::SetParameterMap
 pub(crate) unsafe extern "C" fn script_params_set_parameter_map(this: Ptr, spm: Ptr) {
     unsafe {
+        export::writing(this);
         ffi::map_assign(this.add(SCRIPT_PARAMS_PARAMETER_MAP), spm);
     }
 }
@@ -915,16 +662,16 @@ pub(crate) unsafe extern "C" fn script_params_set_parameter_map(this: Ptr, spm: 
 // ScriptParams::ASSetString
 pub(crate) unsafe extern "C" fn script_params_as_set_string(this: Ptr, key_value: Ptr, val: Ptr) {
     unsafe {
-        ffi::script_param_set_string(
-            ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value),
-            val,
-        );
-        if ffi::online_is_active(ffi::online_instance()) {
+        let exporting = export::writing(this);
+        let field = ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value);
+        ffi::script_param_set_string(field, val);
+        let online = ffi::online_instance();
+        if !exporting && ffi::online_is_active(online) {
             ffi::online_send_string_script_param(
-                ffi::online_instance(),
-                *this.add(SCRIPT_PARAMS_OBJ_ID).cast::<u32>(),
+                online,
+                this.add(SCRIPT_PARAMS_OBJ_ID).cast::<u32>().read(),
                 key_value,
-                ffi::map_at(this.add(SCRIPT_PARAMS_PARAMETER_MAP), key_value),
+                field,
             );
         }
     }
@@ -1017,34 +764,16 @@ pub(crate) unsafe extern "C" fn read_script_parameters_from_xml(spm: Ptr, params
 // WriteScriptParamsToXML
 pub(crate) unsafe extern "C" fn write_script_params_to_xml(pm: Ptr, params: Ptr) {
     unsafe {
-        {
-            let range1: Ptr = pm;
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                ffi::map_begin(dst, range1);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                ffi::map_end(dst, range1);
-            });
-            while ffi::std_different(begin1, end1) {
-                {
-                    let iter: Ptr = ffi::rb_tree_const_iterator_star(begin1);
-                    {
-                        let param: Ptr = ffi::new_ti_xml_element(c_text(c"parameter"));
-                        ffi::ti_xml_element_set_attribute(
-                            param,
-                            c_text(c"name"),
-                            view::characters(iter.add(PAIR_FIRST)).first,
-                        );
-                        let sp: Ptr = iter.add(PAIR_SECOND);
-                        ffi::script_param_write_to_xml(sp, param);
-                        ffi::ti_xml_node_link_end_child(params, param);
-                    }
-                }
-                ffi::rb_tree_const_iterator_next(begin1);
-            }
-        }
+        view::tree::visit(pm, |pair| {
+            let param = ffi::new_ti_xml_element(c_text(c"parameter"));
+            ffi::ti_xml_element_set_attribute(
+                param,
+                c_text(c"name"),
+                view::characters(pair.add(PAIR_FIRST)).first,
+            );
+            ffi::script_param_write_to_xml(pair.add(PAIR_SECOND), param);
+            ffi::ti_xml_node_link_end_child(params, param);
+        });
     }
 }
 
@@ -1104,38 +833,15 @@ pub(crate) unsafe extern "C" fn read_script_parameters_from_ram(spm: Ptr, data: 
 // WriteScriptParamsToRAM
 pub(crate) unsafe extern "C" fn write_script_params_to_ram(spm: Ptr, data: Ptr) {
     unsafe {
-        let mut num_params: i32 = ffi::map_size(spm) as i32;
-        ffi::memwrite((&raw mut num_params).cast::<u8>(), 4u64, 1i32 as u64, data);
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_begin(dst, spm);
+        let mut count = view::tree::size(spm) as i32;
+        ffi::memwrite((&raw mut count).cast(), 4, 1, data);
+        view::tree::visit(spm, |pair| {
+            let key = view::characters(pair.add(PAIR_FIRST));
+            let mut len = key.len() as i32;
+            ffi::memwrite((&raw mut len).cast(), 4, 1, data);
+            ffi::memwrite(key.first, 1, len as u64, data);
+            ffi::script_param_write_to_ram(pair.add(PAIR_SECOND), data);
         });
-        while {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, spm);
-                }),
-            )
-        } {
-            {
-                {
-                    let str_value: Ptr = ffi::rb_tree_const_iterator_get(iter).add(PAIR_FIRST);
-                    let mut str_len: i32 = view::characters(str_value).len() as i32;
-                    ffi::memwrite((&raw mut str_len).cast::<u8>(), 4u64, 1i32 as u64, data);
-                    ffi::memwrite(
-                        view::characters(str_value).get(0i32 as u64),
-                        1u64,
-                        str_len as u64,
-                        data,
-                    );
-                }
-                let sp: Ptr = ffi::rb_tree_const_iterator_get(iter).add(PAIR_SECOND);
-                ffi::script_param_write_to_ram(sp, data);
-            }
-            ffi::rb_tree_const_iterator_next(iter);
-        }
     }
 }
 
@@ -1267,19 +973,13 @@ pub(crate) unsafe extern "C" fn script_param_get_json(output: Ptr, this: Ptr) ->
                 c_text(c"Calling GetJSON() on parameter of invalid type."),
             );
         }
-        let json_val_storage =
-            std::pin::pin!(Storage::<24>::new(Some(ffi::drop_simple_json_wrapper)));
-        let json_val = json_val_storage.create(|dst| {
-            ffi::init_simple_json_wrapper(dst);
-        });
-        if ffi::simple_json_wrapper_parse_string(json_val, this.add(SCRIPT_PARAM_STR_VAL)) {
-            ffi::init_simple_json_wrapper_2(output, json_val);
-            output
-        } else {
+        // Construct the owned return value in place. The parser also
+        // populates it on failure, just as it did for the temporary.
+        ffi::init_simple_json_wrapper(output);
+        if !ffi::simple_json_wrapper_parse_string(output, this.add(SCRIPT_PARAM_STR_VAL)) {
             ffi::display_error(c_text(c"Error"), c_text(c"Cannot parse JSON value."));
-            ffi::init_simple_json_wrapper_2(output, json_val);
-            output
         }
+        output
     }
 }
 
@@ -1587,63 +1287,7 @@ pub(crate) unsafe extern "C" fn editor_read_from_ram(this: Ptr, data: Ptr, index
 
 // testScriptParamsEqual
 pub(crate) unsafe extern "C" fn test_script_params_equal(spm_a: Ptr, spm_b: Ptr) -> bool {
-    unsafe {
-        // proceed to compare maps here
-        if ffi::map_size(spm_a) != ffi::map_size(spm_b) {
-            return false;
-        }
-        let i_storage = std::pin::pin!(Storage::<8>::new(None));
-        let i = i_storage.create(|dst| {
-            ffi::init_rb_tree_const_iterator(dst);
-        });
-        let j_storage = std::pin::pin!(Storage::<8>::new(None));
-        let j = j_storage.create(|dst| {
-            ffi::init_rb_tree_const_iterator(dst);
-        });
-        {
-            {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-                {
-                    ffi::rb_tree_const_iterator_assign(
-                        i,
-                        tmp.create(|dst| {
-                            ffi::map_begin(dst, spm_a);
-                        }),
-                    );
-                    ffi::rb_tree_const_iterator_assign(
-                        j,
-                        tmp_2.create(|dst| {
-                            ffi::map_begin(dst, spm_b);
-                        }),
-                    )
-                };
-            }
-            while {
-                let tmp_3 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::std_different(
-                    i,
-                    tmp_3.create(|dst| {
-                        ffi::map_end(dst, spm_a);
-                    }),
-                )
-            } {
-                {
-                    if ffi::std_different_3(
-                        ffi::rb_tree_const_iterator_star(i),
-                        ffi::rb_tree_const_iterator_star(j),
-                    ) {
-                        return false;
-                    }
-                }
-                {
-                    ffi::rb_tree_const_iterator_next(i);
-                    ffi::rb_tree_const_iterator_next(j)
-                };
-            }
-        }
-        true
-    }
+    unsafe { view::tree::same_by(spm_a, spm_b, |a, b| !ffi::std_different_3(a, b)) }
 }
 
 // Preserve the numeric return declared in the scripting interface.

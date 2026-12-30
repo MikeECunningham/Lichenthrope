@@ -49,8 +49,7 @@ impl ResultSlot {
 }
 
 macro_rules! scalar {
-    ($name:ident, $symbol:literal, $type:ty) => {
-        #[unsafe(export_name = $symbol)]
+    ($name:ident, $type:ty) => {
         pub(super) unsafe extern "C" fn $name(context: Ptr) -> $type {
             unsafe {
                 let Some(slot) = ResultSlot::finished(context) else {
@@ -65,14 +64,13 @@ macro_rules! scalar {
         }
     };
 }
-scalar!(byte, "_ZN10asCContext13GetReturnByteEv", u8);
-scalar!(word, "_ZN10asCContext13GetReturnWordEv", u16);
-scalar!(dword, "_ZN10asCContext14GetReturnDWordEv", u32);
-scalar!(qword, "_ZN10asCContext14GetReturnQWordEv", u64);
-scalar!(float, "_ZN10asCContext14GetReturnFloatEv", f32);
-scalar!(double, "_ZN10asCContext15GetReturnDoubleEv", f64);
+scalar!(byte, u8);
+scalar!(word, u16);
+scalar!(dword, u32);
+scalar!(qword, u64);
+scalar!(float, f32);
+scalar!(double, f64);
 
-#[unsafe(export_name = "_ZN10asCContext16GetReturnAddressEv")]
 pub(super) unsafe extern "C" fn address(context: Ptr) -> Ptr {
     unsafe {
         let Some(slot) = ResultSlot::finished(context) else {
@@ -88,7 +86,6 @@ pub(super) unsafe extern "C" fn address(context: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext15GetReturnObjectEv")]
 pub(super) unsafe extern "C" fn object(context: Ptr) -> Ptr {
     unsafe {
         let Some(slot) = ResultSlot::finished(context) else {
@@ -110,7 +107,6 @@ pub(super) unsafe extern "C" fn object(context: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext23GetAddressOfReturnValueEv")]
 pub(super) unsafe extern "C" fn storage(context: Ptr) -> Ptr {
     unsafe {
         let Some(slot) = ResultSlot::finished(context) else {
@@ -128,8 +124,7 @@ pub(super) unsafe extern "C" fn storage(context: Ptr) -> Ptr {
 
 /// Release the result before recycling a context. Stack-allocated results
 /// never pass through the engine heap, even with a user-defined destructor.
-#[unsafe(export_name = "_ZN10asCContext17CleanReturnObjectEv")]
-pub(super) unsafe extern "C-unwind" fn clean_return(c: Ptr) {
+pub(super) unsafe fn clean_return(c: Ptr) {
     use super::{host::lich_as_behavior, unwind};
     unsafe {
         if let Some(slot) = ResultSlot::finished(c)

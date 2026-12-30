@@ -244,9 +244,9 @@ compare_constructor!(
 "_ZN14OnlineMessages13CampaignScaleC2Ev",
 (slot:Ptr),session_messages::init_campaign_scale(slot));
 compare_constructor!(
-"_ZN14OnlineMessages13CampaignScaleC1Eiffffifh",
-"_ZN14OnlineMessages13CampaignScaleC2Eiffffifh",
-(slot:Ptr,unit:i32,vitality:f32,damage:f32,armor:f32,ai:f32,regions:i32,base:f32,ranks:u8),session_messages::full_campaign_scale(slot,unit,vitality,damage,armor,ai,regions,base,ranks));
+"_ZN14OnlineMessages13CampaignScaleC1Eiffffifhth",
+"_ZN14OnlineMessages13CampaignScaleC2Eiffffifhth",
+(slot:Ptr,unit:i32,vitality:f32,damage:f32,armor:f32,ai:f32,regions:i32,base:f32,ranks:u8,drills:u16,archetype:u8),session_messages::full_campaign_scale(slot,unit,vitality,damage,armor,ai,regions,base,ranks,drills,archetype));
 compare_constructor!(
 "_ZN14OnlineMessages29PCSBuildVersionRequestMessageC1Ev",
 "_ZN14OnlineMessages29PCSBuildVersionRequestMessageC2Ev",

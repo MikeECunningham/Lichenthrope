@@ -9,7 +9,27 @@ use std::ffi::c_void;
 
 type Item = *const c_void;
 type Slots = [Item; 4];
-type Cost = extern "C" fn(Item) -> i32;
+#[cfg(not(lich_client))]
+mod fixture {
+    use super::{Item, Slots};
+    type Cost = extern "C" fn(Item) -> i32;
+    #[unsafe(no_mangle)]
+    extern "C" fn lich_inventory_free(slots:&Slots,cost:Cost)->i32{
+        super::lich_inventory_free(slots,|item| cost(item))
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn lich_inventory_support(slots:&Slots,slot:i32,cost:Cost)->i32{
+        super::lich_inventory_support(slots,slot,|item| cost(item))
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn lich_inventory_can_place(slots:&Slots,index:i32,candidate:Item,required:Cost,cost:Cost)->i32 {
+        super::lich_inventory_can_place(slots,index,candidate,|item|required(item),|item|cost(item))
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn lich_inventory_choose(slots:&Slots,available:u32,prefer_mirrored:bool,required:i32,cost:Cost)->i32 {
+        super::lich_inventory_choose(slots,available,prefer_mirrored,required, |item|cost(item))
+    }
+}
 const HAND: i32 = 0;
 const BELT: i32 = 1;
 
@@ -23,20 +43,20 @@ fn socket(kind: i32, mirrored: bool) -> Option<usize> {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_socket(kind: i32, mirrored: bool) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_inventory_socket(kind: i32, mirrored: bool) -> i32 {
     socket(kind, mirrored).map_or(-1, |index| index as i32)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_mirrored(index: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_inventory_mirrored(index: i32) -> i32 {
     i32::from(matches!(index, 0 | 3))
 }
 
 /// Process script entries in array order, then rig entries in attachment
 /// order. A negative script index marks a rig entry.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_record(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_inventory_record(
     slots: &mut Slots,
     item: Item,
     script_index: i32,
@@ -65,8 +85,7 @@ pub extern "C" fn lich_inventory_record(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_free(slots: &Slots, cost: Cost) -> i32 {
+pub(crate) fn lich_inventory_free(slots: &Slots, cost: impl Fn(Item) -> i32) -> i32 {
     let mut free = 2;
     for &item in &slots[..2] {
         if !item.is_null() {
@@ -76,8 +95,7 @@ pub extern "C" fn lich_inventory_free(slots: &Slots, cost: Cost) -> i32 {
     free.max(0)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_support(slots: &Slots, slot: i32, cost: Cost) -> i32 {
+pub(crate) fn lich_inventory_support(slots: &Slots, slot: i32, cost: impl Fn(Item) -> i32) -> i32 {
     if !(0..2).contains(&slot) || !slots[slot as usize].is_null() {
         return -1;
     }
@@ -89,13 +107,12 @@ pub extern "C" fn lich_inventory_support(slots: &Slots, slot: i32, cost: Cost) -
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_can_place(
+pub(crate) fn lich_inventory_can_place(
     slots: &Slots,
     index: i32,
     candidate: Item,
-    required: Cost,
-    cost: Cost,
+    required: impl Fn(Item) -> i32,
+    cost: impl Fn(Item) -> i32,
 ) -> i32 {
     i32::from(
         (0..4).contains(&index)
@@ -106,16 +123,15 @@ pub extern "C" fn lich_inventory_can_place(
 
 /// Exact socket lookup and preferred placement are distinct. Restoring
 /// a known slot only needs the matching socket on the current character.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_choose(
+pub(crate) fn lich_inventory_choose(
     slots: &Slots,
     available: u32,
     prefer_mirrored: bool,
     required: i32,
-    cost: Cost,
+    cost: impl Fn(Item) -> i32,
 ) -> i32 {
     for kind in [BELT, HAND] {
-        if kind == HAND && required > lich_inventory_free(slots, cost) {
+        if kind == HAND && required > lich_inventory_free(slots, &cost) {
             continue;
         }
         for mirror in [prefer_mirrored, !prefer_mirrored] {
@@ -132,8 +148,8 @@ pub extern "C" fn lich_inventory_choose(
 
 /// Legacy saves stored two category bits. The current format records each
 /// applicable character slot, including multiple slots of the same category.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_pending(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_inventory_pending(
     mut pending: i32,
     legacy: i32,
     categories: &[i32; 4],
@@ -148,8 +164,8 @@ pub extern "C" fn lich_inventory_pending(
 
 /// For an unbound saved entry, search the actor's original slots starting
 /// at the saved index. The engine omits used and explicitly reserved items.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_reuse(start: u32, eligible: u32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_inventory_reuse(start: u32, eligible: u32) -> i32 {
     for offset in 0..4 {
         let index = (start + offset) % 4;
         if eligible & (1 << index) != 0 {
@@ -159,8 +175,8 @@ pub extern "C" fn lich_inventory_reuse(start: u32, eligible: u32) -> i32 {
     -1
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_inventory_transform(values: &[f64; 4], rotation: bool) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_inventory_transform(values: &[f64; 4], rotation: bool) -> i32 {
     let mut norm = 0.0;
     for &value in &values[..if rotation { 4 } else { 3 }] {
         if !value.is_finite() || value.abs() > 1_000_000.0 {
@@ -172,11 +188,11 @@ pub extern "C" fn lich_inventory_transform(values: &[f64; 4], rotation: bool) ->
 }
 
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!(
+    crate::diagnostics::suite!(
         "CampaignEquipment",
         scripted_slots_win_and_a_duplicate_does_not_consume_a_slot,
         simultaneous_rig_updates_can_share_a_preferred_side,
@@ -193,7 +209,7 @@ mod tests {
     const TWO: Item = std::ptr::without_provenance(2);
     const THIRD: Item = std::ptr::without_provenance(3);
 
-    extern "C" fn cost(item: Item) -> i32 {
+    fn cost(item: Item) -> i32 {
         if item == TWO { 2 } else { 1 }
     }
 

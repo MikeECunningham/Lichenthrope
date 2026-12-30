@@ -77,7 +77,7 @@ pub(crate) unsafe extern "C" fn active_mods_parser_load(this: Ptr, path: Ptr) ->
                     let saystrue: i32 = ffi::says_true(ffi::ti_xml_element_attribute(
                         e_mod_instance,
                         c_text(c"activated"),
-                    ));
+                    ).cast());
                     if saystrue == 1i32 {
                         *mi.add(MOD_INSTANCE_ACTIVATED).cast::<bool>() = true;
                     } else {
@@ -404,7 +404,7 @@ pub(crate) mod interface {
         active_mods_parser_clear as clear, active_mods_parser_load as load,
         active_mods_parser_save as save,
     };
-    crate::class::derived_class!("16ActiveModsParser","13XMLParserBase";load,save,clear);
+    crate::class::derived_class!("16ActiveModsParser", crate::xml::parsers::base::INFO;load,save,clear);
     pub(crate) unsafe extern "C" fn create(p: crate::Ptr) {
         unsafe {
             p.write_bytes(0, 40);

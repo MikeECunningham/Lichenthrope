@@ -1,9 +1,11 @@
 //! Deterministic script services, scoped to the current level. Only the
 //! thread running the fixed simulation can submit work. The entire tick,
 //! including script destructors, reads the same committed snapshot.
-use crate::host_abi::Text;
+#![forbid(unsafe_code)]
+use crate::text::ScriptText;
+use bevy_platform::collections::HashMap;
 use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 const KEY_LIMIT: usize = 96;
 const SLOT_LIMIT: usize = 4096;
@@ -30,7 +32,7 @@ fn draw(seed: u32, tick: u64, key: &str, actor: u32, lane: u32) -> u32 {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Balance {
+pub struct Balance {
     initial: i64,
     value: i64,
 }
@@ -44,8 +46,12 @@ struct Delta {
 #[derive(Default)]
 struct Ledger {
     clock: Option<(u32, u64)>,
-    values: BTreeMap<String, Balance>,
-    pending: BTreeMap<String, Delta>,
+    // The committed table is both the archive and witness order. Only
+    // the working set can be unordered. Each key is reduced independently
+    // and validated before any change is published.
+    values: BTreeMap<Rc<str>, Balance>,
+    // Reuse both the table storage and the names of registered accounts.
+    pending: HashMap<Rc<str>, Delta>,
     fault: Option<&'static str>,
 }
 
@@ -60,8 +66,8 @@ impl Ledger {
         if self.clock.is_none() || !valid(key) || self.fault.is_some() {
             return false;
         }
-        let existing = self.values.get(key);
-        if let (Some(slot), Some(start)) = (existing, initial) {
+        let existing = self.values.get_key_value(key);
+        if let (Some((_, slot)), Some(start)) = (existing, initial) {
             if slot.initial != start {
                 return false;
             }
@@ -76,7 +82,8 @@ impl Ledger {
                 self.fault = Some("too many script accumulators");
                 return false;
             }
-            self.pending.entry(key.to_owned()).or_default()
+            let name = existing.map_or_else(|| Rc::from(key), |(name, _)| Rc::clone(name));
+            self.pending.entry(name).or_default()
         };
         if let Some(start) = initial {
             if delta.initial.is_some_and(|i| i != start) {
@@ -112,7 +119,7 @@ impl Ledger {
             self.pending.clear();
             return Err("too many script accumulators");
         }
-        for (key, change) in std::mem::take(&mut self.pending) {
+        for (key, change) in self.pending.drain() {
             let initial = change.initial.unwrap_or(0);
             let slot = self.values.entry(key).or_insert(Balance {
                 initial,
@@ -144,26 +151,27 @@ impl Ledger {
 
 thread_local! { static MODS: RefCell<Ledger> = RefCell::default(); }
 
-pub(super) fn reset() {
+pub fn reset() {
     MODS.replace(Ledger::default());
 }
-pub(super) fn begin(seed: u32, tick: u64) {
+pub fn begin(seed: u32, tick: u64) {
     MODS.with_borrow_mut(|ledger| ledger.start(seed, tick));
 }
-pub(crate) fn commit() {
-    if let Err(reason) = MODS.with_borrow_mut(Ledger::finish) {
-        super::with(|s| s.error = Some(format!("Tick {}: {reason}", s.frame + 1)));
-    }
+pub fn commit() -> Result<(), &'static str> {
+    MODS.with_borrow_mut(Ledger::finish)
 }
-pub(super) fn witness(bytes: &mut Vec<u8>) {
+pub fn witness(bytes: &mut Vec<u8>) {
     MODS.with_borrow(|ledger| ledger.witness(bytes));
 }
 
-pub(super) fn checkpoint(a: &mut super::checkpoint::Archive) -> super::checkpoint::Result<()> {
+pub fn checkpoint(
+    loading: bool,
+    visit: impl FnOnce(&mut BTreeMap<Rc<str>, Balance>) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
     MODS.with_borrow_mut(|ledger| {
-        if a.loading() {
-            let mut values: BTreeMap<String, Balance> = BTreeMap::new();
-            a.value(&mut values)?;
+        if loading {
+            let mut values: BTreeMap<Rc<str>, Balance> = BTreeMap::new();
+            visit(&mut values)?;
             if values.len() > SLOT_LIMIT || values.keys().any(|k| !valid(k)) {
                 return Err("invalid script accumulator table");
             }
@@ -172,13 +180,13 @@ pub(super) fn checkpoint(a: &mut super::checkpoint::Archive) -> super::checkpoin
                 ..Default::default()
             };
         } else {
-            a.value(&mut ledger.values)?;
+            visit(&mut ledger.values)?;
         }
         Ok(())
     })
 }
 
-fn name(s: &Text) -> &str {
+fn name(s: &ScriptText) -> &str {
     let b = s.bytes();
     if b.len() > KEY_LIMIT {
         return "";
@@ -186,16 +194,13 @@ fn name(s: &Text) -> &str {
     std::str::from_utf8(b).unwrap_or("")
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_in_tick() -> bool {
+pub(crate) extern "C" fn lich_in_tick() -> bool {
     MODS.with_borrow(|m| m.clock.is_some())
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_tick() -> u64 {
+pub(crate) extern "C" fn lich_tick() -> u64 {
     MODS.with_borrow(|m| m.clock.map_or(0, |(_, tick)| tick))
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_keyed_random(input: &Text, actor: u32, lane: u32) -> u32 {
+pub(crate) extern "C" fn lich_keyed_random(input: &ScriptText, actor: u32, lane: u32) -> u32 {
     let key = name(input);
     if !valid(key) {
         return 0;
@@ -205,16 +210,13 @@ extern "C" fn lich_keyed_random(input: &Text, actor: u32, lane: u32) -> u32 {
             .map_or(0, |(seed, tick)| draw(seed, tick, key, actor, lane))
     })
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_register_accumulator(input: &Text, initial: i64) -> bool {
+pub(crate) extern "C" fn lich_register_accumulator(input: &ScriptText, initial: i64) -> bool {
     MODS.with_borrow_mut(|m| m.submit(name(input), Some(initial), 0))
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_accumulate(input: &Text, amount: i64) -> bool {
+pub(crate) extern "C" fn lich_accumulate(input: &ScriptText, amount: i64) -> bool {
     MODS.with_borrow_mut(|m| m.submit(name(input), None, amount))
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_accumulator(input: &Text) -> i64 {
+pub(crate) extern "C" fn lich_accumulator(input: &ScriptText) -> i64 {
     MODS.with_borrow(|m| m.values.get(name(input)).map_or(0, |v| v.value))
 }
 
@@ -281,5 +283,64 @@ mod tests {
         assert!(!m.submit("mod/delta", Some(-1), 0));
         assert!(m.finish().is_err());
         assert!(m.values.is_empty());
+    }
+
+    #[test]
+    fn established_keys_reuse_storage_and_an_aborted_tick_is_invisible() {
+        let mut m = Ledger::default();
+        m.start(1, 1);
+        assert!(m.submit("stamina", Some(10), 0));
+        m.finish().unwrap();
+        let name = m.values.first_key_value().unwrap().0.clone();
+        let capacity = m.pending.capacity();
+        m.start(1, 2);
+        assert!(m.submit("stamina", None, 19));
+        assert!(Rc::ptr_eq(
+            m.pending.get_key_value("stamina").unwrap().0,
+            &name
+        ));
+        assert!(m.submit("conflict", Some(7), 0));
+        assert!(!m.submit("conflict", Some(4), 0));
+        assert!(m.finish().is_err());
+        assert_eq!(m.values["stamina"].value, 10);
+        assert!(!m.values.contains_key("conflict"));
+        m.start(1, 2);
+        assert!(m.submit("stamina", None, -2));
+        m.finish().unwrap();
+        assert_eq!(m.values["stamina"].value, 8);
+        assert_eq!(m.pending.capacity(), capacity);
+    }
+
+    #[test]
+    fn checkpoint_retains_the_string_key_format_and_refuses_invalid_state() {
+        reset();
+        begin(12, 1);
+        MODS.with_borrow_mut(|m| assert!(m.submit("test/1", Some(10), -7)));
+        commit().unwrap();
+        let bytes = rmp_serde::to_vec(&BTreeMap::from([("test/1", (10_i64, 3_i64))])).unwrap();
+        checkpoint(true, |values| {
+            *values = rmp_serde::from_slice(&bytes).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert!(
+            checkpoint(true, |values| {
+                values.insert(
+                    Rc::from("bad key"),
+                    Balance {
+                        initial: 1,
+                        value: 1,
+                    },
+                );
+                Ok(())
+            })
+            .is_err()
+        );
+        checkpoint(false, |values| {
+            assert_eq!(rmp_serde::to_vec(values).unwrap(), bytes);
+            Ok(())
+        })
+        .unwrap();
+        reset();
     }
 }

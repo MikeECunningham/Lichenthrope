@@ -339,9 +339,9 @@ Scripting/angelscript/lobby_bindings.cpp	scripting/angelscript/lobby_bindings.rs
 Scripting/angelscript/scriptstdstring_extend.cpp	scripting/angelscript/scriptstdstring_extend.rs	-	-	-
 Scripting/scriptfile.cpp	scripting/scriptfile.rs	-	strict	scripting_scriptfile.cpp
 Scripting/scriptparams.cpp	scripting/scriptparams.rs	-	-	scripting_scriptparams.cpp
-Sound/Loader/base_loader.cpp	sound/loader/base_loader.rs	-	-	sound_loader_base_loader.cpp
-Sound/Loader/ogg_loader.cpp	sound/loader/ogg_loader.rs	-	-	sound_loader_ogg_loader.cpp
-Sound/Loader/void_loader.cpp	sound/loader/void_loader.rs	-	-	sound_loader_void_loader.cpp
+Sound/Loader/base_loader.cpp	sound/loader/mod.rs	-	-	sound_loader_base_loader.cpp
+Sound/Loader/ogg_loader.cpp	sound/loader/mod.rs	-	-	sound_loader_ogg_loader.cpp
+Sound/Loader/void_loader.cpp	sound/loader/mod.rs	-	-	sound_loader_void_loader.cpp
 Sound/al_audio.cpp	sound/al_audio.rs	-	-	sound_al_audio.cpp
 Sound/al_audio_buffer.cpp	sound/al_audio_buffer.rs	-	-	sound_al_audio_buffer.cpp
 Sound/al_audio_source.cpp	sound/al_audio_source.rs	-	-	sound_al_audio_source.cpp

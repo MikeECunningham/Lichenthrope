@@ -12,23 +12,15 @@ use std::sync::atomic::{
 
 const _: () = assert!(size_of::<AtomicU32>() == 4 && align_of::<AtomicU32>() == 4);
 
-#[unsafe(export_name = "_ZN9asCAtomicC1Ev")]
 pub(super) unsafe extern "C" fn initialize(slot: Ptr) {
     unsafe { slot.cast::<AtomicU32>().write(AtomicU32::new(0)) }
 }
-#[unsafe(export_name = "_ZN9asCAtomicC2Ev")]
-unsafe extern "C" fn base(slot: Ptr) {
-    unsafe { initialize(slot) }
-}
-#[unsafe(export_name = "_ZNK9asCAtomic3getEv")]
 pub(crate) unsafe extern "C" fn get(slot: Ptr) -> u32 {
     unsafe { AtomicU32::from_ptr(slot.cast()).load(Relaxed) }
 }
-#[unsafe(export_name = "_ZN9asCAtomic3setEj")]
 pub(crate) unsafe extern "C" fn set(slot: Ptr, value: u32) {
     unsafe { AtomicU32::from_ptr(slot.cast()).store(value, Relaxed) }
 }
-#[unsafe(export_name = "_ZN9asCAtomic9atomicIncEv")]
 pub(crate) unsafe extern "C" fn increment(slot: Ptr) -> u32 {
     unsafe {
         AtomicU32::from_ptr(slot.cast())
@@ -36,7 +28,6 @@ pub(crate) unsafe extern "C" fn increment(slot: Ptr) -> u32 {
             .wrapping_add(1)
     }
 }
-#[unsafe(export_name = "_ZN9asCAtomic9atomicDecEv")]
 pub(crate) unsafe extern "C" fn decrement(slot: Ptr) -> u32 {
     unsafe {
         AtomicU32::from_ptr(slot.cast())
@@ -44,12 +35,18 @@ pub(crate) unsafe extern "C" fn decrement(slot: Ptr) -> u32 {
             .wrapping_sub(1)
     }
 }
+/// # Safety
+/// The slot must be live, aligned and exclusively accessed through the reference
+/// count protocol.
 #[unsafe(export_name = "asAtomicInc")]
-unsafe extern "C" fn public_increment(slot: Ptr) -> i32 {
+pub unsafe extern "C" fn public_increment(slot: Ptr) -> i32 {
     unsafe { increment(slot) as i32 }
 }
+/// # Safety
+/// The slot must be live, aligned and exclusively accessed through the reference
+/// count protocol.
 #[unsafe(export_name = "asAtomicDec")]
-unsafe extern "C" fn public_decrement(slot: Ptr) -> i32 {
+pub unsafe extern "C" fn public_decrement(slot: Ptr) -> i32 {
     unsafe { decrement(slot) as i32 }
 }
 

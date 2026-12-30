@@ -23,7 +23,7 @@ impl Cache {
         }
     }
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCacheC1Ev")]
+
 pub(in super::super) unsafe extern "C" fn create(out: *mut Cache) {
     unsafe {
         out.write(Cache {
@@ -36,11 +36,12 @@ pub(in super::super) unsafe extern "C" fn create(out: *mut Cache) {
         grow(&mut *out);
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btHashedSimplePairCacheC2Ev")]
 unsafe extern "C" fn create_base(out: *mut Cache) {
     unsafe { create(out) }
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCacheD1Ev")]
+
 pub(in super::super) unsafe extern "C" fn destroy(c: &mut Cache) {
     unsafe {
         c.next.clear();
@@ -48,18 +49,19 @@ pub(in super::super) unsafe extern "C" fn destroy(c: &mut Cache) {
         c.pairs.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btHashedSimplePairCacheD2Ev")]
 unsafe extern "C" fn destroy_base(c: &mut Cache) {
     unsafe { destroy(c) }
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCacheD0Ev")]
+
 unsafe extern "C" fn dispose(c: *mut Cache) {
     unsafe {
         destroy(&mut *c);
         bt_abi::delete(c.cast(), size_of::<Cache>())
     }
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCache14removeAllPairsEv")]
+
 pub(in super::super) unsafe extern "C" fn clear(c: &mut Cache) {
     unsafe {
         destroy(c);
@@ -67,7 +69,7 @@ pub(in super::super) unsafe extern "C" fn clear(c: &mut Cache) {
         grow(c)
     }
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCache10growTablesEv")]
+
 unsafe extern "C" fn grow(c: &mut Cache) {
     let (old, next) = (c.heads.len, c.pairs.cap);
     if next <= old {
@@ -81,7 +83,7 @@ unsafe extern "C" fn grow(c: &mut Cache) {
     table.count = old;
     lich_child_grow(&mut table);
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCache8findPairEii")]
+
 pub(in super::super) unsafe extern "C" fn find(c: &Cache, a: i32, b: i32) -> *mut ChildPair {
     let table = c.table();
     let idx = lich_child_find(&table, a, b);
@@ -91,7 +93,7 @@ pub(in super::super) unsafe extern "C" fn find(c: &Cache, a: i32, b: i32) -> *mu
         unsafe { table.pairs.add(idx as usize) }
     }
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCache15internalAddPairEii")]
+
 pub(in super::super) unsafe extern "C" fn add(c: &mut Cache, a: i32, b: i32) -> *mut ChildPair {
     unsafe {
         let existing = find(c, a, b);
@@ -109,7 +111,7 @@ pub(in super::super) unsafe extern "C" fn add(c: &mut Cache, a: i32, b: i32) -> 
         table.pairs.add(table.count as usize - 1)
     }
 }
-#[unsafe(export_name = "_ZN23btHashedSimplePairCache21removeOverlappingPairEii")]
+
 pub(in super::super) unsafe extern "C" fn remove(c: &mut Cache, a: i32, b: i32) -> *mut c_void {
     let mut table = c.table();
     let idx = lich_child_find(&table, a, b);

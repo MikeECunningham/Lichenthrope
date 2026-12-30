@@ -1,52 +1,30 @@
-pub(super) use crate::physics::bulletobject::set_body_rotation_target as set_body_rotation_target;
 // Imports for Physics/bulletobject. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
-pub(super) use crate::physics::bulletobject::validate_transform as validate_transform;
 pub(super) use crate::physics::bulletobject::bullet_object_set_transform_2 as bullet_object_set_transform;
-pub(super) use crate::physics::bulletobject::bullet_object_set_linear_velocity as bullet_object_set_linear_velocity;
 pub(super) use crate::physics::bulletobject::bullet_object_set_angular_velocity as bullet_object_set_angular_velocity;
 pub(super) use crate::physics::bulletobject::bullet_object_set_gravity as bullet_object_set_gravity;
 
-pub(super) use crate::physics::bulletobject::safe_get_open_gl_matrix as safe_get_open_gl_matrix;
 pub(super) use crate::math::mat4::mat4_get_rotation_part as mat4_get_rotation_part;
-pub(super) use crate::physics::bulletobject::bullet_object_world_to_object as bullet_object_world_to_object;
-pub(super) use crate::physics::bulletobject::bullet_object_get_transform as bullet_object_get_transform;
-pub(super) use crate::physics::bulletobject::body_origin as body_origin;
-pub(super) use crate::math::mat4::invert as invert;
-pub(super) use crate::physics::bulletobject::bullet_object_get_position as bullet_object_get_position;
 pub(super) use crate::physics::bulletobject::bullet_object_get_interp_weight_position as bullet_object_get_interp_weight_position;
 pub(super) use crate::physics::bulletobject::bullet_object_get_interp_weight_rotation as bullet_object_get_interp_weight_rotation;
 pub(super) use crate::math::mat4::mat4_load_identity as init_mat4;
-pub(super) use crate::view::first_component as bt_vector3_as_float;
-pub(super) use crate::view::first_component as bt_vector3_as_const_float;
-pub(super) use crate::math::values::assign_matrix as mat4_assign;
 pub(super) use crate::services::physics_instance;
-pub(super) use crate::math::mat4::initialize_mat4_mat4_2 as init_mat4_2;
-unsafe extern "C" {
-    #[link_name = "lich_game_to_gl"] pub(super) fn lich_game_to_gl(a0: Ptr, a1: Ptr);
-    #[link_name = "_ZN11btRigidBody10setGravityERK9btVector3"] pub(super) fn bt_rigid_body_set_gravity(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN11btRigidBody10setDampingEff"] pub(super) fn bt_rigid_body_set_damping(object: Ptr, a0: f32, a1: f32);
-    #[link_name = "_ZNK17btCollisionObject18setActivationStateEi"] pub(super) fn bt_collision_object_set_activation_state(object: Ptr, a0: i32);
-    #[link_name = "_ZNK17btCollisionObject20forceActivationStateEi"] pub(super) fn bt_collision_object_force_activation_state(object: Ptr, a0: i32);
-    #[link_name = "lich_body_origin"] pub(super) fn lich_body_origin(a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr);
-    #[link_name = "lich_game_from_gl"] pub(super) fn lich_game_from_gl(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_body_position"] pub(super) fn lich_body_position(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_body_apply"] pub(super) fn lich_body_apply(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_body_point"] pub(super) fn lich_body_point(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_body_target_velocity"] pub(super) fn lich_body_target_velocity(a0: Ptr, a1: Ptr, a2: f32, a3: i32, a4: Ptr);
-    #[link_name = "lich_bt_diff_angle"] pub(super) fn lich_bt_diff_angle(a0: Ptr, a1: Ptr, a2: Ptr) -> f32;
-    #[link_name = "lich_body_angular_velocity"] pub(super) fn lich_body_angular_velocity(a0: Ptr, a1: f32, a2: f32, a3: i32, a4: Ptr);
-    #[link_name = "lich_game_from_quat"] pub(super) fn lich_game_from_quat(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_body_add_velocity"] pub(super) fn lich_body_add_velocity(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_body_display"] pub(super) fn lich_body_display(a0: Ptr, a1: Ptr, a2: Ptr);
-    #[link_name = "lich_body_record"] pub(super) fn lich_body_record(a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr, a4: u64);
-    #[link_name = "lich_body_interp_position"] pub(super) fn lich_body_interp_position(a0: Ptr, a1: Ptr, a2: f32, a3: Ptr);
-    #[link_name = "lich_body_interp_rotation"] pub(super) fn lich_body_interp_rotation(a0: Ptr, a1: Ptr, a2: f32, a3: Ptr);
-    #[link_name = "lich_game_restore_inertia"] pub(super) fn lich_game_restore_inertia(a0: Ptr, a1: Ptr);
-    #[link_name = "_ZN11btRigidBody12setMassPropsEfRK9btVector3"] pub(super) fn bt_rigid_body_set_mass_props(object: Ptr, a0: f32, a1: Ptr);
-    #[link_name = "lich_game_awake"] pub(super) fn lich_game_awake(a0: i32) -> i32;
-}
+pub(super) use crate::physics::body::set_body_gravity as bt_rigid_body_set_gravity;
+pub(super) use crate::physics::body::set_damping as bt_rigid_body_set_damping;
+pub(super) use crate::physics::body::set_activation as bt_collision_object_set_activation_state;
+pub(super) use crate::physics::body::force_activation as bt_collision_object_force_activation_state;
+pub(super) use crate::physics::body::set_mass as bt_rigid_body_set_mass_props;
+pub(super) use crate::body::lich_body_origin;
+pub(super) use crate::body::lich_body_position;
+pub(super) use crate::body::lich_body_apply;
+pub(super) use crate::body::lich_body_point;
+pub(super) use crate::body::lich_body_target_velocity;
+pub(super) use crate::body::lich_body_angular_velocity;
+pub(super) use crate::body::lich_body_add_velocity;
+pub(super) use crate::body::lich_body_display;
+pub(super) use crate::body::lich_body_interp_position;
+pub(super) use crate::body::lich_body_interp_rotation;
 pub(super) use crate::view::owners::vector as init_vector_2;
 pub(super) use crate::view::owners::vector as init_vector;
 
@@ -56,7 +34,6 @@ crate::view::vector::bind!(crate::view::records::MATRIX, vector_resize_2, resize
 pub(super) use crate::view::borrow::first as shared_ptr_access_get;
 pub(super) use crate::view::borrow::first as shared_ptr_get;
 pub(super) use crate::dispatch::object::collided as object_collided;
-pub(super) use crate::physics::body::vector as init_bt_vector3;
 pub(super) use crate::physics::body::set_linear as bt_rigid_body_set_linear_velocity;
 pub(super) use crate::physics::body::set_angular as bt_rigid_body_set_angular_velocity;
 pub(super) use crate::physics::body::inverse_mass as bt_rigid_body_get_inv_mass;
@@ -70,12 +47,8 @@ pub(super) use crate::physics::body::delete as delete_bt_rigid_body;
 pub(super) use crate::physics::body::set_shape as bt_collision_object_set_collision_shape;
 pub(super) use crate::physics::body::set_world as bt_collision_object_set_world_transform;
 pub(super) use crate::physics::body::angular as bt_rigid_body_get_angular_velocity;
-pub(super) use crate::physics::body::uninitialized as init_bt_transform;
-pub(super) use crate::physics::body::copy_transform as init_bt_transform_2;
 pub(super) use crate::physics::body::set_origin as bt_transform_set_origin;
 pub(super) use crate::physics::body::origin as bt_transform_get_origin;
-pub(super) use crate::physics::body::uninitialized as init_bt_vector3_2;
-pub(super) use crate::physics::body::origin as bt_transform_get_origin_2;
 pub(super) use crate::physics::body::local_inertia as bt_rigid_body_get_inv_inertia_diag_local;
 pub(super) use crate::physics::body::activation as bt_collision_object_get_activation_state;
 pub(super) use crate::physics::body::delete as delete_bt_motion_state;

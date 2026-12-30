@@ -88,17 +88,17 @@ impl Engine for Game {
     }
 }
 
-pub(crate) unsafe extern "C" fn session_mods_snapshot(output: Ptr, scope: i32) -> Ptr {
+pub(crate) unsafe fn session_mods_snapshot(scope: i32) -> Value {
+    // SAFETY: session snapshots run synchronously on the game thread.
+    // No references to the registry or world escape in the returned tree.
     unsafe {
         let net = online_instance();
-        let doc = session_contracts(None).snapshot(
+        session_contracts(None).snapshot(
             scope,
             online_is_survival_mode(net),
             online_is_ctf(net),
             &mut Game,
-        );
-        output.cast::<Value>().write(doc);
-        output
+        )
     }
 }
 

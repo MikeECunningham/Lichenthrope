@@ -3,13 +3,7 @@
 //! which never cross the pressed threshold and rebindings mid-hold.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-#[repr(C)]
-#[derive(Debug, Copy, Clone, Default, Deserialize, Serialize, Eq, PartialEq)]
-pub(super) struct State {
-    pub count: i32,
-    pub deep: i32,
-    pub bits: u32,
-}
+pub(super) use lichenthrope_game::KeyState as State;
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, PartialOrd, Ord)]
 pub(super) struct Action(pub u32, pub Vec<u8>);
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]

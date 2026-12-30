@@ -9,7 +9,7 @@ use crate::script_vm::descriptors::*;
 use crate::script_vm::{Fault, NULL, Ptr, Registers, Word, host::*};
 
 use crate::script_vm::registration::Cleanup;
-use lichenthrope_language::binding::{
+use crate::binding::{
     self, Direct, Parameter, Plan, Registered, Registers as Form,
 };
 

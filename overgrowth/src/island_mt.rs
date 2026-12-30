@@ -35,10 +35,10 @@ pub(in super::super::super) struct Threaded {
     dispatch: unsafe extern "C" fn(*mut Array<I>, P),
 }
 const _: () = assert!(size_of::<Threaded>() == 264 && size_of::<Island>() == 104);
-bt_class!("27btSimulationIslandManagerMt","25btSimulationIslandManager";12,super::SLOTS;0=>destroy,1=>dispose,4=>allocate,5=>init_pools,6=>bodies,7=>contacts,8=>joints,9=>merge,10=>solve,11=>build);
+bt_class!("27btSimulationIslandManagerMt", super::INFO;12,super::SLOTS;0=>destroy,1=>dispose,4=>allocate,5=>init_pools,6=>bodies,7=>contacts,8=>joints,9=>merge,10=>solve,11=>build);
 use crate::physics::bullet_abi::allocate_record;
 
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMtC1Ev")]
+
 pub(in super::super::super) unsafe extern "C" fn init(p: Pool) {
     unsafe {
         super::init(p.cast());
@@ -53,18 +53,19 @@ pub(in super::super::super) unsafe extern "C" fn init(p: Pool) {
         (*p).dispatch = parallel;
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN27btSimulationIslandManagerMtC2Ev")]
 unsafe extern "C" fn init_base(p: Pool) {
     unsafe { init(p) }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMtD0Ev")]
+
 unsafe extern "C" fn dispose(p: Pool) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), size_of::<Threaded>())
     }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMtD1Ev")]
+
 unsafe extern "C" fn destroy(p: Pool) {
     unsafe {
         (*p).base.table = VIRTUALS;
@@ -82,16 +83,18 @@ unsafe extern "C" fn destroy(p: Pool) {
         super::destroy(p.cast())
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN27btSimulationIslandManagerMtD2Ev")]
 unsafe extern "C" fn destroy_base(p: Pool) {
     unsafe { destroy(p) }
 }
 
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z16btIsBodyInIslandRKN27btSimulationIslandManagerMt6IslandEPK17btCollisionObject")]
 unsafe extern "C" fn contains(x: I, b: Body) -> bool {
     unsafe { (0..(*x).bodies.len as usize).any(|i| *(*x).bodies.data.add(i) == b) }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt6Island6appendERKS0_")]
+
 unsafe extern "C" fn combine(x: I, y: I) {
     unsafe {
         for i in 0..(*y).bodies.len as usize {
@@ -108,7 +111,7 @@ unsafe extern "C" fn combine(x: I, y: I) {
 extern "C" fn capacity(x: Ptr) -> i32 {
     unsafe { (*x.cast::<Island>()).bodies.cap }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt15initIslandPoolsEv")]
+
 unsafe extern "C" fn init_pools(p: Pool) {
     unsafe {
         let n = (*p).base.tree.len;
@@ -139,7 +142,7 @@ unsafe extern "C" fn init_pools(p: Pool) {
 extern "C" fn free_capacity(p: Ptr, i: i32) -> i32 {
     unsafe { capacity((*(*p.cast::<Threaded>()).free.data.add(i as usize)).cast()) }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt14allocateIslandEii")]
+
 unsafe extern "C" fn allocate(p: Pool, id: i32, n: i32) -> I {
     unsafe {
         let batch = (*p).batch;
@@ -192,7 +195,7 @@ unsafe extern "C" fn allocate(p: Pool, id: i32, n: i32) -> I {
         x
     }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt9getIslandEi")]
+
 unsafe extern "C" fn lookup(p: Pool, id: i32) -> I {
     unsafe {
         if id < 0 || id >= (*p).lookup.len {
@@ -211,7 +214,7 @@ unsafe extern "C" fn lookup(p: Pool, id: i32) -> I {
         *slot
     }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt12buildIslandsEP12btDispatcherP16btCollisionWorld")]
+
 unsafe extern "C" fn build(p: Pool, _d: Raw, w: W) {
     unsafe { settle_world(p.cast(), w) }
 }
@@ -229,7 +232,7 @@ extern "C" fn include_body(x: Ptr, objects: Ptr, i: i32) {
             .push(*objects.cast::<Body>().add(i as usize))
     }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt18addBodiesToIslandsEP16btCollisionWorld")]
+
 unsafe extern "C" fn bodies(p: Pool, w: W) {
     unsafe {
         let tree = &(*p).base.tree;
@@ -264,7 +267,7 @@ extern "C" fn include_joint(p: Ptr, id: i32, j: Ptr) {
         }
     }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt23addConstraintsToIslandsER20btAlignedObjectArrayIP17btTypedConstraintE")]
+
 unsafe extern "C" fn joints(p: Pool, j: Joints) {
     unsafe {
         lich_bt_assign_joints(
@@ -284,7 +287,7 @@ extern "C" fn include_contact(p: Ptr, m: Ptr) {
         }
     }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt21addManifoldsToIslandsEP12btDispatcher")]
+
 unsafe extern "C" fn contacts(p: Pool, d: Raw) {
     unsafe {
         lich_bt_collect_contacts(
@@ -323,7 +326,7 @@ extern "C" fn reserve(x: Ptr, n: Batch) {
 extern "C" fn append_group(x: Ptr, y: Ptr) {
     unsafe { combine(x.cast(), y.cast()) }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt12mergeIslandsEv")]
+
 unsafe extern "C" fn merge(p: Pool) {
     unsafe {
         let n = (*p).active.len;
@@ -359,7 +362,7 @@ unsafe fn group(s: Raw, b: *mut Array<Body>, m: Contacts, n: i32, j: Joints, q: 
         );
     }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt11solveIslandEP18btConstraintSolverRNS_6IslandERKNS_12SolverParamsE")]
+
 unsafe extern "C" fn solve_island(s: Raw, x: I, q: P) {
     unsafe {
         let n = (*x).contacts.len;
@@ -377,27 +380,6 @@ extern "C" fn solve_one(s: Ptr, x: Ptr, q: Ptr) {
 extern "C" fn manifolds(x: Ptr) -> i32 {
     sizes(x).manifolds
 }
-#[repr(C)]
-struct Work {
-    v: *const (),
-    islands: *mut Ptr,
-    params: P,
-}
-extern "C" fn noop(_: Ptr) {}
-extern "C" fn execute(p: *const Work, first: i32, end: i32) {
-    unsafe {
-        let q = (*p).params;
-        lich_bt_solve_range(
-            (*p).islands,
-            first,
-            end,
-            (*q).pool,
-            q.cast_mut().cast(),
-            solve_one,
-        )
-    }
-}
-static RUN: Pointers<3> = Pointers([noop as *const (), noop as *const (), execute as *const ()]);
 unsafe fn dispatch(a: *mut Array<I>, q: P, parallel: bool) {
     unsafe {
         let n = (*a).len;
@@ -414,24 +396,30 @@ unsafe fn dispatch(a: *mut Array<I>, q: P, parallel: bool) {
             solve_one,
         );
         if first < n {
-            let work = Work {
-                v: RUN.0.as_ptr().cast(),
-                islands,
-                params: q,
-            };
-            bullet_threads::parallel(first, n, 1, (&raw const work).cast());
+            bullet_threads::ranges(first, n, 1, |start, end| {
+                lich_bt_solve_range(
+                    islands,
+                    start,
+                    end,
+                    (*q).pool,
+                    q.cast_mut().cast(),
+                    solve_one,
+                )
+            });
         }
     }
 }
+
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN27btSimulationIslandManagerMt20serialIslandDispatchEP20btAlignedObjectArrayIPNS_6IslandEERKNS_12SolverParamsE")]
 unsafe extern "C" fn serial(a: *mut Array<I>, q: P) {
     unsafe { dispatch(a, q, false) }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt22parallelIslandDispatchEP20btAlignedObjectArrayIPNS_6IslandEERKNS_12SolverParamsE")]
+
 unsafe extern "C" fn parallel(a: *mut Array<I>, q: P) {
     unsafe { dispatch(a, q, true) }
 }
-#[unsafe(export_name = "_ZN27btSimulationIslandManagerMt22buildAndProcessIslandsEP12btDispatcherP16btCollisionWorldR20btAlignedObjectArrayIP17btTypedConstraintERKNS_12SolverParamsE")]
+
 unsafe extern "C" fn solve(p: Pool, d: Raw, w: W, j: Joints, q: P) {
     unsafe {
         let v = p.cast();

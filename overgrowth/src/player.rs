@@ -5,8 +5,8 @@ use crate::collision::{dot, normalize};
 use std::array::from_fn;
 type V = [f32; 3];
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_hold(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_hold(
     grab: bool,
     dt: f32,
     ledge: bool,
@@ -25,12 +25,12 @@ extern "C" fn lich_player_hold(
         *pressed = true;
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_pickup(primary: i32, secondary: i32, duck: f32) -> bool {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_pickup(primary: i32, secondary: i32, duck: f32) -> bool {
     primary == -1 || secondary == -1 && duck < 0.5
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_drop(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_drop(
     pickup: bool,
     low: bool,
     no_target: bool,
@@ -46,8 +46,8 @@ extern "C" fn lich_player_drop(
         3
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_item(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_item(
     current: i32,
     down: bool,
     long: bool,
@@ -65,8 +65,8 @@ extern "C" fn lich_player_item(
         1
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_draw(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_draw(
     left: bool,
     right: bool,
     prefer_left: bool,
@@ -81,8 +81,8 @@ extern "C" fn lich_player_draw(
         -1
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_velocity(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_velocity(
     facing: &V,
     y: f32,
     x: f32,
@@ -105,8 +105,8 @@ extern "C" fn lich_player_velocity(
         v
     };
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_attack(ground: bool, crouch: bool, front: bool) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_attack(ground: bool, crouch: bool, front: bool) -> i32 {
     if !ground {
         3
     } else if crouch {
@@ -115,12 +115,12 @@ extern "C" fn lich_player_attack(ground: bool, crouch: bool, front: bool) -> i32
         i32::from(!front)
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_ledge(auto: bool, release: bool, grab: bool) -> bool {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_ledge(auto: bool, release: bool, grab: bool) -> bool {
     if auto { !release } else { grab }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_player_item_action(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_player_item_action(
     controlled: bool,
     wolf: bool,
     current: i32,
@@ -134,11 +134,11 @@ extern "C" fn lich_player_item_action(
         }
 }
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!(
+    crate::diagnostics::suite!(
         "Player",
         crouch_held_before_attach_needs_a_release_then_repress,
         item_action_priority_and_button_latch,

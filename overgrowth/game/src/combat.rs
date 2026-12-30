@@ -8,6 +8,8 @@
 //! The display proxy's signed wire deltas belong to snapshot.rs.
 
 pub(crate) mod history;
+mod injuries;
+pub use injuries::Injuries;
 pub use history::AttackHistory;
 pub(crate) mod script;
 const WOLF: i32 = 1;

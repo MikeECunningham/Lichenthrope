@@ -60,16 +60,10 @@ fn text(s: &CStr) -> Ptr {
     s.as_ptr().cast_mut().cast()
 }
 
-unsafe extern "C" fn dt_alloc_replacement(size: u64, _hint: u32) -> Ptr {
-    unsafe { ffi::og_malloc(size, 4) }
-}
-unsafe extern "C" fn dt_free_replacement(ptr: Ptr) {
-    unsafe { ffi::og_free(ptr) }
-}
-
 /// One live engine, confined to the thread that owns the window and graphics contexts.
 /// The only constructor is private to the platform startup sequence.
 pub struct Runtime {
+    bridge: Option<crate::testing::test_bridge::Bridge>,
     pub(super) engine: NonNull<u8>,
 }
 
@@ -80,13 +74,6 @@ impl Runtime {
         unsafe {
             use lichenthrope_physics::physics;
             physics::claim_main_thread();
-            // SAFETY: pool::schedule joins all work, submits disjoint grain
-            // ranges exactly once and uses at most 63 helpers plus the owner.
-            static REGISTER: std::sync::Once = std::sync::Once::new();
-            REGISTER.call_once(|| physics::configure_workers(physics::Workers {
-                count: crate::job::workers,
-                schedule: crate::job::schedule,
-            }));
             let engine = NonNull::new(ffi::new_engine()).expect("engine allocation");
             ffi::engine_initialize(engine.as_ptr());
             let available =
@@ -97,17 +84,19 @@ impl Runtime {
             lichenthrope_physics::physics::install_worker_pool(physics);
             ffi::dialog_initialize();
             ffi::crash_report_install();
-            if options.port != 0 {
+            let bridge = if options.port != 0 {
                 ffi::sampler_init();
-                ffi::test_bridge_start(ffi::test_bridge_instance(), options.port.into());
-            }
+                crate::testing::test_bridge::Bridge::start(options.port)
+            } else {
+                None
+            };
             if options.clear_cache {
                 ffi::clear_cache(false)
             }
             if options.dry_run {
                 ffi::clear_cache(true)
             }
-            Self { engine }
+            Self { engine, bridge }
         }
     }
 
@@ -130,7 +119,10 @@ impl Runtime {
     }
 
     pub fn pump(&mut self) {
-        unsafe { ffi::test_bridge_pump(ffi::test_bridge_instance(), self.engine.as_ptr()) }
+        if let Some(bridge) = &mut self.bridge {
+            // SAFETY: the runtime owns the live engine on this thread.
+            unsafe { bridge.pump(self.engine.as_ptr()) }
+        }
     }
 
     pub fn update(&mut self, driver: &mut impl crate::Driver) {
@@ -153,7 +145,7 @@ impl Drop for Runtime {
         unsafe {
             let engine = self.engine.as_ptr();
             ffi::save_file_execute_queued_write(engine.add(ENGINE_SAVE_FILE));
-            ffi::test_bridge_stop(ffi::test_bridge_instance());
+            drop(self.bridge.take());
             crate::job::shutdown();
             ffi::engine_dispose(engine);
             ffi::delete_engine(engine);
@@ -198,10 +190,6 @@ unsafe fn game(options: &Launch<'_>, executable: Ptr, run: impl FnOnce(Runtime) 
         ffi::crash_report_install();
         let _window = crate::internal::error::register_window();
         ffi::rand_ts_seed(crate::random::clock_seed(ffi::time(NULL) as u32));
-        ffi::dt_alloc_set_custom(
-            self::dt_alloc_replacement as *const () as Ptr,
-            self::dt_free_replacement as *const () as Ptr,
-        );
         ffi::set_up_environment(executable, text(options.write), text(options.work));
         {
             let name = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));

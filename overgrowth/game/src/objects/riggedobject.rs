@@ -408,6 +408,7 @@ mod fur;
 mod items;
 mod lod;
 mod measure;
+pub(crate) use measure::checkpoint;
 mod pose;
 pub(crate) mod preload;
 pub(crate) mod skin;
@@ -5637,6 +5638,9 @@ unsafe fn morph_target_load(
         );
         let _p2754 = crate::graphics::frame_timers::label_zone(buf);
         ffi::basic_string_assign(this.add(MORPH_TARGET_NAME), name);
+        // Snapshots include inactive targets and can precede the first camera update.
+        *this.add(MORPH_TARGET_DISP_WEIGHT).cast::<f32>() = 0.0;
+        *this.add(MORPH_TARGET_MOD_WEIGHT).cast::<f32>() = 0.0;
         *this.add(MORPH_TARGET_OLD_WEIGHT).cast::<f32>() = 0.0f32;
         *this.add(MORPH_TARGET_WEIGHT).cast::<f32>() = 0.0f32;
         *this.add(MORPH_TARGET_ANIM_WEIGHT).cast::<f32>() = 0.0f32;
@@ -12882,7 +12886,7 @@ pub(crate) unsafe fn trace_pose(rig: Ptr, stage: &'static str) {
 pub(crate) mod witness;
 
 mod vertex_source {
-    crate::class::derived_class!("29RiggedTransformedVertexGetter","N12BloodSurface23TransformedVertexGetterE";super::rigged_transformed_vertex_getter_get_transformed_vertex);
+    crate::class::derived_class!("29RiggedTransformedVertexGetter", crate::graphics::bloodsurface::VERTEX_GETTER;super::rigged_transformed_vertex_getter_get_transformed_vertex);
     pub(super) unsafe fn init(p: crate::Ptr, owner: crate::Ptr) {
         unsafe {
             p.cast::<*const ()>().write(VIRTUALS);

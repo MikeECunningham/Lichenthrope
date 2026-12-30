@@ -42,9 +42,6 @@ interface! { "btBroadphaseInterface";
 interface! { "btConstraintSolver";
     5 => reset_solver();
 }
-interface! { "btITaskScheduler";
-    3 => thread_count() -> i32;
-}
 interface! { "btStridingMeshInterface";
     4 => lock_vertices(vertices: Ptr, n: Ptr, ty: Ptr, stride: Ptr, indices: Ptr,
                        width: Ptr, count: Ptr, kind: Ptr, part: i32);
@@ -68,6 +65,58 @@ interface! { "btDynamicsWorld";
     26 => solver() -> Ptr;
     27 => joint_count() -> i32;
     28 => joint(index: i32) -> Ptr;
+}
+
+/// Test a pair of points without requiring callers to allocate btVector3
+/// objects or initialize their spare SIMD lanes.
+///
+/// # Safety
+/// The world must be live and frozen throughout the call. Supply a writable
+/// ray result callback. Its methods may run synchronously during traversal.
+#[inline]
+pub unsafe fn ray_between(world: Ptr, start: [f32; 3], end: [f32; 3], callback: Ptr) {
+    use super::Vector;
+    let from = Vector::new(start);
+    let to = Vector::new(end);
+    unsafe {
+        let test = method::<unsafe extern "C" fn(Ptr, &Vector, &Vector, Ptr)>(world.cast(), 8);
+        test(world, &from, &to, callback);
+    }
+}
+
+pub use query::{contact_filter, convex_filter, ray_filter};
+
+/// # Safety
+/// The dispatcher belongs to this world and is not yet processing contacts.
+pub unsafe fn install_gimpact(dispatcher: Ptr) {
+    unsafe { crate::physics::gimpact::algorithms::install(dispatcher.cast()) }
+}
+
+/// # Safety
+/// Pass a live collision world and a body registered in it.
+pub unsafe fn update_body_bounds(world: Ptr, body: Ptr) {
+    unsafe { crate::physics::collision_world::update_aabb(world.cast(), body.cast()) }
+}
+
+/// # Safety
+/// Supply a live world, body and exclusive contact callback for the whole query.
+pub unsafe fn contacts_with(world: Ptr, body: Ptr, callback: Ptr) {
+    unsafe { query::contact_test(world.cast(), body.cast(), callback.cast()) }
+}
+
+/// # Safety
+/// Both bodies and the exclusive callback must remain live during the query.
+pub unsafe fn pair_contacts(world: Ptr, a: Ptr, b: Ptr, callback: Ptr) {
+    unsafe { query::contact_pair(world.cast(), a.cast(), b.cast(), callback.cast()) }
+}
+
+/// # Safety
+/// Pass live transforms and an associated body, shape and exclusive ray callback.
+pub unsafe fn cast_one(start: Ptr, end: Ptr, body: Ptr, shape: Ptr, world: Ptr, callback: Ptr) {
+    unsafe {
+        query::ray_single(&*start.cast(), &*end.cast(), body.cast(), shape.cast(),
+            &*world.cast(), callback.cast())
+    }
 }
 
 read!(World; broadphase = broadphase -> Ptr, dispatcher = dispatcher -> Ptr);

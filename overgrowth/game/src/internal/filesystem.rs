@@ -1573,11 +1573,11 @@ pub(crate) unsafe extern "C" fn clear_cache(dry_run: bool) {
                                                     let fit: Ptr = view::cursor(begin3);
                                                     {
                                                         if ffi::has_beginning(
-                                                            write_dir_file,
-                                                            fit.add(PAIR_FIRST),
+                                                            &*write_dir_file.cast(),
+                                                            &*fit.add(PAIR_FIRST).cast(),
                                                         ) && ffi::has_ending(
-                                                            write_dir_file,
-                                                            fit.add(PAIR_SECOND_2),
+                                                            &*write_dir_file.cast(),
+                                                            &*fit.add(PAIR_SECOND_2).cast(),
                                                         ) {
                                                             found = true;
                                                         }
@@ -1610,15 +1610,15 @@ pub(crate) unsafe extern "C" fn clear_cache(dry_run: bool) {
                                                         let fit_2: Ptr = view::cursor(begin4);
                                                         {
                                                             if ffi::has_beginning(
-                                                                write_dir_file,
-                                                                fit_2.add(PAIR_FIRST),
+                                                                &*write_dir_file.cast(),
+                                                                &*fit_2.add(PAIR_FIRST).cast(),
                                                             ) && (view::characters(
                                                                 fit_2.add(PAIR_SECOND_2),
                                                             )
                                                             .is_empty()
                                                                 || ffi::has_ending(
-                                                                    write_dir_file,
-                                                                    fit_2.add(PAIR_SECOND_2),
+                                                                    &*write_dir_file.cast(),
+                                                                    &*fit_2.add(PAIR_SECOND_2).cast(),
                                                                 ))
                                                             {
                                                                 found = false;
@@ -2069,8 +2069,8 @@ pub(crate) unsafe extern "C" fn is_image_file(image: Ptr) -> bool {
         let mut c: u32 = 0i32 as u32;
         'cycle_1: while *(array_element::<8>(ending_arr, c as isize)).cast::<Ptr>() != NULL {
             if ffi::endswith(
-                str_value,
-                *(array_element::<8>(ending_arr, c as isize)).cast::<Ptr>(),
+                str_value.cast(),
+                (*(array_element::<8>(ending_arr, c as isize)).cast::<Ptr>()).cast(),
             ) {
                 has_match = true;
                 break 'cycle_1;
@@ -2231,8 +2231,8 @@ pub(crate) unsafe extern "C" fn generate_parallel_path(
             let tmp_15 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             filename_storage.create(|dst| {
                 ffi::remove_file_ending(
-                    dst,
-                    tmp_15.create(|dst| {
+                    dst.cast(),
+                    &*tmp_15.create(|dst| {
                         ffi::init_basic_string_4(
                             dst,
                             (tmp_14.create(|dst| {
@@ -2248,14 +2248,14 @@ pub(crate) unsafe extern "C" fn generate_parallel_path(
                             }))
                             .add(PAIR_SECOND_2),
                         );
-                    }),
+                    }).cast(),
                 );
             })
         };
         if ffi::pstrmtch(
-            view::characters(shortest_path_orig_folder).first,
-            base,
-            ffi::strlen(base),
+            view::characters(shortest_path_orig_folder).first.cast(),
+            base.cast(),
+            ffi::strlen(base) as usize,
         ) {
             if view::characters(shortest_path_orig_folder).len()
                 > ffi::strlen(base).wrapping_add(1i32 as u64)

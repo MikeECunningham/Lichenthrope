@@ -1592,7 +1592,6 @@ pub(crate) unsafe fn initialize_map_editor_map_editor(this: Ptr) {
 }
 
 // MapEditor::~MapEditor
-#[unsafe(export_name = "_ZN9MapEditorD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_map_editor_map_editor(this: Ptr) {
     unsafe {
         ffi::map_editor_delete_editors(this);

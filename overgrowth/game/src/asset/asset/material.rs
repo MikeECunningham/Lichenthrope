@@ -714,7 +714,7 @@ crate::view::nodes::record!(EventStorage,48,{distance:crate::view::nodes::Int,gr
 crate::view::nodes::record!(DecalStorage,96,{color:crate::view::nodes::Text,normal:crate::view::nodes::Text,shader:crate::view::nodes::Text});
 
 crate::asset::lifetime::asset!(
-    "8Material", "9AssetInfo", 232;
+    "8Material", crate::asset::assetinfobase::INFO, 232;
     super::material_report_load, super::material_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::material_return_paths;
     members {
         56 => crate::view::nodes::Ordered<crate::view::nodes::Text,crate::view::nodes::Ordered<crate::view::nodes::Text,super::EventStorage>>,

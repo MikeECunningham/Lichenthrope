@@ -154,7 +154,7 @@ extern "C" fn cross(
     }
 }
 extern "C" fn variation(min: f32, max: f32) -> f32 {
-    unsafe { crate::host_callbacks::ranged_random_float(min, max) }
+    crate::host_callbacks::ranged_random_float(min, max)
 }
 
 // VertCoordLayout
@@ -1793,6 +1793,7 @@ pub(crate) unsafe extern "C" fn blood_surface_get_shader_names(this: Ptr, shader
     }
 }
 
+pub(crate) use vertices::INFO as VERTEX_GETTER;
 mod vertices {
     crate::class::root_class!("N12BloodSurface23TransformedVertexGetterE"; lichenthrope_storage::abstract_method);
 }

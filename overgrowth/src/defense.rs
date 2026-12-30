@@ -4,8 +4,8 @@
 use crate::physics::scalar::pow;
 type V = [f32; 3];
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_can_block(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_can_block(
     awake: bool,
     knife: i32,
     state: i32,
@@ -22,8 +22,8 @@ extern "C" fn lich_can_block(
     };
     awake && knife == -1 && state_allows && grounded && !flipping
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_active_block(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_active_block(
     allowed: bool,
     wants: bool,
     now: f32,
@@ -53,8 +53,8 @@ extern "C" fn lich_active_block(
         *recharge -= dt;
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_active_dodge(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_active_dodge(
     moving: bool,
     ground: bool,
     flip: bool,
@@ -65,8 +65,8 @@ extern "C" fn lich_active_dodge(
 ) -> bool {
     moving && ground && !flip && free && wants && last <= now - 0.2
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_flinch(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_flinch(
     now: f32,
     last: f32,
     plant: f32,
@@ -80,16 +80,16 @@ extern "C" fn lich_flinch(
     *damping = if recent { 0.8 } else { 0.86 };
     *target = (plant * speed.min(1.)).max(if recent { 1. } else { 0. });
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_impact_orientation(impact: &V, dir: &V, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_impact_orientation(impact: &V, dir: &V, out: &mut V) {
     *out = [
         impact[0] * (-dir[2]) + impact[2] * dir[0],
         0.,
         impact[0] * dir[0] + impact[2] * dir[2],
     ];
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_tilt(ground: bool, frames: i32, current: &mut V, target: &V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_tilt(ground: bool, frames: i32, current: &mut V, target: &V) {
     let inertia = pow(if ground { 0.9 } else { 0.95 }, frames as f32);
     *current = std::array::from_fn(|i| current[i] * inertia + target[i] * (1. - inertia));
 }

@@ -2,27 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Bone hierarchies retain insertion order. Prefer lower indices on branch
 //! weight ties and visit the parent before children in path searches.
-use crate::host_abi::Handle;
+// The SDK comparison constructs its own vectors. The client tests only
+// need the hierarchy algorithms and use slices directly.
 use std::collections::VecDeque;
-
-#[repr(C)]
-struct Ints {
-    data: *mut i32,
-    len: usize,
-}
-unsafe extern "C" {
-    fn lich_std_ints(v: Handle) -> Ints;
-    fn lich_std_int_result(dest: Handle, data: *const i32, n: usize);
-}
-
-unsafe fn parents<'a>(v: Handle) -> &'a [i32] {
-    let Ints { data, len } = unsafe { lich_std_ints(v) };
-    if len == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(data, len) }
-    }
-}
 
 fn children(p: &[i32], parent: i32) -> impl DoubleEndedIterator<Item = i32> + '_ {
     p.iter()
@@ -110,58 +92,83 @@ fn balance(p: &mut [i32]) {
     }
 }
 
-#[unsafe(export_name = "_Z8GetDepthiRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn depth(mut n: i32, v: Handle) -> i32 {
-    let p = unsafe { parents(v) };
-    for d in 0..p.len() {
-        let Some(&up) = p.get(n as usize) else {
-            return -1;
-        };
-        if up == -1 {
-            return d as i32;
+#[cfg(not(lich_client))]
+mod fixture {
+    use super::*;
+    use crate::host_abi::Handle;
+
+    #[repr(C)]
+    struct Ints {
+        data: *mut i32,
+        len: usize,
+    }
+    unsafe extern "C" {
+        fn lich_std_ints(v: Handle) -> Ints;
+        fn lich_std_int_result(dest: Handle, data: *const i32, n: usize);
+    }
+    unsafe fn parents<'a>(v: Handle) -> &'a [i32] {
+        let Ints { data, len } = unsafe { lich_std_ints(v) };
+        if len == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(data, len) }
         }
-        n = up;
     }
-    -1
-}
-#[unsafe(export_name = "_Z14GetNumChildreniRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn count(n: i32, v: Handle) -> i32 {
-    children(unsafe { parents(v) }, n).count() as i32
-}
-#[unsafe(export_name = "_Z19GetTotalNumChildreniRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn total(n: i32, v: Handle) -> i32 {
-    descendants(unsafe { parents(v) }, n).len() as i32
-}
-#[unsafe(export_name = "_Z17GetNumConnectionsiRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn degree(n: i32, v: Handle) -> i32 {
-    connections(unsafe { parents(v) }, n).count() as i32
-}
-#[unsafe(export_name = "_Z15GetBalancedTreeRSt6vectorIiSaIiEE")]
-unsafe extern "C" fn reparent(v: Handle) {
-    let Ints { data, len } = unsafe { lich_std_ints(v) };
-    if len != 0 {
-        balance(unsafe { std::slice::from_raw_parts_mut(data, len) });
+
+    #[unsafe(export_name = "_Z8GetDepthiRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn depth(mut n: i32, v: Handle) -> i32 {
+        let p = unsafe { parents(v) };
+        for d in 0..p.len() {
+            let Some(&up) = p.get(n as usize) else {
+                return -1;
+            };
+            if up == -1 {
+                return d as i32;
+            }
+            n = up;
+        }
+        -1
     }
-}
-unsafe fn result(dest: Handle, v: Vec<i32>) -> Handle {
-    unsafe { lich_std_int_result(dest, v.as_ptr(), v.len()) };
-    dest
-}
-#[unsafe(export_name = "_Z11GetChildreniRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn direct(dest: Handle, n: i32, v: Handle) -> Handle {
-    unsafe { result(dest, children(parents(v), n).collect()) }
-}
-#[unsafe(export_name = "_Z20GetChildrenRecursiveiRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn all(dest: Handle, n: i32, v: Handle) -> Handle {
-    unsafe { result(dest, descendants(parents(v), n)) }
-}
-#[unsafe(export_name = "_Z14GetConnectionsiRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn adjacent(dest: Handle, n: i32, v: Handle) -> Handle {
-    unsafe { result(dest, connections(parents(v), n).collect()) }
-}
-#[unsafe(export_name = "_Z12FindTreePathiiRKSt6vectorIiSaIiEE")]
-unsafe extern "C" fn route(dest: Handle, a: i32, b: i32, v: Handle) -> Handle {
-    unsafe { result(dest, path(parents(v), a, b)) }
+    #[unsafe(export_name = "_Z14GetNumChildreniRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn count(n: i32, v: Handle) -> i32 {
+        children(unsafe { parents(v) }, n).count() as i32
+    }
+    #[unsafe(export_name = "_Z19GetTotalNumChildreniRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn total(n: i32, v: Handle) -> i32 {
+        descendants(unsafe { parents(v) }, n).len() as i32
+    }
+    #[unsafe(export_name = "_Z17GetNumConnectionsiRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn degree(n: i32, v: Handle) -> i32 {
+        connections(unsafe { parents(v) }, n).count() as i32
+    }
+    #[unsafe(export_name = "_Z15GetBalancedTreeRSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn reparent(v: Handle) {
+        let Ints { data, len } = unsafe { lich_std_ints(v) };
+        if len != 0 {
+            balance(unsafe { std::slice::from_raw_parts_mut(data, len) });
+        }
+    }
+    unsafe fn result(dest: Handle, v: Vec<i32>) -> Handle {
+        unsafe { lich_std_int_result(dest, v.as_ptr(), v.len()) };
+        dest
+    }
+    #[unsafe(export_name = "_Z11GetChildreniRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn direct(dest: Handle, n: i32, v: Handle) -> Handle {
+        unsafe { result(dest, children(parents(v), n).collect()) }
+    }
+    #[unsafe(export_name = "_Z20GetChildrenRecursiveiRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn all(dest: Handle, n: i32, v: Handle) -> Handle {
+        unsafe { result(dest, descendants(parents(v), n)) }
+    }
+    #[unsafe(export_name = "_Z14GetConnectionsiRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn adjacent(dest: Handle, n: i32, v: Handle) -> Handle {
+        unsafe { result(dest, connections(parents(v), n).collect()) }
+    }
+    #[unsafe(export_name = "_Z12FindTreePathiiRKSt6vectorIiSaIiEE")]
+    unsafe extern "C" fn route(dest: Handle, a: i32, b: i32, v: Handle) -> Handle {
+        unsafe { result(dest, path(parents(v), a, b)) }
+    }
+
 }
 
 #[test]

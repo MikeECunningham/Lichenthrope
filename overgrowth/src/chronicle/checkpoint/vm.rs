@@ -2,7 +2,7 @@
 //! local graph IDs, including aliases and cycles. Do not serialize addresses.
 mod native;
 use super::{Archive, Handle, Result};
-use crate::dictionary::{
+use lichenthrope_game::dictionary::{
     Dictionary, Value as Variant, lich_dict_create, lich_dict_release, lich_dict_retain,
 };
 use crate::host_abi::Text;
@@ -136,7 +136,7 @@ impl<'a> Vm<'a> {
         unsafe {
             let engine = lich_ck_engine(self.context);
             if alias && !value.is_null() {
-                lich_dict_retain(engine, value, id);
+                lich_dict_retain(engine.cast(), value.cast(), id);
             }
             // AngelScript lays out class properties on DWORD boundaries.
             // A handle following an int can be only four-byte aligned.
@@ -144,30 +144,36 @@ impl<'a> Vm<'a> {
             let old = slot.read_unaligned();
             slot.write_unaligned(value);
             if !old.is_null() {
-                lich_dict_release(engine, old, id);
+                lich_dict_release(engine.cast(), old.cast(), id);
             }
         }
     }
 
     fn variant(&mut self, cell: *mut Variant) -> Result<()> {
         let value = unsafe { &mut *cell };
-        let ty = self.declaration(value.id)?;
+        let ty = self.declaration(value.type_id())?;
         if self.arc.reading {
             let engine = unsafe { lich_ck_engine(self.context) };
             let script = self.kind(ty).script;
-            if !value.init(engine, ty, || unsafe {
-                if script {
-                    lich_ck_instance(engine, ty)
-                } else {
-                    lich_dict_create(engine, ty)
-                }
-            }) {
+            // SAFETY: the archive has resolved ty in the target engine.
+            // Both constructors return a new value or null on failure.
+            let restored = unsafe {
+                value.init(engine.cast(), ty, || {
+                    if script {
+                        lich_ck_instance(engine, ty).cast()
+                    } else {
+                        lich_dict_create(engine.cast(), ty)
+                    }
+                })
+            };
+            if !restored {
                 return Err("cannot allocate dictionary value");
             }
         }
-        if value.id != 0 {
-            let ty = self.kind(value.id);
-            self.item(value.storage(), value.id, ty)?;
+        let id = value.type_id();
+        if id != 0 {
+            let ty = self.kind(id);
+            self.item(value.storage().cast(), id, ty)?;
         }
         Ok(())
     }
@@ -370,7 +376,7 @@ impl<'a> Vm<'a> {
                     if kind.script {
                         lich_ck_instance(engine, actual)
                     } else {
-                        lich_dict_create(engine, id)
+                        lich_dict_create(engine.cast(), id).cast()
                     }
                 };
                 if !object.is_null() {

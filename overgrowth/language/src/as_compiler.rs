@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -508,22 +507,9 @@ const AS_FUNC_SCRIPT: i32 = 1i32;
 const AS_BC_THISCALL1: u32 = 200u32;
 const AS_BC_CALL_PTR: u32 = 176u32;
 const AS_BC_CPY_RTO_V8: u32 = 86u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_Z7as_powiiiRb"]
-        pub(super) fn as_powi(a0: i32, a1: i32, a2: Ptr) -> i32;
-        #[link_name = "_Z7as_powujjRb"]
-        pub(super) fn as_powu(a0: u32, a1: u32, a2: Ptr) -> u32;
-        #[link_name = "_Z9as_powi64llRb"]
-        pub(super) fn as_powi64(a0: i64, a1: i64, a2: Ptr) -> i64;
-        #[link_name = "_Z9as_powu64mmRb"]
-        pub(super) fn as_powu64(a0: u64, a1: u64, a2: Ptr) -> u64;
-    }
-}
+use crate::script_vm::powers;
 // asCCompiler::asCCompiler
-#[unsafe(export_name = "_ZN11asCCompilerC1EP15asCScriptEngine")]
-pub(crate) unsafe extern "C" fn initialize_as_c_compiler_as_c_compiler(this: Ptr, mut engine: Ptr) {
+pub(crate) unsafe fn initialize_as_c_compiler_as_c_compiler(this: Ptr, mut engine: Ptr) {
     unsafe {
         super::as_bytecode::construct_as_c_byte_code(this.add(AS_C_COMPILER_BYTE_CODE), engine);
         array::init(this.add(AS_C_COMPILER_BREAK_LABELS));
@@ -548,11 +534,6 @@ pub(crate) unsafe extern "C" fn initialize_as_c_compiler_as_c_compiler(this: Ptr
         *this.add(AS_C_COMPILER_NO_CODE_OUTPUT).cast::<i32>() = 0i32;
     }
 }
-#[unsafe(export_name = "_ZN11asCCompilerC2EP15asCScriptEngine")]
-unsafe extern "C" fn base_initialize_as_c_compiler_as_c_compiler(this: Ptr, mut engine: Ptr) {
-    unsafe { initialize_as_c_compiler_as_c_compiler(this, engine) }
-}
-
 // asCCompiler::~asCCompiler
 unsafe extern "C" fn destroy_as_c_compiler_as_c_compiler(this: Ptr) {
     unsafe {
@@ -596,8 +577,7 @@ unsafe extern "C" fn destroy_as_c_compiler_as_c_compiler(this: Ptr) {
 }
 
 // asCCompiler::Reset
-#[unsafe(export_name = "_ZN11asCCompiler5ResetEP10asCBuilderP13asCScriptCodeP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_compiler_reset(
+pub(crate) unsafe fn as_c_compiler_reset(
     this: Ptr,
     mut in_builder: Ptr,
     mut in_script: Ptr,
@@ -625,8 +605,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_reset(
 }
 
 // asCCompiler::CompileDefaultConstructor
-#[unsafe(export_name = "_ZN11asCCompiler25CompileDefaultConstructorEP10asCBuilderP13asCScriptCodeP13asCScriptNodeP17asCScriptFunctionP17sClassDeclaration")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_default_constructor(
+pub(crate) unsafe fn as_c_compiler_compile_default_constructor(
     this: Ptr,
     mut in_builder: Ptr,
     mut in_script: Ptr,
@@ -742,8 +721,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_default_constructor(
 }
 
 // asCCompiler::CompileFactory
-#[unsafe(export_name = "_ZN11asCCompiler14CompileFactoryEP10asCBuilderP13asCScriptCodeP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_factory(
+pub(crate) unsafe fn as_c_compiler_compile_factory(
     this: Ptr,
     mut in_builder: Ptr,
     mut in_script: Ptr,
@@ -898,8 +876,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_factory(
 }
 
 // asCCompiler::FinalizeFunction
-#[unsafe(export_name = "_ZN11asCCompiler16FinalizeFunctionEv")]
-pub(crate) unsafe extern "C" fn as_c_compiler_finalize_function(this: Ptr) {
+pub(crate) unsafe fn as_c_compiler_finalize_function(this: Ptr) {
     unsafe {
         let mut n: u32 = 0u32;
         // Finalize the bytecode
@@ -1142,8 +1119,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_finalize_function(this: Ptr) {
 // asCCompiler::SetupParametersAndReturnVariable
 
 // internal
-#[unsafe(export_name = "_ZN11asCCompiler32SetupParametersAndReturnVariableER8asCArrayI9asCStringEP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_setup_parameters_and_return_variable(
+pub(crate) unsafe fn as_c_compiler_setup_parameters_and_return_variable(
     this: Ptr,
     mut parameter_names: Ptr,
     mut func: Ptr,
@@ -1417,8 +1393,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_setup_parameters_and_return_variab
 }
 
 // asCCompiler::CompileMemberInitialization
-#[unsafe(export_name = "_ZN11asCCompiler27CompileMemberInitializationEP11asCByteCodeb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_member_initialization(
+pub(crate) unsafe fn as_c_compiler_compile_member_initialization(
     this: Ptr,
     mut bc: Ptr,
     mut only_defaults: bool,
@@ -1567,8 +1542,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_member_initialization(
 }
 
 // asCCompiler::CompileFunction
-#[unsafe(export_name = "_ZN11asCCompiler15CompileFunctionEP10asCBuilderP13asCScriptCodeR8asCArrayI9asCStringEP13asCScriptNodeP17asCScriptFunctionP17sClassDeclaration")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_function(
+pub(crate) unsafe fn as_c_compiler_compile_function(
     this: Ptr,
     mut in_builder: Ptr,
     mut in_script: Ptr,
@@ -1927,8 +1901,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_function(
 }
 
 // asCCompiler::CallCopyConstructor
-#[unsafe(export_name = "_ZN11asCCompiler19CallCopyConstructorER11asCDataTypeibP11asCByteCodeP14asCExprContextP13asCScriptNodebb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_call_copy_constructor(
+pub(crate) unsafe fn as_c_compiler_call_copy_constructor(
     this: Ptr,
     mut type_value: Ptr,
     mut offset: i32,
@@ -2144,8 +2117,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_call_copy_constructor(
 }
 
 // asCCompiler::CallDefaultConstructor
-#[unsafe(export_name = "_ZN11asCCompiler22CallDefaultConstructorERK11asCDataTypeibP11asCByteCodeP13asCScriptNodeib")]
-pub(crate) unsafe extern "C" fn as_c_compiler_call_default_constructor(
+pub(crate) unsafe fn as_c_compiler_call_default_constructor(
     this: Ptr,
     mut type_value: Ptr,
     mut offset: i32,
@@ -2790,8 +2762,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_call_default_constructor(
 }
 
 // asCCompiler::CallDestructor
-#[unsafe(export_name = "_ZN11asCCompiler14CallDestructorER11asCDataTypeibP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_call_destructor(
+pub(crate) unsafe fn as_c_compiler_call_destructor(
     this: Ptr,
     mut type_value: Ptr,
     mut offset: i32,
@@ -2888,8 +2859,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_call_destructor(
 }
 
 // asCCompiler::LineInstr
-#[unsafe(export_name = "_ZN11asCCompiler9LineInstrEP11asCByteCodem")]
-pub(crate) unsafe extern "C" fn as_c_compiler_line_instr(this: Ptr, mut bc: Ptr, mut pos: u64) {
+pub(crate) unsafe fn as_c_compiler_line_instr(this: Ptr, mut bc: Ptr, mut pos: u64) {
     unsafe {
         let mut r: i32 = 0i32;
         let mut c: i32 = 0i32;
@@ -2910,8 +2880,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_line_instr(this: Ptr, mut bc: Ptr,
 }
 
 // asCCompiler::CompileStatementBlock
-#[unsafe(export_name = "_ZN11asCCompiler21CompileStatementBlockEP13asCScriptNodebPbP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_statement_block(
+pub(crate) unsafe fn as_c_compiler_compile_statement_block(
     this: Ptr,
     mut block: Ptr,
     mut own_variable_scope: bool,
@@ -3032,8 +3001,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_statement_block(
 }
 
 // asCCompiler::CompileGlobalVariable
-#[unsafe(export_name = "_ZN11asCCompiler21CompileGlobalVariableEP10asCBuilderP13asCScriptCodeP13asCScriptNodeP26sGlobalVariableDescriptionP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_global_variable(
+pub(crate) unsafe fn as_c_compiler_compile_global_variable(
     this: Ptr,
     mut in_builder: Ptr,
     mut in_script: Ptr,
@@ -3250,8 +3218,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_global_variable(
 }
 
 // asCCompiler::DetermineSingleFunc
-#[unsafe(export_name = "_ZN11asCCompiler19DetermineSingleFuncEP14asCExprContextP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_determine_single_func(
+pub(crate) unsafe fn as_c_compiler_determine_single_func(
     this: Ptr,
     mut ctx: Ptr,
     mut node: Ptr,
@@ -3412,8 +3379,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_determine_single_func(
 }
 
 // asCCompiler::CompileInitAsCopy
-#[unsafe(export_name = "_ZN11asCCompiler17CompileInitAsCopyER11asCDataTypeiP11asCByteCodeP14asCExprContextP13asCScriptNodeb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_init_as_copy(
+pub(crate) unsafe fn as_c_compiler_compile_init_as_copy(
     this: Ptr,
     mut dt: Ptr,
     mut offset: i32,
@@ -3606,8 +3572,7 @@ unsafe fn interned_input(compiler: Ptr, ctx: Ptr, param: Ptr) -> bool {
 }
 
 // asCCompiler::PrepareArgument
-#[unsafe(export_name = "_ZN11asCCompiler15PrepareArgumentEP11asCDataTypeP14asCExprContextP13asCScriptNodebib")]
-pub(crate) unsafe extern "C" fn as_c_compiler_prepare_argument(
+pub(crate) unsafe fn as_c_compiler_prepare_argument(
     this: Ptr,
     mut param_type: Ptr,
     mut ctx: Ptr,
@@ -4739,8 +4704,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_prepare_argument(
 }
 
 // asCCompiler::PrepareFunctionCall
-#[unsafe(export_name = "_ZN11asCCompiler19PrepareFunctionCallEiP11asCByteCodeR8asCArrayIP14asCExprContextE")]
-pub(crate) unsafe extern "C" fn as_c_compiler_prepare_function_call(
+pub(crate) unsafe fn as_c_compiler_prepare_function_call(
     this: Ptr,
     mut func_id: i32,
     mut bc: Ptr,
@@ -4858,8 +4822,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_prepare_function_call(
 }
 
 // asCCompiler::MoveArgsToStack
-#[unsafe(export_name = "_ZN11asCCompiler15MoveArgsToStackEiP11asCByteCodeR8asCArrayIP14asCExprContextEb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_move_args_to_stack(
+pub(crate) unsafe fn as_c_compiler_move_args_to_stack(
     this: Ptr,
     mut func_id: i32,
     mut bc: Ptr,
@@ -5132,8 +5095,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_move_args_to_stack(
 }
 
 // asCCompiler::CompileArgumentList
-#[unsafe(export_name = "_ZN11asCCompiler19CompileArgumentListEP13asCScriptNodeR8asCArrayIP14asCExprContextERS2_I16asSNamedArgumentE")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_argument_list(
+pub(crate) unsafe fn as_c_compiler_compile_argument_list(
     this: Ptr,
     mut node: Ptr,
     mut args: Ptr,
@@ -5294,8 +5256,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_argument_list(
 }
 
 // asCCompiler::CompileDefaultAndNamedArgs
-#[unsafe(export_name = "_ZN11asCCompiler26CompileDefaultAndNamedArgsEP13asCScriptNodeR8asCArrayIP14asCExprContextEiP13asCObjectTypePS2_I16asSNamedArgumentE")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_default_and_named_args(
+pub(crate) unsafe fn as_c_compiler_compile_default_and_named_args(
     this: Ptr,
     mut node: Ptr,
     mut args: Ptr,
@@ -5600,8 +5561,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_default_and_named_args(
 }
 
 // asCCompiler::MatchFunctions
-#[unsafe(export_name = "_ZN11asCCompiler14MatchFunctionsER8asCArrayIiERS0_IP14asCExprContextEP13asCScriptNodePKcPS0_I16asSNamedArgumentEP13asCObjectTypebbbRK9asCString")]
-pub(crate) unsafe extern "C" fn as_c_compiler_match_functions(
+pub(crate) unsafe fn as_c_compiler_match_functions(
     this: Ptr,
     mut funcs: Ptr,
     mut args: Ptr,
@@ -6260,8 +6220,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_match_functions(
 }
 
 // asCCompiler::CompileAutoType
-#[unsafe(export_name = "_ZN11asCCompiler15CompileAutoTypeER11asCDataTypeR14asCExprContextP13asCScriptNodeS5_")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_auto_type(
+pub(crate) unsafe fn as_c_compiler_compile_auto_type(
     this: Ptr,
     mut type_value: Ptr,
     mut compiled_ctx: Ptr,
@@ -6412,8 +6371,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_auto_type(
 }
 
 // asCCompiler::CompileDeclaration
-#[unsafe(export_name = "_ZN11asCCompiler18CompileDeclarationEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_declaration(
+pub(crate) unsafe fn as_c_compiler_compile_declaration(
     this: Ptr,
     mut decl: Ptr,
     mut bc: Ptr,
@@ -6727,8 +6685,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_declaration(
 // asCCompiler::CompileInitialization
 
 // Returns true if the initialization expression is a constant expression
-#[unsafe(export_name = "_ZN11asCCompiler21CompileInitializationEP13asCScriptNodeP11asCByteCodeRK11asCDataTypeS1_iPmiP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_initialization(
+pub(crate) unsafe fn as_c_compiler_compile_initialization(
     this: Ptr,
     mut node: Ptr,
     mut bc: Ptr,
@@ -8163,8 +8120,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_initialization(
 }
 
 // asCCompiler::CompileInitList
-#[unsafe(export_name = "_ZN11asCCompiler15CompileInitListEP12asCExprValueP13asCScriptNodeP11asCByteCodei")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_init_list(
+pub(crate) unsafe fn as_c_compiler_compile_init_list(
     this: Ptr,
     mut var: Ptr,
     mut node: Ptr,
@@ -8663,8 +8619,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_init_list(
 }
 
 // asCCompiler::CompileInitListElement
-#[unsafe(export_name = "_ZN11asCCompiler22CompileInitListElementERP18asSListPatternNodeRP13asCScriptNodeisRjR11asCByteCodeRi")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_init_list_element(
+pub(crate) unsafe fn as_c_compiler_compile_init_list_element(
     this: Ptr,
     mut pattern_node: Ptr,
     mut value_node: Ptr,
@@ -9673,8 +9628,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_init_list_element(
 }
 
 // asCCompiler::CompileStatement
-#[unsafe(export_name = "_ZN11asCCompiler16CompileStatementEP13asCScriptNodePbP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_statement(
+pub(crate) unsafe fn as_c_compiler_compile_statement(
     this: Ptr,
     mut statement: Ptr,
     mut has_return: Ptr,
@@ -9770,8 +9724,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_statement(
 }
 
 // asCCompiler::CompileSwitchStatement
-#[unsafe(export_name = "_ZN11asCCompiler22CompileSwitchStatementEP13asCScriptNodePbP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_switch_statement(
+pub(crate) unsafe fn as_c_compiler_compile_switch_statement(
     this: Ptr,
     mut snode: Ptr,
     mut n: Ptr,
@@ -10502,8 +10455,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_switch_statement(
 }
 
 // asCCompiler::CompileCase
-#[unsafe(export_name = "_ZN11asCCompiler11CompileCaseEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_case(this: Ptr, mut node: Ptr, mut bc: Ptr) {
+pub(crate) unsafe fn as_c_compiler_compile_case(this: Ptr, mut node: Ptr, mut bc: Ptr) {
     unsafe {
         let mut is_finished: bool = false;
         let mut has_return: bool = false;
@@ -10574,8 +10526,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_case(this: Ptr, mut node: 
 }
 
 // asCCompiler::CompileIfStatement
-#[unsafe(export_name = "_ZN11asCCompiler18CompileIfStatementEP13asCScriptNodePbP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_if_statement(
+pub(crate) unsafe fn as_c_compiler_compile_if_statement(
     this: Ptr,
     mut inode: Ptr,
     mut has_return: Ptr,
@@ -10887,8 +10838,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_if_statement(
 }
 
 // asCCompiler::CompileForStatement
-#[unsafe(export_name = "_ZN11asCCompiler19CompileForStatementEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_for_statement(
+pub(crate) unsafe fn as_c_compiler_compile_for_statement(
     this: Ptr,
     mut fnode: Ptr,
     mut bc: Ptr,
@@ -11210,8 +11160,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_for_statement(
 }
 
 // asCCompiler::CompileWhileStatement
-#[unsafe(export_name = "_ZN11asCCompiler21CompileWhileStatementEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_while_statement(
+pub(crate) unsafe fn as_c_compiler_compile_while_statement(
     this: Ptr,
     mut wnode: Ptr,
     mut bc: Ptr,
@@ -11392,8 +11341,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_while_statement(
 }
 
 // asCCompiler::CompileDoWhileStatement
-#[unsafe(export_name = "_ZN11asCCompiler23CompileDoWhileStatementEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_do_while_statement(
+pub(crate) unsafe fn as_c_compiler_compile_do_while_statement(
     this: Ptr,
     mut wnode: Ptr,
     mut bc: Ptr,
@@ -11581,8 +11529,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_do_while_statement(
 }
 
 // asCCompiler::CompileBreakStatement
-#[unsafe(export_name = "_ZN11asCCompiler21CompileBreakStatementEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_break_statement(
+pub(crate) unsafe fn as_c_compiler_compile_break_statement(
     this: Ptr,
     mut node: Ptr,
     mut bc: Ptr,
@@ -11655,8 +11602,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_break_statement(
 }
 
 // asCCompiler::CompileContinueStatement
-#[unsafe(export_name = "_ZN11asCCompiler24CompileContinueStatementEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_continue_statement(
+pub(crate) unsafe fn as_c_compiler_compile_continue_statement(
     this: Ptr,
     mut node: Ptr,
     mut bc: Ptr,
@@ -11730,8 +11676,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_continue_statement(
 }
 
 // asCCompiler::CompileExpressionStatement
-#[unsafe(export_name = "_ZN11asCCompiler26CompileExpressionStatementEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_statement(
+pub(crate) unsafe fn as_c_compiler_compile_expression_statement(
     this: Ptr,
     mut enode: Ptr,
     mut bc: Ptr,
@@ -11820,8 +11765,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_statement(
 }
 
 // asCCompiler::PrepareTemporaryVariable
-#[unsafe(export_name = "_ZN11asCCompiler24PrepareTemporaryVariableEP13asCScriptNodeP14asCExprContextb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_prepare_temporary_variable(
+pub(crate) unsafe fn as_c_compiler_prepare_temporary_variable(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -11950,8 +11894,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_prepare_temporary_variable(
 }
 
 // asCCompiler::CompileReturnStatement
-#[unsafe(export_name = "_ZN11asCCompiler22CompileReturnStatementEP13asCScriptNodeP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_return_statement(
+pub(crate) unsafe fn as_c_compiler_compile_return_statement(
     this: Ptr,
     mut rnode: Ptr,
     mut bc: Ptr,
@@ -12535,8 +12478,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_return_statement(
 }
 
 // asCCompiler::DestroyVariables
-#[unsafe(export_name = "_ZN11asCCompiler16DestroyVariablesEP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_destroy_variables(this: Ptr, mut bc: Ptr) {
+pub(crate) unsafe fn as_c_compiler_destroy_variables(this: Ptr, mut bc: Ptr) {
     unsafe {
         // Call destructor on all variables except for the function parameters
         // Put the clean-up in a block to allow exception handler to understand this
@@ -12593,8 +12535,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_destroy_variables(this: Ptr, mut b
 }
 
 // asCCompiler::AddVariableScope
-#[unsafe(export_name = "_ZN11asCCompiler16AddVariableScopeEbb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_add_variable_scope(
+pub(crate) unsafe fn as_c_compiler_add_variable_scope(
     this: Ptr,
     mut is_break_scope: bool,
     mut is_continue_scope: bool,
@@ -12622,8 +12563,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_add_variable_scope(
 }
 
 // asCCompiler::RemoveVariableScope
-#[unsafe(export_name = "_ZN11asCCompiler19RemoveVariableScopeEv")]
-pub(crate) unsafe extern "C" fn as_c_compiler_remove_variable_scope(this: Ptr) {
+pub(crate) unsafe fn as_c_compiler_remove_variable_scope(this: Ptr) {
     unsafe {
         if (!(*this.add(AS_C_COMPILER_VARIABLES).cast::<Ptr>()).is_null()) {
             let mut var: Ptr = *this.add(AS_C_COMPILER_VARIABLES).cast::<Ptr>();
@@ -12641,8 +12581,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_remove_variable_scope(this: Ptr) {
 }
 
 // asCCompiler::Error
-#[unsafe(export_name = "_ZN11asCCompiler5ErrorERK9asCStringP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_error(this: Ptr, mut msg: Ptr, mut node: Ptr) {
+pub(crate) unsafe fn as_c_compiler_error(this: Ptr, mut msg: Ptr, mut node: Ptr) {
     unsafe {
         let mut str_value_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let str_value = str_value_storage.create(|dst| {
@@ -12671,8 +12610,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_error(this: Ptr, mut msg: Ptr, mut
 }
 
 // asCCompiler::Warning
-#[unsafe(export_name = "_ZN11asCCompiler7WarningERK9asCStringP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_warning(this: Ptr, mut msg: Ptr, mut node: Ptr) {
+pub(crate) unsafe fn as_c_compiler_warning(this: Ptr, mut msg: Ptr, mut node: Ptr) {
     unsafe {
         let mut str_value_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let str_value = str_value_storage.create(|dst| {
@@ -12699,39 +12637,8 @@ pub(crate) unsafe extern "C" fn as_c_compiler_warning(this: Ptr, mut msg: Ptr, m
     }
 }
 
-// asCCompiler::Information
-#[unsafe(export_name = "_ZN11asCCompiler11InformationERK9asCStringP13asCScriptNode")]
-unsafe extern "C" fn as_c_compiler_information(this: Ptr, mut msg: Ptr, mut node: Ptr) {
-    unsafe {
-        let mut str_value_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
-        let str_value = str_value_storage.create(|dst| {
-            super::as_string::init(dst);
-        });
-        let mut r: i32 = 0i32;
-        let mut c: i32 = 0i32;
-
-        if (!node.is_null()) {
-            super::as_scriptcode::as_c_script_code_convert_pos_to_row_col(
-                *this.add(AS_C_COMPILER_SCRIPT).cast::<Ptr>(),
-                *node.add(AS_C_SCRIPT_NODE_TOKEN_POS).cast::<u64>(),
-                (&raw mut r).cast::<u8>(),
-                (&raw mut c).cast::<u8>(),
-            );
-        }
-        super::as_builder::as_c_builder_write_info(
-            *this.add(AS_C_COMPILER_BUILDER).cast::<Ptr>(),
-            (*this.add(AS_C_COMPILER_SCRIPT).cast::<Ptr>()).add(AS_C_SCRIPT_CODE_NAME),
-            msg,
-            r,
-            c,
-            false,
-        );
-    }
-}
-
 // asCCompiler::PrintMatchingFuncs
-#[unsafe(export_name = "_ZN11asCCompiler18PrintMatchingFuncsER8asCArrayIiEP13asCScriptNodeP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_print_matching_funcs(
+pub(crate) unsafe fn as_c_compiler_print_matching_funcs(
     this: Ptr,
     mut funcs: Ptr,
     mut node: Ptr,
@@ -12794,8 +12701,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_print_matching_funcs(
 }
 
 // asCCompiler::AllocateVariableNotIn
-#[unsafe(export_name = "_ZN11asCCompiler21AllocateVariableNotInERK11asCDataTypebbP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_allocate_variable_not_in(
+pub(crate) unsafe fn as_c_compiler_allocate_variable_not_in(
     this: Ptr,
     mut type_value: Ptr,
     mut is_temporary: bool,
@@ -12816,8 +12722,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_allocate_variable_not_in(
 }
 
 // asCCompiler::AllocateVariable
-#[unsafe(export_name = "_ZN11asCCompiler16AllocateVariableERK11asCDataTypebb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_allocate_variable(
+pub(crate) unsafe fn as_c_compiler_allocate_variable(
     this: Ptr,
     mut type_value: Ptr,
     mut is_temporary: bool,
@@ -12949,8 +12854,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_allocate_variable(
 }
 
 // asCCompiler::GetVariableOffset
-#[unsafe(export_name = "_ZN11asCCompiler17GetVariableOffsetEi")]
-pub(crate) unsafe extern "C" fn as_c_compiler_get_variable_offset(
+pub(crate) unsafe fn as_c_compiler_get_variable_offset(
     this: Ptr,
     mut var_index: i32,
 ) -> i32 {
@@ -13036,8 +12940,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_get_variable_offset(
 }
 
 // asCCompiler::GetVariableSlot
-#[unsafe(export_name = "_ZN11asCCompiler15GetVariableSlotEi")]
-pub(crate) unsafe extern "C" fn as_c_compiler_get_variable_slot(this: Ptr, mut offset: i32) -> i32 {
+pub(crate) unsafe fn as_c_compiler_get_variable_slot(this: Ptr, mut offset: i32) -> i32 {
     unsafe {
         let mut var_offset: i32 = 1i32;
         {
@@ -13087,8 +12990,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_get_variable_slot(this: Ptr, mut o
 }
 
 // asCCompiler::IsVariableOnHeap
-#[unsafe(export_name = "_ZN11asCCompiler16IsVariableOnHeapEi")]
-pub(crate) unsafe extern "C" fn as_c_compiler_is_variable_on_heap(
+pub(crate) unsafe fn as_c_compiler_is_variable_on_heap(
     this: Ptr,
     mut offset: i32,
 ) -> bool {
@@ -13107,8 +13009,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_is_variable_on_heap(
 }
 
 // asCCompiler::DeallocateVariable
-#[unsafe(export_name = "_ZN11asCCompiler18DeallocateVariableEi")]
-pub(crate) unsafe extern "C" fn as_c_compiler_deallocate_variable(this: Ptr, mut offset: i32) {
+pub(crate) unsafe fn as_c_compiler_deallocate_variable(this: Ptr, mut offset: i32) {
     unsafe {
         // Remove temporary variable
         let mut n: i32 = 0i32;
@@ -13156,8 +13057,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_deallocate_variable(this: Ptr, mut
 }
 
 // asCCompiler::ReleaseTemporaryVariable
-#[unsafe(export_name = "_ZN11asCCompiler24ReleaseTemporaryVariableER12asCExprValueP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_release_temporary_variable(
+pub(crate) unsafe fn as_c_compiler_release_temporary_variable(
     this: Ptr,
     mut t: Ptr,
     mut bc: Ptr,
@@ -13175,8 +13075,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_release_temporary_variable(
 }
 
 // asCCompiler::ReleaseTemporaryVariable
-#[unsafe(export_name = "_ZN11asCCompiler24ReleaseTemporaryVariableEiP11asCByteCode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_release_temporary_variable_2(
+pub(crate) unsafe fn as_c_compiler_release_temporary_variable_2(
     this: Ptr,
     mut offset: i32,
     mut bc: Ptr,
@@ -13212,8 +13111,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_release_temporary_variable_2(
 }
 
 // asCCompiler::Dereference
-#[unsafe(export_name = "_ZN11asCCompiler11DereferenceEP14asCExprContextb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_dereference(
+pub(crate) unsafe fn as_c_compiler_dereference(
     this: Ptr,
     mut ctx: Ptr,
     mut generate_code: bool,
@@ -13247,8 +13145,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_dereference(
 }
 
 // asCCompiler::IsVariableInitialized
-#[unsafe(export_name = "_ZN11asCCompiler21IsVariableInitializedEP12asCExprValueP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_is_variable_initialized(
+pub(crate) unsafe fn as_c_compiler_is_variable_initialized(
     this: Ptr,
     mut type_value: Ptr,
     mut node: Ptr,
@@ -13301,37 +13198,8 @@ pub(crate) unsafe extern "C" fn as_c_compiler_is_variable_initialized(
     }
 }
 
-// asCCompiler::PrepareOperand
-#[unsafe(export_name = "_ZN11asCCompiler14PrepareOperandEP14asCExprContextP13asCScriptNode")]
-unsafe extern "C" fn as_c_compiler_prepare_operand(this: Ptr, mut ctx: Ptr, mut node: Ptr) {
-    unsafe {
-        // Check if the variable is initialized (if it indeed is a variable)
-        self::as_c_compiler_is_variable_initialized(this, ctx.add(AS_C_EXPR_CONTEXT_TYPE), node);
-        let mut to_storage = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
-        let to = to_storage.create(|dst| {
-            super::as_datatype::init_from(
-                dst,
-                ctx.add(AS_C_EXPR_CONTEXT_TYPE)
-                    .add(AS_C_EXPR_VALUE_DATA_TYPE),
-            );
-        });
-        super::as_datatype::as_c_data_type_make_reference(to, false);
-        self::as_c_compiler_implicit_conversion(
-            this,
-            ctx,
-            to,
-            node,
-            AS_IC_IMPLICIT_CONV,
-            true,
-            true,
-        );
-        self::as_c_compiler_process_deferred_params(this, ctx);
-    }
-}
-
 // asCCompiler::PrepareForAssignment
-#[unsafe(export_name = "_ZN11asCCompiler20PrepareForAssignmentEP11asCDataTypeP14asCExprContextP13asCScriptNodebS3_")]
-pub(crate) unsafe extern "C" fn as_c_compiler_prepare_for_assignment(
+pub(crate) unsafe fn as_c_compiler_prepare_for_assignment(
     this: Ptr,
     mut lvalue: Ptr,
     mut rctx: Ptr,
@@ -13513,8 +13381,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_prepare_for_assignment(
 }
 
 // asCCompiler::IsLValue
-#[unsafe(export_name = "_ZN11asCCompiler8IsLValueER12asCExprValue")]
-pub(crate) unsafe extern "C" fn as_c_compiler_is_l_value(this: Ptr, mut type_value: Ptr) -> bool {
+pub(crate) unsafe fn as_c_compiler_is_l_value(this: Ptr, mut type_value: Ptr) -> bool {
     unsafe {
         if (!bit(type_value, EXPR_IS_L_VALUE)) {
             return false;
@@ -13536,8 +13403,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_is_l_value(this: Ptr, mut type_val
 }
 
 // asCCompiler::PerformAssignment
-#[unsafe(export_name = "_ZN11asCCompiler17PerformAssignmentEP12asCExprValueS1_P11asCByteCodeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_perform_assignment(
+pub(crate) unsafe fn as_c_compiler_perform_assignment(
     this: Ptr,
     mut lvalue: Ptr,
     mut rvalue: Ptr,
@@ -13805,8 +13671,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_perform_assignment(
 }
 
 // asCCompiler::CompileRefCast
-#[unsafe(export_name = "_ZN11asCCompiler14CompileRefCastEP14asCExprContextRK11asCDataTypebP13asCScriptNodeb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_ref_cast(
+pub(crate) unsafe fn as_c_compiler_compile_ref_cast(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -14486,8 +14351,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_ref_cast(
 }
 
 // asCCompiler::ImplicitConvPrimitiveToPrimitive
-#[unsafe(export_name = "_ZN11asCCompiler32ImplicitConvPrimitiveToPrimitiveEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_primitive_to_primitive(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_primitive_to_primitive(
     this: Ptr,
     mut ctx: Ptr,
     mut to_orig: Ptr,
@@ -15696,8 +15560,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_primitive_to_primiti
 }
 
 // asCCompiler::ImplicitConvLambdaToFunc
-#[unsafe(export_name = "_ZN11asCCompiler24ImplicitConvLambdaToFuncEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_lambda_to_func(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_lambda_to_func(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -15792,8 +15655,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_lambda_to_func(
 }
 
 // asCCompiler::ImplicitConversion
-#[unsafe(export_name = "_ZN11asCCompiler18ImplicitConversionEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvbb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conversion(
+pub(crate) unsafe fn as_c_compiler_implicit_conversion(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -15924,8 +15786,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conversion(
 }
 
 // asCCompiler::ImplicitConvObjectToPrimitive
-#[unsafe(export_name = "_ZN11asCCompiler29ImplicitConvObjectToPrimitiveEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_to_primitive(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_object_to_primitive(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -16522,8 +16383,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_to_primitive(
 }
 
 // asCCompiler::ImplicitConvObjectRef
-#[unsafe(export_name = "_ZN11asCCompiler21ImplicitConvObjectRefEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_ref(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_object_ref(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -16788,8 +16648,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_ref(
 }
 
 // asCCompiler::ImplicitConvObjectValue
-#[unsafe(export_name = "_ZN11asCCompiler23ImplicitConvObjectValueEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_value(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_object_value(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -17107,8 +16966,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_value(
 }
 
 // asCCompiler::ImplicitConvObjectToObject
-#[unsafe(export_name = "_ZN11asCCompiler26ImplicitConvObjectToObjectEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvbb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_to_object(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_object_to_object(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -18074,8 +17932,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_to_object(
 }
 
 // asCCompiler::ImplicitConvPrimitiveToObject
-#[unsafe(export_name = "_ZN11asCCompiler29ImplicitConvPrimitiveToObjectEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConvbb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_primitive_to_object(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_primitive_to_object(
     this: Ptr,
     mut ctx: Ptr,
     mut to: Ptr,
@@ -18329,8 +18186,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_primitive_to_object(
 }
 
 // asCCompiler::ImplicitConversionConstant
-#[unsafe(export_name = "_ZN11asCCompiler26ImplicitConversionConstantEP14asCExprContextRK11asCDataTypeP13asCScriptNode13EImplicitConv")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conversion_constant(
+pub(crate) unsafe fn as_c_compiler_implicit_conversion_constant(
     this: Ptr,
     mut from: Ptr,
     mut to: Ptr,
@@ -20503,8 +20359,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conversion_constant(
 }
 
 // asCCompiler::DoAssignment
-#[unsafe(export_name = "_ZN11asCCompiler12DoAssignmentEP14asCExprContextS1_S1_P13asCScriptNodeS3_10eTokenTypeS3_")]
-pub(crate) unsafe extern "C" fn as_c_compiler_do_assignment(
+pub(crate) unsafe fn as_c_compiler_do_assignment(
     this: Ptr,
     mut ctx: Ptr,
     mut lctx: Ptr,
@@ -21231,8 +21086,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_do_assignment(
 }
 
 // asCCompiler::CompileAssignment
-#[unsafe(export_name = "_ZN11asCCompiler17CompileAssignmentEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_assignment(
+pub(crate) unsafe fn as_c_compiler_compile_assignment(
     this: Ptr,
     mut expr: Ptr,
     mut ctx: Ptr,
@@ -21290,8 +21144,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_assignment(
 }
 
 // asCCompiler::CompileCondition
-#[unsafe(export_name = "_ZN11asCCompiler16CompileConditionEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_condition(
+pub(crate) unsafe fn as_c_compiler_compile_condition(
     this: Ptr,
     mut expr: Ptr,
     mut ctx: Ptr,
@@ -22098,8 +21951,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_condition(
 }
 
 // asCCompiler::CompileExpression
-#[unsafe(export_name = "_ZN11asCCompiler17CompileExpressionEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression(
+pub(crate) unsafe fn as_c_compiler_compile_expression(
     this: Ptr,
     mut expr: Ptr,
     mut ctx: Ptr,
@@ -22118,8 +21970,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression(
 }
 
 // asCCompiler::ConvertToPostFix
-#[unsafe(export_name = "_ZN11asCCompiler16ConvertToPostFixEP13asCScriptNodeR8asCArrayIS1_E")]
-pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_post_fix(
+pub(crate) unsafe fn as_c_compiler_convert_to_post_fix(
     this: Ptr,
     mut expr: Ptr,
     mut postfix: Ptr,
@@ -22177,8 +22028,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_post_fix(
 }
 
 // asCCompiler::CompilePostFixExpression
-#[unsafe(export_name = "_ZN11asCCompiler24CompilePostFixExpressionEP8asCArrayIP13asCScriptNodeEP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_post_fix_expression(
+pub(crate) unsafe fn as_c_compiler_compile_post_fix_expression(
     this: Ptr,
     mut postfix: Ptr,
     mut ctx: Ptr,
@@ -22290,8 +22140,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_post_fix_expression(
 }
 
 // asCCompiler::CompilerAnonymousInitList
-#[unsafe(export_name = "_ZN11asCCompiler25CompilerAnonymousInitListEP13asCScriptNodeP14asCExprContextRK11asCDataType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compiler_anonymous_init_list(
+pub(crate) unsafe fn as_c_compiler_compiler_anonymous_init_list(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -22350,8 +22199,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compiler_anonymous_init_list(
 }
 
 // asCCompiler::CompileExpressionTerm
-#[unsafe(export_name = "_ZN11asCCompiler21CompileExpressionTermEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_term(
+pub(crate) unsafe fn as_c_compiler_compile_expression_term(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -22451,8 +22299,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_term(
 }
 
 // asCCompiler::CompileVariableAccess
-#[unsafe(export_name = "_ZN11asCCompiler21CompileVariableAccessERK9asCStringS2_P14asCExprContextP13asCScriptNodebbbP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_variable_access(
+pub(crate) unsafe fn as_c_compiler_compile_variable_access(
     this: Ptr,
     mut name: Ptr,
     mut scope: Ptr,
@@ -23519,9 +23366,21 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_variable_access(
     }
 }
 
+// A script section may be borrowed and have no terminator. Only lend the
+// token to the scanner, and return the value before any compiler callback.
+unsafe fn numeric_token<T>(compiler: Ptr, node: Ptr, read: impl FnOnce(&[u8]) -> T) -> T {
+    // SAFETY: both records belong to the current compilation. Section
+    // storage stays live for the duration of this non-reentrant read.
+    unsafe {
+        let script = compiler.add(AS_C_COMPILER_SCRIPT).cast::<Ptr>().read();
+        let start = node.add(AS_C_SCRIPT_NODE_TOKEN_POS).cast::<usize>().read();
+        let len = node.add(AS_C_SCRIPT_NODE_TOKEN_LENGTH).cast::<usize>().read();
+        crate::as_scriptcode::read_span(script, start, len, read)
+    }
+}
+
 // asCCompiler::CompileExpressionValue
-#[unsafe(export_name = "_ZN11asCCompiler22CompileExpressionValueEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_value(
+pub(crate) unsafe fn as_c_compiler_compile_expression_value(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -23567,27 +23426,9 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_value(
                 if ((*vnode.add(AS_C_SCRIPT_NODE_TOKEN_TYPE).cast::<u32>() as i32)
                     == (TT_INT_CONSTANT as i32))
                 {
-                    let mut value_storage =
-                        std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
-                    let value = value_storage.create(|dst| {
-                        super::as_string::from_bytes(
-                            dst,
-                            array_element::<1>(
-                                *((*this.add(AS_C_COMPILER_SCRIPT).cast::<Ptr>())
-                                    .add(AS_C_SCRIPT_CODE_CODE))
-                                .cast::<Ptr>(),
-                                *vnode.add(AS_C_SCRIPT_NODE_TOKEN_POS).cast::<u64>() as isize,
-                            ),
-                            *vnode.add(AS_C_SCRIPT_NODE_TOKEN_LENGTH).cast::<u64>(),
-                        );
+                    let (mut val, _, overflow) = numeric_token(this, vnode, |bytes| {
+                        crate::literal::integer(bytes, 10)
                     });
-                    let mut overflow: bool = false;
-                    let mut val: u64 = super::as_string_util::scan_integer(
-                        super::as_string::address(value),
-                        10i32,
-                        null_mut::<u8>(),
-                        (&raw mut overflow).cast::<u8>(),
-                    );
                     // Is the number bigger than a 64bit word?
                     if overflow {
                         {
@@ -23657,28 +23498,9 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_value(
                     if ((*vnode.add(AS_C_SCRIPT_NODE_TOKEN_TYPE).cast::<u32>() as i32)
                         == (TT_BITS_CONSTANT as i32))
                     {
-                        let mut value_2_storage =
-                            std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
-                        let value_2 = value_2_storage.create(|dst| {
-                            super::as_string::from_bytes(
-                                dst,
-                                array_element::<1>(
-                                    *((*this.add(AS_C_COMPILER_SCRIPT).cast::<Ptr>())
-                                        .add(AS_C_SCRIPT_CODE_CODE))
-                                    .cast::<Ptr>(),
-                                    *vnode.add(AS_C_SCRIPT_NODE_TOKEN_POS).cast::<u64>() as isize,
-                                ),
-                                *vnode.add(AS_C_SCRIPT_NODE_TOKEN_LENGTH).cast::<u64>(),
-                            );
+                        let (mut val_2, _, overflow_2) = numeric_token(this, vnode, |bytes| {
+                            crate::literal::integer(bytes, 0)
                         });
-                        // Let the function determine the radix from the prefix 0x = 16, 0d = 10, 0o = 8, or 0b = 2
-                        let mut overflow_2: bool = false;
-                        let mut val_2: u64 = super::as_string_util::scan_integer(
-                            super::as_string::address(value_2),
-                            0i32,
-                            null_mut::<u8>(),
-                            (&raw mut overflow_2).cast::<u8>(),
-                        );
                         // Is the number bigger than a 64bit word?
                         if overflow_2 {
                             {
@@ -23730,26 +23552,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_value(
                         if ((*vnode.add(AS_C_SCRIPT_NODE_TOKEN_TYPE).cast::<u32>() as i32)
                             == (TT_FLOAT_CONSTANT as i32))
                         {
-                            let mut value_3_storage =
-                                std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
-                            let value_3 = value_3_storage.create(|dst| {
-                                super::as_string::from_bytes(
-                                    dst,
-                                    array_element::<1>(
-                                        *((*this.add(AS_C_COMPILER_SCRIPT).cast::<Ptr>())
-                                            .add(AS_C_SCRIPT_CODE_CODE))
-                                        .cast::<Ptr>(),
-                                        *vnode.add(AS_C_SCRIPT_NODE_TOKEN_POS).cast::<u64>()
-                                            as isize,
-                                    ),
-                                    *vnode.add(AS_C_SCRIPT_NODE_TOKEN_LENGTH).cast::<u64>(),
-                                );
-                            });
-                            let mut num_scanned: u64 = 0u64;
-                            let mut v: f32 = (super::as_string_util::scan_double(
-                                super::as_string::address(value_3),
-                                (&raw mut num_scanned).cast::<u8>(),
-                            ) as f32);
+                            let v = numeric_token(this, vnode, crate::literal::decimal).0 as f32;
                             {
                                 let mut tmp_8 = std::pin::pin!(Storage::<24>::new(Some(
                                     super::as_datatype::destroy
@@ -23766,26 +23569,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_value(
                             if ((*vnode.add(AS_C_SCRIPT_NODE_TOKEN_TYPE).cast::<u32>() as i32)
                                 == (TT_DOUBLE_CONSTANT as i32))
                             {
-                                let mut value_4_storage =
-                                    std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
-                                let value_4 = value_4_storage.create(|dst| {
-                                    super::as_string::from_bytes(
-                                        dst,
-                                        array_element::<1>(
-                                            *((*this.add(AS_C_COMPILER_SCRIPT).cast::<Ptr>())
-                                                .add(AS_C_SCRIPT_CODE_CODE))
-                                            .cast::<Ptr>(),
-                                            *vnode.add(AS_C_SCRIPT_NODE_TOKEN_POS).cast::<u64>()
-                                                as isize,
-                                        ),
-                                        *vnode.add(AS_C_SCRIPT_NODE_TOKEN_LENGTH).cast::<u64>(),
-                                    );
-                                });
-                                let mut num_scanned_2: u64 = 0u64;
-                                let mut v_2: f64 = super::as_string_util::scan_double(
-                                    super::as_string::address(value_4),
-                                    (&raw mut num_scanned_2).cast::<u8>(),
-                                );
+                                let v_2 = numeric_token(this, vnode, crate::literal::decimal).0;
                                 {
                                     let mut tmp_9 = std::pin::pin!(Storage::<24>::new(Some(
                                         super::as_datatype::destroy
@@ -24256,8 +24040,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_value(
 }
 
 // asCCompiler::ProcessStringConstant
-#[unsafe(export_name = "_ZN11asCCompiler21ProcessStringConstantER9asCStringP13asCScriptNodeb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_process_string_constant(
+pub(crate) unsafe fn as_c_compiler_process_string_constant(
     this: Ptr,
     mut cstr: Ptr,
     mut node: Ptr,
@@ -24700,8 +24483,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_process_string_constant(
 }
 
 // asCCompiler::ProcessHeredocStringConstant
-#[unsafe(export_name = "_ZN11asCCompiler28ProcessHeredocStringConstantER9asCStringP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_process_heredoc_string_constant(
+pub(crate) unsafe fn as_c_compiler_process_heredoc_string_constant(
     this: Ptr,
     mut str_value: Ptr,
     mut node: Ptr,
@@ -24811,8 +24593,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_process_heredoc_string_constant(
 }
 
 // asCCompiler::CompileConversion
-#[unsafe(export_name = "_ZN11asCCompiler17CompileConversionEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_conversion(
+pub(crate) unsafe fn as_c_compiler_compile_conversion(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -25182,8 +24963,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_conversion(
 }
 
 // asCCompiler::AfterFunctionCall
-#[unsafe(export_name = "_ZN11asCCompiler17AfterFunctionCallEiR8asCArrayIP14asCExprContextES2_b")]
-pub(crate) unsafe extern "C" fn as_c_compiler_after_function_call(
+pub(crate) unsafe fn as_c_compiler_after_function_call(
     this: Ptr,
     mut func_id: i32,
     mut args: Ptr,
@@ -25329,8 +25109,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_after_function_call(
 }
 
 // asCCompiler::ProcessDeferredParams
-#[unsafe(export_name = "_ZN11asCCompiler21ProcessDeferredParamsEP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_process_deferred_params(this: Ptr, mut ctx: Ptr) {
+pub(crate) unsafe fn as_c_compiler_process_deferred_params(this: Ptr, mut ctx: Ptr) {
     unsafe {
         if (*this
             .add(AS_C_COMPILER_IS_PROCESSING_DEFERRED_PARAMS)
@@ -25617,8 +25396,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_process_deferred_params(this: Ptr,
 }
 
 // asCCompiler::CompileConstructCall
-#[unsafe(export_name = "_ZN11asCCompiler20CompileConstructCallEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_construct_call(
+pub(crate) unsafe fn as_c_compiler_compile_construct_call(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -26426,8 +26204,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_construct_call(
 }
 
 // asCCompiler::CompileFunctionCall
-#[unsafe(export_name = "_ZN11asCCompiler19CompileFunctionCallEP13asCScriptNodeP14asCExprContextP13asCObjectTypebRK9asCString")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_function_call(
+pub(crate) unsafe fn as_c_compiler_compile_function_call(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -27171,8 +26948,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_function_call(
 }
 
 // asCCompiler::DetermineNameSpace
-#[unsafe(export_name = "_ZN11asCCompiler18DetermineNameSpaceERK9asCString")]
-pub(crate) unsafe extern "C" fn as_c_compiler_determine_name_space(
+pub(crate) unsafe fn as_c_compiler_determine_name_space(
     this: Ptr,
     mut scope: Ptr,
 ) -> Ptr {
@@ -27242,8 +27018,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_determine_name_space(
 }
 
 // asCCompiler::CompileExpressionPreOp
-#[unsafe(export_name = "_ZN11asCCompiler22CompileExpressionPreOpEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_pre_op(
+pub(crate) unsafe fn as_c_compiler_compile_expression_pre_op(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -28631,8 +28406,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_pre_op(
 }
 
 // asCCompiler::ConvertToReference
-#[unsafe(export_name = "_ZN11asCCompiler18ConvertToReferenceEP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_reference(this: Ptr, mut ctx: Ptr) {
+pub(crate) unsafe fn as_c_compiler_convert_to_reference(this: Ptr, mut ctx: Ptr) {
     unsafe {
         if (bit(ctx.add(AS_C_EXPR_CONTEXT_TYPE), EXPR_IS_VARIABLE)
             && !(super::as_datatype::reference(
@@ -28667,8 +28441,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_reference(this: Ptr, mu
 }
 
 // asCCompiler::FindPropertyAccessor
-#[unsafe(export_name = "_ZN11asCCompiler20FindPropertyAccessorERK9asCStringP14asCExprContextP13asCScriptNodeP12asSNameSpaceb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_find_property_accessor(
+pub(crate) unsafe fn as_c_compiler_find_property_accessor(
     this: Ptr,
     mut name: Ptr,
     mut ctx: Ptr,
@@ -28690,8 +28463,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_find_property_accessor(
 }
 
 // asCCompiler::FindPropertyAccessor
-#[unsafe(export_name = "_ZN11asCCompiler20FindPropertyAccessorERK9asCStringP14asCExprContextS4_P13asCScriptNodeP12asSNameSpaceb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_find_property_accessor_2(
+pub(crate) unsafe fn as_c_compiler_find_property_accessor_2(
     this: Ptr,
     mut name: Ptr,
     mut ctx: Ptr,
@@ -29264,8 +29036,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_find_property_accessor_2(
 }
 
 // asCCompiler::ProcessPropertySetAccessor
-#[unsafe(export_name = "_ZN11asCCompiler26ProcessPropertySetAccessorEP14asCExprContextS1_P13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_process_property_set_accessor(
+pub(crate) unsafe fn as_c_compiler_process_property_set_accessor(
     this: Ptr,
     mut ctx: Ptr,
     mut arg: Ptr,
@@ -29423,8 +29194,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_process_property_set_accessor(
 }
 
 // asCCompiler::ProcessPropertyGetSetAccessor
-#[unsafe(export_name = "_ZN11asCCompiler29ProcessPropertyGetSetAccessorEP14asCExprContextS1_S1_10eTokenTypeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_process_property_get_set_accessor(
+pub(crate) unsafe fn as_c_compiler_process_property_get_set_accessor(
     this: Ptr,
     mut ctx: Ptr,
     mut lctx: Ptr,
@@ -29730,8 +29500,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_process_property_get_set_accessor(
 }
 
 // asCCompiler::ProcessPropertyGetAccessor
-#[unsafe(export_name = "_ZN11asCCompiler26ProcessPropertyGetAccessorEP14asCExprContextP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_process_property_get_accessor(
+pub(crate) unsafe fn as_c_compiler_process_property_get_accessor(
     this: Ptr,
     mut ctx: Ptr,
     mut node: Ptr,
@@ -29911,8 +29680,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_process_property_get_accessor(
 }
 
 // asCCompiler::CompileExpressionPostOp
-#[unsafe(export_name = "_ZN11asCCompiler23CompileExpressionPostOpEP13asCScriptNodeP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_post_op(
+pub(crate) unsafe fn as_c_compiler_compile_expression_post_op(
     this: Ptr,
     mut node: Ptr,
     mut ctx: Ptr,
@@ -31483,8 +31251,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_expression_post_op(
 }
 
 // asCCompiler::GetPrecedence
-#[unsafe(export_name = "_ZN11asCCompiler13GetPrecedenceEP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_get_precedence(this: Ptr, mut op: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_compiler_get_precedence(this: Ptr, mut op: Ptr) -> i32 {
     unsafe {
         // The expression term have the highest precedence
         if ((*op.add(AS_C_SCRIPT_NODE_NODE_TYPE).cast::<u32>() as i32) == (SN_EXPR_TERM as i32)) {
@@ -31544,8 +31311,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_get_precedence(this: Ptr, mut op: 
 }
 
 // asCCompiler::MatchArgument
-#[unsafe(export_name = "_ZN11asCCompiler13MatchArgumentER8asCArrayIiERS0_I20asSOverloadCandidateEPK14asCExprContextib")]
-pub(crate) unsafe extern "C" fn as_c_compiler_match_argument(
+pub(crate) unsafe fn as_c_compiler_match_argument(
     this: Ptr,
     mut funcs: Ptr,
     mut matches: Ptr,
@@ -31600,8 +31366,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_match_argument(
 }
 
 // asCCompiler::MatchArgument
-#[unsafe(export_name = "_ZN11asCCompiler13MatchArgumentEP17asCScriptFunctionPK14asCExprContextib")]
-pub(crate) unsafe extern "C" fn as_c_compiler_match_argument_2(
+pub(crate) unsafe fn as_c_compiler_match_argument_2(
     this: Ptr,
     mut desc: Ptr,
     mut arg_expr: Ptr,
@@ -31816,8 +31581,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_match_argument_2(
 }
 
 // asCCompiler::PrepareArgument2
-#[unsafe(export_name = "_ZN11asCCompiler16PrepareArgument2EP14asCExprContextS1_P11asCDataTypebib")]
-pub(crate) unsafe extern "C" fn as_c_compiler_prepare_argument2(
+pub(crate) unsafe fn as_c_compiler_prepare_argument2(
     this: Ptr,
     mut ctx: Ptr,
     mut arg: Ptr,
@@ -31867,8 +31631,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_prepare_argument2(
 }
 
 // asCCompiler::CompileOverloadedDualOperator
-#[unsafe(export_name = "_ZN11asCCompiler29CompileOverloadedDualOperatorEP13asCScriptNodeP14asCExprContextS3_bS3_b10eTokenType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_overloaded_dual_operator(
+pub(crate) unsafe fn as_c_compiler_compile_overloaded_dual_operator(
     this: Ptr,
     mut node: Ptr,
     mut lctx: Ptr,
@@ -32386,8 +32149,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_overloaded_dual_operator(
 // Returns negative on compile error
 // zero on no matching operator
 // one on matching operator
-#[unsafe(export_name = "_ZN11asCCompiler30CompileOverloadedDualOperator2EP13asCScriptNodePKcP14asCExprContextS5_bS5_bRK11asCDataType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_overloaded_dual_operator2(
+pub(crate) unsafe fn as_c_compiler_compile_overloaded_dual_operator2(
     this: Ptr,
     mut node: Ptr,
     mut method_name: Ptr,
@@ -32772,8 +32534,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_overloaded_dual_operator2(
 }
 
 // asCCompiler::MakeFunctionCall
-#[unsafe(export_name = "_ZN11asCCompiler16MakeFunctionCallEP14asCExprContextiP13asCObjectTypeR8asCArrayIS1_EP13asCScriptNodebii")]
-pub(crate) unsafe extern "C" fn as_c_compiler_make_function_call(
+pub(crate) unsafe fn as_c_compiler_make_function_call(
     this: Ptr,
     mut ctx: Ptr,
     mut func_id: i32,
@@ -32943,8 +32704,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_make_function_call(
 }
 
 // asCCompiler::CompileOperator
-#[unsafe(export_name = "_ZN11asCCompiler15CompileOperatorEP13asCScriptNodeP14asCExprContextS3_S3_10eTokenTypeb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_operator(
+pub(crate) unsafe fn as_c_compiler_compile_operator(
     this: Ptr,
     mut node: Ptr,
     mut lctx: Ptr,
@@ -33169,8 +32929,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_operator(
 }
 
 // asCCompiler::ConvertToTempVariableNotIn
-#[unsafe(export_name = "_ZN11asCCompiler26ConvertToTempVariableNotInEP14asCExprContextS1_")]
-pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_temp_variable_not_in(
+pub(crate) unsafe fn as_c_compiler_convert_to_temp_variable_not_in(
     this: Ptr,
     mut ctx: Ptr,
     mut exclude: Ptr,
@@ -33189,8 +32948,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_temp_variable_not_in(
 }
 
 // asCCompiler::ConvertToTempVariable
-#[unsafe(export_name = "_ZN11asCCompiler21ConvertToTempVariableEP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_temp_variable(this: Ptr, mut ctx: Ptr) {
+pub(crate) unsafe fn as_c_compiler_convert_to_temp_variable(this: Ptr, mut ctx: Ptr) {
     unsafe {
         self::as_c_compiler_convert_to_variable(this, ctx);
         if (!(bit(ctx.add(AS_C_EXPR_CONTEXT_TYPE), EXPR_IS_TEMPORARY))) {
@@ -33244,8 +33002,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_temp_variable(this: Ptr
 }
 
 // asCCompiler::ConvertToVariable
-#[unsafe(export_name = "_ZN11asCCompiler17ConvertToVariableEP14asCExprContext")]
-pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_variable(this: Ptr, mut ctx: Ptr) {
+pub(crate) unsafe fn as_c_compiler_convert_to_variable(this: Ptr, mut ctx: Ptr) {
     unsafe {
         let mut offset: i32 = 0i32;
         if (!(bit(ctx.add(AS_C_EXPR_CONTEXT_TYPE), EXPR_IS_VARIABLE))
@@ -33495,8 +33252,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_variable(this: Ptr, mut
 }
 
 // asCCompiler::ConvertToVariableNotIn
-#[unsafe(export_name = "_ZN11asCCompiler22ConvertToVariableNotInEP14asCExprContextS1_")]
-pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_variable_not_in(
+pub(crate) unsafe fn as_c_compiler_convert_to_variable_not_in(
     this: Ptr,
     mut ctx: Ptr,
     mut exclude: Ptr,
@@ -33515,8 +33271,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_convert_to_variable_not_in(
 }
 
 // asCCompiler::ImplicitConvObjectToBestMathType
-#[unsafe(export_name = "_ZN11asCCompiler32ImplicitConvObjectToBestMathTypeEP14asCExprContextP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_to_best_math_type(
+pub(crate) unsafe fn as_c_compiler_implicit_conv_object_to_best_math_type(
     this: Ptr,
     mut ctx: Ptr,
     mut node: Ptr,
@@ -33668,8 +33423,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_implicit_conv_object_to_best_math_
 }
 
 // asCCompiler::CompileMathOperator
-#[unsafe(export_name = "_ZN11asCCompiler19CompileMathOperatorEP13asCScriptNodeP14asCExprContextS3_S3_10eTokenType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_math_operator(
+pub(crate) unsafe fn as_c_compiler_compile_math_operator(
     this: Ptr,
     mut node: Ptr,
     mut lctx: Ptr,
@@ -34440,7 +34194,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_math_operator(
                                                 lctx.add(AS_C_EXPR_CONTEXT_TYPE)
                                                     .add(AS_C_EXPR_VALUE_DATA_TYPE),
                                             )) {
-                                                v = ffi::as_powi(
+                                                v = powers::i32_power(
                                                     (self::as_c_expr_value_get_constant_dw(
                                                         lctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     )
@@ -34449,17 +34203,17 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_math_operator(
                                                         rctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     )
                                                         as i32),
-                                                    (&raw mut is_overflow).cast::<u8>(),
+                                                    &mut is_overflow,
                                                 );
                                             } else {
-                                                v = (ffi::as_powu(
+                                                v = (powers::u32_power(
                                                     self::as_c_expr_value_get_constant_dw(
                                                         lctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     ),
                                                     self::as_c_expr_value_get_constant_dw(
                                                         rctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     ),
-                                                    (&raw mut is_overflow).cast::<u8>(),
+                                                    &mut is_overflow,
                                                 )
                                                     as i32);
                                             }
@@ -34627,7 +34381,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_math_operator(
                                                 lctx.add(AS_C_EXPR_CONTEXT_TYPE)
                                                     .add(AS_C_EXPR_VALUE_DATA_TYPE),
                                             )) {
-                                                v_2 = (ffi::as_powi64(
+                                                v_2 = (powers::i64_power(
                                                     (self::as_c_expr_value_get_constant_qw(
                                                         lctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     )
@@ -34636,18 +34390,18 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_math_operator(
                                                         rctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     )
                                                         as i64),
-                                                    (&raw mut is_overflow_2).cast::<u8>(),
+                                                    &mut is_overflow_2,
                                                 )
                                                     as u64);
                                             } else {
-                                                v_2 = ffi::as_powu64(
+                                                v_2 = powers::u64_power(
                                                     self::as_c_expr_value_get_constant_qw(
                                                         lctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     ),
                                                     self::as_c_expr_value_get_constant_qw(
                                                         rctx.add(AS_C_EXPR_CONTEXT_TYPE),
                                                     ),
-                                                    (&raw mut is_overflow_2).cast::<u8>(),
+                                                    &mut is_overflow_2,
                                                 );
                                             }
                                             if is_overflow_2 {
@@ -34830,8 +34584,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_math_operator(
 }
 
 // asCCompiler::CompileBitwiseOperator
-#[unsafe(export_name = "_ZN11asCCompiler22CompileBitwiseOperatorEP13asCScriptNodeP14asCExprContextS3_S3_10eTokenType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_bitwise_operator(
+pub(crate) unsafe fn as_c_compiler_compile_bitwise_operator(
     this: Ptr,
     mut node: Ptr,
     mut lctx: Ptr,
@@ -35614,8 +35367,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_bitwise_operator(
 }
 
 // asCCompiler::CompileComparisonOperator
-#[unsafe(export_name = "_ZN11asCCompiler25CompileComparisonOperatorEP13asCScriptNodeP14asCExprContextS3_S3_10eTokenType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_comparison_operator(
+pub(crate) unsafe fn as_c_compiler_compile_comparison_operator(
     this: Ptr,
     mut node: Ptr,
     mut lctx: Ptr,
@@ -36568,8 +36320,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_comparison_operator(
 }
 
 // asCCompiler::PushVariableOnStack
-#[unsafe(export_name = "_ZN11asCCompiler19PushVariableOnStackEP14asCExprContextb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_push_variable_on_stack(
+pub(crate) unsafe fn as_c_compiler_push_variable_on_stack(
     this: Ptr,
     mut ctx: Ptr,
     mut as_reference: bool,
@@ -36616,8 +36367,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_push_variable_on_stack(
 }
 
 // asCCompiler::CompileBooleanOperator
-#[unsafe(export_name = "_ZN11asCCompiler22CompileBooleanOperatorEP13asCScriptNodeP14asCExprContextS3_S3_10eTokenType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_boolean_operator(
+pub(crate) unsafe fn as_c_compiler_compile_boolean_operator(
     this: Ptr,
     mut node: Ptr,
     mut lctx: Ptr,
@@ -37037,8 +36787,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_boolean_operator(
 }
 
 // asCCompiler::CompileOperatorOnHandles
-#[unsafe(export_name = "_ZN11asCCompiler24CompileOperatorOnHandlesEP13asCScriptNodeP14asCExprContextS3_S3_10eTokenType")]
-pub(crate) unsafe extern "C" fn as_c_compiler_compile_operator_on_handles(
+pub(crate) unsafe fn as_c_compiler_compile_operator_on_handles(
     this: Ptr,
     mut node: Ptr,
     mut lctx: Ptr,
@@ -37598,8 +37347,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_compile_operator_on_handles(
 }
 
 // asCCompiler::PerformFunctionCall
-#[unsafe(export_name = "_ZN11asCCompiler19PerformFunctionCallEiP14asCExprContextbP8asCArrayIS1_EP13asCObjectTypebii")]
-pub(crate) unsafe extern "C" fn as_c_compiler_perform_function_call(
+pub(crate) unsafe fn as_c_compiler_perform_function_call(
     this: Ptr,
     mut func_id: i32,
     mut ctx: Ptr,
@@ -38243,8 +37991,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_perform_function_call(
 // asCCompiler::MergeExprBytecode
 
 // This only merges the bytecode, but doesn't modify the type of the final context
-#[unsafe(export_name = "_ZN11asCCompiler17MergeExprBytecodeEP14asCExprContextS1_")]
-pub(crate) unsafe extern "C" fn as_c_compiler_merge_expr_bytecode(
+pub(crate) unsafe fn as_c_compiler_merge_expr_bytecode(
     this: Ptr,
     mut before: Ptr,
     mut after: Ptr,
@@ -38282,8 +38029,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_merge_expr_bytecode(
 // asCCompiler::MergeExprBytecodeAndType
 
 // This merges both bytecode and the type of the final context
-#[unsafe(export_name = "_ZN11asCCompiler24MergeExprBytecodeAndTypeEP14asCExprContextS1_")]
-pub(crate) unsafe extern "C" fn as_c_compiler_merge_expr_bytecode_and_type(
+pub(crate) unsafe fn as_c_compiler_merge_expr_bytecode_and_type(
     this: Ptr,
     mut before: Ptr,
     mut after: Ptr,
@@ -38295,8 +38041,7 @@ pub(crate) unsafe extern "C" fn as_c_compiler_merge_expr_bytecode_and_type(
 }
 
 // asCCompiler::FilterConst
-#[unsafe(export_name = "_ZN11asCCompiler11FilterConstER8asCArrayIiEb")]
-pub(crate) unsafe extern "C" fn as_c_compiler_filter_const(
+pub(crate) unsafe fn as_c_compiler_filter_const(
     this: Ptr,
     mut funcs: Ptr,
     mut remove_const: bool,
@@ -38380,8 +38125,7 @@ pub(super) unsafe extern "C" fn initialize_as_c_expr_value_as_c_expr_value(this:
 }
 
 // asCExprValue::Set
-#[unsafe(export_name = "_ZN12asCExprValue3SetERK11asCDataType")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set(this: Ptr, mut dt: Ptr) {
+pub(crate) unsafe fn as_c_expr_value_set(this: Ptr, mut dt: Ptr) {
     unsafe {
         super::as_datatype::as_c_data_type_assign(this.add(AS_C_EXPR_VALUE_DATA_TYPE), dt);
         put_bit(this, EXPR_IS_TEMPORARY, false);
@@ -38397,8 +38141,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set(this: Ptr, mut dt: Ptr) {
 }
 
 // asCExprValue::SetVariable
-#[unsafe(export_name = "_ZN12asCExprValue11SetVariableERK11asCDataTypeib")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_variable(
+pub(crate) unsafe fn as_c_expr_value_set_variable(
     this: Ptr,
     mut in_dt: Ptr,
     mut in_stack_offset: i32,
@@ -38413,8 +38156,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_variable(
 }
 
 // asCExprValue::SetConstantQW
-#[unsafe(export_name = "_ZN12asCExprValue13SetConstantQWERK11asCDataTypem")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_qw(
+pub(crate) unsafe fn as_c_expr_value_set_constant_qw(
     this: Ptr,
     mut dt: Ptr,
     mut value: u64,
@@ -38427,8 +38169,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_qw(
 }
 
 // asCExprValue::SetConstantDW
-#[unsafe(export_name = "_ZN12asCExprValue13SetConstantDWERK11asCDataTypej")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_dw(
+pub(crate) unsafe fn as_c_expr_value_set_constant_dw(
     this: Ptr,
     mut dt: Ptr,
     mut value: u32,
@@ -38441,8 +38182,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_dw(
 }
 
 // asCExprValue::SetConstantB
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantBERK11asCDataTypeh")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_b(
+pub(crate) unsafe fn as_c_expr_value_set_constant_b(
     this: Ptr,
     mut dt: Ptr,
     mut value: u8,
@@ -38455,8 +38195,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_b(
 }
 
 // asCExprValue::SetConstantW
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantWERK11asCDataTypet")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_w(
+pub(crate) unsafe fn as_c_expr_value_set_constant_w(
     this: Ptr,
     mut dt: Ptr,
     mut value: u16,
@@ -38469,8 +38208,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_w(
 }
 
 // asCExprValue::SetConstantF
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantFERK11asCDataTypef")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_f(
+pub(crate) unsafe fn as_c_expr_value_set_constant_f(
     this: Ptr,
     mut dt: Ptr,
     mut value: f32,
@@ -38483,8 +38221,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_f(
 }
 
 // asCExprValue::SetConstantD
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantDERK11asCDataTyped")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_d(
+pub(crate) unsafe fn as_c_expr_value_set_constant_d(
     this: Ptr,
     mut dt: Ptr,
     mut value: f64,
@@ -38497,92 +38234,79 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_d(
 }
 
 // asCExprValue::SetConstantQW
-#[unsafe(export_name = "_ZN12asCExprValue13SetConstantQWEm")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_qw_2(this: Ptr, mut value: u64) {
+pub(crate) unsafe fn as_c_expr_value_set_constant_qw_2(this: Ptr, mut value: u64) {
     unsafe {
         *this.add(32).add(QWORD_VALUE).cast::<u64>() = value;
     }
 }
 
 // asCExprValue::SetConstantDW
-#[unsafe(export_name = "_ZN12asCExprValue13SetConstantDWEj")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_dw_2(this: Ptr, mut value: u32) {
+pub(crate) unsafe fn as_c_expr_value_set_constant_dw_2(this: Ptr, mut value: u32) {
     unsafe {
         *this.add(32).add(DWORD_VALUE).cast::<u32>() = value;
     }
 }
 
 // asCExprValue::SetConstantW
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantWEt")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_w_2(this: Ptr, mut value: u16) {
+pub(crate) unsafe fn as_c_expr_value_set_constant_w_2(this: Ptr, mut value: u16) {
     unsafe {
         *this.add(32).add(WORD_VALUE).cast::<u16>() = value;
     }
 }
 
 // asCExprValue::SetConstantB
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantBEh")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_b_2(this: Ptr, mut value: u8) {
+pub(crate) unsafe fn as_c_expr_value_set_constant_b_2(this: Ptr, mut value: u8) {
     unsafe {
         *this.add(32).add(BYTE_VALUE).cast::<u8>() = value;
     }
 }
 
 // asCExprValue::SetConstantF
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantFEf")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_f_2(this: Ptr, mut value: f32) {
+pub(crate) unsafe fn as_c_expr_value_set_constant_f_2(this: Ptr, mut value: f32) {
     unsafe {
         *this.add(32).add(FLOAT_VALUE).cast::<f32>() = value;
     }
 }
 
 // asCExprValue::SetConstantD
-#[unsafe(export_name = "_ZN12asCExprValue12SetConstantDEd")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_d_2(this: Ptr, mut value: f64) {
+pub(crate) unsafe fn as_c_expr_value_set_constant_d_2(this: Ptr, mut value: f64) {
     unsafe {
         *this.add(32).add(DOUBLE_VALUE).cast::<f64>() = value;
     }
 }
 
 // asCExprValue::GetConstantQW
-#[unsafe(export_name = "_ZN12asCExprValue13GetConstantQWEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_qw(this: Ptr) -> u64 {
+pub(crate) unsafe fn as_c_expr_value_get_constant_qw(this: Ptr) -> u64 {
     unsafe { *this.add(32).add(QWORD_VALUE).cast::<u64>() }
 }
 
 // asCExprValue::GetConstantDW
-#[unsafe(export_name = "_ZN12asCExprValue13GetConstantDWEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_dw(this: Ptr) -> u32 {
+pub(crate) unsafe fn as_c_expr_value_get_constant_dw(this: Ptr) -> u32 {
     unsafe { *this.add(32).add(DWORD_VALUE).cast::<u32>() }
 }
 
 // asCExprValue::GetConstantW
-#[unsafe(export_name = "_ZN12asCExprValue12GetConstantWEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_w(this: Ptr) -> u16 {
+pub(crate) unsafe fn as_c_expr_value_get_constant_w(this: Ptr) -> u16 {
     unsafe { *this.add(32).add(WORD_VALUE).cast::<u16>() }
 }
 
 // asCExprValue::GetConstantB
-#[unsafe(export_name = "_ZN12asCExprValue12GetConstantBEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_b(this: Ptr) -> u8 {
+pub(crate) unsafe fn as_c_expr_value_get_constant_b(this: Ptr) -> u8 {
     unsafe { *this.add(32).add(BYTE_VALUE).cast::<u8>() }
 }
 
 // asCExprValue::GetConstantF
-#[unsafe(export_name = "_ZN12asCExprValue12GetConstantFEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_f(this: Ptr) -> f32 {
+pub(crate) unsafe fn as_c_expr_value_get_constant_f(this: Ptr) -> f32 {
     unsafe { *this.add(32).add(FLOAT_VALUE).cast::<f32>() }
 }
 
 // asCExprValue::GetConstantD
-#[unsafe(export_name = "_ZN12asCExprValue12GetConstantDEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_d(this: Ptr) -> f64 {
+pub(crate) unsafe fn as_c_expr_value_get_constant_d(this: Ptr) -> f64 {
     unsafe { *this.add(32).add(DOUBLE_VALUE).cast::<f64>() }
 }
 
 // asCExprValue::SetConstantData
-#[unsafe(export_name = "_ZN12asCExprValue15SetConstantDataERK11asCDataTypem")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_data(
+pub(crate) unsafe fn as_c_expr_value_set_constant_data(
     this: Ptr,
     mut dt: Ptr,
     mut qw: u64,
@@ -38616,8 +38340,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_constant_data(
 }
 
 // asCExprValue::GetConstantData
-#[unsafe(export_name = "_ZN12asCExprValue15GetConstantDataEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_data(this: Ptr) -> u64 {
+pub(crate) unsafe fn as_c_expr_value_get_constant_data(this: Ptr) -> u64 {
     unsafe {
         let mut qw: u64 = (0i32 as u64);
         // This code is necessary to guarantee that the code
@@ -38647,8 +38370,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_get_constant_data(this: Ptr) -> 
 }
 
 // asCExprValue::SetUndefinedFuncHandle
-#[unsafe(export_name = "_ZN12asCExprValue22SetUndefinedFuncHandleEP15asCScriptEngine")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_undefined_func_handle(
+pub(crate) unsafe fn as_c_expr_value_set_undefined_func_handle(
     this: Ptr,
     mut engine: Ptr,
 ) {
@@ -38674,8 +38396,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_undefined_func_handle(
 }
 
 // asCExprValue::IsUndefinedFuncHandle
-#[unsafe(export_name = "_ZNK12asCExprValue21IsUndefinedFuncHandleEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_is_undefined_func_handle(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_value_is_undefined_func_handle(this: Ptr) -> bool {
     unsafe {
         if ((bit(this, EXPR_IS_CONSTANT) as i32) == (false as i32)) {
             return false;
@@ -38704,8 +38425,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_is_undefined_func_handle(this: P
 }
 
 // asCExprValue::SetNullConstant
-#[unsafe(export_name = "_ZN12asCExprValue15SetNullConstantEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_null_constant(this: Ptr) {
+pub(crate) unsafe fn as_c_expr_value_set_null_constant(this: Ptr) {
     unsafe {
         {
             let mut tmp = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -38724,8 +38444,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_null_constant(this: Ptr) {
 }
 
 // asCExprValue::IsNullConstant
-#[unsafe(export_name = "_ZNK12asCExprValue14IsNullConstantEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_is_null_constant(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_value_is_null_constant(this: Ptr) -> bool {
     unsafe {
         // We can't check the actual object type, because the null constant may have been cast to another type
         if ((bit(this, EXPR_IS_CONSTANT)
@@ -38739,8 +38458,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_is_null_constant(this: Ptr) -> b
 }
 
 // asCExprValue::SetVoid
-#[unsafe(export_name = "_ZN12asCExprValue7SetVoidEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_void(this: Ptr) {
+pub(crate) unsafe fn as_c_expr_value_set_void(this: Ptr) {
     unsafe {
         {
             let mut tmp = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -38757,8 +38475,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_void(this: Ptr) {
 }
 
 // asCExprValue::IsVoid
-#[unsafe(export_name = "_ZNK12asCExprValue6IsVoidEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_is_void(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_value_is_void(this: Ptr) -> bool {
     unsafe {
         if ((super::as_datatype::token(this.add(AS_C_EXPR_VALUE_DATA_TYPE)) as i32)
             == (TT_VOID as i32))
@@ -38770,8 +38487,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_is_void(this: Ptr) -> bool {
 }
 
 // asCExprValue::SetDummy
-#[unsafe(export_name = "_ZN12asCExprValue8SetDummyEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_value_set_dummy(this: Ptr) {
+pub(crate) unsafe fn as_c_expr_value_set_dummy(this: Ptr) {
     unsafe {
         {
             let mut tmp = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -38787,8 +38503,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_value_set_dummy(this: Ptr) {
 }
 
 // asCExprContext::asCExprContext
-#[unsafe(export_name = "_ZN14asCExprContextC1EP15asCScriptEngine")]
-pub(crate) unsafe extern "C" fn initialize_as_c_expr_context_as_c_expr_context(
+pub(crate) unsafe fn initialize_as_c_expr_context_as_c_expr_context(
     this: Ptr,
     mut engine: Ptr,
 ) {
@@ -38802,14 +38517,6 @@ pub(crate) unsafe extern "C" fn initialize_as_c_expr_context_as_c_expr_context(
         self::as_c_expr_context_clear(this);
     }
 }
-#[unsafe(export_name = "_ZN14asCExprContextC2EP15asCScriptEngine")]
-unsafe extern "C" fn base_initialize_as_c_expr_context_as_c_expr_context(
-    this: Ptr,
-    mut engine: Ptr,
-) {
-    unsafe { initialize_as_c_expr_context_as_c_expr_context(this, engine) }
-}
-
 // asCExprContext::~asCExprContext
 unsafe extern "C" fn destroy_as_c_expr_context_as_c_expr_context(this: Ptr) {
     unsafe {
@@ -38824,8 +38531,7 @@ unsafe extern "C" fn destroy_as_c_expr_context_as_c_expr_context(this: Ptr) {
 }
 
 // asCExprContext::Clear
-#[unsafe(export_name = "_ZN14asCExprContext5ClearEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_clear(this: Ptr) {
+pub(crate) unsafe fn as_c_expr_context_clear(this: Ptr) {
     unsafe {
         super::as_bytecode::as_c_byte_code_clear_all(this.add(AS_C_EXPR_CONTEXT_BC));
         {
@@ -38869,8 +38575,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_clear(this: Ptr) {
 }
 
 // asCExprContext::IsClassMethod
-#[unsafe(export_name = "_ZNK14asCExprContext13IsClassMethodEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_is_class_method(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_context_is_class_method(this: Ptr) -> bool {
     unsafe {
         if super::as_datatype::info(
             this.add(AS_C_EXPR_CONTEXT_TYPE)
@@ -38907,8 +38612,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_is_class_method(this: Ptr) -> 
 }
 
 // asCExprContext::IsGlobalFunc
-#[unsafe(export_name = "_ZNK14asCExprContext12IsGlobalFuncEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_is_global_func(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_context_is_global_func(this: Ptr) -> bool {
     unsafe {
         if super::as_datatype::info(
             this.add(AS_C_EXPR_CONTEXT_TYPE)
@@ -38945,8 +38649,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_is_global_func(this: Ptr) -> b
 }
 
 // asCExprContext::SetLambda
-#[unsafe(export_name = "_ZN14asCExprContext9SetLambdaEP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_set_lambda(this: Ptr, mut func_decl: Ptr) {
+pub(crate) unsafe fn as_c_expr_context_set_lambda(this: Ptr, mut func_decl: Ptr) {
     unsafe {
         self::as_c_expr_context_clear(this);
         self::as_c_expr_value_set_undefined_func_handle(
@@ -38958,8 +38661,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_set_lambda(this: Ptr, mut func
 }
 
 // asCExprContext::IsLambda
-#[unsafe(export_name = "_ZNK14asCExprContext8IsLambdaEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_is_lambda(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_context_is_lambda(this: Ptr) -> bool {
     unsafe {
         if ((self::as_c_expr_value_is_undefined_func_handle(this.add(AS_C_EXPR_CONTEXT_TYPE))
             && !(*this.add(AS_C_EXPR_CONTEXT_EXPR_NODE).cast::<Ptr>()).is_null())
@@ -38975,8 +38677,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_is_lambda(this: Ptr) -> bool {
 }
 
 // asCExprContext::SetVoidExpression
-#[unsafe(export_name = "_ZN14asCExprContext17SetVoidExpressionEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_set_void_expression(this: Ptr) {
+pub(crate) unsafe fn as_c_expr_context_set_void_expression(this: Ptr) {
     unsafe {
         self::as_c_expr_context_clear(this);
         self::as_c_expr_value_set_void(this.add(AS_C_EXPR_CONTEXT_TYPE));
@@ -38987,8 +38688,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_set_void_expression(this: Ptr)
 }
 
 // asCExprContext::IsVoidExpression
-#[unsafe(export_name = "_ZNK14asCExprContext16IsVoidExpressionEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_is_void_expression(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_context_is_void_expression(this: Ptr) -> bool {
     unsafe {
         if ((*this
             .add(AS_C_EXPR_CONTEXT_IS_VOID_EXPRESSION)
@@ -39003,8 +38703,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_is_void_expression(this: Ptr) 
 }
 
 // asCExprContext::SetAnonymousInitList
-#[unsafe(export_name = "_ZN14asCExprContext20SetAnonymousInitListEP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_set_anonymous_init_list(
+pub(crate) unsafe fn as_c_expr_context_set_anonymous_init_list(
     this: Ptr,
     mut init_list: Ptr,
 ) {
@@ -39018,8 +38717,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_set_anonymous_init_list(
 }
 
 // asCExprContext::IsAnonymousInitList
-#[unsafe(export_name = "_ZNK14asCExprContext19IsAnonymousInitListEv")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_is_anonymous_init_list(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_expr_context_is_anonymous_init_list(this: Ptr) -> bool {
     unsafe {
         if ((*this
             .add(AS_C_EXPR_CONTEXT_IS_ANONYMOUS_INIT_LIST)
@@ -39037,8 +38735,7 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_is_anonymous_init_list(this: P
 }
 
 // asCExprContext::Merge
-#[unsafe(export_name = "_ZN14asCExprContext5MergeEPS_")]
-pub(crate) unsafe extern "C" fn as_c_expr_context_merge(this: Ptr, mut after: Ptr) {
+pub(crate) unsafe fn as_c_expr_context_merge(this: Ptr, mut after: Ptr) {
     unsafe {
         super::operands::assign_value(
             this.add(AS_C_EXPR_CONTEXT_TYPE),
@@ -39083,7 +38780,6 @@ pub(crate) unsafe extern "C" fn as_c_expr_context_merge(this: Ptr, mut after: Pt
 }
 
 // asCCompiler member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN11asCCompilerD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_compiler(this: Ptr) {
     unsafe {
         destroy_as_c_compiler_as_c_compiler(this);
@@ -39100,26 +38796,14 @@ pub(super) unsafe extern "C" fn dispose_as_c_compiler(this: Ptr) {
         super::as_bytecode::dispose_as_c_byte_code(this);
     }
 }
-#[unsafe(export_name = "_ZN11asCCompilerD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_compiler(this: Ptr) {
-    unsafe { dispose_as_c_compiler(this) }
-}
-
 // asCExprValue member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN12asCExprValueC1Ev")]
-pub(super) unsafe extern "C" fn construct_as_c_expr_value(this: Ptr) {
+pub(super) unsafe fn construct_as_c_expr_value(this: Ptr) {
     unsafe {
         super::as_datatype::init(this);
         initialize_as_c_expr_value_as_c_expr_value(this);
     }
 }
-#[unsafe(export_name = "_ZN12asCExprValueC2Ev")]
-unsafe extern "C" fn base_construct_as_c_expr_value(this: Ptr) {
-    unsafe { construct_as_c_expr_value(this) }
-}
-
 // asCExprContext member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN14asCExprContextD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_expr_context(this: Ptr) {
     unsafe {
         destroy_as_c_expr_context_as_c_expr_context(this);
@@ -39129,8 +38813,4 @@ pub(super) unsafe extern "C" fn dispose_as_c_expr_context(this: Ptr) {
         super::as_datatype::destroy(this.add(104));
         super::as_bytecode::dispose_as_c_byte_code(this);
     }
-}
-#[unsafe(export_name = "_ZN14asCExprContextD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_expr_context(this: Ptr) {
-    unsafe { dispose_as_c_expr_context(this) }
 }

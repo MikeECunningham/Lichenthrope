@@ -578,9 +578,7 @@ pub(super) unsafe fn finish(net: Ptr) {
         let honour = net.add(ONLINE_LOBBY_HONOUR_MODE).cast::<bool>().read();
         let card = json!({"mode":text(ONLINE_LOBBY_MODE),"campaign":text(ONLINE_LOBBY_CAMPAIGN),
             "map":map,"layout":layout,"honour":honour,"summary":summary,"players":count,"rows":rows});
-        let mut rules = std::mem::MaybeUninit::<Cell>::uninit();
-        online_save_game_rules(rules.as_mut_ptr().cast(), net);
-        let rules = rules.assume_init();
+        let rules = online_save_game_rules(net);
         ROOM.with_borrow_mut(|r| {
             r.recap = card;
             r.rules = rules;

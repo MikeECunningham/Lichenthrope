@@ -98,8 +98,6 @@ pub(super) use crate::sdk::vector_push_back_v9 as vector_push_back_2;
 pub(super) use crate::text::equal as std_equal_2;
 pub(super) use crate::sdk::std_to_string_v4 as std_to_string_2;
 pub(super) use crate::internal::config::config_get_possible_resolutions as config_get_possible_resolutions;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_available_devices as threaded_sound_get_available_devices;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_used_device as threaded_sound_get_used_device;
 pub(super) use crate::graphics::graphics::graphics_config_blood_color_from_string as graphics_config_blood_color_from_string;
 pub(super) use crate::internal::config::config_get_difficulty_presets as config_get_difficulty_presets;
 pub(super) use crate::internal::config::config_get_difficulty_preset as config_get_difficulty_preset;

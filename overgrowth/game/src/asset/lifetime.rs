@@ -13,7 +13,7 @@ macro_rules! release_members {
 pub(crate) use release_members;
 
 macro_rules! asset {
-    ($id:literal,$base:literal,$size:literal;
+    ($id:literal,$base:path,$size:literal;
      $report:path, $loader:path $(, $virtual:path)*;
      members {$( $offset:expr => $field:ty ),* $(,)? }
      $(initialize $init:path;)?
@@ -34,19 +34,22 @@ macro_rules! asset {
                 )*
                 assert!(end <= $size);
             };
-            #[unsafe(export_name=concat!("_ZN",$id,"C1EP12AssetManagerj"))]
-            pub(crate) unsafe extern "C" fn construct(p:Ptr,owner:Ptr,id:u32) {
+            // Allocation and deletion use the same size from this asset's
+            // member layout. The factory cannot pass a smaller buffer.
+            pub(crate) unsafe fn allocate(owner: Ptr, id: u32) -> Ptr {
+                unsafe {
+                    let p = $crate::view::allocations::new_scalar::<$size>();
+                    construct(p, owner, id);
+                    p
+                }
+            }
+            pub(crate) unsafe fn construct(p:Ptr,owner:Ptr,id:u32) {
                 unsafe{
                     base::initialize(p,owner,id,VIRTUALS,$size);
                     $( <$field as $crate::view::nodes::Field>::init(p.add($offset)); )*
                     $( $init(p,owner,id); )?
                 }
             }
-            #[unsafe(export_name=concat!("_ZN",$id,"C2EP12AssetManagerj"))]
-            unsafe extern "C" fn construct_base(p:Ptr,owner:Ptr,id:u32) {
-                unsafe{construct(p,owner,id)}
-            }
-            #[unsafe(export_name=concat!("_ZN",$id,"D1Ev"))]
             pub(crate) unsafe extern "C" fn destroy(p:Ptr){
                 unsafe {
                     p.cast::<*const ()>().write(VIRTUALS);
@@ -55,9 +58,6 @@ macro_rules! asset {
                     base::finish(p);
                 }
             }
-            #[unsafe(export_name=concat!("_ZN",$id,"D2Ev"))]
-            unsafe extern "C" fn destroy_base(p:Ptr){unsafe{destroy(p)}}
-            #[unsafe(export_name=concat!("_ZN",$id,"D0Ev"))]
             unsafe extern "C" fn delete(p:Ptr){
                 unsafe{
                     destroy(p);

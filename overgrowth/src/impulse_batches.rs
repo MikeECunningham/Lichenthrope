@@ -285,37 +285,11 @@ fn disjoint(
     true
 }
 
-type Writable = extern "C" fn(*const Body) -> bool;
-type Parallel = extern "C" fn(i32, *const c_void, unsafe extern "C" fn(*const c_void, i32, i32));
-type Emit =
-    extern "C" fn(*mut c_void, *const i32, i32, *const Range, i32, *const Range, i32, *const u8);
-
-struct Assignment<'a> {
-    grid: &'a Grid,
-    runs: &'a [Run],
-    output: *mut usize,
-}
-
-unsafe extern "C" fn assign(raw: *const c_void, start: i32, end: i32) {
-    // Jobs borrow this context for disjoint ranges. The scheduler joins
-    // before returning to setup, so row publication never races a worker.
-    let task = unsafe { &*raw.cast::<Assignment>() };
-    for i in start as usize..end as usize {
-        unsafe {
-            task.output
-                .add(i)
-                .write(task.grid.batch(i, task.runs[i].pair))
-        };
-    }
-}
-
-#[repr(C)]
 struct Inputs {
     rows: *const Row,
     bodies: *const Body,
     count: i32,
     body_count: i32,
-    writable: Writable,
 }
 
 impl Inputs {
@@ -328,23 +302,20 @@ impl Inputs {
         let positions = (0..self.body_count as usize)
             .map(|i| unsafe {
                 let b = self.bodies.add(i);
-                (self.writable)(b).then(|| (*b).transform.assume_init_ref().origin.xyz)
+                writable(b).then(|| (*b).transform.assume_init_ref().origin.xyz)
             })
             .collect();
         (pairs, positions)
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_batches_setup(
+unsafe fn build_batches(
     input: &Inputs,
     flat: bool,
     minimum: i32,
     maximum: i32,
     threads: i32,
-    parallel: Parallel,
-    out: *mut c_void,
-    emit: Emit,
+    out: *mut Batches,
 ) -> bool {
     let min = minimum.max(0) as usize;
     let candidate = (input.count > 0 && (input.count as usize) >= min * 4)
@@ -353,12 +324,16 @@ unsafe extern "C" fn lich_batches_setup(
             let runs = runs(&pairs);
             let grid = Grid::new(&positions, &runs, flat)?;
             let mut buckets = vec![0; runs.len()];
-            let job = Assignment {
-                grid: &grid,
-                runs: &runs,
-                output: buckets.as_mut_ptr(),
-            };
-            parallel(runs.len() as i32, (&raw const job).cast(), assign);
+            // The worker owns the output elements for its interval. All writes
+            // complete before building the phase schedule or publishing it.
+            let output = buckets.as_mut_ptr();
+            unsafe {
+                super::solver_for(0, runs.len() as i32, 250, |a, b| {
+                    for i in a as usize..b as usize {
+                        output.add(i).write(grid.batch(i, runs[i].pair));
+                    }
+                });
+            }
             let plan = Schedule::from_assignments(
                 &runs,
                 &buckets,
@@ -376,16 +351,19 @@ unsafe extern "C" fn lich_batches_setup(
         .iter()
         .map(|p| (p.size() / 4 / threads.max(1)).max(1) as u8)
         .collect();
-    emit(
-        out,
-        plan.rows.as_ptr(),
-        input.count,
-        plan.batches.as_ptr(),
-        plan.batches.len() as i32,
-        plan.phases.as_ptr(),
-        plan.phases.len() as i32,
-        grains.as_ptr(),
-    );
+    unsafe {
+        (*out).rows.replace(plan.rows.as_ptr(), input.count);
+        (*out)
+            .batches
+            .replace(plan.batches.as_ptr(), plan.batches.len() as i32);
+        let count = plan.phases.len() as i32;
+        (*out).phases.replace(plan.phases.as_ptr(), count);
+        (*out).grains.replace(grains.as_ptr(), count);
+        let order = (*out).order.resize_raw(count);
+        for i in 0..count {
+            order.add(i as usize).write(i);
+        }
+    }
     accepted
 }
 
@@ -462,9 +440,9 @@ pub(super) struct Batches {
     pub debug: Raw,
 }
 const _: () = assert!(size_of::<Batches>() == 168);
-#[unsafe(export_name = "_ZN20btBatchedConstraints18s_debugDrawBatchesE")]
+
 static DEBUG: crate::physics::tuning::AtomicBool = crate::physics::tuning::AtomicBool::new(false);
-extern "C" fn writable(b: *const Body) -> bool {
+unsafe fn writable(b: *const Body) -> bool {
     unsafe {
         let rb = (*b).original.cast::<Rigid>();
         !rb.is_null() && ((*rb).inv_mass != 0. || (*rb).inv_local.xyz != [0.; 3])
@@ -477,39 +455,10 @@ unsafe fn inputs(rows: *mut Array<Row>, b: *const Array<Body>) -> Inputs {
             bodies: (*b).data,
             count: (*rows).len,
             body_count: (*b).len,
-            writable,
         }
     }
 }
-extern "C" fn schedule(
-    n: i32,
-    ctx: *const c_void,
-    run: unsafe extern "C" fn(*const c_void, i32, i32),
-) {
-    unsafe { super::solver_for(0, n, 250, ctx, run) }
-}
-extern "C" fn publish(
-    out: Raw,
-    rows: *const i32,
-    n: i32,
-    b: *const Range,
-    nb: i32,
-    p: *const Range,
-    np: i32,
-    g: *const u8,
-) {
-    unsafe {
-        let out = out.cast::<Batches>();
-        (*out).rows.replace(rows, n);
-        (*out).batches.replace(b, nb);
-        (*out).phases.replace(p, np);
-        (*out).grains.replace(g, np);
-        let order = (*out).order.resize_raw(np);
-        for i in 0..np as usize {
-            order.add(i).write(i as i32)
-        }
-    }
-}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK20btBatchedConstraints8validateEP20btAlignedObjectArrayI18btSolverConstraintERKS0_I12btSolverBodyE")]
 unsafe extern "C" fn validate(
     p: *const Batches,
@@ -528,7 +477,12 @@ unsafe extern "C" fn validate(
         )
     }
 }
-#[unsafe(export_name = "_ZN20btBatchedConstraints5setupEP20btAlignedObjectArrayI18btSolverConstraintERKS0_I12btSolverBodyENS_14BatchingMethodEiiPS0_IcE")]
+#[cfg_attr(
+    not(feature = "game"),
+    unsafe(
+        export_name = "_ZN20btBatchedConstraints5setupEP20btAlignedObjectArrayI18btSolverConstraintERKS0_I12btSolverBodyENS_14BatchingMethodEiiPS0_IcE"
+    )
+)]
 pub(super) unsafe extern "C" fn setup(
     p: *mut Batches,
     r: *mut Array<Row>,
@@ -540,15 +494,13 @@ pub(super) unsafe extern "C" fn setup(
 ) {
     unsafe {
         let view = inputs(r, b);
-        let grid = lich_batches_setup(
+        let grid = build_batches(
             &view,
             kind == 0,
             minimum,
             maximum,
             bullet_threads::thread_count(),
-            schedule,
-            p.cast(),
-            publish,
+            p,
         );
         if grid && DEBUG.load(crate::physics::tuning::ORDER) && !(*p).debug.is_null() {
             draw(&*p, &view)

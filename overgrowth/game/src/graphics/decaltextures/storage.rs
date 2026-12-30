@@ -3,20 +3,17 @@
 //! with tree ID -1 never participates in deallocation.
 use crate::{
     Ptr,
-    view::{AtlasNodeRef, WindowSize, allocations},
+    presentation::Size,
+    view::{AtlasNodeRef, allocations},
 };
 
-unsafe extern "C" {
-    #[link_name = "_ZN13AtlasNodeTreeC1E5ivec2j"]
-    fn initialize_tree(tree: Ptr, size: WindowSize, minimum: u32);
-    #[link_name = "_ZN13AtlasNodeTree12RetrieveNodeE5ivec2"]
-    fn retrieve(tree: Ptr, size: WindowSize) -> AtlasNodeRef;
-}
+use crate::presentation::tree_ctor as initialize_tree;
+use crate::presentation::retrieve;
 
 pub(crate) unsafe fn new_atlas_node_tree(size: Ptr, minimum: u32) -> Ptr {
     unsafe {
         let tree = allocations::new_scalar::<24>();
-        initialize_tree(tree, size.cast::<WindowSize>().read(), minimum);
+        initialize_tree(tree.cast(), size.cast::<Size>().read(), minimum);
         tree
     }
 }
@@ -24,7 +21,7 @@ pub(crate) unsafe fn new_atlas_node_tree(size: Ptr, minimum: u32) -> Ptr {
 pub(crate) unsafe fn atlas_node_tree_retrieve_node(out: Ptr, tree: Ptr, size: Ptr) {
     unsafe {
         out.cast::<AtlasNodeRef>()
-            .write(retrieve(tree, size.cast::<WindowSize>().read()));
+            .write(retrieve(&mut *tree.cast(), size.cast::<Size>().read()));
     }
 }
 pub(crate) unsafe fn texture_atlas_ref_assign(dst: Ptr, src: Ptr) -> Ptr {

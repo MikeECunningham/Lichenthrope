@@ -29,7 +29,6 @@ pub(super) use crate::online::player_state::destroy as drop_player_state;
 pub(super) use crate::online::player_state::init as init_player_state;
 pub(super) use crate::scripting::angelscript::registration::object_type as as_context_register_object_type;
 pub(super) use crate::scripting::angelscript::registration::object_property as as_context_register_object_property;
-pub(super) use crate::scripting::angelscript::registration::global_function as as_context_register_global_function;
 // Imports for Scripting/angelscript/lobby_bindings. Keep the C ABI signatures in sync with the storage bindings.
 use crate::Ptr;
 
@@ -182,15 +181,11 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
     push as c_script_array_insert_last,
 };
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::at as c_script_array_at_2;
-unsafe extern "C" {
-    #[link_name = "asGetActiveContext"] pub(super) fn as_get_active_context() -> Ptr;
-
-    #[link_name = "_ZN4Json5ValueixEPKc"] pub(super) fn value_at(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZN4Json5ValueC1EPKc"] pub(super) fn init_value_2(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN4Json5ValueC1Ej"] pub(super) fn init_value_3(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueC1Eb"] pub(super) fn init_value_4(object: Ptr, a0: bool);
-
-}
+pub(super) use crate::json::jsoncpp::api::member_c as value_at;
+pub(super) use crate::json::jsoncpp::api::from_c as init_value_2;
+pub(super) use crate::json::jsoncpp::api::from_uint as init_value_3;
+pub(super) use crate::json::jsoncpp::api::from_bool as init_value_4;
+pub(super) use lichenthrope_language::host::current as as_get_active_context;
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::different as std_different_3;
 pub(super) use crate::view::tree::value as rb_tree_const_iterator_get;

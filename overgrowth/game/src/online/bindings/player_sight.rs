@@ -69,22 +69,17 @@ pub(super) use crate::json::jsoncpp::api::{
 pub(super) use crate::objects::movementobject::movement_object_as_detach_item as movement_object_network_detach_item;
 pub(super) use crate::online::online::destroy_online_message_ref_online_message_ref as drop_online_message_ref;
 pub(super) use crate::online::weapon_inventory::initialize_weapon_inventory_weapon_inventory as init_weapon_inventory;
-unsafe extern "C" {
-    #[link_name = "_ZN4Json5ValueixEPKc"] pub(super) fn value_at(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZN4Json5ValueC1EPKc"] pub(super) fn init_value_2(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN4Json5ValueC1Ei"] pub(super) fn init_value_4(object: Ptr, a0: i32);
-    #[link_name = "_ZNK4Json5Value7isArrayEv"] pub(super) fn value_is_array(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value4sizeEv"] pub(super) fn value_size(object: Ptr) -> u32;
-    #[link_name = "_ZNK4Json5Value5isIntEv"] pub(super) fn value_is_int(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value5asIntEv"] pub(super) fn value_as_int(object: Ptr) -> i32;
-    #[link_name = "_ZN4Json5ValueC1Ed"] pub(super) fn init_value_5(object: Ptr, a0: f64);
-    #[link_name = "_ZNK4Json5ValueixEPKc"] pub(super) fn value_at_4(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZNK4Json5Value9isNumericEv"] pub(super) fn value_is_numeric(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value7asFloatEv"] pub(super) fn value_as_float(object: Ptr) -> f32;
-
-
-
-}
+pub(super) use crate::json::jsoncpp::api::member_c as value_at;
+pub(super) use crate::json::jsoncpp::api::from_c as init_value_2;
+pub(super) use crate::json::jsoncpp::api::from_int as init_value_4;
+pub(super) use crate::json::jsoncpp::api::is_array as value_is_array;
+pub(super) use crate::json::jsoncpp::api::size as value_size;
+pub(super) use crate::json::jsoncpp::api::is_int as value_is_int;
+pub(super) use crate::json::jsoncpp::api::as_int as value_as_int;
+pub(super) use crate::json::jsoncpp::api::from_double as init_value_5;
+pub(super) use crate::json::jsoncpp::api::lookup_c as value_at_4;
+pub(super) use crate::json::jsoncpp::api::is_numeric as value_is_numeric;
+pub(super) use crate::json::jsoncpp::api::as_float as value_as_float;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::valid as asset_ref_valid;
 pub(super) use crate::asset::assetref::get as asset_ref_get;

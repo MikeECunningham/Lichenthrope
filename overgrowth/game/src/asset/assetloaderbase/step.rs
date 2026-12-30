@@ -35,7 +35,7 @@ mod interface {
     );
 }
 
-crate::class::derived_class!("N12lichenthrope11AssetLoaderE","15AssetLoaderBase";
+crate::class::derived_class!("N12lichenthrope11AssetLoaderE", interface::INFO;
     finish, delete, initialize, steps,count,load,steps,unload_count,unload,name,error,detail
 );
 

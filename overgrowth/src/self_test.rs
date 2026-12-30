@@ -3,23 +3,16 @@
 //! a scene, the user's configuration, a network listener or a render target.
 //! Independent comparisons live in game/checks and native.
 pub(crate) type Suite = (&'static str, &'static [(&'static str, fn())]);
-macro_rules! suite {
-    ($name:literal, $($case:ident),+ $(,)?) => {
-        pub(crate) const CHECKS:$crate::self_test::Suite = ($name,&[$((stringify!($case),$case)),+]);
-    };
-}
-pub(crate) use suite;
-
 const SUITES: &[Suite] = &[
     lichenthrope_game::ASSET_CHECKS,
     lichenthrope_game::SOUNDTRACK_CHECKS,
     lichenthrope_game::AUDIO_BUFFER_CHECKS,
     lichenthrope_game::clip_events::CHECKS,
     lichenthrope_game::clip_cache::CHECKS,
-    crate::presentation::CHECKS,
-    crate::awareness::CHECKS,
-    crate::camera::CHECKS,
-    crate::inventory::CHECKS,
+    lichenthrope_game::PRESENTATION_CHECKS,
+    lichenthrope_game::AWARENESS_CHECKS,
+    lichenthrope_game::CAMERA_CHECKS,
+    lichenthrope_game::INVENTORY_CHECKS,
     lichenthrope_game::FACTION_CHECKS,
     lichenthrope_game::CAMPAIGN_CHECKS,
     lichenthrope_game::snapshot::CHECKS,
@@ -27,7 +20,7 @@ const SUITES: &[Suite] = &[
     lichenthrope_game::streaming::CHECKS,
     lichenthrope_game::streaming::RECORD_CHECKS,
     lichenthrope_game::CLOCK_CHECKS,
-    crate::combat::CHECKS,
+    lichenthrope_game::combat::CHECKS,
     lichenthrope_game::SPAWN_CHECKS,
     lichenthrope_game::devices::CHECKS,
     lichenthrope_game::tactics::CHECKS,
@@ -36,14 +29,14 @@ const SUITES: &[Suite] = &[
     lichenthrope_game::economy::CHECKS,
     lichenthrope_game::layers::CHECKS,
     lichenthrope_game::POSE_MATH,
-    crate::ledge::CHECKS,
+    lichenthrope_game::LEDGE_CHECKS,
     crate::lobby::CHECKS,
     lichenthrope_game::actions::CHECKS,
     lichenthrope_game::AVATAR_CHECKS,
     lichenthrope_game::network_rig::CHECKS,
     lichenthrope_game::WIRE_CHECKS,
     lichenthrope_game::OBJECTIVE_CHECKS,
-    crate::player::CHECKS,
+    lichenthrope_game::PLAYER_CHECKS,
     lichenthrope_game::pose::CHECKS,
     lichenthrope_game::ragdoll::CHECKS,
     lichenthrope_game::ragdoll::transition::CHECKS,
@@ -54,8 +47,8 @@ const SUITES: &[Suite] = &[
     lichenthrope_game::rig::morph::CHECKS,
     lichenthrope_game::config::CHECKS,
     lichenthrope_game::discovery::CHECKS,
-    crate::shop::CHECKS,
-    crate::byte_text::CHECKS,
+    lichenthrope_game::SHOP_CHECKS,
+    lichenthrope_game::BYTE_TEXT_CHECKS,
     lichenthrope_game::SURVIVAL_CHECKS,
     lichenthrope_game::TERRAIN_CHECKS,
     lichenthrope_game::UI_CHECKS,

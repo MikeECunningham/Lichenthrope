@@ -50,8 +50,6 @@ const DECAL_OBJECT_COLOR_TINT_COMPONENT: usize = 648;
 const COLOR_TINT_COMPONENT_TINT: usize = 12;
 const COLOR_TINT_COMPONENT_OVERBRIGHT: usize = 24;
 const SCENE_GRAPH_OBJECTS: usize = 13120;
-const SOUND_SOURCE_INFO_NAME: usize = 12;
-const SOUND_SOURCE_INFO_POS: usize = 0;
 const PAIR_FIRST: usize = 0;
 const GUI_DEBUG_TEXT: usize = 0;
 const PAIR_SECOND: usize = 32;
@@ -869,298 +867,60 @@ pub(crate) unsafe extern "C" fn draw_color_picker(
 
 // DrawAudioDebug
 pub(crate) unsafe extern "C" fn draw_audio_debug() {
+    use crate::sound::threaded_sound_wrapper::{bridge, handles};
+    use crate::gui::dimgui::format::{text, tree};
+    thread_local! {
+        static SELECTED: std::cell::RefCell<bridge::Name> = std::cell::RefCell::default();
+    }
+    let (music, sources) = bridge::debug();
     unsafe {
-        let sound_sources_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let sound_sources = sound_sources_storage.create(|dst| {
-            ffi::threaded_sound_get_current_sound_sources(
-                dst,
-                ffi::engine_get_sound(ffi::engine_instance()),
-            );
-        });
-        if crate::gui::dimgui::format::tree(
-            c_text(c"Sounds"),
-            format!(
-                "Sounds: {}",
-                view::elements::<140>(sound_sources).len() as i32
-            ),
-        ) {
-            {
-                let range2: Ptr = sound_sources;
-                let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin2 = begin2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<140>(range2).first);
-                });
-                let end2_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end2 = end2_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<140>(range2).last);
-                });
-                while view::cursor(begin2) != view::cursor(end2) {
-                    {
-                        let ss: Ptr = view::cursor(begin2);
-                        {
-                            crate::gui::dimgui::format::text(format!(
-                                "{} :{:.6} {:.6} {:.6}",
-                                crate::gui::controls::string(ss.add(SOUND_SOURCE_INFO_NAME)),
-                                *(ss.add(SOUND_SOURCE_INFO_POS)
-                                    .wrapping_offset((0i32 as isize).wrapping_mul(4)))
-                                .cast::<f32>() as f64,
-                                *(ss.add(SOUND_SOURCE_INFO_POS)
-                                    .wrapping_offset((1i32 as isize).wrapping_mul(4)))
-                                .cast::<f32>() as f64,
-                                *(ss.add(SOUND_SOURCE_INFO_POS)
-                                    .wrapping_offset((2i32 as isize).wrapping_mul(4)))
-                                .cast::<f32>() as f64
-                            ));
+        if tree(c_text(c"Sounds"), format!("Sounds: {}", sources.len())) {
+            for source in sources {
+                let [x, y, z] = source.position;
+                text(format!("{} :{x:.6} {y:.6} {z:.6}", String::from_utf8_lossy(&source.name)));
+            }
+            ffi::im_gui_tree_pop();
+        }
+        let count = handles::count();
+        if tree(c_text(c"Handle Count"), format!("Handle Count: {count}")) {
+            for entry in handles::descriptions() {
+                text(entry.to_string());
+            }
+            ffi::im_gui_tree_pop();
+        }
+        text(format!("Sound Instances: {count}"));
+        text(format!("Current Song: {}", String::from_utf8_lossy(&music.current.name)));
+        text(format!("Current Song Type: {}", String::from_utf8_lossy(&music.current.kind)));
+        if music.current.kind.as_slice() == b"layered"
+            && tree(c_text(c"Layers"), format!("Layers: {}", music.layers.len()))
+        {
+            for layer in &music.layers {
+                let value = music.gain(layer);
+                text(format!("{} {value:.6}", String::from_utf8_lossy(layer)));
+                if ffi::im_gui_is_item_clicked() {
+                    SELECTED.with_borrow_mut(|selected| {
+                        if selected == layer {
+                            selected.clear();
+                        } else {
+                            selected.clone_from(layer);
+                            panels::LAYER_GAIN.set(value);
                         }
+                    });
+                }
+                if SELECTED.with_borrow(|selected| selected == layer) {
+                    let mut gain = panels::LAYER_GAIN.get();
+                    let mut name = layer.clone();
+                    name.push(0);
+                    if ffi::im_gui_drag_float(name.as_mut_ptr(), (&raw mut gain).cast(), 0.01, 0., 1.) {
+                        panels::LAYER_GAIN.set(gain);
+                        crate::sound::threaded_sound_wrapper::set_layer_gain(layer, gain);
                     }
-                    view::advance_cursor(begin2, 140);
                 }
             }
             ffi::im_gui_tree_pop();
         }
-        if crate::gui::dimgui::format::tree(
-            c_text(c"Handle Count"),
-            format!(
-                "Handle Count: {}",
-                ffi::threaded_sound_get_sound_handle_count(ffi::engine_get_sound(
-                    ffi::engine_instance()
-                ),) as i32
-            ),
-        ) {
-            let handles_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_map)));
-            let handles = handles_storage.create(|dst| {
-                ffi::threaded_sound_get_all_handles(
-                    dst,
-                    ffi::engine_get_sound(ffi::engine_instance()),
-                );
-            });
-            let hit_storage = std::pin::pin!(Storage::<8>::new(None));
-            let hit = hit_storage.create(|dst| {
-                ffi::map_begin(dst, handles);
-            });
-            while {
-                let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::std_different(
-                    hit,
-                    tmp_2.create(|dst| {
-                        ffi::map_end(dst, handles);
-                    }),
-                )
-            } {
-                {
-                    {
-                        let tmp_3 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_4 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_5 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        crate::gui::dimgui::format::text(format!(
-                            "{} {}: {}",
-                            crate::gui::controls::string(
-                                view::characters(tmp_3.create(|dst| {
-                                    ffi::threaded_sound_get_id(
-                                        dst,
-                                        ffi::engine_get_sound(ffi::engine_instance()),
-                                        ffi::rb_tree_iterator_get(hit).add(PAIR_FIRST),
-                                    );
-                                }))
-                                .first
-                            ),
-                            crate::gui::controls::string(
-                                view::characters(tmp_4.create(|dst| {
-                                    ffi::threaded_sound_get_name(
-                                        dst,
-                                        ffi::engine_get_sound(ffi::engine_instance()),
-                                        ffi::rb_tree_iterator_get(hit).add(PAIR_FIRST),
-                                    );
-                                }))
-                                .first
-                            ),
-                            crate::gui::controls::string(
-                                view::characters(tmp_5.create(|dst| {
-                                    ffi::threaded_sound_get_type(
-                                        dst,
-                                        ffi::engine_get_sound(ffi::engine_instance()),
-                                        ffi::rb_tree_iterator_get(hit).add(PAIR_FIRST),
-                                    );
-                                }))
-                                .first
-                            )
-                        ));
-                    }
-                }
-                {
-                    let tmp = std::pin::pin!(Storage::<8>::new(None));
-                    tmp.create(|dst| {
-                        ffi::rb_tree_iterator_next(dst, hit, 0i32);
-                    });
-                }
-            }
-            ffi::im_gui_tree_pop();
-        }
-        crate::gui::dimgui::format::text(format!(
-            "Sound Instances: {}",
-            ffi::threaded_sound_get_sound_instance_count(ffi::engine_get_sound(
-                ffi::engine_instance(),
-            )) as i32
-        ));
-        {
-            let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            crate::gui::dimgui::format::text(format!(
-                "Current Song: {}",
-                crate::gui::controls::string(
-                    view::characters(tmp_6.create(|dst| {
-                        ffi::threaded_sound_get_song_name(
-                            dst,
-                            ffi::engine_get_sound(ffi::engine_instance()),
-                        );
-                    }))
-                    .first
-                )
-            ));
-        }
-        {
-            let tmp_7 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            crate::gui::dimgui::format::text(format!(
-                "Current Song Type: {}",
-                crate::gui::controls::string(
-                    view::characters(tmp_7.create(|dst| {
-                        ffi::threaded_sound_get_song_type(
-                            dst,
-                            ffi::engine_get_sound(ffi::engine_instance()),
-                        );
-                    }))
-                    .first
-                )
-            ));
-        }
-        if {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::strmtch(
-                view::characters(tmp_8.create(|dst| {
-                    ffi::threaded_sound_get_song_type(
-                        dst,
-                        ffi::engine_get_sound(ffi::engine_instance()),
-                    );
-                }))
-                .first,
-                c_text(c"layered"),
-            )
-        } {
-            let layers_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let layers = layers_storage.create(|dst| {
-                ffi::threaded_sound_get_layer_names(
-                    dst,
-                    ffi::engine_get_sound(ffi::engine_instance()),
-                );
-            });
-            if crate::gui::dimgui::format::tree(
-                c_text(c"Layers"),
-                format!("Layers: {}", view::elements::<32>(layers).len() as i32),
-            ) {
-                let mut gain = panels::LAYER_GAIN.get();
-                static ONCE_SELECTED_LAYER_NAME: OnceValue<32> =
-                    OnceValue::new(Some(ffi::drop_basic_string));
-                let selected_layer_name = ONCE_SELECTED_LAYER_NAME.get(|dst| {
-                    ffi::init_basic_string(dst, c_text(c""));
-                });
-                {
-                    let range3: Ptr = layers;
-                    let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let begin3 = begin3_storage.create(|dst| {
-                        view::set_pointer(dst, view::elements::<32>(range3).first);
-                    });
-                    let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                    let end3 = end3_storage.create(|dst| {
-                        view::set_pointer(dst, view::elements::<32>(range3).last);
-                    });
-                    while view::cursor(begin3) != view::cursor(end3) {
-                        {
-                            let layer: Ptr = view::cursor(begin3);
-                            {
-                                let layer_gain: f32 = ffi::threaded_sound_get_layer_gain(
-                                    ffi::engine_get_sound(ffi::engine_instance()),
-                                    layer,
-                                );
-                                crate::gui::dimgui::format::text(format!(
-                                    "{} {:.6}",
-                                    crate::gui::controls::string(view::characters(layer).first),
-                                    layer_gain as f64
-                                ));
-                                if ffi::im_gui_is_item_clicked() {
-                                    if ffi::std_equal(selected_layer_name, layer) {
-                                        ffi::basic_string_assign(selected_layer_name, c_text(c""));
-                                    } else {
-                                        ffi::basic_string_assign_2(selected_layer_name, layer);
-                                        gain = layer_gain;
-                                        panels::LAYER_GAIN.set(gain);
-                                    }
-                                }
-                                if ffi::std_equal(selected_layer_name, layer) {
-                                    if ffi::im_gui_drag_float(
-                                        view::characters(layer).first,
-                                        (&raw mut gain).cast::<u8>(),
-                                        0.01_f32,
-                                        0.0f32,
-                                        1.0f32,
-                                    ) {
-                                        {
-                                            crate::logging::Line::new(
-                                                INFO,
-                                                b"__",
-                                                b"dimgui.cpp",
-                                                617,
-                                            )
-                                            .bytes(b"Settings layer gain")
-                                            .newline();
-                                        }
-                                        panels::LAYER_GAIN.set(gain);
-                                        ffi::threaded_sound_set_layer_gain(
-                                            ffi::engine_get_sound(ffi::engine_instance()),
-                                            layer,
-                                            gain,
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                        view::advance_cursor(begin3, 32);
-                    }
-                }
-                ffi::im_gui_tree_pop();
-            }
-        }
-        {
-            let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            crate::gui::dimgui::format::text(format!(
-                "Next Song: {}",
-                crate::gui::controls::string(
-                    view::characters(tmp_10.create(|dst| {
-                        ffi::threaded_sound_get_next_song_name(
-                            dst,
-                            ffi::engine_get_sound(ffi::engine_instance()),
-                        );
-                    }))
-                    .first
-                )
-            ));
-        }
-        {
-            let tmp_11 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            crate::gui::dimgui::format::text(format!(
-                "Next Song Type: {}",
-                crate::gui::controls::string(
-                    view::characters(tmp_11.create(|dst| {
-                        ffi::threaded_sound_get_next_song_type(
-                            dst,
-                            ffi::engine_get_sound(ffi::engine_instance()),
-                        );
-                    }))
-                    .first
-                )
-            ));
-        }
+        text(format!("Next Song: {}", String::from_utf8_lossy(&music.next.name)));
+        text(format!("Next Song Type: {}", String::from_utf8_lossy(&music.next.kind)));
     }
 }
 

@@ -16,7 +16,8 @@ def main():
         binary = Path(directory) / "check"
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++14", "-O2", "-I", SOURCE,
                         "-I", SOURCE / "Asset", "-Wno-invalid-offsetof", "-fno-access-control",
-                        HERE.parent / "abi/asset_assetloaderbase.cpp", HERE / "loader.cpp",
+                        HERE.parent / "abi/asset_assetloaderbase.cpp",
+                        SOURCE / "Asset/assetloaderbase.cpp", HERE / "loader.cpp",
                         library, "-lm", "-ldl", "-pthread", "-o", binary], check=True)
         subprocess.run([binary], check=True)
 

@@ -76,8 +76,7 @@ unsafe fn motion(object: Ptr) -> ActorMotion {
 pub(super) unsafe fn read_actors(
     graph: Ptr,
     out: &mut Vec<ActorMotion>,
-    posture: bool,
-    mut reports: Option<&mut crate::Reports>,
+    reports: &mut crate::Reports,
 ) {
     if graph.is_null() {
         return;
@@ -88,12 +87,10 @@ pub(super) unsafe fn read_actors(
         for actor in list.filter(|p| !p.is_null()) {
             let mut row = motion(actor);
             let ctx = ffi::unique_ptr_get_2(actor.add(MOVEMENT_OBJECT_AS_CONTEXT));
-            if posture && !ctx.is_null() {
+            if !ctx.is_null() {
                 let module = ffi::as_module_get_internal_script_module(ctx.add(AS_CONTEXT_MODULE));
                 let vars = Symbols::get(ctx, module);
-                if let Some(out) = reports.as_deref_mut() {
-                    squad(ctx, module, &vars, &row, out);
-                }
+                squad(ctx, module, &vars, &row, reports);
                 let int = |name, fallback| scalars::integer(ctx, module, name, fallback);
                 row.posture = Some(crate::main::perception::Posture {
                     facing: triple(actor, ffi::movement_object_get_facing).map(f32::from_bits),

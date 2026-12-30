@@ -34,6 +34,7 @@ SUITES = {
     "lobby-freeplay": ("mode_settings", "lobby_freeplay"),
     "lobby-bots": ("lobby_bots", "lobby_bots"),
     "saves": ("session_saves", "session_saves"),
+    "versus-inventory": ("session_saves", "versus_inventory"),
     "save-grid": ("session_saves", "save_grid"),
     "slider-drag": ("gui_navigation", "slider_drag"),
     "pause-slider": ("gui_navigation", "pause_slider"),
@@ -58,6 +59,8 @@ SUITES = {
     "dynamic-casual": ("insane", "dynamic_casual"),
     "dynamic-expert": ("insane", "dynamic_expert"),
     "dynamic-insane": ("insane", "dynamic_insane"),
+    "dynamic-survivors": ("insane", "dynamic_survivors"),
+    "dynamic-body": ("insane", "dynamic_body"),
     "dynamic-network": ("insane", "dynamic_network"),
     "dynamic-save": ("insane", "dynamic_save"),
     "difficulty-ui": ("difficulty_ui", "difficulty_ui"),
@@ -73,6 +76,7 @@ SUITES = {
     "scaling": ("campaign_director", "campaign_scaling"),
     "campaign-director": ("campaign_director", "campaign_director"),
     "survival": ("survival", "survival_waves"),
+    "survival-checkpoint": ("survival_checkpoint", "survival_checkpoint"),
     "survival-locator": ("survival", "survival_locator"),
     "survival-formation": ("survival", "survival_formation"),
     "survival-orders": ("survival", "survival_orders"),
@@ -778,7 +782,12 @@ try:
         # These original suites locate their read-only fixtures from the checkout.
         if args.suite in ("mod-state", "gameplay-mods"):
             os.chdir(FORK)
-        suite = import_module(module if module == "campaign_director" else f"ogmp.{module}_suite")
+        if args.suite == "versus-inventory" and not REFERENCE:
+            suite = import_module("save_inventory")
+        elif args.suite == "arena-saves" and not REFERENCE:
+            suite = import_module("save_arena")
+        else:
+            suite = import_module(module if module == "campaign_director" else f"ogmp.{module}_suite")
         if args.suite == "profile-intermission":
             # The first profile is now claimed by the host at lobby creation.
             # Free it for the guest who is supposed to win this fixture.
@@ -829,6 +838,10 @@ try:
                 return send(peer, text, target)
             suite._code = explicit_sharing
         result = getattr(suite, function)(ctx, **({"pvp": True} if args.suite == "escort-pvp" else {}))
+        if args.suite == "survival-checkpoint" and "passed" not in result:
+            # This fixture asserts state in-game and returns its counters directly.
+            complete = result["loads"] == 2 and result["raiders"] >= 4 and result["floor_items"] >= 8
+            result = {"passed": complete, "metrics": result}
         if args.chat_cycles:
             chat_cycles(suite, next(p for p in ctx.instances if p.name == "shared_armor_tiers"),
                         args.chat_cycles)

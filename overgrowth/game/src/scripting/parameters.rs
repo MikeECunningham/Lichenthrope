@@ -110,8 +110,7 @@ pub(crate) unsafe fn empty(params: Ptr) -> bool {
 /// A present but invalid value always opts out.
 pub(crate) unsafe fn replay_flag(params: Ptr, key: &[u8]) -> Option<bool> {
     unsafe {
-        let entry = Key::text_pair(params.add(SCRIPT_PARAMS_PARAMETER_MAP), key)?;
-        let value = entry.add(PAIR_SECOND);
+        let value = super::parameter(params, key)?;
         Some(
             value.add(SCRIPT_PARAM_TYPE).cast::<u32>().read() == super::INT
                 && value.add(NUMBER).cast::<i32>().read() == 1,

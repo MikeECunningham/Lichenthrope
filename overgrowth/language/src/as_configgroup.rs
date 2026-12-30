@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -40,10 +39,6 @@ const AS_OBJ_TEMPLATE: u32 = 64u32;
 const AS_OBJ_TYPEDEF: u32 = 268435456u32;
 const AS_OBJ_ENUM: u32 = 67108864u32;
 const AS_OBJ_FUNCDEF: u32 = 16777216u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {}
-}
 // asCConfigGroup::asCConfigGroup
 unsafe extern "C" fn initialize_as_c_config_group_as_c_config_group(this: Ptr) {
     unsafe {
@@ -52,13 +47,10 @@ unsafe extern "C" fn initialize_as_c_config_group_as_c_config_group(this: Ptr) {
 }
 
 // asCConfigGroup::~asCConfigGroup
-unsafe extern "C" fn destroy_as_c_config_group_as_c_config_group(this: Ptr) {
-    unsafe {}
-}
+extern "C" fn destroy_as_c_config_group_as_c_config_group(_: Ptr) {}
 
 // asCConfigGroup::AddRef
-#[unsafe(export_name = "_ZN14asCConfigGroup6AddRefEv")]
-pub(crate) unsafe extern "C" fn as_c_config_group_add_ref(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_config_group_add_ref(this: Ptr) -> i32 {
     unsafe {
         {
             let place = this.add(AS_C_CONFIG_GROUP_REF_COUNT);
@@ -69,8 +61,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_add_ref(this: Ptr) -> i32 {
 }
 
 // asCConfigGroup::Release
-#[unsafe(export_name = "_ZN14asCConfigGroup7ReleaseEv")]
-pub(crate) unsafe extern "C" fn as_c_config_group_release(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_config_group_release(this: Ptr) -> i32 {
     unsafe {
         // Don't delete the object here, the engine will delete the object when ready
         {
@@ -82,8 +73,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_release(this: Ptr) -> i32 {
 }
 
 // asCConfigGroup::FindType
-#[unsafe(export_name = "_ZN14asCConfigGroup8FindTypeEPKc")]
-pub(crate) unsafe extern "C" fn as_c_config_group_find_type(this: Ptr, mut obj: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_config_group_find_type(this: Ptr, mut obj: Ptr) -> Ptr {
     unsafe {
         {
             let mut n: u32 = (0i32 as u32);
@@ -107,8 +97,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_find_type(this: Ptr, mut obj: 
 }
 
 // asCConfigGroup::RefConfigGroup
-#[unsafe(export_name = "_ZN14asCConfigGroup14RefConfigGroupEPS_")]
-pub(crate) unsafe extern "C" fn as_c_config_group_ref_config_group(this: Ptr, mut group: Ptr) {
+pub(crate) unsafe fn as_c_config_group_ref_config_group(this: Ptr, mut group: Ptr) {
     unsafe {
         if ((group == this) || group.is_null()) {
             return;
@@ -140,8 +129,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_ref_config_group(this: Ptr, mu
 }
 
 // asCConfigGroup::AddReferencesForFunc
-#[unsafe(export_name = "_ZN14asCConfigGroup20AddReferencesForFuncEP15asCScriptEngineP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_config_group_add_references_for_func(
+pub(crate) unsafe fn as_c_config_group_add_references_for_func(
     this: Ptr,
     mut engine: Ptr,
     mut func: Ptr,
@@ -172,8 +160,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_add_references_for_func(
 }
 
 // asCConfigGroup::AddReferencesForType
-#[unsafe(export_name = "_ZN14asCConfigGroup20AddReferencesForTypeEP15asCScriptEngineP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn as_c_config_group_add_references_for_type(
+pub(crate) unsafe fn as_c_config_group_add_references_for_type(
     this: Ptr,
     mut engine: Ptr,
     mut type_value: Ptr,
@@ -215,8 +202,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_add_references_for_type(
 }
 
 // asCConfigGroup::HasLiveObjects
-#[unsafe(export_name = "_ZN14asCConfigGroup14HasLiveObjectsEv")]
-pub(crate) unsafe extern "C" fn as_c_config_group_has_live_objects(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_config_group_has_live_objects(this: Ptr) -> bool {
     unsafe {
         {
             let mut n: u32 = (0i32 as u32);
@@ -239,8 +225,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_has_live_objects(this: Ptr) ->
 }
 
 // asCConfigGroup::RemoveConfiguration
-#[unsafe(export_name = "_ZN14asCConfigGroup19RemoveConfigurationEP15asCScriptEngineb")]
-pub(crate) unsafe extern "C" fn as_c_config_group_remove_configuration(
+pub(crate) unsafe fn as_c_config_group_remove_configuration(
     this: Ptr,
     mut engine: Ptr,
     mut not_used: bool,
@@ -472,8 +457,7 @@ pub(crate) unsafe extern "C" fn as_c_config_group_remove_configuration(
 }
 
 // asCConfigGroup member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN14asCConfigGroupC1Ev")]
-pub(super) unsafe extern "C" fn construct_as_c_config_group(this: Ptr) {
+pub(super) unsafe fn construct_as_c_config_group(this: Ptr) {
     unsafe {
         super::as_string::init(this);
         super::array::init(this.add(32));
@@ -484,14 +468,8 @@ pub(super) unsafe extern "C" fn construct_as_c_config_group(this: Ptr) {
         initialize_as_c_config_group_as_c_config_group(this);
     }
 }
-#[unsafe(export_name = "_ZN14asCConfigGroupC2Ev")]
-unsafe extern "C" fn base_construct_as_c_config_group(this: Ptr) {
-    unsafe { construct_as_c_config_group(this) }
-}
-
 // asCConfigGroup member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN14asCConfigGroupD1Ev")]
-pub(super) unsafe extern "C" fn dispose_as_c_config_group(this: Ptr) {
+pub(super) unsafe fn dispose_as_c_config_group(this: Ptr) {
     unsafe {
         destroy_as_c_config_group_as_c_config_group(this);
         super::array::Array::<Ptr>::destroy(this.add(160));
@@ -501,8 +479,4 @@ pub(super) unsafe extern "C" fn dispose_as_c_config_group(this: Ptr) {
         super::array::Array::<Ptr>::destroy(this.add(32));
         super::as_string::destroy(this);
     }
-}
-#[unsafe(export_name = "_ZN14asCConfigGroupD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_config_group(this: Ptr) {
-    unsafe { dispose_as_c_config_group(this) }
 }

@@ -804,5 +804,6 @@ mod hull_tests {
     }
 }
 
+#[cfg(not(feature = "game"))]
 #[path = "hull_api.rs"]
 mod api;

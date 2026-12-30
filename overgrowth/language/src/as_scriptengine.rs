@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -398,115 +397,47 @@ const AS_LPT_REPEAT: u32 = 0u32;
 const AS_LPT_REPEAT_SAME: u32 = 1u32;
 const AS_LPT_START: u32 = 2u32;
 const AS_LPT_END: u32 = 3u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZN15asCScriptEngineC1Ev"]
-        pub(super) fn init_as_c_script_engine(object: Ptr);
-        #[link_name = "_ZN19asCGarbageCollector34ReportAndReleaseUndestroyedObjectsEv"]
-        pub(super) fn as_c_garbage_collector_report_and_release_undestroyed_objects(
-            object: Ptr,
-        ) -> i32;
-        #[link_name = "_Z23DetectCallingConventionbRK10asSFuncPtriPvP26asSSystemFunctionInterface"]
-        pub(super) fn detect_calling_convention(
-            a0: bool,
-            a1: Ptr,
-            a2: i32,
-            a3: Ptr,
-            a4: Ptr,
-        ) -> i32;
-        #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvS0_P26asSSystemFunctionInterfaceP17asCScriptFunction"]
-        pub(super) fn as_c_script_engine_call_object_method(
-            object: Ptr,
-            a0: Ptr,
-            a1: Ptr,
-            a2: Ptr,
-            a3: Ptr,
-        );
-        #[link_name = "_ZN17asCScriptFunctionC1EP15asCScriptEngineP9asCModule11asEFuncType"]
-        pub(super) fn init_as_c_script_function(object: Ptr, a0: Ptr, a1: Ptr, a2: i32);
-        #[link_name = "_ZN10asCContextC1EP15asCScriptEngineb"]
-        pub(super) fn init_as_c_context(object: Ptr, a0: Ptr, a1: bool);
-        #[link_name = "_ZN13asCObjectTypeC1EP15asCScriptEngine"]
-        pub(super) fn init_as_c_object_type(object: Ptr, a0: Ptr);
-        #[link_name = "_ZN11asCTypeInfoC1EP15asCScriptEngine"]
-        pub(super) fn init_as_c_type_info(object: Ptr, a0: Ptr);
-        #[link_name = "_Z28PrepareSystemFunctionGenericP17asCScriptFunctionP26asSSystemFunctionInterfaceP15asCScriptEngine"]
-        pub(super) fn prepare_system_function_generic(a0: Ptr, a1: Ptr, a2: Ptr) -> i32;
-        #[link_name = "_Z21PrepareSystemFunctionP17asCScriptFunctionP26asSSystemFunctionInterfaceP15asCScriptEngine"]
-        pub(super) fn prepare_system_function(a0: Ptr, a1: Ptr, a2: Ptr) -> i32;
-        #[link_name = "_ZN9asCModuleC1EPKcP15asCScriptEngine"]
-        pub(super) fn init_as_c_module(object: Ptr, a0: Ptr, a1: Ptr);
-        #[link_name = "_ZNK15asCScriptEngine22CallObjectMethodRetPtrEPvi"]
-        pub(super) fn as_c_script_engine_call_object_method_ret_ptr(
-            object: Ptr,
-            a0: Ptr,
-            a1: i32,
-        ) -> Ptr;
-        #[link_name = "_ZN14asCFuncdefTypeC1EP15asCScriptEngineP17asCScriptFunction"]
-        pub(super) fn init_as_c_funcdef_type(object: Ptr, a0: Ptr, a1: Ptr);
-        #[link_name = "_ZN10asCGenericC1EP15asCScriptEngineP17asCScriptFunctionPvPj"]
-        pub(super) fn init_as_c_generic(object: Ptr, a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr);
-        #[link_name = "_ZN10asCGeneric16GetReturnPointerEv"]
-        pub(super) fn as_c_generic_get_return_pointer(object: Ptr) -> Ptr;
-        #[link_name = "_ZN19asCGarbageCollector19AddScriptObjectToGCEPvP13asCObjectType"]
-        pub(super) fn as_c_garbage_collector_add_script_object_to_gc(
-            object: Ptr,
-            a0: Ptr,
-            a1: Ptr,
-        ) -> i32;
-        #[link_name = "_ZN19asCGarbageCollector13GetObjectInGCEjPjPPvPP11asITypeInfo"]
-        pub(super) fn as_c_garbage_collector_get_object_in_gc(
-            object: Ptr,
-            a0: u32,
-            a1: Ptr,
-            a2: Ptr,
-            a3: Ptr,
-        ) -> i32;
-        #[link_name = "_ZN19asCGarbageCollector14GarbageCollectEjj"]
-        pub(super) fn as_c_garbage_collector_garbage_collect(object: Ptr, a0: u32, a1: u32) -> i32;
-        #[link_name = "_ZNK19asCGarbageCollector13GetStatisticsEPjS0_S0_S0_S0_"]
-        pub(super) fn as_c_garbage_collector_get_statistics(
-            object: Ptr,
-            a0: Ptr,
-            a1: Ptr,
-            a2: Ptr,
-            a3: Ptr,
-            a4: Ptr,
-        );
-        #[link_name = "_ZN19asCGarbageCollector14GCEnumCallbackEPv"]
-        pub(super) fn as_c_garbage_collector_gc_enum_callback(object: Ptr, a0: Ptr);
-        #[link_name = "_Z33ScriptObject_ConstructUnitializedP13asCObjectTypeP15asCScriptObject"]
-        pub(super) fn script_object_construct_unitialized(a0: Ptr, a1: Ptr);
-        #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvS0_i"]
-        pub(super) fn as_c_script_engine_call_object_method_2(
-            object: Ptr,
-            a0: Ptr,
-            a1: Ptr,
-            a2: i32,
-        );
-        #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvi"]
-        pub(super) fn as_c_script_engine_call_object_method_3(object: Ptr, a0: Ptr, a1: i32);
-    }
-}
+use crate::as_scriptengine::lifetime::new as init_as_c_script_engine;
+use crate::script_vm::gc::report as as_c_garbage_collector_report_and_release_undestroyed_objects;
+use crate::script_vm::registration::detect as detect_calling_convention;
+use crate::behavior::direct_arg as as_c_script_engine_call_object_method;
+use crate::as_scriptfunction::lifetime::new as init_as_c_script_function;
+use crate::script_vm::lifetime::new as init_as_c_context;
+use crate::as_objecttype::lifetime::create as init_as_c_object_type;
+use crate::as_typeinfo::lifetime::create as init_as_c_type_info;
+use crate::script_vm::registration::prepare_generic as prepare_system_function_generic;
+use crate::script_vm::registration::prepare_native as prepare_system_function;
+use crate::as_module::lifetime::new as init_as_c_module;
+use crate::behavior::pointer as as_c_script_engine_call_object_method_ret_ptr;
+use crate::as_typeinfo::lifetime::function::new as init_as_c_funcdef_type;
+use crate::script_vm::generic::lifetime::new as init_as_c_generic;
+use crate::script_vm::generic::return_pointer as as_c_generic_get_return_pointer;
+use crate::script_vm::gc::add as as_c_garbage_collector_add_script_object_to_gc;
+use crate::script_vm::gc::get as as_c_garbage_collector_get_object_in_gc;
+use crate::script_vm::gc::collect as as_c_garbage_collector_garbage_collect;
+use crate::script_vm::gc::statistics as as_c_garbage_collector_get_statistics;
+use crate::script_vm::gc::cycles::edge as as_c_garbage_collector_gc_enum_callback;
+use crate::script_vm::object::uninitialized as script_object_construct_unitialized;
+use crate::behavior::with_pointer as as_c_script_engine_call_object_method_2;
+use crate::behavior::invoke as as_c_script_engine_call_object_method_3;
 // asGetLibraryVersion
 #[unsafe(export_name = "asGetLibraryVersion")]
-unsafe extern "C" fn as_get_library_version() -> Ptr {
-    unsafe { c_text(c"2.32.0") }
+pub extern "C" fn as_get_library_version() -> Ptr {
+    c_text(c"2.32.0")
 }
 
 // asGetLibraryOptions
 #[unsafe(export_name = "asGetLibraryOptions")]
-unsafe extern "C" fn as_get_library_options() -> Ptr {
-    unsafe {
-        let mut string: Ptr = c_text(c" AS_64BIT_PTR AS_LINUX AS_X64_GCC ");
-        string
-    }
+pub extern "C" fn as_get_library_options() -> Ptr {
+    c_text(c" AS_64BIT_PTR AS_LINUX AS_X64_GCC ")
 }
 
 // asCreateScriptEngine
+/// # Safety
+/// Use during host initialization. The caller owns the returned engine and must
+/// honor the script ABI.
 #[unsafe(export_name = "asCreateScriptEngine")]
-unsafe extern "C" fn as_create_script_engine(mut version: u32) -> Ptr {
+pub unsafe extern "C" fn as_create_script_engine(mut version: u32) -> Ptr {
     unsafe {
         // Verify the version that the application expects
         if (version.wrapping_div(10000i32 as u32) != (23200i32.wrapping_div(10000i32) as u32)) {
@@ -535,7 +466,7 @@ unsafe extern "C" fn as_create_script_engine(mut version: u32) -> Ptr {
         };
         {
             let placement = as_memory::allocate(super::binding::ENGINE_ALLOCATION);
-            ffi::init_as_c_script_engine(placement);
+            init_as_c_script_engine(placement);
             placement
         }
     }
@@ -544,7 +475,6 @@ unsafe extern "C" fn as_create_script_engine(mut version: u32) -> Ptr {
 // asCScriptEngine::SetEngineProperty
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine17SetEnginePropertyE13asEEnginePropm")]
 unsafe extern "C" fn as_c_script_engine_set_engine_property(
     this: Ptr,
     mut property: u32,
@@ -792,7 +722,6 @@ unsafe extern "C" fn as_c_script_engine_set_engine_property(
 // asCScriptEngine::GetEngineProperty
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine17GetEnginePropertyE13asEEngineProp")]
 unsafe extern "C" fn as_c_script_engine_get_engine_property(this: Ptr, mut property: u32) -> u64 {
     unsafe {
         'choice_1: {
@@ -966,7 +895,6 @@ unsafe extern "C" fn as_c_script_engine_get_engine_property(this: Ptr, mut prope
 // asCScriptEngine::CreateDelegate
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine14CreateDelegateEP17asIScriptFunctionPv")]
 unsafe extern "C" fn as_c_script_engine_create_delegate(
     this: Ptr,
     mut func: Ptr,
@@ -1179,8 +1107,7 @@ unsafe fn initialize_as_c_script_engine_as_c_script_engine(this: Ptr) {
 }
 
 // asCScriptEngine::DeleteDiscardedModules
-#[unsafe(export_name = "_ZN15asCScriptEngine22DeleteDiscardedModulesEv")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_delete_discarded_modules(this: Ptr) {
+pub(crate) unsafe fn as_c_script_engine_delete_discarded_modules(this: Ptr) {
     unsafe {
         super::as_thread::shared(this.add(AS_C_SCRIPT_ENGINE_ENGINE_RW_LOCK));
         let mut max_count: u32 = array::get_length(this.add(AS_C_SCRIPT_ENGINE_DISCARDED_MODULES));
@@ -1632,7 +1559,6 @@ unsafe fn destroy_as_c_script_engine_as_c_script_engine(this: Ptr) {
 // asCScriptEngine::SetContextCallbacks
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine19SetContextCallbacksEPFP16asIScriptContextP15asIScriptEnginePvEPFvS3_S1_S4_ES4_")]
 unsafe extern "C" fn as_c_script_engine_set_context_callbacks(
     this: Ptr,
     mut request_ctx: Ptr,
@@ -1658,8 +1584,7 @@ unsafe extern "C" fn as_c_script_engine_set_context_callbacks(
 // asCScriptEngine::RequestContext
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine14RequestContextEv")]
-unsafe extern "C" fn as_c_script_engine_request_context(this: Ptr) -> Ptr {
+pub(crate) unsafe extern "C" fn as_c_script_engine_request_context(this: Ptr) -> Ptr {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_ENGINE_REQUEST_CTX_FUNC).cast::<Ptr>()).is_null()) {
             let mut ctx: Ptr = std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr, Ptr) -> Ptr>(
@@ -1680,8 +1605,7 @@ unsafe extern "C" fn as_c_script_engine_request_context(this: Ptr) -> Ptr {
 // asCScriptEngine::FindNewOwnerForSharedType
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine25FindNewOwnerForSharedTypeEP11asCTypeInfoP9asCModule")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_new_owner_for_shared_type(
+pub(crate) unsafe fn as_c_script_engine_find_new_owner_for_shared_type(
     this: Ptr,
     mut in_type: Ptr,
     mut in_mod: Ptr,
@@ -1759,8 +1683,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_new_owner_for_shared_typ
 // asCScriptEngine::FindNewOwnerForSharedFunc
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine25FindNewOwnerForSharedFuncEP17asCScriptFunctionP9asCModule")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_new_owner_for_shared_func(
+pub(crate) unsafe fn as_c_script_engine_find_new_owner_for_shared_func(
     this: Ptr,
     mut in_func: Ptr,
     mut in_mod: Ptr,
@@ -1800,8 +1723,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_new_owner_for_shared_fun
 // asCScriptEngine::ReturnContext
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine13ReturnContextEP16asIScriptContext")]
-unsafe extern "C" fn as_c_script_engine_return_context(this: Ptr, mut ctx: Ptr) {
+pub(crate) unsafe extern "C" fn as_c_script_engine_return_context(this: Ptr, mut ctx: Ptr) {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_ENGINE_RETURN_CTX_FUNC).cast::<Ptr>()).is_null()) {
             std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr, Ptr, Ptr) -> ()>(
@@ -1825,16 +1747,14 @@ unsafe extern "C" fn as_c_script_engine_return_context(this: Ptr, mut ctx: Ptr) 
 // asCScriptEngine::AddRef
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine6AddRefEv")]
-unsafe extern "C" fn as_c_script_engine_add_ref(this: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn as_c_script_engine_add_ref(this: Ptr) -> i32 {
     unsafe { (super::as_atomic::increment(this.add(AS_C_SCRIPT_ENGINE_REF_COUNT)) as i32) }
 }
 
 // asCScriptEngine::Release
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine7ReleaseEv")]
-unsafe extern "C" fn as_c_script_engine_release(this: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn as_c_script_engine_release(this: Ptr) -> i32 {
     unsafe {
         let mut r: i32 =
             (super::as_atomic::decrement(this.add(AS_C_SCRIPT_ENGINE_REF_COUNT)) as i32);
@@ -1855,7 +1775,6 @@ unsafe extern "C" fn as_c_script_engine_release(this: Ptr) -> i32 {
 // asCScriptEngine::ShutDownAndRelease
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine18ShutDownAndReleaseEv")]
 unsafe extern "C" fn as_c_script_engine_shut_down_and_release(this: Ptr) -> i32 {
     unsafe {
         // Do a full garbage collection cycle to clean up any object that may still hold on to the engine
@@ -1904,7 +1823,7 @@ unsafe extern "C" fn as_c_script_engine_shut_down_and_release(this: Ptr) -> i32 
         // If the application hasn't registered GC behaviours for all types
         // that can form circular references with script types, then there
         // may still be objects in the GC.
-        ffi::as_c_garbage_collector_report_and_release_undestroyed_objects(
+        as_c_garbage_collector_report_and_release_undestroyed_objects(
             this.add(AS_C_SCRIPT_ENGINE_GC),
         );
         // Release the engine reference
@@ -1915,8 +1834,7 @@ unsafe extern "C" fn as_c_script_engine_shut_down_and_release(this: Ptr) -> i32 
 // asCScriptEngine::AddNameSpace
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine12AddNameSpaceEPKc")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_add_name_space(this: Ptr, mut name: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_script_engine_add_name_space(this: Ptr, mut name: Ptr) -> Ptr {
     unsafe {
         // First check if it doesn't exist already
         let mut ns: Ptr = self::as_c_script_engine_find_name_space(this, name);
@@ -1944,8 +1862,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_add_name_space(this: Ptr, mut
 // asCScriptEngine::FindNameSpace
 
 // internal
-#[unsafe(export_name = "_ZNK15asCScriptEngine13FindNameSpaceEPKc")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_name_space(
+pub(crate) unsafe fn as_c_script_engine_find_name_space(
     this: Ptr,
     mut name: Ptr,
 ) -> Ptr {
@@ -1978,7 +1895,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_name_space(
 // asCScriptEngine::GetDefaultNamespace
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine19GetDefaultNamespaceEv")]
 unsafe extern "C" fn as_c_script_engine_get_default_namespace(this: Ptr) -> Ptr {
     unsafe {
         super::as_string::address(
@@ -1991,7 +1907,6 @@ unsafe extern "C" fn as_c_script_engine_get_default_namespace(this: Ptr) -> Ptr 
 // asCScriptEngine::SetDefaultNamespace
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine19SetDefaultNamespaceEPKc")]
 unsafe extern "C" fn as_c_script_engine_set_default_namespace(
     this: Ptr,
     mut name_space: Ptr,
@@ -2074,7 +1989,6 @@ unsafe extern "C" fn as_c_script_engine_set_default_namespace(
 // asCScriptEngine::SetUserData
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine11SetUserDataEPvm")]
 unsafe extern "C" fn as_c_script_engine_set_user_data(
     this: Ptr,
     mut data: Ptr,
@@ -2131,7 +2045,6 @@ unsafe extern "C" fn as_c_script_engine_set_user_data(
 // asCScriptEngine::GetUserData
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine11GetUserDataEm")]
 unsafe extern "C" fn as_c_script_engine_get_user_data(this: Ptr, mut type_value: u64) -> Ptr {
     unsafe {
         super::as_thread::shared(this.add(AS_C_SCRIPT_ENGINE_ENGINE_RW_LOCK));
@@ -2162,7 +2075,6 @@ unsafe extern "C" fn as_c_script_engine_get_user_data(this: Ptr, mut type_value:
 // asCScriptEngine::SetMessageCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine18SetMessageCallbackERK10asSFuncPtrPvj")]
 unsafe extern "C" fn as_c_script_engine_set_message_callback(
     this: Ptr,
     mut callback: Ptr,
@@ -2186,9 +2098,9 @@ unsafe extern "C" fn as_c_script_engine_set_message_callback(
                 return AS_INVALID_ARG;
             }
         }
-        let mut r: i32 = ffi::detect_calling_convention(
+        let mut r: i32 = detect_calling_convention(
             is_obj,
-            callback,
+            callback.cast(),
             (call_conv as i32),
             null_mut::<u8>(),
             this.add(AS_C_SCRIPT_ENGINE_MSG_CALLBACK_FUNC),
@@ -2203,7 +2115,6 @@ unsafe extern "C" fn as_c_script_engine_set_message_callback(
 // asCScriptEngine::ClearMessageCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine20ClearMessageCallbackEv")]
 unsafe extern "C" fn as_c_script_engine_clear_message_callback(this: Ptr) -> i32 {
     unsafe {
         *this.add(AS_C_SCRIPT_ENGINE_MSG_CALLBACK).cast::<bool>() = false;
@@ -2214,8 +2125,7 @@ unsafe extern "C" fn as_c_script_engine_clear_message_callback(this: Ptr) -> i32
 // asCScriptEngine::WriteMessage
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine12WriteMessageEPKcii10asEMsgTypeS1_")]
-unsafe extern "C" fn as_c_script_engine_write_message(
+pub(crate) unsafe extern "C" fn as_c_script_engine_write_message(
     this: Ptr,
     mut section: Ptr,
     mut row: i32,
@@ -2273,7 +2183,7 @@ unsafe extern "C" fn as_c_script_engine_write_message(
                     null_mut::<u8>(),
                 );
             } else {
-                ffi::as_c_script_engine_call_object_method(
+                as_c_script_engine_call_object_method(
                     this,
                     *this.add(AS_C_SCRIPT_ENGINE_MSG_CALLBACK_OBJ).cast::<Ptr>(),
                     msg,
@@ -2310,7 +2220,7 @@ unsafe extern "C" fn as_c_script_engine_write_message(
                 null_mut::<u8>(),
             );
         } else {
-            ffi::as_c_script_engine_call_object_method(
+            as_c_script_engine_call_object_method(
                 this,
                 *this.add(AS_C_SCRIPT_ENGINE_MSG_CALLBACK_OBJ).cast::<Ptr>(),
                 msg_2,
@@ -2323,7 +2233,6 @@ unsafe extern "C" fn as_c_script_engine_write_message(
 }
 
 // asCScriptEngine::SetJITCompiler
-#[unsafe(export_name = "_ZN15asCScriptEngine14SetJITCompilerEP14asIJITCompiler")]
 unsafe extern "C" fn as_c_script_engine_set_jit_compiler(this: Ptr, mut compiler: Ptr) -> i32 {
     unsafe {
         *this.add(AS_C_SCRIPT_ENGINE_JIT_COMPILER).cast::<Ptr>() = compiler;
@@ -2332,7 +2241,6 @@ unsafe extern "C" fn as_c_script_engine_set_jit_compiler(this: Ptr, mut compiler
 }
 
 // asCScriptEngine::GetJITCompiler
-#[unsafe(export_name = "_ZNK15asCScriptEngine14GetJITCompilerEv")]
 unsafe extern "C" fn as_c_script_engine_get_jit_compiler(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_SCRIPT_ENGINE_JIT_COMPILER).cast::<Ptr>() }
 }
@@ -2340,7 +2248,6 @@ unsafe extern "C" fn as_c_script_engine_get_jit_compiler(this: Ptr) -> Ptr {
 // asCScriptEngine::ParseToken
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine10ParseTokenEPKcmPj")]
 unsafe extern "C" fn as_c_script_engine_parse_token(
     this: Ptr,
     mut string: Ptr,
@@ -2370,7 +2277,6 @@ unsafe extern "C" fn as_c_script_engine_parse_token(
 // asCScriptEngine::GetModule
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine9GetModuleEPKc10asEGMFlags")]
 unsafe extern "C" fn as_c_script_engine_get_module(
     this: Ptr,
     mut module: Ptr,
@@ -2394,7 +2300,6 @@ unsafe extern "C" fn as_c_script_engine_get_module(
 // asCScriptEngine::DiscardModule
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine13DiscardModuleEPKc")]
 unsafe extern "C" fn as_c_script_engine_discard_module(this: Ptr, mut module: Ptr) -> i32 {
     unsafe {
         let mut mod_value: Ptr = self::as_c_script_engine_get_module_2(this, module, false);
@@ -2409,7 +2314,6 @@ unsafe extern "C" fn as_c_script_engine_discard_module(this: Ptr, mut module: Pt
 // asCScriptEngine::GetModuleCount
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine14GetModuleCountEv")]
 unsafe extern "C" fn as_c_script_engine_get_module_count(this: Ptr) -> u32 {
     unsafe {
         super::as_thread::shared(this.add(AS_C_SCRIPT_ENGINE_ENGINE_RW_LOCK));
@@ -2422,7 +2326,6 @@ unsafe extern "C" fn as_c_script_engine_get_module_count(this: Ptr) -> u32 {
 // asCScriptEngine::GetModuleByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine16GetModuleByIndexEj")]
 unsafe extern "C" fn as_c_script_engine_get_module_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         let mut mod_value: Ptr = null_mut::<u8>();
@@ -2440,8 +2343,7 @@ unsafe extern "C" fn as_c_script_engine_get_module_by_index(this: Ptr, mut index
 // asCScriptEngine::GetFactoryIdByDecl
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine18GetFactoryIdByDeclEPK13asCObjectTypePKc")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_factory_id_by_decl(
+pub(crate) unsafe fn as_c_script_engine_get_factory_id_by_decl(
     this: Ptr,
     mut ot: Ptr,
     mut decl: Ptr,
@@ -2476,7 +2378,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_factory_id_by_decl(
         let mut func_storage =
             std::pin::pin!(Storage::<344>::new(Some(super::dynamic::release_function)));
         let func = func_storage.create(|dst| {
-            ffi::init_as_c_script_function(dst, this, mod_value, AS_FUNC_DUMMY);
+            init_as_c_script_function(dst, this, mod_value, AS_FUNC_DUMMY);
         });
         let mut r: i32 = super::as_builder::as_c_builder_parse_function_declaration(
             bld,
@@ -2535,8 +2437,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_factory_id_by_decl(
 // asCScriptEngine::GetMethodIdByDecl
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine17GetMethodIdByDeclEPK13asCObjectTypePKcP9asCModule")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_method_id_by_decl(
+pub(crate) unsafe fn as_c_script_engine_get_method_id_by_decl(
     this: Ptr,
     mut ot: Ptr,
     mut decl: Ptr,
@@ -2554,7 +2455,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_method_id_by_decl(
         let mut func_storage =
             std::pin::pin!(Storage::<344>::new(Some(super::dynamic::release_function)));
         let func = func_storage.create(|dst| {
-            ffi::init_as_c_script_function(dst, this, mod_value, AS_FUNC_DUMMY);
+            init_as_c_script_function(dst, this, mod_value, AS_FUNC_DUMMY);
         });
         // Set the object type so that the signature can be properly compared
         // This cast is OK, it will only be used for comparison
@@ -2613,8 +2514,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_method_id_by_decl(
 // asCScriptEngine::GetFunctionDeclaration
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine22GetFunctionDeclarationEi")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_function_declaration(
+pub(crate) unsafe fn as_c_script_engine_get_function_declaration(
     output: Ptr,
     this: Ptr,
     mut func_id: i32,
@@ -2646,7 +2546,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_function_declaration(
 // asCScriptEngine::GetScriptFunction
 
 // internal
-#[unsafe(export_name = "_ZNK15asCScriptEngine17GetScriptFunctionEi")]
 pub(crate) unsafe extern "C" fn as_c_script_engine_get_script_function(
     this: Ptr,
     mut func_id: i32,
@@ -2669,7 +2568,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_script_function(
 // asCScriptEngine::CreateContext
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine13CreateContextEv")]
 unsafe extern "C" fn as_c_script_engine_create_context(this: Ptr) -> Ptr {
     unsafe {
         let mut ctx: Ptr = null_mut::<u8>();
@@ -2681,8 +2579,7 @@ unsafe extern "C" fn as_c_script_engine_create_context(this: Ptr) -> Ptr {
 // asCScriptEngine::CreateContext
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine13CreateContextEPP16asIScriptContextb")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_create_context_2(
+pub(crate) unsafe fn as_c_script_engine_create_context_2(
     this: Ptr,
     mut context: Ptr,
     mut is_internal: bool,
@@ -2690,7 +2587,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_create_context_2(
     unsafe {
         *context.cast::<Ptr>() = {
             let placement = as_memory::allocate(576u64);
-            ffi::init_as_c_context(placement, this, !is_internal);
+            init_as_c_context(placement, this, !is_internal);
             placement
         };
         if (*context.cast::<Ptr>()).is_null() {
@@ -2706,7 +2603,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_create_context_2(
 // asCScriptEngine::RegisterObjectProperty
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine22RegisterObjectPropertyEPKcS1_iib")]
 unsafe extern "C" fn as_c_script_engine_register_object_property(
     this: Ptr,
     mut obj: Ptr,
@@ -2921,7 +2817,6 @@ unsafe extern "C" fn as_c_script_engine_register_object_property(
 // asCScriptEngine::RegisterInterface
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine17RegisterInterfaceEPKc")]
 unsafe extern "C" fn as_c_script_engine_register_interface(this: Ptr, mut name: Ptr) -> i32 {
     unsafe {
         if name.is_null() {
@@ -3022,7 +2917,7 @@ unsafe extern "C" fn as_c_script_engine_register_interface(this: Ptr, mut name: 
         // Register the object type for the interface
         let mut st: Ptr = {
             let placement = as_memory::allocate(488u64);
-            ffi::init_as_c_object_type(placement, this);
+            init_as_c_object_type(placement, this);
             placement
         };
         if st.is_null() {
@@ -3111,7 +3006,6 @@ unsafe extern "C" fn as_c_script_engine_register_interface(this: Ptr, mut name: 
 // asCScriptEngine::RegisterInterfaceMethod
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine23RegisterInterfaceMethodEPKcS1_")]
 unsafe extern "C" fn as_c_script_engine_register_interface_method(
     this: Ptr,
     mut intf: Ptr,
@@ -3161,7 +3055,7 @@ unsafe extern "C" fn as_c_script_engine_register_interface_method(
         }
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_INTERFACE);
+            init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_INTERFACE);
             placement
         };
         if func.is_null() {
@@ -3255,7 +3149,6 @@ unsafe extern "C" fn as_c_script_engine_register_interface_method(
 }
 
 // asCScriptEngine::RegisterObjectType
-#[unsafe(export_name = "_ZN15asCScriptEngine18RegisterObjectTypeEPKcij")]
 unsafe extern "C" fn as_c_script_engine_register_object_type(
     this: Ptr,
     mut name: Ptr,
@@ -3565,7 +3458,7 @@ unsafe extern "C" fn as_c_script_engine_register_object_type(
             }
             let mut type_value: Ptr = {
                 let placement = as_memory::allocate(488u64);
-                ffi::init_as_c_object_type(placement, this);
+                init_as_c_object_type(placement, this);
                 placement
             };
             if type_value.is_null() {
@@ -3653,7 +3546,7 @@ unsafe extern "C" fn as_c_script_engine_register_object_type(
                             // Create the new subtype if not already existing
                             subtype = {
                                 let placement = as_memory::allocate(120u64);
-                                ffi::init_as_c_type_info(placement, this);
+                                init_as_c_type_info(placement, this);
                                 placement
                             };
                             if subtype.is_null() {
@@ -3816,7 +3709,7 @@ unsafe extern "C" fn as_c_script_engine_register_object_type(
                 // Put the data type in the list
                 let mut type_value_2: Ptr = {
                     let placement = as_memory::allocate(488u64);
-                    ffi::init_as_c_object_type(placement, this);
+                    init_as_c_object_type(placement, this);
                     placement
                 };
                 if type_value_2.is_null() {
@@ -3954,7 +3847,7 @@ unsafe extern "C" fn as_c_script_engine_register_object_type(
                 // Put the data type in the list
                 let mut type_value_3: Ptr = {
                     let placement = as_memory::allocate(488u64);
-                    ffi::init_as_c_object_type(placement, this);
+                    init_as_c_object_type(placement, this);
                     placement
                 };
                 if type_value_3.is_null() {
@@ -4053,7 +3946,6 @@ unsafe extern "C" fn as_c_script_engine_register_object_type(
 // asCScriptEngine::RegisterObjectBehaviour
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine23RegisterObjectBehaviourEPKc13asEBehavioursS1_RK10asSFuncPtrjPvib")]
 unsafe extern "C" fn as_c_script_engine_register_object_behaviour(
     this: Ptr,
     mut datatype: Ptr,
@@ -4184,8 +4076,7 @@ unsafe extern "C" fn as_c_script_engine_register_object_behaviour(
 // asCScriptEngine::RegisterBehaviourToObjectType
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine29RegisterBehaviourToObjectTypeEP13asCObjectType13asEBehavioursPKcRK10asSFuncPtrjPvib")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_register_behaviour_to_object_type(
+pub(crate) unsafe fn as_c_script_engine_register_behaviour_to_object_type(
     this: Ptr,
     mut object_type: Ptr,
     mut behaviour: u32,
@@ -4205,9 +4096,9 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_register_behaviour_to_object_
         let mut is_method: bool = !((((behaviour as i32) == (AS_BEHAVE_FACTORY as i32))
             || ((behaviour as i32) == (AS_BEHAVE_LIST_FACTORY as i32)))
             || ((behaviour as i32) == (AS_BEHAVE_TEMPLATE_CALLBACK as i32)));
-        let mut r: i32 = ffi::detect_calling_convention(
+        let mut r: i32 = detect_calling_convention(
             is_method,
-            func_pointer,
+            func_pointer.cast(),
             (call_conv as i32),
             auxiliary,
             internal,
@@ -4324,7 +4215,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_register_behaviour_to_object_
         let mut func_storage =
             std::pin::pin!(Storage::<344>::new(Some(super::dynamic::release_function)));
         let func = func_storage.create(|dst| {
-            ffi::init_as_c_script_function(dst, this, null_mut::<u8>(), AS_FUNC_DUMMY);
+            init_as_c_script_function(dst, this, null_mut::<u8>(), AS_FUNC_DUMMY);
         });
         let mut expect_list_pattern: bool = (((behaviour as i32)
             == (AS_BEHAVE_LIST_FACTORY as i32))
@@ -5692,8 +5583,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_register_behaviour_to_object_
 }
 
 // asCScriptEngine::SetTemplateRestrictions
-#[unsafe(export_name = "_ZN15asCScriptEngine23SetTemplateRestrictionsEP13asCObjectTypeP17asCScriptFunctionPKcS5_")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_set_template_restrictions(
+pub(crate) unsafe fn as_c_script_engine_set_template_restrictions(
     this: Ptr,
     mut template_type: Ptr,
     mut func: Ptr,
@@ -5827,42 +5717,8 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_set_template_restrictions(
     }
 }
 
-// asCScriptEngine::VerifyVarTypeNotInFunction
-#[unsafe(export_name = "_ZN15asCScriptEngine26VerifyVarTypeNotInFunctionEP17asCScriptFunction")]
-unsafe extern "C" fn as_c_script_engine_verify_var_type_not_in_function(
-    this: Ptr,
-    mut func: Ptr,
-) -> i32 {
-    unsafe {
-        // Don't allow var type in this function
-        if ((super::as_datatype::token(func.add(AS_C_SCRIPT_FUNCTION_RETURN_TYPE)) as i32)
-            == (TT_QUESTION as i32))
-        {
-            return AS_INVALID_DECLARATION;
-        }
-        {
-            let mut n: u32 = (0i32 as u32);
-            while (n < array::get_length(func.add(AS_C_SCRIPT_FUNCTION_PARAMETER_TYPES))) {
-                {
-                    if ((super::as_datatype::token(array::Array::<array::DataType>::at(
-                        func.add(AS_C_SCRIPT_FUNCTION_PARAMETER_TYPES),
-                        n,
-                    )) as i32)
-                        == (TT_QUESTION as i32))
-                    {
-                        return AS_INVALID_DECLARATION;
-                    }
-                }
-                n = n.wrapping_add(1u32);
-            }
-        }
-        0i32
-    }
-}
-
 // asCScriptEngine::AddBehaviourFunction
-#[unsafe(export_name = "_ZN15asCScriptEngine20AddBehaviourFunctionER17asCScriptFunctionR26asSSystemFunctionInterface")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_add_behaviour_function(
+pub(crate) unsafe fn as_c_script_engine_add_behaviour_function(
     this: Ptr,
     mut func: Ptr,
     mut internal: Ptr,
@@ -5876,7 +5732,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_add_behaviour_function(
         }
         let mut f: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_SYSTEM);
+            init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_SYSTEM);
             placement
         };
         if f.is_null() {
@@ -5976,7 +5832,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_add_behaviour_function(
 // asCScriptEngine::RegisterGlobalProperty
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine22RegisterGlobalPropertyEPKcPv")]
 unsafe extern "C" fn as_c_script_engine_register_global_property(
     this: Ptr,
     mut declaration: Ptr,
@@ -6076,8 +5931,7 @@ unsafe extern "C" fn as_c_script_engine_register_global_property(
 // asCScriptEngine::AllocateGlobalProperty
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine22AllocateGlobalPropertyEv")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_allocate_global_property(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_script_engine_allocate_global_property(this: Ptr) -> Ptr {
     unsafe {
         let mut prop: Ptr = {
             let placement = as_memory::allocate(112u64);
@@ -6113,8 +5967,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_allocate_global_property(this
 // asCScriptEngine::RemoveGlobalProperty
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine20RemoveGlobalPropertyEP17asCGlobalProperty")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_remove_global_property(
+pub(crate) unsafe fn as_c_script_engine_remove_global_property(
     this: Ptr,
     mut prop: Ptr,
 ) {
@@ -6159,7 +6012,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_remove_global_property(
 // asCScriptEngine::GetGlobalPropertyCount
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine22GetGlobalPropertyCountEv")]
 unsafe extern "C" fn as_c_script_engine_get_global_property_count(this: Ptr) -> u32 {
     unsafe { super::symbols::size(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_GLOBAL_PROPS)) }
 }
@@ -6168,7 +6020,6 @@ unsafe extern "C" fn as_c_script_engine_get_global_property_count(this: Ptr) -> 
 
 // interface
 // TODO: If the typeId ever encodes the const flag, then the isConst parameter should be removed
-#[unsafe(export_name = "_ZNK15asCScriptEngine24GetGlobalPropertyByIndexEjPPKcS2_PiPbS2_PPvPj")]
 unsafe extern "C" fn as_c_script_engine_get_global_property_by_index(
     this: Ptr,
     mut index: u32,
@@ -6231,7 +6082,6 @@ unsafe extern "C" fn as_c_script_engine_get_global_property_by_index(
 // asCScriptEngine::GetGlobalPropertyIndexByName
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine28GetGlobalPropertyIndexByNameEPKc")]
 unsafe extern "C" fn as_c_script_engine_get_global_property_index_by_name(
     this: Ptr,
     mut name: Ptr,
@@ -6263,7 +6113,6 @@ unsafe extern "C" fn as_c_script_engine_get_global_property_index_by_name(
 // asCScriptEngine::GetGlobalPropertyIndexByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine28GetGlobalPropertyIndexByDeclEPKc")]
 unsafe extern "C" fn as_c_script_engine_get_global_property_index_by_decl(
     this: Ptr,
     mut decl: Ptr,
@@ -6320,7 +6169,6 @@ unsafe extern "C" fn as_c_script_engine_get_global_property_index_by_decl(
 // asCScriptEngine::RegisterObjectMethod
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine20RegisterObjectMethodEPKcS1_RK10asSFuncPtrjPvib")]
 unsafe extern "C" fn as_c_script_engine_register_object_method(
     this: Ptr,
     mut obj: Ptr,
@@ -6437,8 +6285,7 @@ unsafe extern "C" fn as_c_script_engine_register_object_method(
 // asCScriptEngine::RegisterMethodToObjectType
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine26RegisterMethodToObjectTypeEP13asCObjectTypePKcRK10asSFuncPtrjPvib")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_register_method_to_object_type(
+pub(crate) unsafe fn as_c_script_engine_register_method_to_object_type(
     this: Ptr,
     mut object_type: Ptr,
     mut declaration: Ptr,
@@ -6454,9 +6301,9 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_register_method_to_object_typ
         let internal = internal_storage.create(|dst| {
             super::callable::init(dst);
         });
-        let mut r: i32 = ffi::detect_calling_convention(
+        let mut r: i32 = detect_calling_convention(
             true,
-            func_pointer,
+            func_pointer.cast(),
             (call_conv as i32),
             auxiliary,
             internal,
@@ -6581,7 +6428,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_register_method_to_object_typ
         }
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_SYSTEM);
+            init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_SYSTEM);
             placement
         };
         if func.is_null() {
@@ -6836,7 +6683,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_register_method_to_object_typ
 // asCScriptEngine::RegisterGlobalFunction
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine22RegisterGlobalFunctionEPKcRK10asSFuncPtrjPv")]
 unsafe extern "C" fn as_c_script_engine_register_global_function(
     this: Ptr,
     mut declaration: Ptr,
@@ -6850,9 +6696,9 @@ unsafe extern "C" fn as_c_script_engine_register_global_function(
         let internal = internal_storage.create(|dst| {
             super::callable::init(dst);
         });
-        let mut r: i32 = ffi::detect_calling_convention(
+        let mut r: i32 = detect_calling_convention(
             false,
-            func_pointer,
+            func_pointer.cast(),
             (call_conv as i32),
             auxiliary,
             internal,
@@ -6880,7 +6726,7 @@ unsafe extern "C" fn as_c_script_engine_register_global_function(
         }
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_SYSTEM);
+            init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_SYSTEM);
             placement
         };
         if func.is_null() {
@@ -7017,7 +6863,6 @@ unsafe extern "C" fn as_c_script_engine_register_global_function(
 // asCScriptEngine::GetGlobalFunctionCount
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine22GetGlobalFunctionCountEv")]
 unsafe extern "C" fn as_c_script_engine_get_global_function_count(this: Ptr) -> u32 {
     unsafe {
         // Don't count the builtin delegate factory
@@ -7029,7 +6874,6 @@ unsafe extern "C" fn as_c_script_engine_get_global_function_count(this: Ptr) -> 
 // asCScriptEngine::GetGlobalFunctionByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine24GetGlobalFunctionByIndexEj")]
 unsafe extern "C" fn as_c_script_engine_get_global_function_by_index(
     this: Ptr,
     mut index: u32,
@@ -7047,7 +6891,6 @@ unsafe extern "C" fn as_c_script_engine_get_global_function_by_index(
 // asCScriptEngine::GetGlobalFunctionByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine23GetGlobalFunctionByDeclEPKc")]
 unsafe extern "C" fn as_c_script_engine_get_global_function_by_decl(
     this: Ptr,
     mut decl: Ptr,
@@ -7064,7 +6907,7 @@ unsafe extern "C" fn as_c_script_engine_get_global_function_by_decl(
         let mut func_storage =
             std::pin::pin!(Storage::<344>::new(Some(super::dynamic::release_function)));
         let func = func_storage.create(|dst| {
-            ffi::init_as_c_script_function(dst, this, null_mut::<u8>(), AS_FUNC_DUMMY);
+            init_as_c_script_function(dst, this, null_mut::<u8>(), AS_FUNC_DUMMY);
         });
         let mut r: i32 = super::as_builder::as_c_builder_parse_function_declaration(
             bld,
@@ -7156,8 +6999,7 @@ unsafe extern "C" fn as_c_script_engine_get_global_function_by_decl(
 }
 
 // asCScriptEngine::GetRegisteredType
-#[unsafe(export_name = "_ZNK15asCScriptEngine17GetRegisteredTypeERK9asCStringP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_registered_type(
+pub(crate) unsafe fn as_c_script_engine_get_registered_type(
     this: Ptr,
     mut type_value: Ptr,
     mut ns: Ptr,
@@ -7181,7 +7023,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_registered_type(
 }
 
 // asCScriptEngine::PrepareEngine
-#[unsafe(export_name = "_ZN15asCScriptEngine13PrepareEngineEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN15asCScriptEngine13PrepareEngineEv"))]
 pub(crate) unsafe extern "C" fn as_c_script_engine_prepare_engine(this: Ptr) {
     unsafe {
         if (*this.add(AS_C_SCRIPT_ENGINE_IS_PREPARED).cast::<bool>()) {
@@ -7232,7 +7074,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_prepare_engine(this: Ptr) {
                             .cast::<u32>() as i32)
                                 == (ICC_GENERIC_METHOD as i32)))
                         {
-                            ffi::prepare_system_function_generic(
+                            prepare_system_function_generic(
                                 *(array::Array::<Ptr>::at(
                                     this.add(AS_C_SCRIPT_ENGINE_SCRIPT_FUNCTIONS),
                                     n,
@@ -7248,7 +7090,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_prepare_engine(this: Ptr) {
                                 this,
                             );
                         } else {
-                            ffi::prepare_system_function(
+                            prepare_system_function(
                                 *(array::Array::<Ptr>::at(
                                     this.add(AS_C_SCRIPT_ENGINE_SCRIPT_FUNCTIONS),
                                     n,
@@ -7441,8 +7283,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_prepare_engine(this: Ptr) {
 }
 
 // asCScriptEngine::ConfigError
-#[unsafe(export_name = "_ZN15asCScriptEngine11ConfigErrorEiPKcS1_S1_")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_config_error(
+pub(crate) unsafe fn as_c_script_engine_config_error(
     this: Ptr,
     mut err: i32,
     mut func_name: Ptr,
@@ -7500,7 +7341,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_config_error(
 // asCScriptEngine::RegisterDefaultArrayType
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine24RegisterDefaultArrayTypeEPKc")]
 unsafe extern "C" fn as_c_script_engine_register_default_array_type(
     this: Ptr,
     mut type_value: Ptr,
@@ -7548,7 +7388,6 @@ unsafe extern "C" fn as_c_script_engine_register_default_array_type(
 // asCScriptEngine::GetDefaultArrayTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine21GetDefaultArrayTypeIdEv")]
 unsafe extern "C" fn as_c_script_engine_get_default_array_type_id(this: Ptr) -> i32 {
     unsafe {
         if (!(*this
@@ -7579,7 +7418,6 @@ unsafe extern "C" fn as_c_script_engine_get_default_array_type_id(this: Ptr) -> 
 // asCScriptEngine::RegisterStringFactory
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine21RegisterStringFactoryEPKcP16asIStringFactory")]
 unsafe extern "C" fn as_c_script_engine_register_string_factory(
     this: Ptr,
     mut datatype: Ptr,
@@ -7643,7 +7481,6 @@ unsafe extern "C" fn as_c_script_engine_register_string_factory(
 // asCScriptEngine::GetStringFactoryReturnTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine28GetStringFactoryReturnTypeIdEPj")]
 unsafe extern "C" fn as_c_script_engine_get_string_factory_return_type_id(
     this: Ptr,
     mut flags: Ptr,
@@ -7665,8 +7502,7 @@ unsafe extern "C" fn as_c_script_engine_get_string_factory_return_type_id(
 // asCScriptEngine::GetModule
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine9GetModuleEPKcb")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_module_2(
+pub(crate) unsafe fn as_c_script_engine_get_module_2(
     this: Ptr,
     mut name: Ptr,
     mut create: bool,
@@ -7730,7 +7566,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_module_2(
         if create {
             ret_module = {
                 let placement = as_memory::allocate(696u64);
-                ffi::init_as_c_module(placement, name, this);
+                init_as_c_module(placement, name, this);
                 placement
             };
             if ret_module.is_null() {
@@ -7749,31 +7585,10 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_module_2(
     }
 }
 
-// asCScriptEngine::GetModuleFromFuncId
-#[unsafe(export_name = "_ZN15asCScriptEngine19GetModuleFromFuncIdEi")]
-unsafe extern "C" fn as_c_script_engine_get_module_from_func_id(this: Ptr, mut id: i32) -> Ptr {
-    unsafe {
-        if (id < 0i32) {
-            return null_mut::<u8>();
-        }
-        if (id >= (array::get_length(this.add(AS_C_SCRIPT_ENGINE_SCRIPT_FUNCTIONS)) as i32)) {
-            return null_mut::<u8>();
-        }
-        let mut func: Ptr =
-            *(array::Array::<Ptr>::at(this.add(AS_C_SCRIPT_ENGINE_SCRIPT_FUNCTIONS), (id as u32)))
-                .cast::<Ptr>();
-        if func.is_null() {
-            return null_mut::<u8>();
-        }
-        *func.add(AS_C_SCRIPT_FUNCTION_MODULE).cast::<Ptr>()
-    }
-}
-
 // asCScriptEngine::RequestBuild
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine12RequestBuildEv")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_request_build(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_script_engine_request_build(this: Ptr) -> i32 {
     unsafe {
         super::as_thread::exclusive(this.add(AS_C_SCRIPT_ENGINE_ENGINE_RW_LOCK));
         if (*this.add(AS_C_SCRIPT_ENGINE_IS_BUILDING).cast::<bool>()) {
@@ -7789,8 +7604,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_request_build(this: Ptr) -> i
 // asCScriptEngine::BuildCompleted
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine14BuildCompletedEv")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_build_completed(this: Ptr) {
+pub(crate) unsafe fn as_c_script_engine_build_completed(this: Ptr) {
     unsafe {
         // Always free up pooled memory after a completed build
         super::as_memory::free_unused(this.add(AS_C_SCRIPT_ENGINE_MEMORY_MGR));
@@ -7799,8 +7613,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_build_completed(this: Ptr) {
 }
 
 // asCScriptEngine::RemoveTemplateInstanceType
-#[unsafe(export_name = "_ZN15asCScriptEngine26RemoveTemplateInstanceTypeEP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_remove_template_instance_type(
+pub(crate) unsafe fn as_c_script_engine_remove_template_instance_type(
     this: Ptr,
     mut t: Ptr,
 ) {
@@ -7853,8 +7666,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_remove_template_instance_type
 // asCScriptEngine::GetTemplateInstanceType
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine23GetTemplateInstanceTypeEP13asCObjectTypeR8asCArrayI11asCDataTypeEP9asCModule")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_template_instance_type(
+pub(crate) unsafe fn as_c_script_engine_get_template_instance_type(
     this: Ptr,
     mut template_type: Ptr,
     mut sub_types: Ptr,
@@ -7964,7 +7776,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_template_instance_type(
         // Create a new template instance type based on the templateType
         let mut ot: Ptr = {
             let placement = as_memory::allocate(488u64);
-            ffi::init_as_c_object_type(placement, this);
+            init_as_c_object_type(placement, this);
             placement
         };
         if ot.is_null() {
@@ -8748,7 +8560,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_template_instance_type(
 // asCScriptEngine::GetWeakRefFlagOfScriptObject
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine28GetWeakRefFlagOfScriptObjectEPvPK11asITypeInfo")]
 unsafe extern "C" fn as_c_script_engine_get_weak_ref_flag_of_script_object(
     this: Ptr,
     mut obj: Ptr,
@@ -8768,7 +8579,7 @@ unsafe extern "C" fn as_c_script_engine_get_weak_ref_flag_of_script_object(
             != 0i32)
         {
             // Call the getweakrefflag behaviour
-            dest = ffi::as_c_script_engine_call_object_method_ret_ptr(
+            dest = as_c_script_engine_call_object_method_ret_ptr(
                 this,
                 obj,
                 *obj_type
@@ -8787,8 +8598,7 @@ unsafe extern "C" fn as_c_script_engine_get_weak_ref_flag_of_script_object(
 // orig is the parameter type that is to be replaced
 // tmpl is the registered template. Used to find which subtype is being replaced
 // ot is the new template instance that is being created. Used to find the target type
-#[unsafe(export_name = "_ZN15asCScriptEngine24DetermineTypeForTemplateERK11asCDataTypeP13asCObjectTypeS4_")]
-unsafe extern "C" fn as_c_script_engine_determine_type_for_template(
+unsafe fn as_c_script_engine_determine_type_for_template(
     output: Ptr,
     this: Ptr,
     mut orig: Ptr,
@@ -9136,8 +8946,7 @@ unsafe extern "C" fn as_c_script_engine_determine_type_for_template(
 // asCScriptEngine::GenerateTemplateFactoryStub
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine27GenerateTemplateFactoryStubEP13asCObjectTypeS1_i")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_generate_template_factory_stub(
+pub(crate) unsafe fn as_c_script_engine_generate_template_factory_stub(
     this: Ptr,
     mut template_type: Ptr,
     mut ot: Ptr,
@@ -9155,7 +8964,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_template_factory_stu
         // this function all the time.
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_DUMMY);
+            init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_DUMMY);
             placement
         };
         if func.is_null() {
@@ -9385,8 +9194,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_template_factory_stu
 }
 
 // asCScriptEngine::RequireTypeReplacement
-#[unsafe(export_name = "_ZN15asCScriptEngine22RequireTypeReplacementER11asCDataTypeP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_require_type_replacement(
+pub(crate) unsafe fn as_c_script_engine_require_type_replacement(
     this: Ptr,
     mut type_value: Ptr,
     mut template_type: Ptr,
@@ -9460,8 +9268,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_require_type_replacement(
 }
 
 // asCScriptEngine::GenerateNewTemplateFunction
-#[unsafe(export_name = "_ZN15asCScriptEngine27GenerateNewTemplateFunctionEP13asCObjectTypeS1_P17asCScriptFunctionPS3_")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_function(
+pub(crate) unsafe fn as_c_script_engine_generate_new_template_function(
     this: Ptr,
     mut template_type: Ptr,
     mut ot: Ptr,
@@ -9504,7 +9311,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_functio
         }
         let mut func2: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 this,
                 null_mut::<u8>(),
@@ -9639,13 +9446,13 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_functio
             .cast::<u32>() as i32)
                 == (ICC_GENERIC_METHOD as i32)))
         {
-            ffi::prepare_system_function_generic(
+            prepare_system_function_generic(
                 func2,
                 *func2.add(AS_C_SCRIPT_FUNCTION_SYS_FUNC_INTF).cast::<Ptr>(),
                 this,
             );
         } else {
-            ffi::prepare_system_function(
+            prepare_system_function(
                 func2,
                 *func2.add(AS_C_SCRIPT_FUNCTION_SYS_FUNC_INTF).cast::<Ptr>(),
                 this,
@@ -9661,8 +9468,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_functio
 }
 
 // asCScriptEngine::GenerateNewTemplateFuncdef
-#[unsafe(export_name = "_ZN15asCScriptEngine26GenerateNewTemplateFuncdefEP13asCObjectTypeS1_P14asCFuncdefType")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_funcdef(
+pub(crate) unsafe fn as_c_script_engine_generate_new_template_funcdef(
     this: Ptr,
     mut template_type: Ptr,
     mut ot: Ptr,
@@ -9671,7 +9477,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_funcdef
     unsafe {
         let mut func2: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 this,
                 null_mut::<u8>(),
@@ -9763,7 +9569,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_funcdef
         self::as_c_script_engine_add_script_function(this, func2);
         let mut fdt2: Ptr = {
             let placement = as_memory::allocate(136u64);
-            ffi::init_as_c_funcdef_type(placement, this, func2);
+            init_as_c_funcdef_type(placement, this, func2);
             placement
         };
         array::Array::<Ptr>::push_last(
@@ -9776,8 +9582,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_generate_new_template_funcdef
 }
 
 // asCScriptEngine::CallGlobalFunction
-#[unsafe(export_name = "_ZNK15asCScriptEngine18CallGlobalFunctionEPvS0_P26asSSystemFunctionInterfaceP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_call_global_function(
+pub(crate) unsafe fn as_c_script_engine_call_global_function(
     this: Ptr,
     mut param1: Ptr,
     mut param2: Ptr,
@@ -9817,7 +9622,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_call_global_function(
                 let mut gen_value_storage =
                     std::pin::pin!(Storage::<56>::new(Some(super::dynamic::release_generic)));
                 let gen_value = gen_value_storage.create(|dst| {
-                    ffi::init_as_c_generic(dst, this, s, null_mut::<u8>(), params);
+                    init_as_c_generic(dst, this, s, NULL, params.cast());
                 });
                 let mut f_3: Ptr = *i.add(AS_S_SYSTEM_FUNCTION_INTERFACE_FUNC).cast::<Ptr>();
                 std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr) -> ()>(f_3)(gen_value);
@@ -9827,8 +9632,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_call_global_function(
 }
 
 // asCScriptEngine::CallGlobalFunctionRetBool
-#[unsafe(export_name = "_ZNK15asCScriptEngine25CallGlobalFunctionRetBoolEPvS0_P26asSSystemFunctionInterfaceP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_call_global_function_ret_bool(
+pub(crate) unsafe fn as_c_script_engine_call_global_function_ret_bool(
     this: Ptr,
     mut param1: Ptr,
     mut param2: Ptr,
@@ -9868,18 +9672,17 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_call_global_function_ret_bool
                 let mut gen_value_storage =
                     std::pin::pin!(Storage::<56>::new(Some(super::dynamic::release_generic)));
                 let gen_value = gen_value_storage.create(|dst| {
-                    ffi::init_as_c_generic(dst, this, s, null_mut::<u8>(), params);
+                    init_as_c_generic(dst, this, s, NULL, params.cast());
                 });
                 let mut f_3: Ptr = *i.add(AS_S_SYSTEM_FUNCTION_INTERFACE_FUNC).cast::<Ptr>();
                 std::mem::transmute::<Ptr, unsafe extern "C" fn(Ptr) -> ()>(f_3)(gen_value);
-                *ffi::as_c_generic_get_return_pointer(gen_value).cast::<bool>()
+                *as_c_generic_get_return_pointer(gen_value).cast::<bool>()
             }
         }
     }
 }
 
 // asCScriptEngine::CallAlloc
-#[unsafe(export_name = "_ZNK15asCScriptEngine9CallAllocEPK13asCObjectType")]
 pub(crate) unsafe extern "C" fn as_c_script_engine_call_alloc(
     this: Ptr,
     mut type_value: Ptr,
@@ -9895,7 +9698,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_call_alloc(
 }
 
 // asCScriptEngine::CallFree
-#[unsafe(export_name = "_ZNK15asCScriptEngine8CallFreeEPv")]
 pub(crate) unsafe extern "C" fn as_c_script_engine_call_free(this: Ptr, mut obj: Ptr) {
     unsafe {
         as_memory::release(obj);
@@ -9905,14 +9707,13 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_call_free(this: Ptr, mut obj:
 // asCScriptEngine::NotifyGarbageCollectorOfNewObject
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine33NotifyGarbageCollectorOfNewObjectEPvP11asITypeInfo")]
 unsafe extern "C" fn as_c_script_engine_notify_garbage_collector_of_new_object(
     this: Ptr,
     mut obj: Ptr,
     mut type_value: Ptr,
 ) -> i32 {
     unsafe {
-        ffi::as_c_garbage_collector_add_script_object_to_gc(
+        as_c_garbage_collector_add_script_object_to_gc(
             this.add(AS_C_SCRIPT_ENGINE_GC),
             obj,
             type_value,
@@ -9923,7 +9724,6 @@ unsafe extern "C" fn as_c_script_engine_notify_garbage_collector_of_new_object(
 // asCScriptEngine::GetObjectInGC
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine13GetObjectInGCEjPjPPvPP11asITypeInfo")]
 unsafe extern "C" fn as_c_script_engine_get_object_in_gc(
     this: Ptr,
     mut idx: u32,
@@ -9932,12 +9732,12 @@ unsafe extern "C" fn as_c_script_engine_get_object_in_gc(
     mut type_value: Ptr,
 ) -> i32 {
     unsafe {
-        ffi::as_c_garbage_collector_get_object_in_gc(
+        as_c_garbage_collector_get_object_in_gc(
             this.add(AS_C_SCRIPT_ENGINE_GC),
             idx,
-            seq_nbr,
-            obj,
-            type_value,
+            seq_nbr.cast(),
+            obj.cast(),
+            type_value.cast(),
         )
     }
 }
@@ -9945,14 +9745,13 @@ unsafe extern "C" fn as_c_script_engine_get_object_in_gc(
 // asCScriptEngine::GarbageCollect
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine14GarbageCollectEjj")]
 unsafe extern "C" fn as_c_script_engine_garbage_collect(
     this: Ptr,
     mut flags: u32,
     mut iterations: u32,
 ) -> i32 {
     unsafe {
-        let mut r: i32 = ffi::as_c_garbage_collector_garbage_collect(
+        let mut r: i32 = as_c_garbage_collector_garbage_collect(
             this.add(AS_C_SCRIPT_ENGINE_GC),
             flags,
             iterations,
@@ -9969,7 +9768,6 @@ unsafe extern "C" fn as_c_script_engine_garbage_collect(
 // asCScriptEngine::GetGCStatistics
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine15GetGCStatisticsEPjS0_S0_S0_S0_")]
 unsafe extern "C" fn as_c_script_engine_get_gc_statistics(
     this: Ptr,
     mut current_size: Ptr,
@@ -9979,13 +9777,13 @@ unsafe extern "C" fn as_c_script_engine_get_gc_statistics(
     mut total_new_destroyed: Ptr,
 ) {
     unsafe {
-        ffi::as_c_garbage_collector_get_statistics(
+        as_c_garbage_collector_get_statistics(
             this.add(AS_C_SCRIPT_ENGINE_GC),
-            current_size,
-            total_destroyed,
-            total_detected,
-            new_objects,
-            total_new_destroyed,
+            current_size.cast(),
+            total_destroyed.cast(),
+            total_detected.cast(),
+            new_objects.cast(),
+            total_new_destroyed.cast(),
         );
     }
 }
@@ -9993,15 +9791,13 @@ unsafe extern "C" fn as_c_script_engine_get_gc_statistics(
 // asCScriptEngine::GCEnumCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine14GCEnumCallbackEPv")]
-unsafe extern "C" fn as_c_script_engine_gc_enum_callback(this: Ptr, mut reference: Ptr) {
+pub(crate) unsafe extern "C" fn as_c_script_engine_gc_enum_callback(this: Ptr, mut reference: Ptr) {
     unsafe {
-        ffi::as_c_garbage_collector_gc_enum_callback(this.add(AS_C_SCRIPT_ENGINE_GC), reference);
+        as_c_garbage_collector_gc_enum_callback(this.add(AS_C_SCRIPT_ENGINE_GC), reference);
     }
 }
 
 // asCScriptEngine::GetTypeIdFromDataType
-#[unsafe(export_name = "_ZNK15asCScriptEngine21GetTypeIdFromDataTypeERK11asCDataType")]
 pub(crate) unsafe extern "C" fn as_c_script_engine_get_type_id_from_data_type(
     this: Ptr,
     mut dt_in: Ptr,
@@ -10114,8 +9910,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_type_id_from_data_type(
 }
 
 // asCScriptEngine::GetDataTypeFromTypeId
-#[unsafe(export_name = "_ZNK15asCScriptEngine21GetDataTypeFromTypeIdEi")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_data_type_from_type_id(
+pub(crate) unsafe fn as_c_script_engine_get_data_type_from_type_id(
     output: Ptr,
     this: Ptr,
     mut type_id: i32,
@@ -10186,7 +9981,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_data_type_from_type_id(
 }
 
 // asCScriptEngine::GetObjectTypeFromTypeId
-#[unsafe(export_name = "_ZNK15asCScriptEngine23GetObjectTypeFromTypeIdEi")]
 pub(crate) unsafe extern "C" fn as_c_script_engine_get_object_type_from_type_id(
     this: Ptr,
     mut type_id: i32,
@@ -10201,8 +9995,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_object_type_from_type_id(
 }
 
 // asCScriptEngine::RemoveFromTypeIdMap
-#[unsafe(export_name = "_ZN15asCScriptEngine19RemoveFromTypeIdMapEP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_remove_from_type_id_map(
+pub(crate) unsafe fn as_c_script_engine_remove_from_type_id_map(
     this: Ptr,
     mut type_value: Ptr,
 ) {
@@ -10240,7 +10033,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_remove_from_type_id_map(
 // asCScriptEngine::GetTypeInfoByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine17GetTypeInfoByDeclEPKc")]
 unsafe extern "C" fn as_c_script_engine_get_type_info_by_decl(this: Ptr, mut decl: Ptr) -> Ptr {
     unsafe {
         let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -10273,7 +10065,6 @@ unsafe extern "C" fn as_c_script_engine_get_type_info_by_decl(this: Ptr, mut dec
 // asCScriptEngine::GetTypeIdByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine15GetTypeIdByDeclEPKc")]
 unsafe extern "C" fn as_c_script_engine_get_type_id_by_decl(this: Ptr, mut decl: Ptr) -> i32 {
     unsafe {
         let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -10306,7 +10097,6 @@ unsafe extern "C" fn as_c_script_engine_get_type_id_by_decl(this: Ptr, mut decl:
 // asCScriptEngine::GetTypeDeclaration
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine18GetTypeDeclarationEib")]
 unsafe extern "C" fn as_c_script_engine_get_type_declaration(
     this: Ptr,
     mut type_id: i32,
@@ -10339,7 +10129,6 @@ unsafe extern "C" fn as_c_script_engine_get_type_declaration(
 // asCScriptEngine::GetSizeOfPrimitiveType
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine22GetSizeOfPrimitiveTypeEi")]
 unsafe extern "C" fn as_c_script_engine_get_size_of_primitive_type(
     this: Ptr,
     mut type_id: i32,
@@ -10359,7 +10148,6 @@ unsafe extern "C" fn as_c_script_engine_get_size_of_primitive_type(
 // asCScriptEngine::RefCastObject
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine13RefCastObjectEPvP11asITypeInfoS2_PS0_b")]
 unsafe extern "C" fn as_c_script_engine_ref_cast_object(
     this: Ptr,
     mut obj: Ptr,
@@ -10437,7 +10225,7 @@ unsafe extern "C" fn as_c_script_engine_ref_cast_object(
                             == to_type)
                         {
                             *new_ptr.cast::<Ptr>() =
-                                ffi::as_c_script_engine_call_object_method_ret_ptr(
+                                as_c_script_engine_call_object_method_ret_ptr(
                                     this,
                                     obj,
                                     *func.add(AS_C_SCRIPT_FUNCTION_ID).cast::<i32>(),
@@ -10520,8 +10308,7 @@ unsafe extern "C" fn as_c_script_engine_ref_cast_object(
 // asCScriptEngine::CallScriptObjectMethod
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine22CallScriptObjectMethodEPvi")]
-unsafe extern "C" fn as_c_script_engine_call_script_object_method(
+pub(crate) unsafe extern "C" fn as_c_script_engine_call_script_object_method(
     this: Ptr,
     mut obj: Ptr,
     mut func_id: i32,
@@ -10612,7 +10399,6 @@ unsafe extern "C" fn as_c_script_engine_call_script_object_method(
 // asCScriptEngine::CreateUninitializedScriptObject
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine31CreateUninitializedScriptObjectEPK11asITypeInfo")]
 unsafe extern "C" fn as_c_script_engine_create_uninitialized_script_object(
     this: Ptr,
     mut type_value: Ptr,
@@ -10630,7 +10416,7 @@ unsafe extern "C" fn as_c_script_engine_create_uninitialized_script_object(
         // The initialization will be done by the application afterwards, e.g. through serialization.
         let mut obj: Ptr = self::as_c_script_engine_call_alloc(this, obj_type);
         // Pre-initialize the memory so there are no invalid pointers
-        ffi::script_object_construct_unitialized(obj_type, obj);
+        script_object_construct_unitialized(obj_type, obj);
         obj
     }
 }
@@ -10638,8 +10424,7 @@ unsafe extern "C" fn as_c_script_engine_create_uninitialized_script_object(
 // asCScriptEngine::ConstructScriptObjectCopy
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine25ConstructScriptObjectCopyEPvS0_P13asCObjectType")]
-unsafe extern "C" fn as_c_script_engine_construct_script_object_copy(
+pub(crate) unsafe extern "C" fn as_c_script_engine_construct_script_object_copy(
     this: Ptr,
     mut mem: Ptr,
     mut obj: Ptr,
@@ -10656,14 +10441,14 @@ unsafe extern "C" fn as_c_script_engine_construct_script_object_copy(
             .add(AS_S_TYPE_BEHAVIOUR_COPYCONSTRUCT)
             .cast::<i32>();
         if (func_index != 0i32) {
-            ffi::as_c_script_engine_call_object_method_2(this, mem, obj, func_index);
+            as_c_script_engine_call_object_method_2(this, mem, obj, func_index);
         } else {
             func_index = *type_value
                 .add(AS_C_OBJECT_TYPE_BEH)
                 .add(AS_S_TYPE_BEHAVIOUR_CONSTRUCT)
                 .cast::<i32>();
             if (func_index != 0i32) {
-                ffi::as_c_script_engine_call_object_method_3(this, mem, func_index);
+                as_c_script_engine_call_object_method_3(this, mem, func_index);
             }
             super::dispatch::c_script_engine_assign_script_object(this, mem, obj, type_value);
         }
@@ -10673,8 +10458,7 @@ unsafe extern "C" fn as_c_script_engine_construct_script_object_copy(
 // asCScriptEngine::AssignScriptObject
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine18AssignScriptObjectEPvS0_PK11asITypeInfo")]
-unsafe extern "C" fn as_c_script_engine_assign_script_object(
+pub(crate) unsafe extern "C" fn as_c_script_engine_assign_script_object(
     this: Ptr,
     mut dst_obj: Ptr,
     mut src_obj: Ptr,
@@ -10713,7 +10497,7 @@ unsafe extern "C" fn as_c_script_engine_assign_script_object(
             ))
             .cast::<Ptr>();
             if (*func.add(AS_C_SCRIPT_FUNCTION_FUNC_TYPE).cast::<i32>() == AS_FUNC_SYSTEM) {
-                ffi::as_c_script_engine_call_object_method_2(
+                as_c_script_engine_call_object_method_2(
                     this,
                     dst_obj,
                     src_obj,
@@ -10743,7 +10527,6 @@ unsafe extern "C" fn as_c_script_engine_assign_script_object(
 // asCScriptEngine::AddRefScriptObject
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine18AddRefScriptObjectEPvPK11asITypeInfo")]
 unsafe extern "C" fn as_c_script_engine_add_ref_script_object(
     this: Ptr,
     mut obj: Ptr,
@@ -10756,7 +10539,7 @@ unsafe extern "C" fn as_c_script_engine_add_ref_script_object(
         }
         let mut ti: Ptr = type_value;
         if ((*ti.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() & AS_OBJ_FUNCDEF) != 0u32) {
-            ffi::as_c_script_engine_call_object_method_3(
+            as_c_script_engine_call_object_method_3(
                 this,
                 obj,
                 *this
@@ -10775,7 +10558,7 @@ unsafe extern "C" fn as_c_script_engine_add_ref_script_object(
                     != 0i32))
             {
                 // Call the addref behaviour
-                ffi::as_c_script_engine_call_object_method_3(
+                as_c_script_engine_call_object_method_3(
                     this,
                     obj,
                     *obj_type
@@ -10791,7 +10574,6 @@ unsafe extern "C" fn as_c_script_engine_add_ref_script_object(
 // asCScriptEngine::ReleaseScriptObject
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine19ReleaseScriptObjectEPvPK11asITypeInfo")]
 unsafe extern "C" fn as_c_script_engine_release_script_object(
     this: Ptr,
     mut obj: Ptr,
@@ -10804,7 +10586,7 @@ unsafe extern "C" fn as_c_script_engine_release_script_object(
         }
         let mut ti: Ptr = type_value;
         if ((*ti.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() & AS_OBJ_FUNCDEF) != 0u32) {
-            ffi::as_c_script_engine_call_object_method_3(
+            as_c_script_engine_call_object_method_3(
                 this,
                 obj,
                 *this
@@ -10825,7 +10607,7 @@ unsafe extern "C" fn as_c_script_engine_release_script_object(
                     != 0i32)
                 {
                     // Call the release behaviour
-                    ffi::as_c_script_engine_call_object_method_3(
+                    as_c_script_engine_call_object_method_3(
                         this,
                         obj,
                         *obj_type
@@ -10843,7 +10625,7 @@ unsafe extern "C" fn as_c_script_engine_release_script_object(
                         .cast::<i32>()
                         != 0i32)
                     {
-                        ffi::as_c_script_engine_call_object_method_3(
+                        as_c_script_engine_call_object_method_3(
                             this,
                             obj,
                             *obj_type
@@ -10870,7 +10652,6 @@ unsafe extern "C" fn as_c_script_engine_release_script_object(
 // asCScriptEngine::BeginConfigGroup
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine16BeginConfigGroupEPKc")]
 unsafe extern "C" fn as_c_script_engine_begin_config_group(this: Ptr, mut group_name: Ptr) -> i32 {
     unsafe {
         // Make sure the group name doesn't already exist
@@ -10916,7 +10697,6 @@ unsafe extern "C" fn as_c_script_engine_begin_config_group(this: Ptr, mut group_
 // asCScriptEngine::EndConfigGroup
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine14EndConfigGroupEv")]
 unsafe extern "C" fn as_c_script_engine_end_config_group(this: Ptr) -> i32 {
     unsafe {
         // Raise error if trying to end the default config
@@ -10934,7 +10714,6 @@ unsafe extern "C" fn as_c_script_engine_end_config_group(this: Ptr) -> i32 {
 // asCScriptEngine::RemoveConfigGroup
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine17RemoveConfigGroupEPKc")]
 unsafe extern "C" fn as_c_script_engine_remove_config_group(this: Ptr, mut group_name: Ptr) -> i32 {
     unsafe {
         {
@@ -11019,8 +10798,7 @@ unsafe extern "C" fn as_c_script_engine_remove_config_group(this: Ptr, mut group
 }
 
 // asCScriptEngine::FindConfigGroupForFunction
-#[unsafe(export_name = "_ZNK15asCScriptEngine26FindConfigGroupForFunctionEi")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_function(
+pub(crate) unsafe fn as_c_script_engine_find_config_group_for_function(
     this: Ptr,
     mut func_id: i32,
 ) -> Ptr {
@@ -11075,8 +10853,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_functio
 }
 
 // asCScriptEngine::FindConfigGroupForGlobalVar
-#[unsafe(export_name = "_ZNK15asCScriptEngine27FindConfigGroupForGlobalVarEi")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_global_var(
+pub(crate) unsafe fn as_c_script_engine_find_config_group_for_global_var(
     this: Ptr,
     mut gvar_id: i32,
 ) -> Ptr {
@@ -11129,8 +10906,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_global_
 }
 
 // asCScriptEngine::FindConfigGroupForTypeInfo
-#[unsafe(export_name = "_ZNK15asCScriptEngine26FindConfigGroupForTypeInfoEPK11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_type_info(
+pub(crate) unsafe fn as_c_script_engine_find_config_group_for_type_info(
     this: Ptr,
     mut obj_type: Ptr,
 ) -> Ptr {
@@ -11181,8 +10957,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_type_in
 }
 
 // asCScriptEngine::FindConfigGroupForFuncDef
-#[unsafe(export_name = "_ZNK15asCScriptEngine25FindConfigGroupForFuncDefEPK14asCFuncdefType")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_func_def(
+pub(crate) unsafe fn as_c_script_engine_find_config_group_for_func_def(
     this: Ptr,
     mut func_def: Ptr,
 ) -> Ptr {
@@ -11215,7 +10990,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_config_group_for_func_de
 // asCScriptEngine::SetDefaultAccessMask
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine20SetDefaultAccessMaskEj")]
 unsafe extern "C" fn as_c_script_engine_set_default_access_mask(
     this: Ptr,
     mut default_mask: u32,
@@ -11232,8 +11006,7 @@ unsafe extern "C" fn as_c_script_engine_set_default_access_mask(
 }
 
 // asCScriptEngine::GetNextScriptFunctionId
-#[unsafe(export_name = "_ZN15asCScriptEngine23GetNextScriptFunctionIdEv")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_next_script_function_id(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_script_engine_get_next_script_function_id(this: Ptr) -> i32 {
     unsafe {
         // This function only returns the next function id that
         // should be used. It doesn't update the internal arrays.
@@ -11250,8 +11023,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_next_script_function_id(t
 }
 
 // asCScriptEngine::AddScriptFunction
-#[unsafe(export_name = "_ZN15asCScriptEngine17AddScriptFunctionEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_add_script_function(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_script_engine_add_script_function(this: Ptr, mut func: Ptr) {
     unsafe {
         super::binding::register_id(this, *func.add(AS_C_SCRIPT_FUNCTION_ID).cast::<i32>());
         // Update the internal arrays with the function id that is now used
@@ -11284,8 +11056,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_add_script_function(this: Ptr
 }
 
 // asCScriptEngine::RemoveScriptFunction
-#[unsafe(export_name = "_ZN15asCScriptEngine20RemoveScriptFunctionEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_remove_script_function(
+pub(crate) unsafe fn as_c_script_engine_remove_script_function(
     this: Ptr,
     mut func: Ptr,
 ) {
@@ -11419,8 +11190,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_remove_script_function(
 // asCScriptEngine::RemoveFuncdef
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine13RemoveFuncdefEP14asCFuncdefType")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_remove_funcdef(this: Ptr, mut funcdef: Ptr) {
+pub(crate) unsafe fn as_c_script_engine_remove_funcdef(this: Ptr, mut funcdef: Ptr) {
     unsafe {
         array::Array::<Ptr>::remove_value(
             this.add(AS_C_SCRIPT_ENGINE_FUNC_DEFS),
@@ -11432,7 +11202,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_remove_funcdef(this: Ptr, mut
 // asCScriptEngine::RegisterFuncdef
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine15RegisterFuncdefEPKc")]
 unsafe extern "C" fn as_c_script_engine_register_funcdef(this: Ptr, mut decl: Ptr) -> i32 {
     unsafe {
         if decl.is_null() {
@@ -11447,7 +11216,7 @@ unsafe extern "C" fn as_c_script_engine_register_funcdef(this: Ptr, mut decl: Pt
         // Parse the function declaration
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_FUNCDEF);
+            init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_FUNCDEF);
             placement
         };
         if func.is_null() {
@@ -11521,7 +11290,7 @@ unsafe extern "C" fn as_c_script_engine_register_funcdef(this: Ptr, mut decl: Pt
         self::as_c_script_engine_add_script_function(this, func);
         let mut fdt: Ptr = {
             let placement = as_memory::allocate(136u64);
-            ffi::init_as_c_funcdef_type(placement, this, func);
+            init_as_c_funcdef_type(placement, this, func);
             placement
         };
         array::Array::<Ptr>::push_last(
@@ -11594,7 +11363,6 @@ unsafe extern "C" fn as_c_script_engine_register_funcdef(this: Ptr, mut decl: Pt
 // asCScriptEngine::GetFuncdefCount
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine15GetFuncdefCountEv")]
 unsafe extern "C" fn as_c_script_engine_get_funcdef_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_FUNC_DEFS)) }
 }
@@ -11602,7 +11370,6 @@ unsafe extern "C" fn as_c_script_engine_get_funcdef_count(this: Ptr) -> u32 {
 // asCScriptEngine::GetFuncdefByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine17GetFuncdefByIndexEj")]
 unsafe extern "C" fn as_c_script_engine_get_funcdef_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_FUNC_DEFS))) {
@@ -11616,8 +11383,7 @@ unsafe extern "C" fn as_c_script_engine_get_funcdef_by_index(this: Ptr, mut inde
 // asCScriptEngine::FindMatchingFuncdef
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine19FindMatchingFuncdefEP17asCScriptFunctionP9asCModule")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_find_matching_funcdef(
+pub(crate) unsafe fn as_c_script_engine_find_matching_funcdef(
     this: Ptr,
     mut func: Ptr,
     mut module: Ptr,
@@ -11669,7 +11435,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_matching_funcdef(
             // Create a matching funcdef
             let mut fd: Ptr = {
                 let placement = as_memory::allocate(344u64);
-                ffi::init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_FUNCDEF);
+                init_as_c_script_function(placement, this, null_mut::<u8>(), AS_FUNC_FUNCDEF);
                 placement
             };
             super::as_string::assign_copy(
@@ -11696,7 +11462,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_matching_funcdef(
             );
             func_def = {
                 let placement = as_memory::allocate(136u64);
-                ffi::init_as_c_funcdef_type(placement, this, fd);
+                init_as_c_funcdef_type(placement, this, fd);
                 placement
             };
             array::Array::<Ptr>::push_last(
@@ -11741,7 +11507,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_find_matching_funcdef(
 
 // interface
 // TODO: typedef: Accept complex types for the typedefs
-#[unsafe(export_name = "_ZN15asCScriptEngine15RegisterTypedefEPKcS1_")]
 unsafe extern "C" fn as_c_script_engine_register_typedef(
     this: Ptr,
     mut type_value: Ptr,
@@ -11927,7 +11692,6 @@ unsafe extern "C" fn as_c_script_engine_register_typedef(
 // asCScriptEngine::GetTypedefCount
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine15GetTypedefCountEv")]
 unsafe extern "C" fn as_c_script_engine_get_typedef_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_TYPE_DEFS)) }
 }
@@ -11935,7 +11699,6 @@ unsafe extern "C" fn as_c_script_engine_get_typedef_count(this: Ptr) -> u32 {
 // asCScriptEngine::GetTypedefByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine17GetTypedefByIndexEj")]
 unsafe extern "C" fn as_c_script_engine_get_typedef_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_TYPE_DEFS))) {
@@ -11949,7 +11712,6 @@ unsafe extern "C" fn as_c_script_engine_get_typedef_by_index(this: Ptr, mut inde
 // asCScriptEngine::RegisterEnum
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine12RegisterEnumEPKc")]
 unsafe extern "C" fn as_c_script_engine_register_enum(this: Ptr, mut name: Ptr) -> i32 {
     unsafe {
         // Check the name
@@ -12110,7 +11872,6 @@ unsafe extern "C" fn as_c_script_engine_register_enum(this: Ptr, mut name: Ptr) 
 // asCScriptEngine::RegisterEnumValue
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine17RegisterEnumValueEPKcS1_i")]
 unsafe extern "C" fn as_c_script_engine_register_enum_value(
     this: Ptr,
     mut type_name: Ptr,
@@ -12247,7 +12008,6 @@ unsafe extern "C" fn as_c_script_engine_register_enum_value(
 // asCScriptEngine::GetEnumCount
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine12GetEnumCountEv")]
 unsafe extern "C" fn as_c_script_engine_get_enum_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_ENUMS)) }
 }
@@ -12255,7 +12015,6 @@ unsafe extern "C" fn as_c_script_engine_get_enum_count(this: Ptr) -> u32 {
 // asCScriptEngine::GetEnumByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine14GetEnumByIndexEj")]
 unsafe extern "C" fn as_c_script_engine_get_enum_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_ENUMS))) {
@@ -12269,7 +12028,6 @@ unsafe extern "C" fn as_c_script_engine_get_enum_by_index(this: Ptr, mut index: 
 // asCScriptEngine::GetObjectTypeCount
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine18GetObjectTypeCountEv")]
 unsafe extern "C" fn as_c_script_engine_get_object_type_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_OBJ_TYPES)) }
 }
@@ -12277,7 +12035,6 @@ unsafe extern "C" fn as_c_script_engine_get_object_type_count(this: Ptr) -> u32 
 // asCScriptEngine::GetObjectTypeByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine20GetObjectTypeByIndexEj")]
 unsafe extern "C" fn as_c_script_engine_get_object_type_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_SCRIPT_ENGINE_REGISTERED_OBJ_TYPES))) {
@@ -12291,7 +12048,6 @@ unsafe extern "C" fn as_c_script_engine_get_object_type_by_index(this: Ptr, mut 
 // asCScriptEngine::GetTypeInfoByName
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine17GetTypeInfoByNameEPKc")]
 unsafe extern "C" fn as_c_script_engine_get_type_info_by_name(this: Ptr, mut name: Ptr) -> Ptr {
     unsafe {
         let mut ns: Ptr = *this.add(AS_C_SCRIPT_ENGINE_DEFAULT_NAMESPACE).cast::<Ptr>();
@@ -12437,7 +12193,6 @@ unsafe extern "C" fn as_c_script_engine_get_type_info_by_name(this: Ptr, mut nam
 // asCScriptEngine::GetTypeInfoById
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine15GetTypeInfoByIdEi")]
 unsafe extern "C" fn as_c_script_engine_get_type_info_by_id(this: Ptr, mut type_id: i32) -> Ptr {
     unsafe {
         let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -12455,7 +12210,6 @@ unsafe extern "C" fn as_c_script_engine_get_type_info_by_id(this: Ptr, mut type_
 // asCScriptEngine::GetFunctionById
 
 // interface
-#[unsafe(export_name = "_ZNK15asCScriptEngine15GetFunctionByIdEi")]
 unsafe extern "C" fn as_c_script_engine_get_function_by_id(this: Ptr, mut func_id: i32) -> Ptr {
     unsafe { self::as_c_script_engine_get_script_function(this, func_id) }
 }
@@ -12463,8 +12217,7 @@ unsafe extern "C" fn as_c_script_engine_get_function_by_id(this: Ptr, mut func_i
 // asCScriptEngine::IsTemplateType
 
 // internal
-#[unsafe(export_name = "_ZNK15asCScriptEngine14IsTemplateTypeEPKc")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_is_template_type(
+pub(crate) unsafe fn as_c_script_engine_is_template_type(
     this: Ptr,
     mut name: Ptr,
 ) -> bool {
@@ -12495,8 +12248,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_is_template_type(
 // asCScriptEngine::GetScriptSectionNameIndex
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine25GetScriptSectionNameIndexEPKc")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_script_section_name_index(
+pub(crate) unsafe fn as_c_script_engine_get_script_section_name_index(
     this: Ptr,
     mut name: Ptr,
 ) -> i32 {
@@ -12546,7 +12298,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_script_section_name_index
 // asCScriptEngine::SetEngineUserDataCleanupCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine32SetEngineUserDataCleanupCallbackEPFvP15asIScriptEngineEm")]
 unsafe extern "C" fn as_c_script_engine_set_engine_user_data_cleanup_callback(
     this: Ptr,
     mut callback: Ptr,
@@ -12600,7 +12351,6 @@ unsafe extern "C" fn as_c_script_engine_set_engine_user_data_cleanup_callback(
 // asCScriptEngine::SetModuleUserDataCleanupCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine32SetModuleUserDataCleanupCallbackEPFvP15asIScriptModuleEm")]
 unsafe extern "C" fn as_c_script_engine_set_module_user_data_cleanup_callback(
     this: Ptr,
     mut callback: Ptr,
@@ -12654,7 +12404,6 @@ unsafe extern "C" fn as_c_script_engine_set_module_user_data_cleanup_callback(
 // asCScriptEngine::SetContextUserDataCleanupCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine33SetContextUserDataCleanupCallbackEPFvP16asIScriptContextEm")]
 unsafe extern "C" fn as_c_script_engine_set_context_user_data_cleanup_callback(
     this: Ptr,
     mut callback: Ptr,
@@ -12708,7 +12457,6 @@ unsafe extern "C" fn as_c_script_engine_set_context_user_data_cleanup_callback(
 // asCScriptEngine::SetFunctionUserDataCleanupCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine34SetFunctionUserDataCleanupCallbackEPFvP17asIScriptFunctionEm")]
 unsafe extern "C" fn as_c_script_engine_set_function_user_data_cleanup_callback(
     this: Ptr,
     mut callback: Ptr,
@@ -12762,7 +12510,6 @@ unsafe extern "C" fn as_c_script_engine_set_function_user_data_cleanup_callback(
 // asCScriptEngine::SetTypeInfoUserDataCleanupCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine34SetTypeInfoUserDataCleanupCallbackEPFvP11asITypeInfoEm")]
 unsafe extern "C" fn as_c_script_engine_set_type_info_user_data_cleanup_callback(
     this: Ptr,
     mut callback: Ptr,
@@ -12816,7 +12563,6 @@ unsafe extern "C" fn as_c_script_engine_set_type_info_user_data_cleanup_callback
 // asCScriptEngine::SetScriptObjectUserDataCleanupCallback
 
 // interface
-#[unsafe(export_name = "_ZN15asCScriptEngine38SetScriptObjectUserDataCleanupCallbackEPFvP15asIScriptObjectEm")]
 unsafe extern "C" fn as_c_script_engine_set_script_object_user_data_cleanup_callback(
     this: Ptr,
     mut callback: Ptr,
@@ -12870,8 +12616,7 @@ unsafe extern "C" fn as_c_script_engine_set_script_object_user_data_cleanup_call
 // asCScriptEngine::GetListPatternType
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine18GetListPatternTypeEi")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_list_pattern_type(
+pub(crate) unsafe fn as_c_script_engine_get_list_pattern_type(
     this: Ptr,
     mut list_pattern_func_id: i32,
 ) -> Ptr {
@@ -12924,7 +12669,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_list_pattern_type(
         // Create a new list pattern type for the given object type
         let mut lpt: Ptr = {
             let placement = as_memory::allocate(488u64);
-            ffi::init_as_c_object_type(placement, this);
+            init_as_c_object_type(placement, this);
             placement
         };
         {
@@ -12948,7 +12693,6 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_get_list_pattern_type(
 // asCScriptEngine::DestroyList
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine11DestroyListEPhPK13asCObjectType")]
 pub(crate) unsafe extern "C" fn as_c_script_engine_destroy_list(
     this: Ptr,
     mut buffer: Ptr,
@@ -12987,8 +12731,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_destroy_list(
 // asCScriptEngine::DestroySubList
 
 // internal
-#[unsafe(export_name = "_ZN15asCScriptEngine14DestroySubListERPhRP18asSListPatternNode")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_destroy_sub_list(
+pub(crate) unsafe fn as_c_script_engine_destroy_sub_list(
     this: Ptr,
     mut buffer: Ptr,
     mut node: Ptr,
@@ -13162,7 +12905,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_destroy_sub_list(
                                                     != 0i32)
                                                 {
                                                     let mut ptr_2: Ptr = *buffer.cast::<Ptr>();
-                                                    ffi::as_c_script_engine_call_object_method_3(
+                                                    as_c_script_engine_call_object_method_3(
                                                         this,
                                                         ptr_2,
                                                         *ot.add(AS_C_OBJECT_TYPE_BEH)
@@ -13281,8 +13024,7 @@ pub(crate) unsafe extern "C" fn as_c_script_engine_destroy_sub_list(
 // asCScriptEngine::GetParentNameSpace
 
 // internal
-#[unsafe(export_name = "_ZNK15asCScriptEngine18GetParentNameSpaceEP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_script_engine_get_parent_name_space(
+pub(crate) unsafe fn as_c_script_engine_get_parent_name_space(
     this: Ptr,
     mut ns: Ptr,
 ) -> Ptr {

@@ -92,7 +92,7 @@ pub(crate) unsafe extern "C" fn manifest_xml_parser_load(this: Ptr, manifest_pat
         ffi::manifest_xml_parser_clear(this);
         let cr_storage = std::pin::pin!(Storage::<1>::new(None));
         let cr = cr_storage.create(|dst| {
-            ffi::init_common_regex(dst);
+            ffi::init_common_regex(dst.cast());
         });
         let doc_storage = std::pin::pin!(Storage::<160>::new(Some(ffi::drop_ti_xml_document)));
         let doc = doc_storage.create(|dst| {
@@ -139,12 +139,12 @@ pub(crate) unsafe extern "C" fn manifest_xml_parser_load(this: Ptr, manifest_pat
                             let type_value: Ptr =
                                 ffi::ti_xml_element_attribute(e_result, c_text(c"type"));
                             let success: bool = ffi::common_regex_says_true(
-                                cr,
-                                ffi::ti_xml_element_attribute(e_result, c_text(c"success")),
+                                cr.cast(),
+                                ffi::ti_xml_element_attribute(e_result, c_text(c"success")).cast(),
                             );
                             let fresh_built: bool = ffi::common_regex_says_true(
-                                cr,
-                                ffi::ti_xml_element_attribute(e_result, c_text(c"fresh_built")),
+                                cr.cast(),
+                                ffi::ti_xml_element_attribute(e_result, c_text(c"fresh_built")).cast(),
                             );
                             let dest_s_storage =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
@@ -410,12 +410,12 @@ pub(crate) unsafe extern "C" fn manifest_xml_parser_load(this: Ptr, manifest_pat
                                 let type_value_2: Ptr =
                                     ffi::ti_xml_element_attribute(e_result, c_text(c"type"));
                                 let success_2: bool = ffi::common_regex_says_true(
-                                    cr,
-                                    ffi::ti_xml_element_attribute(e_result, c_text(c"success")),
+                                    cr.cast(),
+                                    ffi::ti_xml_element_attribute(e_result, c_text(c"success")).cast(),
                                 );
                                 let fresh_built_2: bool = ffi::common_regex_says_true(
-                                    cr,
-                                    ffi::ti_xml_element_attribute(e_result, c_text(c"fresh_built")),
+                                    cr.cast(),
+                                    ffi::ti_xml_element_attribute(e_result, c_text(c"fresh_built")).cast(),
                                 );
                                 let dest_s_2_storage = std::pin::pin!(Storage::<32>::new(Some(
                                     ffi::drop_basic_string

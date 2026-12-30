@@ -194,11 +194,11 @@ pub(in super::super) unsafe fn remove(items: &mut Array<Raw>, item: Raw) -> bool
     }
     true
 }
-mod object {
+pub(in crate::physics) mod object {
     use super::*;
     bt_class!("17btCollisionObject";7,[];0=>destroy,1=>dispose,2=>set_shape,3=>permits,4=>bytes,5=>serialize,6=>single);
-    #[unsafe(export_name = "_ZN17btCollisionObjectC1Ev")]
-    pub(super) unsafe extern "C" fn init(p: Raw) {
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN17btCollisionObjectC1Ev"))]
+    pub(in crate::physics) unsafe extern "C" fn init(p: Raw) {
         unsafe {
             p.write_bytes(0, 372);
             let s = &mut *p.cast::<State>();
@@ -223,21 +223,22 @@ mod object {
             s.excluded = Array::default();
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN17btCollisionObjectC2Ev")]
     unsafe extern "C" fn base_init(p: Raw) {
         unsafe { init(p) }
     }
-    #[unsafe(export_name = "_ZN17btCollisionObjectD0Ev")]
     unsafe extern "C" fn dispose(p: Raw) {
         unsafe {
             destroy(&mut *p.cast());
             release(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN17btCollisionObjectD1Ev")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN17btCollisionObjectD1Ev"))]
     pub(super) unsafe extern "C" fn destroy(s: &mut State) {
         unsafe { s.excluded.clear() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN17btCollisionObjectD2Ev")]
     unsafe extern "C" fn base_drop(s: &mut State) {
         unsafe { destroy(s) }
@@ -257,23 +258,22 @@ mod object {
     extern "C" fn bytes(_p: Object) -> i32 {
         288
     }
-    #[unsafe(export_name = "_ZNK17btCollisionObject18setActivationStateEi")]
-    extern "C" fn state(s: &mut State, next: i32) {
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK17btCollisionObject18setActivationStateEi"))]
+    pub(in crate::physics) extern "C" fn state(s: &mut State, next: i32) {
         s.set_activation(next)
     }
-    #[unsafe(export_name = "_ZNK17btCollisionObject20forceActivationStateEi")]
-    extern "C" fn force(s: &mut State, next: i32) {
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK17btCollisionObject20forceActivationStateEi"))]
+    pub(in crate::physics) extern "C" fn force(s: &mut State, next: i32) {
         lich_bt_set_state(&mut s.activation, next, true)
     }
-    #[unsafe(export_name = "_ZNK17btCollisionObject21serializeSingleObjectEP12btSerializer")]
     unsafe extern "C" fn single(p: Object, s: Raw) {
         unsafe { serialize_single(p, s, b"COBJ") }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK17btCollisionObject8activateEb")]
     extern "C" fn activate(s: &mut State, force: bool) {
         s.wake(force)
     }
-    #[unsafe(export_name = "_ZNK17btCollisionObject9serializeEPvP12btSerializer")]
     pub(super) unsafe extern "C" fn serialize(t: &State, out: Raw, s: Raw) -> Name {
         unsafe {
             store(out, 0, null_mut::<()>());
@@ -325,7 +325,7 @@ mod object {
 
 pub(in super::super) mod rigid {
     use super::*;
-    bt_class!("11btRigidBody","17btCollisionObject";7,object::SLOTS;
+    bt_class!("11btRigidBody", super::object::INFO;7,object::SLOTS;
         0=>destroy,1=>dispose,4=>bytes,5=>serialize,6=>single);
     #[unsafe(export_name = "gDeactivationTime")]
     pub(in super::super::super) static DEACTIVATION_TIME: crate::physics::tuning::Float =
@@ -346,12 +346,11 @@ pub(in super::super) mod rigid {
             release(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody10setDampingEff")]
-    pub(super) extern "C" fn damping(b: &mut Rigid, linear: f32, angular: f32) {
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btRigidBody10setDampingEff"))]
+    pub(in crate::physics) extern "C" fn damping(b: &mut Rigid, linear: f32, angular: f32) {
         b.lin_drag = linear.clamp(0., 1.);
         b.ang_drag = angular.clamp(0., 1.)
     }
-    #[unsafe(export_name = "_ZN11btRigidBody10setGravityERK9btVector3")]
     pub(in super::super::super) unsafe extern "C" fn set_gravity(
         p: *mut Rigid,
         acc: *const Vector,
@@ -363,7 +362,6 @@ pub(in super::super) mod rigid {
             b.acceleration = next;
         }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody12applyDampingEf")]
     pub(in super::super::super) extern "C" fn damp(b: &mut Rigid, dt: f32) {
         lich_bt_damp(
             &mut b.linear,
@@ -377,7 +375,6 @@ pub(in super::super) mod rigid {
             b.ang_limit,
         )
     }
-    #[unsafe(export_name = "_ZN11btRigidBody12applyGravityEv")]
     pub(in super::super::super) extern "C" fn gravity(b: &mut Rigid) {
         lich_bt_apply_gravity(
             b.co.flags,
@@ -387,6 +384,7 @@ pub(in super::super) mod rigid {
             &mut b.force.xyz,
         )
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN11btRigidBody12clearGravityEv")]
     extern "C" fn clear_gravity(b: &mut Rigid) {
         lich_bt_apply_gravity(
@@ -397,8 +395,7 @@ pub(in super::super) mod rigid {
             &mut b.force.xyz,
         )
     }
-    #[unsafe(export_name = "_ZN11btRigidBody12setMassPropsEfRK9btVector3")]
-    unsafe extern "C" fn mass(p: *mut Rigid, m: f32, inertia: *const Vector) {
+    pub(in crate::physics) unsafe extern "C" fn mass(p: *mut Rigid, m: f32, inertia: *const Vector) {
         unsafe {
             let local = (*inertia).xyz;
             let b = &mut *p;
@@ -430,7 +427,6 @@ pub(in super::super) mod rigid {
             method::<extern "C" fn(Raw, *mut Transform)>(b.motion, 2)(b.motion, &mut b.co.world)
         }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody14setupRigidBodyERKNS_27btRigidBodyConstructionInfoE")]
     unsafe extern "C" fn setup(p: *mut Rigid, c: &Info) {
         unsafe {
             let b = &mut *p;
@@ -504,15 +500,13 @@ pub(in super::super) mod rigid {
             b.co.check = i32::from(b.co.excluded.len > 0);
         }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody16addConstraintRefEP17btTypedConstraint")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btRigidBody16addConstraintRefEP17btTypedConstraint"))]
     pub(in super::super::super) unsafe extern "C" fn attach(b: &mut Rigid, c: Raw) {
         unsafe { edit(b, c, true) }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody18proceedToTransformERK11btTransform")]
     pub(in super::super::super) unsafe extern "C" fn proceed(b: *mut Rigid, t: *const Transform) {
         unsafe { center(b, t) }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody18saveKinematicStateEf")]
     pub(in super::super::super) unsafe extern "C" fn kinematic(b: &mut Rigid, dt: f32) {
         if dt == 0. {
             return;
@@ -530,6 +524,7 @@ pub(in super::super) mod rigid {
             &mut b.co.interp_ang,
         )
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN11btRigidBody19integrateVelocitiesEf")]
     extern "C" fn step(b: &mut Rigid, dt: f32) {
         lich_bt_velocities(
@@ -543,15 +538,13 @@ pub(in super::super) mod rigid {
             dt,
         )
     }
-    #[unsafe(export_name = "_ZN11btRigidBody19removeConstraintRefEP17btTypedConstraint")]
     pub(in super::super::super) unsafe extern "C" fn detach(b: &mut Rigid, c: Raw) {
         unsafe { edit(b, c, false) }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody19updateInertiaTensorEv")]
     extern "C" fn update_tensor(b: &mut Rigid) {
         b.tensor = tensor(rows(&b.co.world.basis), b.inv_local.xyz).map(Vector::new)
     }
-    #[unsafe(export_name = "_ZN11btRigidBody24setCenterOfMassTransformERK11btTransform")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btRigidBody24setCenterOfMassTransformERK11btTransform"))]
     unsafe extern "C" fn center(p: *mut Rigid, t: *const Transform) {
         let mut tensor = MaybeUninit::uninit();
         unsafe {
@@ -570,7 +563,6 @@ pub(in super::super) mod rigid {
             (*p).tensor = tensor.assume_init()
         }
     }
-    #[unsafe(export_name = "_ZN11btRigidBody26predictIntegratedTransformEfR11btTransform")]
     pub(in super::super::super) unsafe extern "C" fn predict(
         b: *const Rigid,
         dt: f32,
@@ -585,7 +577,6 @@ pub(in super::super) mod rigid {
             ))
         }
     }
-    #[unsafe(export_name = "_ZN11btRigidBodyC1ERKNS_27btRigidBodyConstructionInfoE")]
     pub(in super::super::super) unsafe extern "C" fn init(p: *mut Rigid, c: &Info) {
         unsafe {
             p.write_bytes(0, 1);
@@ -595,7 +586,7 @@ pub(in super::super) mod rigid {
             setup(p, c)
         }
     }
-    #[unsafe(export_name = "_ZN11btRigidBodyC1EfP13btMotionStateP16btCollisionShapeRK9btVector3")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btRigidBodyC1EfP13btMotionStateP16btCollisionShapeRK9btVector3"))]
     pub(in super::super::super) unsafe extern "C" fn basic(
         p: *mut Rigid,
         mass: f32,
@@ -606,14 +597,17 @@ pub(in super::super) mod rigid {
         let c = Info::new(mass, motion, shape, inertia);
         unsafe { init(p, &c) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN11btRigidBodyC2ERKNS_27btRigidBodyConstructionInfoE")]
     unsafe extern "C" fn init_base(p: *mut Rigid, c: &Info) {
         unsafe { init(p, c) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN11btRigidBodyC2EfP13btMotionStateP16btCollisionShapeRK9btVector3")]
     unsafe extern "C" fn basic_base(p: *mut Rigid, m: f32, motion: Raw, shape: Raw, i: &Vector) {
         unsafe { basic(p, m, motion, shape, i) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK11btRigidBody14getOrientationEv")]
     extern "C" fn quaternion(b: &Rigid) -> Vector {
         let [x, y, z, w] = orientation(rows(&b.co.world.basis));
@@ -622,18 +616,18 @@ pub(in super::super) mod rigid {
             extra: MaybeUninit::new(w),
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK11btRigidBody15getLocalInertiaEv")]
     extern "C" fn local(b: &Rigid) -> Vector {
         Vector::new(b.inv_local.xyz.map(reciprocal))
     }
-    #[unsafe(export_name = "_ZNK11btRigidBody21serializeSingleObjectEP12btSerializer")]
     unsafe extern "C" fn single(p: Object, s: Raw) {
         unsafe { serialize_single(p, s, b"RBDY") }
     }
-    #[unsafe(export_name = "_ZNK11btRigidBody28calculateSerializeBufferSizeEv")]
     extern "C" fn bytes(_p: Object) -> i32 {
         520
     }
+    #[cfg(not(feature = "game"))]
     fn gyro(b: &Rigid, mode: i32, dt: f32) -> Vector {
         let mut out = MaybeUninit::uninit();
         lich_bt_gyro(
@@ -646,18 +640,22 @@ pub(in super::super) mod rigid {
         );
         unsafe { out.assume_init() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK11btRigidBody30computeGyroscopicForceExplicitEf")]
     extern "C" fn explicit(b: &Rigid, limit: f32) -> Vector {
         gyro(b, 2, limit)
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK11btRigidBody37computeGyroscopicImpulseImplicit_BodyEf")]
     extern "C" fn body_impulse(b: &Rigid, dt: f32) -> Vector {
         gyro(b, 8, dt)
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK11btRigidBody38computeGyroscopicImpulseImplicit_WorldEf")]
     extern "C" fn world_impulse(b: &Rigid, dt: f32) -> Vector {
         gyro(b, 4, dt)
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK11btRigidBody7getAabbER9btVector3S1_")]
     unsafe extern "C" fn aabb(b: &Rigid, lo: *mut Vector, hi: *mut Vector) {
         let s = b.co.shape;
@@ -670,7 +668,6 @@ pub(in super::super) mod rigid {
             )
         }
     }
-    #[unsafe(export_name = "_ZNK11btRigidBody9serializeEPvP12btSerializer")]
     unsafe extern "C" fn serialize(b: &Rigid, out: Raw, s: Raw) -> Name {
         unsafe {
             object::serialize(&b.co, out, s);

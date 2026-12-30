@@ -25,7 +25,7 @@ mod base {
     use super::*;
     bt_meta!("13btMotionState");
 }
-bt_class!("20btDefaultMotionState","13btMotionState";4,[];
+bt_class!("20btDefaultMotionState", base::INFO;4,[];
     0=>destroy, 1=>dispose, 2=>get, 3=>set);
 
 extern "C" fn destroy(_: *mut Motion) {}

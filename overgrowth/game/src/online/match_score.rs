@@ -7439,18 +7439,18 @@ pub(crate) unsafe extern "C" fn match_score_set_objective(description: Ptr) {
 }
 
 // MatchScore::Save
-pub(crate) unsafe extern "C" fn match_score_save(output: Ptr) -> Ptr {
+pub(crate) unsafe fn match_score_save() -> crate::json::jsoncpp::Value {
+    use crate::json::jsoncpp::Value;
+
+    // SAFETY: only the host calls this on the scene thread. The score
+    // tables remain live. All JSON member writes target this owned value.
     unsafe {
-        if !(ffi::online_is_hosting(ffi::match_score_anonymous_namespace_net()))
-            || !(ffi::online_is_competitive(ffi::match_score_anonymous_namespace_net()))
-        {
-            ffi::init_value(output);
-            return output;
+        let net = ffi::match_score_anonymous_namespace_net();
+        if !ffi::online_is_hosting(net) || !ffi::online_is_competitive(net) {
+            return Value::default();
         }
-        let data_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let data = data_storage.create(|dst| {
-            ffi::init_value_9(dst, OBJECT_VALUE);
-        });
+        let mut scores = Value::object();
+        let data = (&raw mut scores).cast();
         {
             let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
@@ -8586,8 +8586,7 @@ pub(crate) unsafe extern "C" fn match_score_save(output: Ptr) -> Ptr {
                 }
             }
         }
-        ffi::init_value_8(output, data);
-        output
+        scores
     }
 }
 

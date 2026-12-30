@@ -3,7 +3,7 @@
 mod draws;
 pub use draws::{Submission, actor, draw, enter_step, grant, in_range, leave_step, submission};
 pub(crate) use draws::{
-    attack_range, clock_seed, loading, pose_rand, pose_range, reseed, script_phase, script_rand,
+    attack_range, clock_seed, loading, pose_rand, pose_range, range_guard, reseed, script_phase, script_rand,
     script_range,
 };
 use std::sync::atomic::{AtomicU64, Ordering};

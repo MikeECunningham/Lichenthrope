@@ -6,7 +6,7 @@ use super::super::{
     bullet_abi::{self as bt_abi, Pointers, Raw, read},
     bullet_array::{Array, method, new_array},
     bullet_memory::release,
-    bullet_threads::Floating,
+    Floating,
     collision_world::{self as collision, World as Scene},
     dynamics::{
         self, Transform, Vector,
@@ -59,9 +59,9 @@ const _: () = assert!(
 );
 mod base {
     use super::*;
-    bt_class!("15btDynamicsWorld","16btCollisionWorld";36,collision::SLOTS;);
+    bt_class!("15btDynamicsWorld", crate::physics::collision_world::INFO;36,collision::SLOTS;);
 }
-bt_class!("23btDiscreteDynamicsWorld","15btDynamicsWorld";48,base::SLOTS;
+bt_class!("23btDiscreteDynamicsWorld", base::INFO;48,base::SLOTS;
  0=>destroy,1=>dispose,6=>draw,9=>add,11=>remove,13=>serialize,14=>step,15=>add_joint,16=>remove_joint,
  17=>add_action,18=>remove_action,19=>set_gravity,20=>gravity,21=>sync,22=>add_rigid,23=>add_filtered,
  24=>remove_rigid,25=>set_solver,26=>get_solver,27=>joint_count,28=>joint,29=>joint_const,
@@ -123,7 +123,7 @@ extern "C" fn process(ctx: Raw, b: *mut Raw, n: i32, contacts: *mut Raw, m: i32,
         );
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorldC1EP12btDispatcherP21btBroadphaseInterfaceP18btConstraintSolverP24btCollisionConfiguration")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorldC1EP12btDispatcherP21btBroadphaseInterfaceP18btConstraintSolverP24btCollisionConfiguration"))]
 pub(in super::super) unsafe extern "C" fn init(w: W, d: Raw, bp: Raw, s: Raw, config: Raw) {
     unsafe {
         collision::init(w.cast(), d, bp, config);
@@ -167,6 +167,7 @@ pub(in super::super) unsafe extern "C" fn init(w: W, d: Raw, bp: Raw, s: Raw, co
         (*w).lock = AtomicI32::new(0);
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btDiscreteDynamicsWorldC2EP12btDispatcherP21btBroadphaseInterfaceP18btConstraintSolverP24btCollisionConfiguration")]
 unsafe extern "C" fn init_base(w: W, d: Raw, bp: Raw, s: Raw, c: Raw) {
     unsafe { init(w, d, bp, s, c) }
@@ -177,14 +178,14 @@ unsafe fn drop_owned(p: Raw) {
         release(p.cast())
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorldD0Ev")]
+
 unsafe extern "C" fn dispose(w: W) {
     unsafe {
         destroy(w);
         release(w.cast())
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorldD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorldD1Ev"))]
 pub(in super::super) unsafe extern "C" fn destroy(w: W) {
     unsafe {
         (*w).scene.table = VIRTUALS;
@@ -207,6 +208,7 @@ pub(in super::super) unsafe extern "C" fn destroy(w: W) {
         collision::destroy(w.cast())
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btDiscreteDynamicsWorldD2Ev")]
 unsafe extern "C" fn destroy_base(w: W) {
     unsafe { destroy(w) }
@@ -216,9 +218,10 @@ extern "C" fn kind(_: W) -> i32 {
     2
 }
 extern "C" fn tasks(_: W, _: i32) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld14startProfilingEf")]
 extern "C" fn profile(_: W, _dt: f32) {}
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld19setConstraintSolverEP18btConstraintSolver")]
+
 unsafe extern "C" fn set_solver(w: W, s: Raw) {
     unsafe {
         if (*w).solver == s {
@@ -232,7 +235,7 @@ unsafe extern "C" fn set_solver(w: W, s: Raw) {
         (*(*w).callback).solver = s;
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld19getConstraintSolverEv")]
+
 unsafe extern "C" fn get_solver(w: W) -> Raw {
     unsafe { (*w).solver }
 }
@@ -243,27 +246,27 @@ unsafe fn edit<T>(list: &mut Array<*mut T>, item: *mut T, push: bool) {
         }
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld9addActionEP17btActionInterface")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld9addActionEP17btActionInterface"))]
 unsafe extern "C" fn add_action(w: W, a: Raw) {
     unsafe { edit(&mut (*w).actions, a, true) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12removeActionEP17btActionInterface")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12removeActionEP17btActionInterface"))]
 unsafe extern "C" fn remove_action(w: W, a: Raw) {
     unsafe { edit(&mut (*w).actions, a, false) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld10addVehicleEP17btActionInterface")]
+
 unsafe extern "C" fn add_vehicle(w: W, a: Raw) {
     unsafe { method::<extern "C" fn(W, Raw)>(w.cast(), 17)(w, a) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld13removeVehicleEP17btActionInterface")]
+
 unsafe extern "C" fn remove_vehicle(w: W, a: Raw) {
     unsafe { method::<extern "C" fn(W, Raw)>(w.cast(), 18)(w, a) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12addCharacterEP17btActionInterface")]
+
 unsafe extern "C" fn add_character(w: W, a: Raw) {
     unsafe { add_vehicle(w, a) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld15removeCharacterEP17btActionInterface")]
+
 unsafe extern "C" fn remove_character(w: W, a: Raw) {
     unsafe { remove_vehicle(w, a) }
 }
@@ -280,11 +283,11 @@ extern "C" fn action(ctx: Raw, i: i32) -> Raw {
 extern "C" fn tick(a: Raw, w: Raw, dt: f32) {
     unsafe { method::<extern "C" fn(Raw, Raw, f32)>(a, 2)(a, w, dt) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld13updateActionsEf")]
+
 extern "C" fn update_actions(w: W, dt: f32) {
     lich_bt_actions(w.cast(), dt, action, tick)
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld13addConstraintEP17btTypedConstraintb")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld13addConstraintEP17btTypedConstraintb"))]
 unsafe extern "C" fn add_joint(w: W, j: C, disable: bool) {
     unsafe {
         edit(&mut (*w).joints, j, true);
@@ -294,7 +297,7 @@ unsafe extern "C" fn add_joint(w: W, j: C, disable: bool) {
         }
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld16removeConstraintEP17btTypedConstraint")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld16removeConstraintEP17btTypedConstraint"))]
 unsafe extern "C" fn remove_joint(w: W, j: C) {
     unsafe {
         edit(&mut (*w).joints, j, false);
@@ -302,23 +305,23 @@ unsafe extern "C" fn remove_joint(w: W, j: C) {
         rigid::detach(&mut *(*j).b, j.cast());
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld13getConstraintEi")]
+
 unsafe extern "C" fn joint(w: W, i: i32) -> C {
     unsafe { *(*w).joints.data.add(i as usize) }
 }
-#[unsafe(export_name = "_ZNK23btDiscreteDynamicsWorld13getConstraintEi")]
+
 unsafe extern "C" fn joint_const(w: W, i: i32) -> C {
     unsafe { joint(w, i) }
 }
-#[unsafe(export_name = "_ZNK23btDiscreteDynamicsWorld17getNumConstraintsEv")]
+
 unsafe extern "C" fn joint_count(w: W) -> i32 {
     unsafe { (*w).joints.len }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld18addCollisionObjectEP17btCollisionObjectii")]
+
 unsafe extern "C" fn add(w: W, b: Obj, g: i32, m: i32) {
     unsafe { collision::add(w.cast(), b, g, m) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld21removeCollisionObjectEP17btCollisionObject")]
+
 unsafe extern "C" fn remove(w: W, b: Obj) {
     unsafe {
         if (*b).kind & 2 != 0 {
@@ -328,7 +331,7 @@ unsafe extern "C" fn remove(w: W, b: Obj) {
         }
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld15removeRigidBodyEP11btRigidBody")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld15removeRigidBodyEP11btRigidBody"))]
 unsafe extern "C" fn remove_rigid(w: W, b: B) {
     unsafe {
         edit(&mut (*w).dynamic, b, false);
@@ -360,15 +363,15 @@ unsafe fn register(w: W, b: B, custom: bool, g: i32, m: i32) {
         method::<extern "C" fn(W, Obj, i32, i32)>(w.cast(), 9)(w, b.cast(), plan.group, plan.mask)
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12addRigidBodyEP11btRigidBody")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12addRigidBodyEP11btRigidBody"))]
 unsafe extern "C" fn add_rigid(w: W, b: B) {
     unsafe { register(w, b, false, 0, 0) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12addRigidBodyEP11btRigidBodyii")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12addRigidBodyEP11btRigidBodyii"))]
 unsafe extern "C" fn add_filtered(w: W, b: B, g: i32, m: i32) {
     unsafe { register(w, b, true, g, m) }
 }
-#[unsafe(export_name = "_ZNK23btDiscreteDynamicsWorld10getGravityEv")]
+
 unsafe extern "C" fn gravity(w: W) -> Vector {
     unsafe { (*w).gravity }
 }
@@ -459,7 +462,7 @@ unsafe fn run(w: W, pass: Pass, dt: f32) {
         lich_bt_body_pass((&raw mut r).cast(), n, pass as i32, dt, read_body, body_op)
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld18saveKinematicStateEf")]
+
 unsafe extern "C" fn save_kinematic(w: W, dt: f32) {
     unsafe { run(w, Pass::SaveKinematic, dt) }
 }
@@ -474,22 +477,22 @@ extern "C" fn begin_step(ctx: Raw, dt: f32) {
         timed::<42>(ctx, dt)
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld10setGravityERK9btVector3")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld10setGravityERK9btVector3"))]
 unsafe extern "C" fn set_gravity(w: W, g: &Vector) {
     unsafe {
         (*w).gravity = *g;
         run(w, Pass::SetGravity, 0.)
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld12applyGravityEv")]
+
 unsafe extern "C" fn apply_gravity(w: W) {
     unsafe { run(w, Pass::Gravity, 0.) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld11clearForcesEv")]
+
 unsafe extern "C" fn clear(w: W) {
     unsafe { run(w, Pass::Clear, 0.) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld28synchronizeSingleMotionStateEP11btRigidBody")]
+
 unsafe extern "C" fn sync_body(w: W, b: B) {
     unsafe {
         let motion = (*b).motion;
@@ -505,7 +508,7 @@ unsafe extern "C" fn sync_body(w: W, b: B) {
         }
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld23synchronizeMotionStatesEv")]
+
 unsafe extern "C" fn sync(w: W) {
     unsafe {
         run(
@@ -535,7 +538,7 @@ extern "C" fn lich_bullet_predict_range(items: *mut B, n: i32, dt: f32) {
         body_op,
     )
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld25predictUnconstraintMotionEf")]
+
 unsafe extern "C" fn predict(w: W, dt: f32) {
     unsafe { lich_bullet_predict_range((*w).dynamic.data, (*w).dynamic.len, dt) }
 }
@@ -571,7 +574,7 @@ extern "C" fn sleep(ctx: Raw, time: f32, state: i32, stop: bool) {
 unsafe fn drawer(w: W) -> Raw {
     unsafe { method::<extern "C" fn(W) -> Raw>(w.cast(), 5)(w) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld21updateActivationStateEf")]
+
 unsafe extern "C" fn activate(w: W, dt: f32) {
     unsafe {
         let debug = drawer(w);
@@ -622,7 +625,7 @@ extern "C" fn link(ctx: Raw, joint: bool, i: i32) -> IslandLink {
         }
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld26calculateSimulationIslandsEv")]
+
 unsafe extern "C" fn islands(w: W) {
     unsafe {
         (*w).scene.check_passive();
@@ -667,7 +670,7 @@ unsafe fn solve_finish(w: W, q: *mut Info) {
         method::<extern "C" fn(Raw, *mut Info, Raw)>(s, 4)(s, q, (*w).scene.debug)
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld16solveConstraintsER19btContactSolverInfo")]
+
 unsafe extern "C" fn solve(w: W, q: *mut Info) {
     unsafe {
         let cb = (*w).callback;
@@ -700,7 +703,7 @@ extern "C" fn timed<const SLOT: usize>(ctx: Raw, dt: f32) {
 extern "C" fn untimed<const SLOT: usize>(ctx: Raw, _dt: f32) {
     unsafe { method::<extern "C" fn(Raw)>(ctx, SLOT)(ctx) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld14stepSimulationEfif")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btDiscreteDynamicsWorld14stepSimulationEfif"))]
 unsafe extern "C" fn step(w: W, dt: f32, maximum: i32, fixed: f32) -> i32 {
     let _fp = Floating::canonical();
     static HOOKS: WorldHooks = WorldHooks {
@@ -760,7 +763,7 @@ extern "C" fn constraints(ctx: Raw, dt: f32) {
 extern "C" fn actions(ctx: Raw, dt: f32) {
     update_actions(ctx.cast(), dt)
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld28internalSingleStepSimulationEf")]
+
 extern "C" fn substep(w: W, dt: f32) {
     static HOOKS: SubstepHooks = SubstepHooks {
         before_tick: tick_before,
@@ -785,7 +788,7 @@ use motion::{integrate, predict_contacts};
 mod debug;
 use debug::{draw, draw_joint};
 
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld20serializeRigidBodiesEP12btSerializer")]
+
 unsafe extern "C" fn save_bodies(w: W, s: Raw) {
     unsafe {
         for i in 0..(*w).scene.objects.len as usize {
@@ -806,7 +809,7 @@ unsafe extern "C" fn save_bodies(w: W, s: Raw) {
         }
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld26serializeDynamicsWorldInfoEP12btSerializer")]
+
 unsafe extern "C" fn save_world(w: W, s: Raw) {
     unsafe {
         let (chunk, data) = bt_abi::allocate(s, 104, 1);
@@ -843,7 +846,7 @@ unsafe extern "C" fn save_world(w: W, s: Raw) {
         )
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld9serializeEP12btSerializer")]
+
 unsafe extern "C" fn serialize(w: W, s: Raw) {
     unsafe {
         method::<extern "C" fn(Raw)>(s, 8)(s);

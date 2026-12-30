@@ -16,6 +16,7 @@ struct Mesh {
     shape: Object,
 }
 const _: () = assert!(size_of::<Mesh>() == 80);
+#[cfg(not(feature = "game"))]
 const fn expanded<const N: usize, const M: usize>(data: [Vector; N]) -> [Vector; M] {
     let mut out = [vector(ZERO); M];
     let mut i = 0;
@@ -25,6 +26,7 @@ const fn expanded<const N: usize, const M: usize>(data: [Vector; N]) -> [Vector;
     }
     out
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN11btShapeHull19getUnitSpherePointsEi")]
 extern "C" fn directions(high: i32) -> *mut Vector {
     // The SDK exposes writable arrays. Physics workers must not share them.
@@ -58,7 +60,7 @@ unsafe extern "C" fn triangulate(ctx: Raw, points: *const Vector, len: u32) -> i
     mesh.count = indices.len() as u32;
     1
 }
-#[unsafe(export_name = "_ZN11btShapeHull9buildHullEfi")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btShapeHull9buildHullEfi"))]
 unsafe extern "C" fn build(mesh: *mut Mesh, _margin: f32, high: i32) -> bool {
     unsafe {
         let s = (*mesh).shape;
@@ -79,7 +81,7 @@ unsafe extern "C" fn build(mesh: *mut Mesh, _margin: f32, high: i32) -> bool {
         ) != 0
     }
 }
-#[unsafe(export_name = "_ZN11btShapeHullC1EPK13btConvexShape")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btShapeHullC1EPK13btConvexShape"))]
 unsafe extern "C" fn init(p: *mut Mesh, shape: Object) {
     unsafe {
         p.write(Mesh {
@@ -90,39 +92,43 @@ unsafe extern "C" fn init(p: *mut Mesh, shape: Object) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN11btShapeHullC2EPK13btConvexShape")]
 unsafe extern "C" fn base_init(p: *mut Mesh, s: Object) {
     unsafe { init(p, s) }
 }
-#[unsafe(export_name = "_ZN11btShapeHullD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btShapeHullD1Ev"))]
 unsafe extern "C" fn drop_self(m: &mut Mesh) {
     unsafe {
         m.indices.clear();
         m.vertices.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN11btShapeHullD2Ev")]
 unsafe extern "C" fn drop_base(m: &mut Mesh) {
     unsafe { drop_self(m) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK11btShapeHull10numIndicesEv")]
 extern "C" fn indices(m: &Mesh) -> i32 {
     m.count as i32
 }
-#[unsafe(export_name = "_ZNK11btShapeHull11numVerticesEv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK11btShapeHull11numVerticesEv"))]
 extern "C" fn vertices(m: &Mesh) -> i32 {
     m.vertices.len
 }
-#[unsafe(export_name = "_ZNK11btShapeHull12numTrianglesEv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK11btShapeHull12numTrianglesEv"))]
 extern "C" fn triangles(m: &Mesh) -> i32 {
     (m.count / 3) as i32
 }
 pub(in super::super::super) mod tetra {
     use super::*;
-    bt_class!("16btBU_Simplex1to4","34btPolyhedralConvexAabbCachingShape";33,poly_cache::SLOTS;
+    bt_class!("16btBU_Simplex1to4", super::super::poly_cache::INFO;33,poly_cache::SLOTS;
         0=>poly::destroy,1=>poly::dispose,2=>bounds,9=>name,25=>vertices,26=>edges,
         27=>edge,28=>vertex,29=>planes,30=>plane,31=>inside,32=>index);
     label!(c"btBU_Simplex1to4");
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to49addVertexERK9btVector3")]
     unsafe extern "C" fn push(p: Raw, v: &Vector) {
         unsafe {
@@ -133,7 +139,6 @@ pub(in super::super::super) mod tetra {
             }
         }
     }
-    #[unsafe(export_name = "_ZN16btBU_Simplex1to4C1Ev")]
     pub(in super::super::super::super) unsafe extern "C" fn init(p: Raw) {
         unsafe {
             poly::construct(p, VIRTUALS, 2);
@@ -141,10 +146,12 @@ pub(in super::super::super) mod tetra {
             store(p, 116, 0i32)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C2Ev")]
     unsafe extern "C" fn base_init(p: Raw) {
         unsafe { init(p) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C1ERK9btVector3")]
     unsafe extern "C" fn init1(p: Raw, v0: &Vector) {
         unsafe {
@@ -152,10 +159,12 @@ pub(in super::super::super) mod tetra {
             push(p, v0);
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C2ERK9btVector3")]
     unsafe extern "C" fn base1(p: Raw, v0: &Vector) {
         unsafe { init1(p, v0) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C1ERK9btVector3S2_")]
     unsafe extern "C" fn init2(p: Raw, v0: &Vector, v1: &Vector) {
         unsafe {
@@ -164,10 +173,12 @@ pub(in super::super::super) mod tetra {
             push(p, v1);
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C2ERK9btVector3S2_")]
     unsafe extern "C" fn base2(p: Raw, v0: &Vector, v1: &Vector) {
         unsafe { init2(p, v0, v1) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C1ERK9btVector3S2_S2_")]
     unsafe extern "C" fn init3(p: Raw, v0: &Vector, v1: &Vector, v2: &Vector) {
         unsafe {
@@ -177,10 +188,12 @@ pub(in super::super::super) mod tetra {
             push(p, v2);
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C2ERK9btVector3S2_S2_")]
     unsafe extern "C" fn base3(p: Raw, v0: &Vector, v1: &Vector, v2: &Vector) {
         unsafe { init3(p, v0, v1, v2) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C1ERK9btVector3S2_S2_S2_")]
     unsafe extern "C" fn init4(p: Raw, v0: &Vector, v1: &Vector, v2: &Vector, v3: &Vector) {
         unsafe {
@@ -191,27 +204,23 @@ pub(in super::super::super) mod tetra {
             push(p, v3);
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBU_Simplex1to4C2ERK9btVector3S2_S2_S2_")]
     unsafe extern "C" fn base4(p: Raw, v0: &Vector, v1: &Vector, v2: &Vector, v3: &Vector) {
         unsafe { init4(p, v0, v1, v2, v3) }
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to411getNumEdgesEv")]
     unsafe extern "C" fn edges(p: Object) -> i32 {
         lich_tetra_edges(unsafe { vertices(p) })
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to412getNumPlanesEv")]
     unsafe extern "C" fn planes(p: Object) -> i32 {
         lich_tetra_planes(unsafe { vertices(p) })
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to414getNumVerticesEv")]
     unsafe extern "C" fn vertices(p: Object) -> i32 {
         unsafe { read(p, 116) }
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to47getAabbERK11btTransformR9btVector3S4_")]
     unsafe extern "C" fn bounds(p: Object, t: &Transform, lo: *mut Vector, hi: *mut Vector) {
         unsafe { cached(p, 80, effective_margin(p), t, lo, hi) }
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to47getEdgeEiR9btVector3S1_")]
     unsafe extern "C" fn edge(p: Object, i: i32, a: *mut Vector, b: *mut Vector) {
         let mut ids = [0; 2];
         unsafe {
@@ -221,17 +230,13 @@ pub(in super::super::super) mod tetra {
             }
         }
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to48getIndexEi")]
     extern "C" fn index(_p: Object, _i: i32) -> i32 {
         0
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to48getPlaneER9btVector3S1_i")]
     extern "C" fn plane(_p: Object, _n: *mut Vector, _s: *mut Vector, _i: i32) {}
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to48isInsideERK9btVector3f")]
     extern "C" fn inside(_p: Object, _v: *const Vector, _t: f32) -> bool {
         false
     }
-    #[unsafe(export_name = "_ZNK16btBU_Simplex1to49getVertexEiR9btVector3")]
     unsafe extern "C" fn vertex(p: Object, i: i32, out: *mut Vector) {
         unsafe {
             if lich_tetra_vertex(vertices(p), i) {
@@ -246,6 +251,18 @@ pub mod game {
     use super::*;
     use crate::physics::game::aligned;
     type Ptr = *mut u8;
+
+    /// # Safety
+    /// Pass a live, initialized hull sampler.
+    pub unsafe fn hull_vertex_count(mesh: Ptr) -> i32 {
+        unsafe { vertices(&*mesh.cast()) }
+    }
+
+    /// # Safety
+    /// Pass a live, initialized hull sampler.
+    pub unsafe fn hull_triangle_count(mesh: Ptr) -> i32 {
+        unsafe { triangles(&*mesh.cast()) }
+    }
 
     /// # Safety
     /// Supply a convex shape and keep it alive through the last hull build.

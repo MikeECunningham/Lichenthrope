@@ -40,5 +40,5 @@ pub(crate) unsafe extern "C" fn format_string(
 
 // MoveTowards
 pub(crate) unsafe extern "C" fn move_towards(value: f32, target: f32, amount: f32) -> f32 {
-    unsafe { ffi::lich_move_towards(value, target, amount) }
+    ffi::lich_move_towards(value, target, amount)
 }

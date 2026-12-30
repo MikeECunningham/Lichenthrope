@@ -21,14 +21,22 @@ edition = "2024"
 path = {json.dumps(str(CHECKS / (name + '.rs')))}
 crate-type = ["staticlib"]
 [lints.rust]
-unexpected_cfgs = {{ level = "warn", check-cfg = ['cfg(lich_dispatch_fixture)', 'cfg(lich_addon_fixture)', 'cfg(lich_value_fixture)'] }}
+unexpected_cfgs = {{ level = "warn", check-cfg = ['cfg(session_mods_check)', 'cfg(lich_reference_abi)', 'cfg(lich_client)', 'cfg(lich_dispatch_fixture)', 'cfg(lich_addon_fixture)', 'cfg(lich_value_fixture)'] }}
 [dependencies]
 lichenthrope-storage = {{ path = {json.dumps(str(CHECKS.parents[1] / 'storage'))} }}
 """)
+    if name == "audio":
+        with (root / "Cargo.toml").open("a") as manifest:
+            print('smallvec = { version = "1.16", features = ["const_generics"] }', file=manifest)
+    if name == "json":
+        with (root / "Cargo.toml").open("a") as manifest:
+            print('serde_json = "1"', file=manifest)
     # The SDK driver calls the public add-on methods by their native names.
     # Expose these only in this independent static library.
     command = ["cargo", "rustc", "--release", "--offline",
                "--target-dir", Path(out) / "objects"]
+    if name == "audio":
+        command += ["--", "--cfg", "lich_client"]
     if name == "array":
         command += ["--", "--cfg", "lich_addon_fixture"]
     if name == "values":

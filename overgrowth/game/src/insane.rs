@@ -53,7 +53,7 @@ pub(crate) unsafe fn enabled() -> bool {
 
 /// Dynamic archetype is a host mode rule. Only the simulation thread
 /// consults it. Planning itself stays independent of the engine.
-pub(crate) unsafe fn director_ceiling() -> i32 {
+pub(crate) unsafe extern "C" fn director_ceiling() -> i32 {
     unsafe {
         let online = crate::services::online_instance();
         if !crate::online::challenge_runtime::online_difficulty_scaling_enabled(online)

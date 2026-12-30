@@ -5,10 +5,10 @@
 //! one reference to its class, followed by the properties at offsets chosen
 //! by the compiler. Never retain a Rust borrow of the payload over a call
 //! into the VM. A method may publish its receiver or change other handles.
-mod copy;
+pub(crate) mod copy;
 mod extra;
-mod fields;
-mod invoke;
+pub(crate) mod fields;
+pub(crate) mod invoke;
 
 use super::{metadata::Type, sdk::*, *};
 use std::{
@@ -19,23 +19,14 @@ use std::{
     },
 };
 
-unsafe extern "C-unwind" {
-    fn lich_as_resurrection(ty: Ptr);
-    #[link_name = "_ZNK11asCTypeInfo6AddRefEv"]
-    fn retain_type(ty: Ptr) -> i32;
-    #[link_name = "_ZNK11asCTypeInfo7ReleaseEv"]
-    fn release_type(ty: Ptr) -> i32;
-    #[link_name = "_ZNK11asCTypeInfo9GetTypeIdEv"]
-    fn id_of(ty: Ptr) -> i32;
-    #[link_name = "_ZNK15asCScriptEngine9CallAllocEPK13asCObjectType"]
-    pub(super) fn alloc(engine: Ptr, ty: Ptr) -> Ptr;
-    #[link_name = "_ZNK15asCScriptEngine8CallFreeEPv"]
-    pub(super) fn free(engine: Ptr, data: Ptr);
-    #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvi"]
-    pub(super) fn method(engine: Ptr, data: Ptr, id: i32);
-    #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvS0_i"]
-    fn method_with(engine: Ptr, data: Ptr, arg: Ptr, id: i32);
-}
+use crate::diagnostics::lich_as_resurrection;
+use crate::as_typeinfo::as_c_type_info_add_ref as retain_type;
+use crate::as_typeinfo::as_c_type_info_release as release_type;
+use crate::as_typeinfo::as_c_type_info_get_type_id as id_of;
+pub(super) use crate::as_scriptengine::as_c_script_engine_call_alloc as alloc;
+pub(super) use crate::as_scriptengine::as_c_script_engine_call_free as free;
+pub(super) use crate::behavior::invoke as method;
+use crate::behavior::with_pointer as method_with;
 
 // On the Linux x86-64 ABI the two object flags share the byte after
 // refCount. A simultaneous retain may clear the GC mark but must never
@@ -78,7 +69,7 @@ pub(crate) fn restoring() -> bool {
     RESTORING.get()
 }
 
-pub(crate) fn reconstruct<T>(f: impl FnOnce() -> T) -> T {
+pub fn reconstruct<T>(f: impl FnOnce() -> T) -> T {
     struct Reset(bool);
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -89,13 +80,11 @@ pub(crate) fn reconstruct<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
-#[unsafe(export_name = "_Z22ScriptObject_ConstructP13asCObjectTypeP15asCScriptObject")]
-pub(super) unsafe extern "C-unwind" fn construct(ty: Ptr, p: Ptr) {
+pub(crate) unsafe extern "C-unwind" fn construct(ty: Ptr, p: Ptr) {
     unsafe { new(p, ty, true) };
 }
 
-#[unsafe(export_name = "_Z33ScriptObject_ConstructUnitializedP13asCObjectTypeP15asCScriptObject")]
-unsafe extern "C-unwind" fn uninitialized(ty: Ptr, p: Ptr) {
+pub(crate) unsafe extern "C-unwind" fn uninitialized(ty: Ptr, p: Ptr) {
     unsafe { new(p, ty, false) };
 }
 
@@ -132,7 +121,6 @@ unsafe fn lich_as_object_finish(obj: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject8DestructEv")]
 unsafe extern "C-unwind" fn destruct(obj: Ptr) {
     unsafe {
         drop_members(obj);
@@ -140,20 +128,16 @@ unsafe extern "C-unwind" fn destruct(obj: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject13GetObjectTypeEv")]
 unsafe extern "C" fn class(obj: Ptr) -> Ptr {
     unsafe { field(obj, CLASS) }
 }
-#[unsafe(export_name = "_ZNK15asCScriptObject9GetEngineEv")]
 unsafe extern "C" fn engine_of(obj: Ptr) -> Ptr {
     unsafe { field(class(obj), TYPE_ENGINE) }
 }
-#[unsafe(export_name = "_ZNK15asCScriptObject9GetTypeIdEv")]
 unsafe extern "C-unwind" fn type_id(obj: Ptr) -> i32 {
     unsafe { id_of(class(obj)) }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject6AddRefEv")]
 unsafe extern "C-unwind" fn lich_as_object_retain(obj: Ptr) -> i32 {
     unsafe {
         if dying(obj) && !class(obj).is_null() && !engine_of(obj).is_null() {
@@ -164,8 +148,7 @@ unsafe extern "C-unwind" fn lich_as_object_retain(obj: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject7ReleaseEv")]
-unsafe extern "C-unwind" fn release(obj: Ptr) -> i32 {
+pub(crate) unsafe extern "C-unwind" fn release(obj: Ptr) -> i32 {
     unsafe {
         clear_mark(obj);
         if count(obj) == 1 {
@@ -185,8 +168,7 @@ unsafe extern "C-unwind" fn release(obj: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject14CallDestructorEv")]
-unsafe extern "C-unwind" fn finalize(obj: Ptr) {
+pub(crate) unsafe extern "C-unwind" fn finalize(obj: Ptr) {
     unsafe {
         if obj.add(FINALIZED).cast::<bool>().replace(true) || restoring() {
             return;
@@ -194,18 +176,15 @@ unsafe extern "C-unwind" fn finalize(obj: Ptr) {
         invoke::finalizers(obj);
     }
 }
-#[unsafe(export_name = "_ZN15asCScriptObject11GetRefCountEv")]
-unsafe extern "C" fn count(obj: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn count(obj: Ptr) -> i32 {
     unsafe { AtomicI32::from_ptr(obj.add(OBJECT_REFS).cast()).load(Acquire) }
 }
-#[unsafe(export_name = "_ZN15asCScriptObject7SetFlagEv")]
-unsafe extern "C" fn mark(obj: Ptr) {
+pub(crate) unsafe extern "C" fn mark(obj: Ptr) {
     unsafe {
         AtomicU8::from_ptr(obj.add(OBJECT_STATE)).fetch_or(MARKED, Relaxed);
     }
 }
-#[unsafe(export_name = "_ZN15asCScriptObject7GetFlagEv")]
-unsafe extern "C" fn marked(obj: Ptr) -> bool {
+pub(crate) unsafe extern "C" fn marked(obj: Ptr) -> bool {
     unsafe { AtomicU8::from_ptr(obj.add(OBJECT_STATE)).load(Relaxed) & MARKED != 0 }
 }
 
@@ -226,8 +205,7 @@ pub(crate) const METHODS: [*const (); 15] = [
     drop_members as *const (),
     delete as *const (),
 ];
-crate::class::derived_class!("15asCScriptObject","15asIScriptObject"; @table 15, METHODS);
-#[unsafe(export_name = "_ZN15asCScriptObjectC1EP13asCObjectTypeb")]
+crate::class::derived_class!("15asCScriptObject", crate::interfaces::object::INFO; @table 15, METHODS);
 pub(crate) unsafe extern "C-unwind" fn new(this: Ptr, ty: Ptr, construct: bool) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -237,22 +215,12 @@ pub(crate) unsafe extern "C-unwind" fn new(this: Ptr, ty: Ptr, construct: bool) 
         lich_as_object_init(this, ty, construct);
     }
 }
-#[unsafe(export_name = "_ZN15asCScriptObjectC2EP13asCObjectTypeb")]
-unsafe extern "C-unwind" fn new_base(this: Ptr, ty: Ptr, construct: bool) {
-    unsafe { new(this, ty, construct) }
-}
-#[unsafe(export_name = "_ZN15asCScriptObjectD1Ev")]
 pub(crate) unsafe extern "C-unwind" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
         lich_as_object_finish(this);
     }
 }
-#[unsafe(export_name = "_ZN15asCScriptObjectD2Ev")]
-unsafe extern "C-unwind" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN15asCScriptObjectD0Ev")]
 unsafe extern "C-unwind" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

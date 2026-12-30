@@ -1602,6 +1602,20 @@ impl RenderFrame {
         }
     }
 
+    /// Capture the world before UI composition, using the view count of this
+    /// frame. Cutscenes can share a camera even with several local players.
+    pub fn capture_saves(&mut self) {
+        if let Some(world) = &self.world {
+            unsafe {
+                crate::online::session_saves::capture_frame(
+                    self.runtime.engine.as_ptr(),
+                    self.scene(),
+                    world.count,
+                );
+            }
+        }
+    }
+
     pub fn overlays(&mut self) {
         let Some(world) = self.world.as_ref() else {
             return;
@@ -1610,7 +1624,6 @@ impl RenderFrame {
         unsafe {
             let graphics = ffi::graphics_instance();
             let menu_pointer = self.menu_pointer;
-            ffi::session_saves_capture_frame();
             // Draw GUI layer
             ffi::active_cameras_set(0i32);
             {

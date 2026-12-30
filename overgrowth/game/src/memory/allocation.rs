@@ -25,13 +25,11 @@
 use crate::Ptr;
 
 // og_malloc
-#[unsafe(export_name = "_Z9og_mallocmh")]
 pub(crate) unsafe extern "C" fn og_malloc(size: u64, _source_id: u8) -> Ptr {
     unsafe { crate::runtime::allocation(size) }
 }
 
 // og_free
-#[unsafe(export_name = "_Z7og_freePv")]
 pub(crate) unsafe extern "C" fn og_free(ptr_2: Ptr) {
     unsafe {
         crate::runtime::release(ptr_2);

@@ -1,6 +1,52 @@
 //! A linked room presents only this computer's human seats. The world still
 //! advances every camera for script queries, recognition and rollback.
 use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+// Publish all seats together for the scripts. The low 32 bits carry the
+// existing session mask. A clear high bit means each device uses its own
+// setting. The all-ones solo mask includes virtual controllers above 31.
+static ASSIST: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_ledge_assist(mask: Option<u32>) {
+    ASSIST.store(
+        mask.map_or(0, |bits| 1u64 << 32 | u64::from(bits)),
+        Ordering::Relaxed,
+    );
+}
+
+fn assisted(mask: u64, seat: i32, local: bool) -> bool {
+    if mask == 0 || !(0..64).contains(&seat) {
+        return local;
+    }
+    let bits = mask as u32;
+    bits == u32::MAX || (seat < 32 && bits & (1 << seat) != 0)
+}
+
+pub(crate) extern "C" fn ledge_assist(seat: i32, local: bool) -> bool {
+    assisted(ASSIST.load(Ordering::Relaxed), seat, local)
+}
+
+#[test]
+fn ledge_mask_preserves_disabled_local_and_virtual_seats() {
+    for seat in -1..=64 {
+        for local in [false, true] {
+            assert_eq!(assisted(0, seat, local), local);
+            for mask in [0, 1, 6, 0x8000_0000, u32::MAX] {
+                let expected = if !(0..64).contains(&seat) {
+                    local
+                } else {
+                    mask == u32::MAX || (seat < 32 && mask & (1 << seat) != 0)
+                };
+                assert_eq!(
+                    assisted(1u64 << 32 | u64::from(mask), seat, local),
+                    expected
+                );
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Views {
     first: u32,

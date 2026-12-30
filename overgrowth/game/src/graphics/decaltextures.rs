@@ -60,16 +60,16 @@ pub(crate) unsafe extern "C" fn destroy_decal_texture_decal_texture(this: Ptr) {
     unsafe {
         let dt: Ptr = ffi::decal_textures_instance();
         if *dt.add(DECAL_TEXTURES_INITIALIZED).cast::<bool>() {
-            if ffi::atlas_node_ref_valid(this.add(DECAL_TEXTURE_COLORNODE_REF)) {
+            if ffi::atlas_node_ref_valid(&*this.add(DECAL_TEXTURE_COLORNODE_REF).cast()) {
                 ffi::atlas_node_tree_free_node(
-                    *dt.add(DECAL_TEXTURES_COLORNODETREE).cast::<Ptr>(),
-                    this.add(DECAL_TEXTURE_COLORNODE_REF),
+                    &mut *(*dt.add(DECAL_TEXTURES_COLORNODETREE).cast::<Ptr>()).cast(),
+                    &*this.add(DECAL_TEXTURE_COLORNODE_REF).cast(),
                 );
             }
-            if ffi::atlas_node_ref_valid(this.add(DECAL_TEXTURE_NORMALNODE_REF)) {
+            if ffi::atlas_node_ref_valid(&*this.add(DECAL_TEXTURE_NORMALNODE_REF).cast()) {
                 ffi::atlas_node_tree_free_node(
-                    *dt.add(DECAL_TEXTURES_NORMALNODETREE).cast::<Ptr>(),
-                    this.add(DECAL_TEXTURE_NORMALNODE_REF),
+                    &mut *(*dt.add(DECAL_TEXTURES_NORMALNODETREE).cast::<Ptr>()).cast(),
+                    &*this.add(DECAL_TEXTURE_NORMALNODE_REF).cast(),
                 );
             }
         }
@@ -199,8 +199,8 @@ pub(crate) unsafe extern "C" fn decal_textures_dispose() {
 // DecalTextures::Clear
 pub(crate) unsafe extern "C" fn decal_textures_clear(this: Ptr) {
     unsafe {
-        ffi::atlas_node_tree_clear(*this.add(DECAL_TEXTURES_COLORNODETREE).cast::<Ptr>());
-        ffi::atlas_node_tree_clear(*this.add(DECAL_TEXTURES_NORMALNODETREE).cast::<Ptr>());
+        ffi::atlas_node_tree_clear(&mut *(*this.add(DECAL_TEXTURES_COLORNODETREE).cast::<Ptr>()).cast());
+        ffi::atlas_node_tree_clear(&mut *(*this.add(DECAL_TEXTURES_NORMALNODETREE).cast::<Ptr>()).cast());
     }
 }
 
@@ -321,7 +321,7 @@ pub(crate) unsafe extern "C" fn decal_textures_allocate_texture(
                 );
             }
             if ffi::atlas_node_ref_valid(
-                ffi::reference_counter_get(rc_dt).add(DECAL_TEXTURE_COLORNODE_REF),
+                &*ffi::reference_counter_get(rc_dt).add(DECAL_TEXTURE_COLORNODE_REF).cast(),
             ) {
                 {
                     let tmp_9 = std::pin::pin!(Storage::<16>::new(None));
@@ -371,7 +371,7 @@ pub(crate) unsafe extern "C" fn decal_textures_allocate_texture(
                 );
             }
             if ffi::atlas_node_ref_valid(
-                ffi::reference_counter_get(rc_dt).add(DECAL_TEXTURE_NORMALNODE_REF),
+                &*ffi::reference_counter_get(rc_dt).add(DECAL_TEXTURE_NORMALNODE_REF).cast(),
             ) {
                 {
                     let tmp_14 = std::pin::pin!(Storage::<16>::new(None));

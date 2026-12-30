@@ -83,6 +83,31 @@ fn submerged_time_is_part_of_a_checkpoint() {
     assert_eq!(t.record().verify(false).unwrap(), hash)
 }
 #[test]
+fn prototype_matches_session_versions_as_pairs() {
+    for (name, prior, current) in [
+        ("progression", (26, 11), (28, 12)),
+        ("survival", (15, 1), (17, 2)),
+        ("scaling", (8, 1), (9, 1)),
+    ] {
+        let mut pack = manifest::Package {
+            id: format!("og-online-{name}"),
+            feature: name.into(),
+            ..Default::default()
+        };
+        for (network, save) in [prior, current] {
+            pack.network = network;
+            pack.save = save;
+            assert_eq!(pack.adapter(), Some(name));
+            pack.save += 1;
+            assert_eq!(pack.adapter(), None);
+        }
+        pack.network = current.0 + 1;
+        pack.save = current.1;
+        assert_eq!(pack.adapter(), None);
+    }
+}
+
+#[test]
 fn check_bundled_session_versions_when_overdone_is_available() {
     // This check needs no Steam install or campaign assets. Keep it in the
     // normal suite so a change to a shipped mod cannot go unnoticed.
@@ -128,7 +153,7 @@ fn overdone_session_packages_are_versioned_and_bound() {
         s.rules.progression
             && s.rules.scaling
             && s.rules.economy.healing
-            && s.rules.economy.free_choices
+            && s.rules.economy.gain_kill
     );
     assert_eq!(s.rules.packages.len(), 3);
     assert_eq!(s.rules.difficulty.time, 1);

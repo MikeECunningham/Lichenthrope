@@ -6,7 +6,7 @@ use lichenthrope_game::{Driver, EngineCall, EngineOp};
 mod perception;
 mod ticks;
 mod timing;
-use crate::combat::injuries::Injuries;
+use lichenthrope_game::combat::Injuries;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{Schedule, World};
 use ticks::{Dispatch, Frame, Simulate, Tick};
@@ -53,9 +53,10 @@ impl GameLoop<'_> {
         update(ui_steps, scope.0);
     }
     fn call(&mut self, op: EngineOp, index: usize) -> i32 {
-        self.world
-            .non_send_mut::<Frame>()
-            .call(EngineCall::Step(op, index))
+        self.dispatch(EngineCall::Step(op, index))
+    }
+    fn dispatch(&mut self, call: EngineCall<'_>) -> i32 {
+        self.world.non_send_mut::<Frame>().call(call)
     }
     fn settle(&mut self) {
         crate::chronicle::settle(|| {
@@ -64,13 +65,9 @@ impl GameLoop<'_> {
             // before the first per-camera skinning pass. Place groups and
             // mounts after resetting the skeleton, just as on a normal tick.
             let clock = crate::chronicle::script_tick(false);
-            for op in [
-                BeginTick(clock),
-                Inject,
-                FlushCharacters,
-                ResolveGroups,
-                EndTick,
-            ] {
+            self.call(BeginTick(clock), 0);
+            crate::chronicle::controls::inject(|call| self.dispatch(call));
+            for op in [FlushCharacters, ResolveGroups, EndTick] {
                 self.call(op, 0);
             }
         });
@@ -84,11 +81,7 @@ impl GameLoop<'_> {
         if tick.fixed {
             self.world
                 .resource_scope(|world, mut totals: bevy_ecs::prelude::Mut<Injuries>| {
-                    totals.run(|| {
-                        lichenthrope_game::Removals::during(Injuries::discard, || {
-                            self.steps.run(world);
-                        });
-                    });
+                    totals.run(|| self.steps.run(world));
                 });
         } else {
             self.steps.run(self.world);
@@ -115,6 +108,12 @@ impl Drop for ActiveFrame<'_, '_> {
 unsafe impl Driver for GameLoop<'_> {
     fn confirmed_chapter_ticks(&self) -> Option<u64> {
         crate::chronicle::checkpoint::confirmed_chapter_ticks()
+    }
+    fn transition(
+        &mut self,
+        scene: &mut lichenthrope_game::CheckpointScene,
+    ) -> lichenthrope_game::Transition {
+        crate::chronicle::rollback::transition(scene)
     }
     fn run(&mut self, ui_steps: i32, frame: lichenthrope_game::EngineFrame) {
         self.drive(ui_steps, Dispatch::Live(frame));
@@ -209,7 +208,10 @@ fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
             run!(Avatar);
             run!(DebugDraw);
             if linked {
-                crate::chronicle::poll_local(|op| game.call(op, 0), crate::chronicle::Poll::Paused);
+                crate::chronicle::controls::poll_local(
+                    |call| game.dispatch(call),
+                    crate::chronicle::Poll::Paused,
+                );
             } else {
                 run!(UiInput);
                 run!(UiCamera);
@@ -246,11 +248,11 @@ fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
                 Navigation::Takeover => {
                     // Sample live input on the next display frame. The
                     // transport edge belongs to the viewer, never the player.
-                    run!(Checkpoint);
+                    game.world.non_send_mut::<Frame>().checkpoint();
                     return;
                 }
                 Navigation::Apply => {
-                    run!(Checkpoint);
+                    game.world.non_send_mut::<Frame>().checkpoint();
                 }
                 Navigation::Load(map, level) => {
                     if game
@@ -277,7 +279,7 @@ fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
                 use crate::chronicle::rollback::probe;
                 let depth = probe::depth();
                 if depth != 0 {
-                    if !yes!(PredictionAnchor) {
+                    if !game.world.non_send_mut::<Frame>().anchor(false) {
                         probe::failed();
                         run!(Stop);
                         break;
@@ -295,7 +297,7 @@ fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
                             break;
                         }
                     }
-                    if game.call(PredictionAnchor, 1) == 0 {
+                    if !game.world.non_send_mut::<Frame>().anchor(true) {
                         run!(Stop);
                         break;
                     }
@@ -315,8 +317,8 @@ fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
                     }
                     Gate::Wait => {
                         if capture {
-                            crate::chronicle::poll_local(
-                                |op| game.call(op, 0),
+                            crate::chronicle::controls::poll_local(
+                                |call| game.dispatch(call),
                                 crate::chronicle::Poll::Wait,
                             );
                         } else {
@@ -325,12 +327,12 @@ fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
                         break;
                     }
                     Gate::Pin => {
-                        if !yes!(PredictionAnchor) {
+                        if !game.world.non_send_mut::<Frame>().anchor(false) {
                             break;
                         }
                     }
                     Gate::Restore => {
-                        if game.call(PredictionAnchor, 1) == 0 {
+                        if !game.world.non_send_mut::<Frame>().anchor(true) {
                             run!(Stop);
                             break;
                         }
@@ -368,49 +370,6 @@ fn update(ui_steps: i32, game: &mut GameLoop<'_>) {
     }
 }
 
-#[repr(C)]
-struct HistoryEntry {
-    skip: bool,
-    same_type: bool,
-    same_id: bool,
-}
-
-#[derive(Clone, Copy)]
-enum Destination {
-    Previous,
-    Type,
-    Id,
-}
-
-fn find_history(entries: &[HistoryEntry], mode: Destination) -> Option<usize> {
-    entries.iter().position(|entry| {
-        !entry.skip
-            && match mode {
-                Destination::Previous => true,
-                Destination::Type => entry.same_type,
-                Destination::Id => entry.same_id,
-            }
-    })
-}
-
-/// Caller commits the deque change only on success. A failed search leaves
-/// the full campaign/menu history available for the next request.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_destination(mode: i32, ptr: *const HistoryEntry, len: usize) -> usize {
-    if len == 0 {
-        return 0;
-    }
-    // SAFETY: history is an immutable vector of len flags during the search.
-    let history = unsafe { std::slice::from_raw_parts(ptr, len) };
-    let mode = match mode {
-        1 => Destination::Previous,
-        2 => Destination::Type,
-        3 => Destination::Id,
-        _ => return len,
-    };
-    find_history(history, mode).unwrap_or(len)
-}
-
 #[cfg(test)]
 mod tests {
     use super::{EngineOp::*, *};
@@ -418,8 +377,8 @@ mod tests {
     fn play(
         steps: i32,
         mut answer: impl FnMut(EngineOp, usize) -> i32 + 'static,
-    ) -> Vec<(EngineOp, usize)> {
-        let tape = Rc::new(RefCell::new(Vec::new()));
+    ) -> (usize, Vec<(EngineOp, usize)>) {
+        let tape = Rc::new(RefCell::new((0, Vec::new())));
         let log = tape.clone();
         let mut app = App::new();
         app.add_plugins(Simulation);
@@ -431,11 +390,17 @@ mod tests {
             .drive(
                 steps,
                 Dispatch::Test(Box::new(move |call| {
-                    let EngineCall::Step(op, idx) = call else {
-                        return 0;
-                    };
-                    log.borrow_mut().push((op, idx));
-                    answer(op, idx)
+                    match call {
+                        EngineCall::Step(op, idx) => {
+                            log.borrow_mut().1.push((op, idx));
+                            answer(op, idx)
+                        }
+                        EngineCall::Scene(_, _) => {
+                            log.borrow_mut().0 += 1;
+                            0
+                        }
+                        _ => 0,
+                    }
                 })),
             );
         });
@@ -444,17 +409,18 @@ mod tests {
             .expect("engine callback escaped the frame")
             .into_inner()
     }
-    fn actions(steps: i32, answer: impl FnMut(EngineOp, usize) -> i32 + 'static) -> Vec<EngineOp> {
-        play(steps, answer).into_iter().map(|v| v.0).collect()
+    fn actions(steps: i32, answer: impl FnMut(EngineOp, usize) -> i32 + 'static) -> (usize, Vec<EngineOp>) {
+        let (scenes, trace) = play(steps, answer);
+        (scenes, trace.into_iter().map(|v| v.0).collect())
     }
 
     #[test]
     fn no_state_or_level_tick_while_client_waits() {
-        let actions = actions(2, |op, _| {
+        let (scenes, actions) = actions(2, |op, _| {
             matches!(op, Loaded | Waiting | IsClient | SkipPause) as i32
         });
         assert!(actions.contains(&Wait));
-        assert!(!actions.contains(&Scene(None)));
+        assert_eq!(scenes, 0);
         assert_eq!(actions.iter().filter(|&&op| op == UiClock).count(), 2);
     }
     #[test]
@@ -502,19 +468,20 @@ mod tests {
     #[test]
     fn pause_in_controls_stops_physics_immediately() {
         let mut paused = false;
-        let actions = actions(1, move |op, _| {
+        let (scenes, actions) = actions(1, move |op, _| {
             if op == Controls {
                 paused = true;
             }
             (matches!(op, Loaded | Playing | GameSteps) || op == Paused && paused) as i32
         });
         assert!(actions.contains(&GameClock) && actions.contains(&Camera));
-        assert!(!actions.contains(&Scene(None)) && !actions.contains(&Effects));
+        assert_eq!(scenes, 0);
+        assert!(!actions.contains(&Effects));
     }
     #[test]
     fn pause_at_end_of_step_stops_a_multistep_frame() {
         let mut paused = false;
-        let actions = actions(2, move |op, _| match op {
+        let (scenes, actions) = actions(2, move |op, _| match op {
             Loaded | Playing => 1,
             GameSteps => 8,
             Paused => paused as i32,
@@ -524,14 +491,15 @@ mod tests {
             }
             _ => 0,
         });
-        for action in [GameClock, Scene(None), Level, Toggle] {
+        assert_eq!(scenes, 1);
+        for action in [GameClock, Level, Toggle] {
             assert_eq!(actions.iter().filter(|&&op| op == action).count(), 1);
         }
     }
     #[test]
     fn deletion_can_extend_the_queue() {
         let mut count = 1;
-        let log = play(1, move |op, _| match op {
+        let (_, log) = play(1, move |op, _| match op {
             Loaded | Playing | GameSteps => 1,
             DeleteCount => count,
             DeleteAt => {
@@ -546,28 +514,5 @@ mod tests {
             .map(|(_, i)| i)
             .collect();
         assert_eq!(deleted, [0, 1, 2]);
-    }
-    #[test]
-    fn state_search_skips_transient_menus() {
-        let flags = [
-            HistoryEntry {
-                skip: true,
-                same_type: true,
-                same_id: true,
-            },
-            HistoryEntry {
-                skip: false,
-                same_type: false,
-                same_id: false,
-            },
-            HistoryEntry {
-                skip: false,
-                same_type: true,
-                same_id: false,
-            },
-        ];
-        assert_eq!(find_history(&flags, Destination::Previous), Some(1));
-        assert_eq!(find_history(&flags, Destination::Type), Some(2));
-        assert_eq!(find_history(&flags, Destination::Id), None);
     }
 }

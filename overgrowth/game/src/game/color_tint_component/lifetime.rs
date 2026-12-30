@@ -4,7 +4,7 @@ use super::*;
 mod base {
     unsafe extern "C" {
 
-        #[link_name = "_ZN7Phoenix9Component20ReceiveObjectMessageEN10OBJECT_MSG4TypeEz"]
+        #[link_name = "lich_component_receive_message"]
         pub(super) fn receive();
     }
     crate::class::root_class!("N7Phoenix9ComponentE";
@@ -20,12 +20,12 @@ mod base {
         }
     }
     crate::variadic::entry!(
-        "_ZN7Phoenix9Component20ReceiveObjectMessageEN10OBJECT_MSG4TypeEz",
+        "lich_component_receive_message",
         deliver
     );
 }
 
-crate::class::derived_class!("18ColorTintComponent","N7Phoenix9ComponentE";
+crate::class::derived_class!("18ColorTintComponent", crate::game::color_tint_component::lifetime::base::INFO;
     color_tint_component_set_from_description, color_tint_component_save_to_xml,
     base::receive, color_tint_component_receive_object_message_va_list, complete,
     deleting, color_tint_component_add_to_description);

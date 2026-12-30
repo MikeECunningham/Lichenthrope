@@ -165,18 +165,18 @@ fn run(w: W, bodies: *mut B, n: i32, dt: f32, predictive: bool) {
     };
     lich_bt_motion((&raw mut t).cast(), &MOTION, n, dt, predictive)
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld32createPredictiveContactsInternalEPP11btRigidBodyif")]
+
 pub(super) extern "C" fn predict_range(w: W, bodies: *mut B, n: i32, dt: f32) {
     run(w, bodies, n, dt, true)
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld27integrateTransformsInternalEPP11btRigidBodyif")]
+
 pub(super) extern "C" fn integrate_range(w: W, bodies: *mut B, n: i32, dt: f32) {
     run(w, bodies, n, dt, false)
 }
 extern "C" fn retire(d: Raw, m: Raw) {
     unsafe { method::<extern "C" fn(Raw, Raw)>(d, 4)(d, m) }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld25releasePredictiveContactsEv")]
+
 pub(super) unsafe extern "C" fn release_contacts(w: W) {
     unsafe {
         lich_bt_retire_contacts(
@@ -188,7 +188,7 @@ pub(super) unsafe extern "C" fn release_contacts(w: W) {
         (*w).predicted.len = 0
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld24createPredictiveContactsEf")]
+
 pub(super) unsafe extern "C" fn predict_contacts(w: W, dt: f32) {
     unsafe {
         release_contacts(w);
@@ -234,7 +234,7 @@ extern "C" fn bounce_point(m: Raw, i: i32, out: &mut Contact) -> bool {
         true
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld19integrateTransformsEf")]
+
 pub(super) unsafe extern "C" fn integrate(w: W, dt: f32) {
     unsafe {
         integrate_range(w, (*w).dynamic.data, (*w).dynamic.len, dt);

@@ -22253,7 +22253,7 @@ pub(crate) unsafe extern "C" fn load_env_description_from_xml(desc: Ptr, el: Ptr
                 ffi::entity_description_add_bool(
                     desc,
                     EDF_NO_NAVMESH,
-                    tmp_3.put(ffi::says_true(no_navmesh) == 1i32),
+                    tmp_3.put(ffi::says_true(no_navmesh.cast()) == 1i32),
                 );
             }
         } else {
@@ -22532,7 +22532,7 @@ pub(crate) unsafe extern "C" fn load_prefab_description_from_xml(desc: Ptr, el: 
                     1i32 == ffi::says_true(ffi::ti_xml_element_attribute(
                         el,
                         c_text(c"prefab_locked"),
-                    )),
+                    ).cast()),
                 ),
             );
         }
@@ -22547,7 +22547,7 @@ pub(crate) unsafe extern "C" fn load_prefab_description_from_xml(desc: Ptr, el: 
                         ffi::null_as_empty(ffi::ti_xml_element_attribute(
                             el,
                             c_text(c"prefab_path"),
-                        )),
+                        ).cast()).cast_mut().cast(),
                     );
                 }),
             );

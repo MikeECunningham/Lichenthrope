@@ -10,46 +10,50 @@
 //! Instruction lengths and stack slots are measured in 32-bit words, even
 //! for pointers and doubles. Wider accesses must therefore be unaligned.
 //! The low word of the value register is independently addressable.
-mod active;
+pub(crate) mod active;
 mod arguments;
 mod boundary;
 mod callbacks;
 mod calls;
 mod context;
 mod descriptors;
-mod exception;
+pub(crate) mod exception;
 mod execute;
 mod frames;
-mod gc;
-pub(crate) use boundary::{Scheduled, begin_step, finalize_step};
-mod generic;
+pub(crate) mod gc;
+pub use boundary::{Scheduled, begin_step, finalize_step};
+pub(crate) mod generic;
 mod host;
 mod inspect;
-mod lifetime;
+pub(crate) mod lifetime;
 mod limits;
 mod locals;
 mod metadata;
-mod object;
-pub(crate) use gc::order::{capture_order, completed, restore_order};
-pub(crate) use object::reconstruct;
+pub(crate) mod object;
+pub use gc::order::{capture_order, completed, restore_order};
+pub use object::reconstruct;
 
 /// Once the restored graph owns all of its references, drop discarded
 /// cyclic objects before their destructors could run in a later tick.
-pub(crate) unsafe fn finish_reconstruction(engine: Ptr) {
+///
+/// # Safety
+/// The engine must be live and on the thread rebuilding its script graph.
+/// No references to discarded objects may remain across collection.
+pub unsafe fn finish_reconstruction(engine: Ptr) {
     if object::restoring() && !engine.is_null() {
+        // SAFETY: The caller retained the engine until the restored graph was published.
         unsafe {
             gc::collect(engine.add(sdk::COLLECTOR), sdk::GC_FULL, 1);
         }
     }
 }
-mod forms;
-mod opcode;
-mod powers;
+use crate::opcode;
+pub(crate) mod powers;
 mod prepare;
-use lichenthrope_language::protect;
-mod registration;
+use crate::protect;
+pub(crate) mod registration;
 mod result;
-mod sdk;
+use crate::sdk;
 mod signals;
 mod sysv;
 mod unwind;
@@ -96,6 +100,37 @@ enum Fault {
 }
 
 type Step<T = ()> = Result<T, Fault>;
+// A VM load can only yield one of these scalar types. Copy alone also
+// admits references, enums with invalid discriminants and oversized records.
+// Keep the set sealed and use the opcode to select the actual operand width.
+mod decoded {
+    pub(super) trait Scalar: sealed::Value + Copy {}
+    impl<T: sealed::Value + Copy> Scalar for T {}
+    mod sealed {
+        pub trait Value {}
+        macro_rules! values {
+            ($($ty:ty),+ $(,)?) => {$(impl Value for $ty {})+};
+        }
+        values!(
+            i8,
+            u8,
+            i16,
+            u16,
+            i32,
+            u32,
+            i64,
+            u64,
+            f32,
+            f64,
+            usize,
+            isize,
+            super::super::Ptr,
+            super::super::Word
+        );
+    }
+}
+use decoded::Scalar;
+
 struct Machine {
     ctx: Ptr,
     regs: *mut Registers,
@@ -105,9 +140,9 @@ struct Machine {
 }
 
 impl Machine {
-    // SAFETY: all calls are internal to run, on a live compiler-owned frame.
     #[inline(always)]
     fn sync(&self) {
+        // SAFETY: run_frame owns the register block until dispatch yields control.
         unsafe {
             (*self.regs).program = self.pc;
             (*self.regs).frame = self.fp;
@@ -116,6 +151,7 @@ impl Machine {
     }
     #[inline(always)]
     fn reload(&mut self) {
+        // SAFETY: Read the current frame after returning from a possible nested call.
         unsafe {
             self.pc = (*self.regs).program;
             self.fp = (*self.regs).frame;
@@ -124,6 +160,7 @@ impl Machine {
     }
     #[inline(always)]
     fn short(&self, index: usize) -> i16 {
+        // SAFETY: The opcode selects a half-word operand after its two-byte header.
         unsafe { self.pc.cast::<i16>().add(index + 1).read() }
     }
     #[inline(always)]
@@ -135,31 +172,38 @@ impl Machine {
         self.fp.wrapping_offset(-isize::from(self.short(index)))
     }
     #[inline(always)]
-    fn get<T: Copy>(&self, index: usize) -> T {
+    fn get<T: Scalar>(&self, index: usize) -> T {
+        // SAFETY: The compiler reserves the selected local with the opcode’s width.
         unsafe { self.local(index).cast::<T>().read_unaligned() }
     }
     #[inline(always)]
-    fn set<T: Copy>(&self, value: T) {
+    fn set<T: Scalar>(&self, value: T) {
+        // SAFETY: Operand zero is the writable destination of this instruction.
         unsafe { self.local(0).cast::<T>().write_unaligned(value) }
     }
     #[inline(always)]
-    fn constant<T: Copy>(&self) -> T {
-        unsafe { self.pc.add(1).cast::<T>().read_unaligned() }
+    fn constant<T: Scalar>(&self) -> T {
+        self.operand(1)
     }
     #[inline(always)]
-    fn operand<T: Copy>(&self, index: usize) -> T {
+    fn operand<T: Scalar>(&self, index: usize) -> T {
+        // SAFETY: The instruction selects an initialized immediate in its bytecode.
+        // A double or pointer may span two four-byte words at an odd offset.
         unsafe { self.pc.add(index).cast::<T>().read_unaligned() }
     }
     #[inline(always)]
-    fn value<T: Copy>(&self) -> T {
+    fn value<T: Scalar>(&self) -> T {
+        // SAFETY: The producing opcode initialized this portion of the return register.
         unsafe { (&raw const (*self.regs).value).cast::<T>().read_unaligned() }
     }
     #[inline(always)]
-    fn result<T: Copy>(&self, v: T) {
+    fn result<T: Scalar>(&self, v: T) {
+        // SAFETY: Only the executing context writes the register. A Scalar fits in it.
         unsafe { (&raw mut (*self.regs).value).cast::<T>().write_unaligned(v) }
     }
     #[inline(always)]
     fn top(&self) -> Ptr {
+        // SAFETY: The active opcode consumes a two-word pointer on the script stack.
         unsafe { self.sp.cast::<Ptr>().read_unaligned() }
     }
     #[inline(always)]
@@ -169,13 +213,15 @@ impl Machine {
         p
     }
     #[inline(always)]
-    fn push<T: Copy>(&mut self, v: T) {
+    fn push<T: Scalar>(&mut self, v: T) {
         const { assert!(size_of::<T>() == 4 || size_of::<T>() == 8) }
         self.sp = self.sp.wrapping_sub(size_of::<T>() / 4);
+        // SAFETY: Frame setup reserves the compiler’s maximum stack requirement.
         unsafe { self.sp.cast::<T>().write_unaligned(v) }
     }
     #[inline(always)]
     fn obj(&self, p: Ptr) {
+        // SAFETY: The executing frame owns both fields of this result pair.
         unsafe {
             (*self.regs).object_type = NULL;
             (*self.regs).object = p;
@@ -189,6 +235,7 @@ impl Machine {
             return;
         }
         self.sync();
+        // SAFETY: sync published the active context before raising its exception.
         unsafe { lich_as_exception(self.ctx, why) }
     }
 }
@@ -205,6 +252,7 @@ unsafe fn run_frame(ctx: Ptr, regs: *mut Registers) {
         fp: ptr::null_mut(),
     };
     vm.reload();
+    // SAFETY: The caller provides an executing context and its matching registers.
     if let Err(why) = unsafe { vm.run() } {
         vm.raise(why)
     }

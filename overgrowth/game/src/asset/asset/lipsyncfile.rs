@@ -451,7 +451,7 @@ pub(crate) unsafe extern "C" fn lip_sync_file_reader_get_morph_weights(this: Ptr
 
 crate::view::nodes::record!(KeyStorage,32,{keys:crate::view::nodes::Array<8>,time:crate::view::nodes::Int});
 crate::asset::lifetime::asset!(
-    "11LipSyncFile", "5Asset", 96;
+    "11LipSyncFile", crate::asset::assetbase::INFO, 96;
     crate::asset::assetbase::loaded, super::lip_sync_file_new_loader;
     members {
         56 => crate::view::nodes::Entries<super::KeyStorage>,

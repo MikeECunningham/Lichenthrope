@@ -245,7 +245,7 @@ mod changed {
         Ptr,
         gui::dimgui::modmenu::im_gui_mod_menu_loading_callback_mod_activation_change as activate,
     };
-    crate::class::derived_class!("27ImGuiModMenuLoadingCallback","18ModLoadingCallback"; activate,release,deleting);
+    crate::class::derived_class!("27ImGuiModMenuLoadingCallback", crate::internal::modloading::callback_base::INFO; activate,release,deleting);
     unsafe extern "C" fn release(_p: Ptr) {}
     unsafe extern "C" fn deleting(p: Ptr) {
         unsafe { crate::view::allocations::delete_scalar::<8>(p) }

@@ -77,15 +77,9 @@ extern "C" fn current() -> Ptr {
     CURRENT.load(Acquire)
 }
 
-crate::class::derived_class!("16asCThreadManager","16asIThreadManager"; destroy_manager, delete_manager);
+crate::class::derived_class!("16asCThreadManager", crate::interfaces::thread::INFO; destroy_manager, delete_manager);
 
-#[unsafe(export_name = "_ZN16asCThreadManagerC2Ev")]
-unsafe extern "C" fn init_manager_base(manager: Ptr) {
-    unsafe { init_manager(manager) }
-}
-
-#[unsafe(export_name = "_ZN16asCThreadManagerC1Ev")]
-unsafe extern "C" fn init_manager(manager: Ptr) {
+unsafe fn init_manager(manager: Ptr) {
     unsafe {
         manager.cast::<*const ()>().write(VIRTUALS);
         rw_init(manager.add(APP_LOCK));
@@ -102,7 +96,6 @@ unsafe extern "C" fn init_manager(manager: Ptr) {
         manager.add(REFS).cast::<u32>().write(1);
     }
 }
-#[unsafe(export_name = "_ZN16asCThreadManagerD0Ev")]
 unsafe extern "C" fn delete_manager(manager: Ptr) {
     unsafe {
         destroy_manager(manager);
@@ -110,12 +103,6 @@ unsafe extern "C" fn delete_manager(manager: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN16asCThreadManagerD2Ev")]
-unsafe extern "C" fn destroy_manager_base(manager: Ptr) {
-    unsafe { destroy_manager(manager) }
-}
-
-#[unsafe(export_name = "_ZN16asCThreadManagerD1Ev")]
 unsafe extern "C" fn destroy_manager(manager: Ptr) {
     unsafe {
         manager.cast::<*const ()>().write(VIRTUALS);
@@ -135,7 +122,6 @@ unsafe extern "C" fn destroy_manager(manager: Ptr) {
 unsafe extern "C" fn setup(external: Ptr) -> i32 {
     unsafe { prepare(external) }
 }
-#[unsafe(export_name = "_ZN16asCThreadManager7PrepareEP16asIThreadManager")]
 pub(crate) unsafe extern "C" fn prepare(external: Ptr) -> i32 {
     let _guard = LIFETIME.lock().unwrap();
     let manager = current();
@@ -173,7 +159,6 @@ pub(crate) unsafe extern "C" fn prepare(external: Ptr) -> i32 {
 unsafe extern "C" fn teardown() {
     unsafe { unprepare() }
 }
-#[unsafe(export_name = "_ZN16asCThreadManager9UnprepareEv")]
 pub(crate) unsafe extern "C" fn unprepare() {
     let guard = LIFETIME.lock().unwrap();
     let owner = current();
@@ -199,30 +184,19 @@ pub(crate) unsafe extern "C" fn unprepare() {
     }
 }
 
-#[unsafe(export_name = "_ZN18asCThreadLocalDataC1Ev")]
-unsafe extern "C" fn init_local(local: Ptr) {
+unsafe fn init_local(local: Ptr) {
     unsafe {
         array::init(local);
         as_string::init(local.add(THREAD_STRING));
     }
 }
-#[unsafe(export_name = "_ZN18asCThreadLocalDataC2Ev")]
-unsafe extern "C" fn init_local_base(local: Ptr) {
-    unsafe { init_local(local) }
-}
-#[unsafe(export_name = "_ZN18asCThreadLocalDataD1Ev")]
-unsafe extern "C" fn drop_local(local: Ptr) {
+unsafe fn drop_local(local: Ptr) {
     unsafe {
         as_string::destroy(local.add(THREAD_STRING));
         array::Array::<Ptr>::destroy(local);
     }
 }
-#[unsafe(export_name = "_ZN18asCThreadLocalDataD2Ev")]
-unsafe extern "C" fn drop_local_base(local: Ptr) {
-    unsafe { drop_local(local) }
-}
-
-#[unsafe(export_name = "_ZN16asCThreadManager12GetLocalDataEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN16asCThreadManager12GetLocalDataEv"))]
 pub(crate) unsafe extern "C" fn get_local() -> Ptr {
     let manager = current();
     if manager.is_null() {
@@ -247,13 +221,11 @@ pub(crate) unsafe extern "C" fn get_local() -> Ptr {
         local
     }
 }
+/// # Safety
+/// No active context or suspended script may still use this thread.
 #[unsafe(export_name = "asThreadCleanup")]
-pub(super) unsafe extern "C" fn as_thread_cleanup() -> i32 {
+pub unsafe extern "C" fn as_thread_cleanup() -> i32 {
     unsafe { cleanup(current()) }
-}
-#[unsafe(export_name = "_ZN16asCThreadManager16CleanupLocalDataEv")]
-unsafe extern "C" fn cleanup_current() -> i32 {
-    unsafe { as_thread_cleanup() }
 }
 unsafe fn cleanup(manager: Ptr) -> i32 {
     if manager.is_null() {
@@ -278,8 +250,7 @@ unsafe fn cleanup(manager: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZN24asCThreadCriticalSectionC1Ev")]
-pub(super) unsafe extern "C" fn init(lock: Ptr) {
+pub(crate) unsafe extern "C" fn init(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
         pthread_mutex_init(lock, NULL);
@@ -289,12 +260,7 @@ pub(super) unsafe extern "C" fn init(lock: Ptr) {
         critical::init(lock);
     }
 }
-#[unsafe(export_name = "_ZN24asCThreadCriticalSectionC2Ev")]
-unsafe extern "C" fn init_base(lock: Ptr) {
-    unsafe { init(lock) }
-}
-#[unsafe(export_name = "_ZN24asCThreadCriticalSectionD1Ev")]
-pub(super) unsafe extern "C" fn destroy(lock: Ptr) {
+pub(crate) unsafe extern "C" fn destroy(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
         pthread_mutex_destroy(lock);
@@ -304,12 +270,7 @@ pub(super) unsafe extern "C" fn destroy(lock: Ptr) {
         critical::destroy(lock);
     }
 }
-#[unsafe(export_name = "_ZN24asCThreadCriticalSectionD2Ev")]
-unsafe extern "C" fn destroy_base(lock: Ptr) {
-    unsafe { destroy(lock) }
-}
-#[unsafe(export_name = "_ZN24asCThreadCriticalSection5EnterEv")]
-pub(super) unsafe extern "C" fn enter(lock: Ptr) {
+pub(crate) unsafe extern "C" fn enter(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
         pthread_mutex_lock(lock);
@@ -319,8 +280,7 @@ pub(super) unsafe extern "C" fn enter(lock: Ptr) {
         critical::lock(lock);
     }
 }
-#[unsafe(export_name = "_ZN24asCThreadCriticalSection5LeaveEv")]
-pub(super) unsafe extern "C" fn leave(lock: Ptr) {
+pub(crate) unsafe extern "C" fn leave(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
         pthread_mutex_unlock(lock);
@@ -330,20 +290,7 @@ pub(super) unsafe extern "C" fn leave(lock: Ptr) {
         critical::unlock(lock);
     }
 }
-#[unsafe(export_name = "_ZN24asCThreadCriticalSection8TryEnterEv")]
-unsafe extern "C" fn try_enter(lock: Ptr) -> bool {
-    #[cfg(unix)]
-    unsafe {
-        pthread_mutex_trylock(lock) == 0
-    }
-    #[cfg(windows)]
-    unsafe {
-        critical::try_lock(lock)
-    }
-}
-
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLockC1Ev")]
-pub(crate) unsafe extern "C" fn rw_init(lock: Ptr) {
+pub(crate) unsafe fn rw_init(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
         pthread_rwlock_init(lock, NULL);
@@ -353,12 +300,7 @@ pub(crate) unsafe extern "C" fn rw_init(lock: Ptr) {
         InitializeSRWLock(lock.cast());
     }
 }
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLockC2Ev")]
-unsafe extern "C" fn rw_init_base(lock: Ptr) {
-    unsafe { rw_init(lock) }
-}
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLockD1Ev")]
-pub(crate) unsafe extern "C" fn rw_destroy(lock: Ptr) {
+pub(crate) unsafe fn rw_destroy(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
         pthread_rwlock_destroy(lock);
@@ -366,11 +308,6 @@ pub(crate) unsafe extern "C" fn rw_destroy(lock: Ptr) {
     #[cfg(windows)]
     let _ = lock; // SRW locks have no destructor.
 }
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLockD2Ev")]
-unsafe extern "C" fn rw_destroy_base(lock: Ptr) {
-    unsafe { rw_destroy(lock) }
-}
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLock16AcquireExclusiveEv")]
 pub(crate) unsafe extern "C" fn exclusive(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
@@ -381,7 +318,6 @@ pub(crate) unsafe extern "C" fn exclusive(lock: Ptr) {
         AcquireSRWLockExclusive(lock.cast());
     }
 }
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLock13AcquireSharedEv")]
 pub(crate) unsafe extern "C" fn shared(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
@@ -392,7 +328,6 @@ pub(crate) unsafe extern "C" fn shared(lock: Ptr) {
         AcquireSRWLockShared(lock.cast());
     }
 }
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLock16ReleaseExclusiveEv")]
 pub(crate) unsafe extern "C" fn release_write(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
@@ -403,7 +338,6 @@ pub(crate) unsafe extern "C" fn release_write(lock: Ptr) {
         ReleaseSRWLockExclusive(lock.cast());
     }
 }
-#[unsafe(export_name = "_ZN22asCThreadReadWriteLock13ReleaseSharedEv")]
 pub(crate) unsafe extern "C" fn release_read(lock: Ptr) {
     #[cfg(unix)]
     unsafe {
@@ -421,19 +355,23 @@ unsafe fn app(operation: unsafe extern "C" fn(Ptr)) {
         unsafe { operation(owner.add(APP_LOCK)) }
     }
 }
+/// # Safety
+/// The script thread manager must be live. Release the lock from this thread.
 #[unsafe(export_name = "asAcquireExclusiveLock")]
-unsafe extern "C" fn lock_writer() {
+pub unsafe extern "C" fn lock_writer() {
     unsafe { app(exclusive) }
 }
+/// # Safety
+/// The caller must hold the script thread manager write lock.
 #[unsafe(export_name = "asReleaseExclusiveLock")]
-unsafe extern "C" fn unlock_writer() {
+pub unsafe extern "C" fn unlock_writer() {
     unsafe { app(release_write) }
 }
 #[unsafe(export_name = "asAcquireSharedLock")]
-unsafe extern "C" fn lock_reader() {
+pub(crate) unsafe extern "C" fn lock_reader() {
     unsafe { app(shared) }
 }
 #[unsafe(export_name = "asReleaseSharedLock")]
-unsafe extern "C" fn unlock_reader() {
+pub(crate) unsafe extern "C" fn unlock_reader() {
     unsafe { app(release_read) }
 }

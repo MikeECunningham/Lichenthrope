@@ -6,16 +6,16 @@
 macro_rules! scene_class {
     ($id:literal, $size:expr, $kind:literal; $($index:literal => $method:expr),* $(,)?) => {
         $crate::objects::prototype::scene_class!(
-            $id, $size, $kind, "6Object", $crate::objects::object::lifetime, 76, 76;
+            $id, $size, $kind, $crate::objects::object::lifetime, 76, 76;
             $($index => $method),*
         );
     };
     ($id:literal, $size:expr, $kind:literal,
-     $parent:literal, $module:path, $inherited:literal, $count:literal;
+     $module:path, $inherited:literal, $count:literal;
      $($index:literal => $method:expr),* $(,)?) => {
         use $module as parent;
         const OBJECT_SIZE: usize = $size;
-        $crate::class::derived_class!($id, $parent; @table $count, {
+        $crate::class::derived_class!($id, parent::INFO; @table $count, {
             let mut methods = [std::ptr::null(); $count];
             let mut slot = 0;
             while slot < $inherited {
@@ -23,7 +23,7 @@ macro_rules! scene_class {
                 slot += 1;
             }
             methods[6] = entity_type as *const ();
-            methods[7] = complete as *const ();
+            methods[7] = release as *const ();
             methods[8] = deleting as *const ();
             $(methods[$index] = $method as *const ();)*
             methods
@@ -31,19 +31,15 @@ macro_rules! scene_class {
         pub(in crate::objects) const fn entry(index: usize) -> *const () {
             TABLE.0[index + 2]
         }
-        #[unsafe(export_name=concat!("_ZNK", $id, "7GetTypeEv"))]
         unsafe extern "C" fn entity_type(_: $crate::Ptr) -> u32 { $kind }
 
-        #[unsafe(export_name=concat!("_ZN", $id, "D0Ev"))]
         unsafe extern "C" fn deleting(this: $crate::Ptr) {
             unsafe {
                 release(this);
                 $crate::view::allocations::delete_scalar::<OBJECT_SIZE>(this);
             }
         }
-        #[unsafe(export_name=concat!("_ZN", $id, "D1Ev"))]
-        unsafe extern "C" fn complete(this: $crate::Ptr) {unsafe { release(this) }}
-        #[unsafe(export_name=concat!("_ZN", $id, "D2Ev"))]
+
         pub(in crate::objects) unsafe extern "C" fn release(this: $crate::Ptr) {
             unsafe {
                 this.cast::<*const ()>().write(VIRTUALS);

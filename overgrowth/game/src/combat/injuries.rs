@@ -4,9 +4,11 @@
 //! Keep the author-specified single-precision multipliers, and round only
 //! when a script asks for the result. The next addition uses the unrounded
 //! signed total. There is no fixed gameplay health cap or minimum injury.
+#![forbid(unsafe_code)]
 use super::{Hit, lich_hit};
 use bevy_ecs::prelude::Resource;
-use std::{cell::RefCell, collections::BTreeMap};
+use bevy_platform::collections::HashMap;
+use std::cell::RefCell;
 
 #[derive(Clone, Copy, Default)]
 struct Exact([u64; 5]);
@@ -145,8 +147,10 @@ impl Actor {
     }
 }
 
+/// Per-world storage retained between ticks. Values are only ever looked
+/// up by actor ID, so hash table iteration order cannot affect simulation.
 #[derive(Default, Resource)]
-pub(crate) struct Injuries(BTreeMap<i32, Actor>);
+pub struct Injuries(HashMap<i32, Actor>);
 
 // Script callbacks run on the game thread within one Bevy schedule. Hand
 // the scratch map to that thread for the tick, including re-simulated ticks.
@@ -168,20 +172,16 @@ impl Injuries {
         });
     }
 
-    pub(crate) fn run<T>(&mut self, body: impl FnOnce() -> T) -> T {
+    /// Bind this world's totals to the fixed tick, including any rollback.
+    /// A deleted actor's residue must be cleared before its ID can be reused.
+    pub fn run<T>(&mut self, body: impl FnOnce() -> T) -> T {
         let outer = BATCH.replace(Some(std::mem::take(self)));
         let _scope = Scope(self, outer);
-        body()
+        crate::Removals::during(Self::discard, body)
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_actor_hit(
-    actor: i32,
-    pool: f32,
-    permanent: f32,
-    damage: f32,
-    flesh: bool,
-) -> Hit {
+
+pub(super) fn hit(actor: i32, pool: f32, permanent: f32, damage: f32, flesh: bool) -> Hit {
     BATCH.with_borrow_mut(|batch| {
         if let Some(Injuries(actors)) = batch
             && actor >= 0
@@ -294,7 +294,7 @@ mod tests {
         let mut batch = Injuries::default();
         let d = f32::from_bits((127 - 25) << 23);
         batch.run(|| {
-            let hit = |id| lich_actor_hit(id, 1., 1., d, false).remaining.to_bits();
+            let hit = |id| self::hit(id, 1., 1., d, false).remaining.to_bits();
             let one = 1.0f32.to_bits();
             assert_eq!(hit(5), one);
             assert_eq!(hit(6), one);
@@ -309,17 +309,17 @@ mod tests {
         // Two half-ulp subtractions survive the rounded script view.
         let d = f32::from_bits((127 - 25) << 23);
         batch.run(|| {
-            assert_eq!(lich_actor_hit(5, 1., 1., d, false).remaining, 1.);
-            assert_eq!(lich_actor_hit(9, 1., 1., d, false).remaining, 1.);
+            assert_eq!(hit(5, 1., 1., d, false).remaining, 1.);
+            assert_eq!(hit(9, 1., 1., d, false).remaining, 1.);
             assert_eq!(
-                lich_actor_hit(5, 1., 1., d, false).remaining.to_bits(),
+                hit(5, 1., 1., d, false).remaining.to_bits(),
                 1f32.to_bits() - 1
             );
-            let h = lich_actor_hit(5, 1., 1., d, false);
+            let h = hit(5, 1., 1., d, false);
             assert_eq!(h.remaining, 1.);
-            assert_eq!(lich_actor_hit(5, 2., 2., d, false).remaining, 2.);
+            assert_eq!(hit(5, 2., 2., d, false).remaining, 2.);
         });
-        batch.run(|| assert_eq!(lich_actor_hit(9, 1., 1., d, false).remaining, 1.));
+        batch.run(|| assert_eq!(hit(9, 1., 1., d, false).remaining, 1.));
         assert!(batch.0.is_empty());
     }
 }

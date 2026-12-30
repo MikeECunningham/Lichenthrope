@@ -2,6 +2,15 @@
 //! Each operation borrows the current frame, including during a map transition.
 //! Providers may not move an operation to a different thread or save one.
 
+/// A queued change of level can race with a late player command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transition {
+    Advance,
+    Wait,
+    Cancel,
+    Stop,
+}
+
 /// # Safety
 /// The driver must destroy the supplied EngineFrame before returning or
 /// unwinding into its caller. It must preserve the ordering of operations.
@@ -12,6 +21,8 @@
 pub unsafe trait Driver {
     /// Confirmed simulation ticks since this map was loaded, or no active timeline.
     fn confirmed_chapter_ticks(&self) -> Option<u64>;
+    /// Reconcile pending inputs while the old world is still live.
+    fn transition(&mut self, scene: &mut crate::CheckpointScene) -> Transition;
     fn run(&mut self, ui_steps: i32, frame: crate::EngineFrame);
 }
 
@@ -54,14 +65,11 @@ pub enum EngineOp {
     CancelSlowMo,
     GameSteps,
     BeginTick(Option<u64>),
-    Capture,
+    MenuMask,
     SeatCount,
     ReplayChecks,
     TrackSpectators(u64),
-    Inject,
     FlushCharacters,
-    Checkpoint,
-    PredictionAnchor,
     ResolveGroups,
     EndTick,
     Request(WorldAction),
@@ -72,11 +80,9 @@ pub enum EngineOp {
     GameClock,
     Controls,
     Flares,
-    Scene(Option<(u32, u64)>),
     Camera,
     UiCamera,
     SyncObjects,
-    SyncMeshes,
     Editor,
     Bake,
     Effects,
@@ -127,11 +133,10 @@ impl WorldAction {
 /// cannot be retained past this call, even by a caller using a custom driver.
 pub enum EngineCall<'a> {
     Step(EngineOp, usize),
-    ReadActors(
-        &'a mut Vec<ActorMotion>,
-        bool,
-        Option<&'a mut crate::Reports>,
-    ),
+    Controllers(&'a mut dyn FnMut(u32, &mut crate::Controls)),
+    Scene(&'a mut crate::SceneWork, Option<(u32, u64)>),
+    SyncMeshes(&'a mut crate::SceneWork),
+    ReadActors(&'a mut crate::Perception, &'a mut crate::Reports),
     Observe(&'a mut Measurements),
     ReplayLevel(&'a std::ffi::CStr, &'a [u8]),
 }

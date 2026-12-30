@@ -3,8 +3,10 @@ use super::super::{
     bullet_abi::{self as bt_abi, Object, Pointers, Raw},
     bullet_array::{Array, method},
     bullet_memory::release,
-    shapes::api::{CONCAVE, init_concave},
+    shapes::api::CONCAVE,
 };
+#[cfg(not(feature = "game"))]
+use super::super::shapes::api::init_concave;
 use super::*;
 use std::{mem::MaybeUninit, ptr};
 
@@ -42,7 +44,7 @@ const _: () = {
     assert!(std::mem::offset_of!(Terrain, grid) == 152);
     assert!(std::mem::offset_of!(Terrain, scaling) == 132);
 };
-bt_class!("25btHeightfieldTerrainShape","14btConcaveShape";18,CONCAVE;
+bt_class!("25btHeightfieldTerrainShape", super::super::shapes::api::concave::INFO;18,CONCAVE;
     0=>destroy,1=>dispose,2=>aabb,6=>scale_local,7=>scaling,8=>inertia,9=>name,
     16=>triangles,17=>sample);
 
@@ -66,6 +68,7 @@ impl Terrain {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btHeightfieldTerrainShape10initializeEiiPKvfffi14PHY_ScalarTypeb")]
 unsafe extern "C" fn setup(
     p: *mut Terrain,
@@ -111,6 +114,7 @@ unsafe extern "C" fn setup(
         );
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btHeightfieldTerrainShapeC1EiiPKvfffi14PHY_ScalarTypeb")]
 unsafe extern "C" fn init(
     p: *mut Terrain,
@@ -132,6 +136,7 @@ unsafe extern "C" fn init(
         setup(p, w, h, data, k, lo, hi, up, kind, flip)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btHeightfieldTerrainShapeC2EiiPKvfffi14PHY_ScalarTypeb")]
 unsafe extern "C" fn base(
     p: *mut Terrain,
@@ -147,6 +152,7 @@ unsafe extern "C" fn base(
 ) {
     unsafe { init(p, w, h, data, k, lo, hi, up, kind, flip) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btHeightfieldTerrainShapeC1EiiPKvfibb")]
 unsafe extern "C" fn legacy(
     p: *mut Terrain,
@@ -173,6 +179,7 @@ unsafe extern "C" fn legacy(
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btHeightfieldTerrainShapeC2EiiPKvfibb")]
 unsafe extern "C" fn old_base(
     p: *mut Terrain,
@@ -186,10 +193,11 @@ unsafe extern "C" fn old_base(
 ) {
     unsafe { legacy(p, w, h, data, hi, up, float, flip) }
 }
-#[unsafe(export_name = "_ZN25btHeightfieldTerrainShape15setLocalScalingERK9btVector3")]
+
 extern "C" fn scale_local(t: &mut Terrain, s: &Vector) {
     t.scaling = *s
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btHeightfieldTerrainShape16buildAcceleratorEi")]
 unsafe extern "C" fn build(t: &mut Terrain, chunk: i32) {
     unsafe {
@@ -211,26 +219,27 @@ unsafe extern "C" fn build(t: &mut Terrain, chunk: i32) {
         lich_hf_build(&t.field(), chunk, grid)
     }
 }
-#[unsafe(export_name = "_ZN25btHeightfieldTerrainShape16clearAcceleratorEv")]
+
 unsafe extern "C" fn clear(t: &mut Terrain) {
     unsafe { t.grid.clear() }
 }
-#[unsafe(export_name = "_ZN25btHeightfieldTerrainShapeD0Ev")]
+
 unsafe extern "C" fn dispose(p: *mut Terrain) {
     unsafe {
         destroy(p);
         release(p.cast())
     }
 }
-#[unsafe(export_name = "_ZN25btHeightfieldTerrainShapeD1Ev")]
+
 unsafe extern "C" fn destroy(p: *mut Terrain) {
     unsafe { clear(&mut *p) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btHeightfieldTerrainShapeD2Ev")]
 unsafe extern "C" fn drop_base(p: *mut Terrain) {
     unsafe { destroy(p) }
 }
-#[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape14performRaycastEP18btTriangleCallbackRK9btVector3S4_")]
+
 pub(in super::super) unsafe extern "C" fn raycast(t: &Terrain, cb: Raw, a: &Vector, b: &Vector) {
     let ranges = if t.grid.len == 0 {
         ptr::null()
@@ -239,27 +248,28 @@ pub(in super::super) unsafe extern "C" fn raycast(t: &Terrain, cb: Raw, a: &Vect
     };
     unsafe { lich_hf_raycast(&t.field(), a, b, cb, method(cb, 2), ranges, t.chunk) }
 }
-#[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape15getLocalScalingEv")]
+
 extern "C" fn scaling(t: &Terrain) -> &Vector {
     &t.scaling
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape17quantizeWithClampEPiRK9btVector3i")]
 unsafe extern "C" fn quantize(t: &Terrain, out: *mut [i32; 3], p: &Vector, _max: i32) {
     unsafe { lich_hf_quantize(&t.field(), p, out) }
 }
-#[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape19processAllTrianglesEP18btTriangleCallbackRK9btVector3S4_")]
+
 unsafe extern "C" fn triangles(t: &Terrain, cb: Raw, a: &Vector, b: &Vector) {
     lich_hf_triangles(&t.field(), a, b, cb, unsafe { method(cb, 2) })
 }
-#[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape21calculateLocalInertiaEfR9btVector3")]
+
 unsafe extern "C" fn inertia(_t: &Terrain, _mass: f32, out: *mut Vector) {
     unsafe { out.write(Vector::new([0.; 3])) }
 }
-#[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape22getRawHeightFieldValueEii")]
+
 unsafe extern "C" fn sample(t: &Terrain, x: i32, z: i32) -> f32 {
     unsafe { lich_hf_raw(t.data, t.kind, t.factor, t.width, x, z) }
 }
-#[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape7getAabbERK11btTransformR9btVector3S4_")]
+
 unsafe extern "C" fn aabb(t: &Terrain, transform: &Transform, lo: *mut Vector, hi: *mut Vector) {
     let f = t.field();
     unsafe {
@@ -267,6 +277,7 @@ unsafe extern "C" fn aabb(t: &Terrain, transform: &Transform, lo: *mut Vector, h
         lich_hf_aabb(&f, transform, margin, lo, hi)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK25btHeightfieldTerrainShape9getVertexEiiR9btVector3")]
 unsafe extern "C" fn vertex(t: &Terrain, x: i32, z: i32, out: *mut Vector) {
     unsafe { lich_hf_vertex(&t.field(), x, z, out) }

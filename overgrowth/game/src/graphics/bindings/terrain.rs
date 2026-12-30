@@ -110,18 +110,17 @@ pub(super) use crate::services::shaders_instance;
 pub(super) use crate::services::textures_instance;
 pub(super) use crate::graphics::model::initialize_model_model as init_model;
 pub(super) use crate::math::mat4::initialize_mat4_mat4_2 as init_mat4_2;
+pub(super) use crate::terrain::lich_terrain_vertices;
+pub(super) use crate::terrain::lich_terrain_faces;
+pub(super) use crate::terrain::lich_terrain_texture;
+pub(super) use crate::terrain::lich_terrain_doubles;
+pub(super) use crate::terrain::lich_terrain_patches;
+pub(super) use crate::terrain::lich_terrain_uv;
+pub(super) use crate::terrain::lich_terrain_material;
 unsafe extern "C" {
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
-    #[link_name = "lich_terrain_vertices"] pub(super) fn lich_terrain_vertices(a0: Ptr, a1: u64, a2: Ptr, a3: Ptr);
-    #[link_name = "lich_terrain_faces"] pub(super) fn lich_terrain_faces(a0: Ptr, a1: u64);
-    #[link_name = "lich_terrain_texture"] pub(super) fn lich_terrain_texture(a0: Ptr, a1: u64, a2: f32, a3: Ptr, a4: Ptr);
-    #[link_name = "lich_terrain_doubles"] pub(super) fn lich_terrain_doubles(a0: Ptr, a1: u64, a2: Ptr, a3: u64);
     #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fwrite"] pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
-    #[link_name = "_ZN9ByteColorC1Ev"] pub(super) fn init_byte_color(object: Ptr);
-    #[link_name = "lich_terrain_patches"] pub(super) fn lich_terrain_patches(a0: Ptr, a1: u64, a2: Ptr, a3: u64, a4: Ptr, a5: Ptr, a6: Ptr, a7: Ptr);
-    #[link_name = "lich_terrain_uv"] pub(super) fn lich_terrain_uv(a0: Ptr, a1: u64, a2: Ptr, a3: u64, a4: Ptr, a5: Ptr, a6: Ptr);
-    #[link_name = "lich_terrain_material"] pub(super) fn lich_terrain_material(a0: Ptr) -> i32;
 }
 pub(super) use crate::asset::assetref::valid as asset_ref_valid;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;

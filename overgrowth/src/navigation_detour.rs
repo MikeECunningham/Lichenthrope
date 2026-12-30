@@ -59,15 +59,15 @@ struct Cell {
 }
 
 #[path = "navigation_query.rs"]
-mod query;
+pub(super) mod query;
 
 #[path = "navigation_mesh.rs"]
-mod mesh;
+pub(super) mod mesh;
 
 /// Borrowed for a synchronous query. All pointers into Detour storage have
 /// the same lifetime as the caller's immutable tile mesh.
 #[repr(C)]
-pub(super) struct Graph {
+pub(crate) struct Graph {
     mesh: *const mesh::Mesh,
     budget: i32,
     include: u16,
@@ -81,6 +81,20 @@ const _: () = {
 };
 
 impl Graph {
+    #[cfg(lich_client)]
+    pub(crate) fn has_mesh(&self) -> bool {
+        !self.mesh.is_null()
+    }
+
+    /// Query a live mesh using the engine's default unit cost for every area.
+    ///
+    /// # Safety
+    /// The mesh and its tile storage must outlive this synchronous query.
+    #[cfg(lich_client)]
+    pub(crate) unsafe fn live(mesh: crate::Ptr, budget:i32, include:u16, exclude:u16) -> Self {
+        Self { mesh:mesh.cast(), budget, include, exclude, costs: [1.;64] }
+    }
+
     fn allowed(&self, cell: &Cell) -> bool {
         self.include & cell.flags != 0 && self.exclude & cell.flags == 0
     }
@@ -254,7 +268,7 @@ impl Queue {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_detour_path(
     g: &Graph,
     start_ref: Poly,
@@ -525,7 +539,7 @@ struct Side {
     flag: u8,
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_detour_straight(
     g: &Graph,
     start: &V,
@@ -676,7 +690,7 @@ fn clip(points: &[V], start: V, end: V) -> Option<(f32, Option<usize>)> {
     Some((hi, exit))
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_detour_cast(
     g: &Graph,
     mut current: Poly,
@@ -812,7 +826,7 @@ impl Cell {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_detour_height(g: &Graph, id: Poly, p: &V, out: &mut f32) -> Status {
     let Some(cell) = g.cell(id) else {
         return FAILURE;
@@ -827,7 +841,7 @@ extern "C" fn lich_detour_height(g: &Graph, id: Poly, p: &V, out: &mut f32) -> S
     SUCCESS
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_detour_closest(g: &Graph, id: Poly, p: &V, out: &mut V) -> Status {
     let Some(cell) = g.cell(id) else {
         return FAILURE;
@@ -836,7 +850,7 @@ extern "C" fn lich_detour_closest(g: &Graph, id: Poly, p: &V, out: &mut V) -> St
     SUCCESS
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_detour_nearest(graph: &Graph, p: &V, extents: &V, out: &mut Poly) -> Status {
     let Some(id) = graph.nearest_id(*p, *extents) else {
         return FAILURE;

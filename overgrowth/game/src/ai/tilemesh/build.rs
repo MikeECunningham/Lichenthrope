@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use crate::ai::bake;
+use crate::navigation::Payload;
 use descriptor::Source;
 use std::{mem::offset_of, ptr, slice};
 type Point = [f32; 3];
@@ -157,7 +158,7 @@ impl Config {
         let corners = |p: Point| [p[0], p[2]];
         let n = unsafe {
             ffi::rc_get_chunks_overlapping_rect(
-                ptr,
+                ptr.cast(),
                 corners(self.low).as_mut_ptr().cast(),
                 corners(self.high).as_mut_ptr().cast(),
                 ids.as_mut_ptr().cast(),
@@ -337,7 +338,7 @@ unsafe fn publish(
     z: i32,
     request: Request<'_>,
     baked: Option<ResultTile>,
-) -> Option<(Ptr, i32)> {
+) -> Option<Payload> {
     unsafe {
         *this.add(TILE_MESH_M_TILE_TRI_COUNT).cast::<i32>() = request.triangles;
         let (mesh, detail) = baked?;
@@ -346,7 +347,7 @@ unsafe fn publish(
         this.add(TILE_MESH_M_CFG).cast::<Config>().write(cfg);
         let owned = LastBake::own(mesh);
         let p = &owned.view;
-        let mut source = Source {
+        let source = Source {
             vertices: p.vertices,
             vertex_count: p.vertex_count,
             cells: p.polygons,
@@ -379,14 +380,9 @@ unsafe fn publish(
             rise: p.rise,
             tree: true,
         };
-        let (mut bytes, mut len) = (NULL, 0i32);
-        let success = ffi::dt_create_nav_mesh_data(
-            (&raw mut source).cast(),
-            (&raw mut bytes).cast(),
-            (&raw mut len).cast(),
-        );
+        let payload = Payload::bake(&source);
         *this.add(TILE_MESH_M_PMESH).cast::<Ptr>() = Box::into_raw(owned).cast();
-        success.then_some((bytes, len))
+        payload
     }
 }
 
@@ -413,18 +409,11 @@ pub(super) unsafe fn row(this: Ptr, lo: Point, hi: Point, size: f32, y: i32, wid
                 *this.add(TILE_MESH_M_TILE_MEM_USAGE).cast::<f32>() = 0.;
                 *this.add(TILE_MESH_M_TILE_BUILD_TIME).cast::<f32>() = 0.;
                 let Some(input) = request else { continue };
-                let Some((data, len)) = publish(this, x, y, input, baked) else {
+                let Some(payload) = publish(this, x, y, input, baked) else {
                     continue;
                 };
-                *this.add(TILE_MESH_M_TILE_MEM_USAGE).cast::<f32>() = len as f32 / 1024.;
-                let nav = *this.add(TILE_MESH_M_NAV_MESH).cast::<Ptr>();
-                let previous = ffi::dt_nav_mesh_get_tile_ref_at(nav, x, y, 0);
-                ffi::dt_nav_mesh_remove_tile(nav, previous, NULL, NULL);
-                let status =
-                    ffi::dt_nav_mesh_add_tile(nav, data, len, DT_TILE_FREE_DATA as i32, 0, NULL);
-                if crate::ai::failed(status) {
-                    ffi::dt_free(data);
-                }
+                *this.add(TILE_MESH_M_TILE_MEM_USAGE).cast::<f32>() = payload.len() as f32 / 1024.;
+                (*this.add(TILE_MESH_M_NAV_MESH).cast::<Navigation>()).replace(x, y, payload);
             }
         }
     }

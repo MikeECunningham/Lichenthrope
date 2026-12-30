@@ -8,7 +8,7 @@ thread_local! {
     static DETERMINISTIC: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(crate) fn begin_step(enable: bool) {
+pub fn begin_step(enable: bool) {
     DETERMINISTIC.set(enable);
 }
 
@@ -18,10 +18,13 @@ pub(super) unsafe fn deferred(engine: Ptr) -> bool {
 
 /// Retain the engine and nothing in its scene. No references to a script,
 /// actor, level or iteration cursor may span a call to a destructor.
-pub(crate) struct Scheduled(Ptr);
+pub struct Scheduled(Ptr);
 
 impl Scheduled {
-    pub(crate) unsafe fn acquire(engine: Ptr) -> Option<Self> {
+    /// # Safety
+    /// A non-null pointer must refer to an initialized engine owned by this
+    /// thread. No engine shutdown may race the retained reference.
+    pub unsafe fn acquire(engine: Ptr) -> Option<Self> {
         unsafe {
             if engine.is_null()
                 || !gc::Collector::may_finalize(engine)
@@ -43,7 +46,7 @@ impl Drop for Scheduled {
     }
 }
 
-pub(crate) fn finalize_step(gather: impl FnOnce(&mut Vec<Scheduled>)) {
+pub fn finalize_step(gather: impl FnOnce(&mut Vec<Scheduled>)) {
     if DETERMINISTIC.get() {
         let mut pending = Vec::new();
         gather(&mut pending);

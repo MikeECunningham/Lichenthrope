@@ -6,61 +6,41 @@
 //! authored checkpoint runs. Only the physics queries and applying the finished
 //! moves require native scene objects. A plan never retains pointers to them.
 
-#[cfg(lich_client)]
-use crate::precision;
-#[cfg(not(lich_client))]
-#[rustfmt::skip]
-#[path = "../tests/support/native_math.rs"]
-mod precision;
-
-use crate::movement::Vec3;
-use std::{collections::BTreeMap, ffi::c_void, slice};
-
-type Handle = *mut c_void;
+#![forbid(unsafe_code)]
+use crate::{movement::Vec3, precision};
+use std::{cell::RefCell, collections::BTreeMap};
 
 #[derive(Clone, Copy)]
-#[repr(C)]
-pub struct Player {
-    id: i32,
-    position: Vec3,
-    facing: Vec3,
-    scale: f32,
-    main_team: bool,
-    bot: bool,
-    avatar: bool,
-    awake: bool,
+pub(super) struct Player {
+    pub id: i32,
+    pub position: Vec3,
+    pub facing: Vec3,
+    pub scale: f32,
+    pub main_team: bool,
+    pub bot: bool,
+    pub avatar: bool,
+    pub awake: bool,
 }
 
 #[derive(Clone, Copy)]
-#[repr(C)]
-pub struct Body {
-    id: i32,
-    position: Vec3,
-    scale: f32,
+pub(super) struct Body {
+    pub id: i32,
+    pub position: Vec3,
+    pub scale: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[repr(C)]
-pub struct Placement {
-    member: i32,
-    anchor: i32,
-    position: Vec3,
-    facing: Vec3,
+pub(super) struct Placement {
+    pub member: i32,
+    pub anchor: i32,
+    pub position: Vec3,
+    pub facing: Vec3,
 }
 
-#[repr(C)]
-pub struct Scene {
-    online: Handle,
-    graph: Handle,
-    safe: extern "C" fn(Handle, &Vec3, &Vec3, i32, &mut Vec3, i32) -> bool,
-    blocked: extern "C" fn(Handle, &Vec3, &Vec3) -> bool,
+pub(super) struct Scene<'a> {
+    pub safe: &'a dyn Fn(Vec3, Vec3, i32, i32) -> Option<Vec3>,
+    pub blocked: &'a dyn Fn(Vec3, Vec3) -> bool,
 }
-
-const _: () = {
-    assert!(size_of::<Player>() == 36);
-    assert!(size_of::<Body>() == 20);
-    assert!(size_of::<Placement>() == 32);
-};
 
 #[derive(Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Plan {
@@ -129,7 +109,12 @@ impl Plan {
         true
     }
 
-    fn placements(&mut self, scene: &Scene, players: &[Player], bodies: &[Body]) -> Vec<Placement> {
+    fn placements(
+        &mut self,
+        scene: &Scene<'_>,
+        players: &[Player],
+        bodies: &[Body],
+    ) -> Vec<Placement> {
         let Self::Regrouping {
             anchor,
             seen_awake,
@@ -205,7 +190,7 @@ impl Space {
     }
 }
 
-impl Scene {
+impl Scene<'_> {
     fn find_spot(
         &self,
         anchor: &Player,
@@ -244,20 +229,15 @@ impl Scene {
                 }
                 (base, 0)
             };
-            let mut position = Vec3::ZERO;
-            if !(self.safe)(
-                self.online,
-                &base,
-                &anchor.facing,
-                slot,
-                &mut position,
-                anchor.id,
-            ) || !position.0.is_finite()
+            let Some(position) = (self.safe)(base, anchor.facing, slot, anchor.id) else {
+                continue;
+            };
+            if !position.0.is_finite()
                 || !position.1.is_finite()
                 || !position.2.is_finite()
                 || (position.1 - origin.1).abs() > 0.6
-                || (self.blocked)(self.graph, &origin, &position)
-                || (self.blocked)(self.graph, &(origin + up), &(position + up))
+                || (self.blocked)(origin, position)
+                || (self.blocked)(origin + up, position + up)
             {
                 continue;
             }
@@ -270,119 +250,77 @@ impl Scene {
     }
 }
 
-// This Rust plan, rather than Online's legacy set of IDs, owns the retry
-// schedule and the knocked-out/awake observations across frames.
-pub(crate) fn checkpoint(
-    a: &mut crate::chronicle::checkpoint::Archive,
-) -> Result<(), &'static str> {
-    unsafe extern "C" {
-        #[link_name = "lich_online_online_rust_checkpoint_party"]
-        fn current() -> Handle;
-    }
-    // SAFETY: the fixed tick barrier excludes mutation. The singleton owns
-    // the Box returned by lich_regroup_new and never replaces that pointer.
-    let plan = unsafe { current().cast::<Plan>().as_mut() }.ok_or("missing regroup plan")?;
-    plan.visit(a)
+// The online game, its level callbacks and checkpoints run on the same
+// simulation thread. No references to actors, the roster or a saved archive
+// are retained here. Release the borrow before applying placements, since
+// placing an avatar may run more script callbacks.
+thread_local! {
+    static PARTY: RefCell<Plan> = const { RefCell::new(Plan::Idle) };
 }
 
 impl Plan {
-    fn visit(&mut self, a: &mut crate::chronicle::checkpoint::Archive) -> Result<(), &'static str> {
-        if a.loading() {
-            let mut restored = Self::default();
-            a.value(&mut restored)?;
-            if let Self::Regrouping {
-                next_ms,
-                round,
-                ref seen_awake,
-                ..
-            } = restored
-                && (!next_ms.is_finite() || round >= 4 || seen_awake.len() > 256)
-            {
-                return Err("invalid checkpoint party");
-            }
-            *self = restored;
-            Ok(())
+    fn reset(&mut self, enabled: bool) {
+        *self = if enabled {
+            Self::AwaitingCheckpoint
         } else {
-            a.value(self)
+            Self::Idle
+        };
+    }
+
+    fn pending(&self) -> bool {
+        !matches!(self, Self::Idle)
+    }
+
+    fn validate(&self) -> Result<(), &'static str> {
+        if let Self::Regrouping {
+            next_ms,
+            round,
+            seen_awake,
+            ..
+        } = self
+            && (!next_ms.is_finite() || *round >= 4 || seen_awake.len() > 256)
+        {
+            return Err("invalid checkpoint party");
         }
+        Ok(())
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_regroup_new() -> *mut Plan {
-    Box::into_raw(Box::default())
+pub(super) fn reset(enabled: bool) {
+    PARTY.with_borrow_mut(|plan| plan.reset(enabled));
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_regroup_free(plan: *mut Plan) {
-    // SAFETY: CheckpointParty's unique_ptr releases the original Box once.
-    unsafe { drop(Box::from_raw(plan)) };
+pub(super) fn pending() -> bool {
+    PARTY.with_borrow(Plan::pending)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_regroup_reset(plan: &mut Plan, enabled: bool) {
-    *plan = if enabled {
-        Plan::AwaitingCheckpoint
+pub(super) fn begin(anchor: i32, players: &[Player]) {
+    PARTY.with_borrow_mut(|plan| plan.begin(anchor, players));
+}
+
+pub(super) fn due(now_ms: f64, paused: bool, awake: impl Fn(i32) -> bool) -> bool {
+    PARTY.with_borrow_mut(|plan| plan.due(now_ms, paused, awake))
+}
+
+pub(super) fn placements(scene: &Scene<'_>, players: &[Player], bodies: &[Body]) -> Vec<Placement> {
+    PARTY.with_borrow_mut(|plan| plan.placements(scene, players, bodies))
+}
+
+/// Load into a temporary so a truncated or corrupt checkpoint cannot
+/// replace an in-progress search. Saving visits the live plan in place.
+pub fn with_regroup(
+    loading: bool,
+    visit: impl FnOnce(&mut Plan) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    if loading {
+        let mut restored = Plan::default();
+        visit(&mut restored)?;
+        restored.validate()?;
+        PARTY.set(restored);
+        Ok(())
     } else {
-        Plan::Idle
-    };
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_regroup_pending(plan: &Plan) -> bool {
-    !matches!(plan, Plan::Idle)
-}
-
-// The native vectors remain alive for the synchronous call. Empty C++
-// vectors may have null data pointers, which cannot form a Rust slice.
-unsafe fn borrowed<'a, T>(data: *const T, count: usize) -> &'a [T] {
-    if count == 0 {
-        &[]
-    } else {
-        unsafe { slice::from_raw_parts(data, count) }
+        PARTY.with_borrow_mut(visit)
     }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_regroup_begin(
-    plan: &mut Plan,
-    anchor: i32,
-    players: *const Player,
-    count: usize,
-) {
-    plan.begin(anchor, unsafe { borrowed(players, count) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_regroup_due(
-    plan: &mut Plan,
-    now_ms: f64,
-    paused: bool,
-    graph: Handle,
-    awake: extern "C" fn(Handle, i32) -> bool,
-) -> bool {
-    plan.due(now_ms, paused, |id| awake(graph, id))
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_regroup_plan(
-    plan: &mut Plan,
-    scene: &Scene,
-    players: *const Player,
-    player_count: usize,
-    bodies: *const Body,
-    body_count: usize,
-    out: *mut Placement,
-) -> usize {
-    let players = unsafe { borrowed(players, player_count) };
-    let bodies = unsafe { borrowed(bodies, body_count) };
-    let moves = plan.placements(scene, players, bodies);
-    // Every placement names a distinct current roster member. Native storage
-    // has exactly player_count slots, separate from both input vectors.
-    if !moves.is_empty() {
-        unsafe { std::ptr::copy_nonoverlapping(moves.as_ptr(), out, moves.len()) };
-    }
-    moves.len()
 }
 
 #[cfg(test)]
@@ -402,47 +340,55 @@ mod tests {
         }
     }
 
-    extern "C" fn slots(
-        _: Handle,
-        base: &Vec3,
-        _: &Vec3,
-        slot: i32,
-        out: &mut Vec3,
-        _: i32,
-    ) -> bool {
-        *out = *base + Vec3(slot as f32, 0., 0.);
-        true
-    }
-
-    fn scene() -> Scene {
-        extern "C" fn clear(_: Handle, _: &Vec3, _: &Vec3) -> bool {
-            false
-        }
+    fn scene() -> Scene<'static> {
         Scene {
-            online: std::ptr::null_mut(),
-            graph: std::ptr::null_mut(),
-            safe: slots,
-            blocked: clear,
+            safe: &|base, _, slot, _| Some(base + Vec3(slot as f32, 0., 0.)),
+            blocked: &|_, _| false,
         }
     }
 
     #[test]
+    fn invalid_or_incomplete_restore_keeps_pending_search() {
+        reset(true);
+        begin(5, &[player(5), player(6)]);
+        let mut bytes = Vec::new();
+        with_regroup(false, |plan| {
+            bytes = rmp_serde::to_vec(plan).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        reset(false);
+        with_regroup(true, |plan| {
+            *plan = rmp_serde::from_slice(&bytes).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert!(
+            with_regroup(true, |plan| {
+                *plan = rmp_serde::from_slice(&bytes).unwrap();
+                if let Plan::Regrouping { round, .. } = plan {
+                    *round = 4;
+                }
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(with_regroup(true, |_| Err("truncated")).is_err());
+        assert!(due(0., false, |_| true));
+        let moves = placements(&scene(), &[player(5), player(6)], &[]);
+        assert_eq!(moves.len(), 1);
+        assert_eq!((moves[0].member, moves[0].anchor), (6, 5));
+        assert!(!pending());
+    }
+
+    #[test]
     fn crowded_checkpoint_uses_gaps_and_restores_a_pending_retry() {
-        extern "C" fn narrow(
-            _: Handle,
-            base: &Vec3,
-            _: &Vec3,
-            _: i32,
-            out: &mut Vec3,
-            _: i32,
-        ) -> bool {
+        let scene = Scene {
             // A narrow gap between the engine's original eight spokes,
             // visible in the second phase of the additional probes.
-            *out = *base;
-            base.0 > 2.0 && base.0 < 2.4 && base.2 > 0.2 && base.2 < 0.3
-        }
-        let scene = Scene {
-            safe: narrow,
+            safe: &|base, _, _, _| {
+                (base.0 > 2.0 && base.0 < 2.4 && base.2 > 0.2 && base.2 < 0.3).then_some(base)
+            },
             ..scene()
         };
         let party = [player(0), player(1), player(2)];
@@ -450,14 +396,13 @@ mod tests {
         plan.begin(0, &party);
         assert!(plan.due(0., false, |_| true));
         assert!(plan.placements(&scene, &party, &[]).is_empty());
-        let mut saved = crate::chronicle::checkpoint::Archive::default();
-        plan.visit(&mut saved).unwrap();
+        let saved = rmp_serde::to_vec(&plan).unwrap();
         // Two players must not claim the one valid gap.
         assert!(plan.due(351., false, |_| true));
         let first = plan.placements(&scene, &party, &[]);
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].member, 1);
-        plan.visit(&mut saved.into_reader()).unwrap();
+        plan = rmp_serde::from_slice(&saved).unwrap();
         assert!(!plan.due(349., false, |_| true));
         assert!(plan.due(351., false, |id| id != 2));
         assert_eq!(first, plan.placements(&scene, &party, &[]));
@@ -466,17 +411,21 @@ mod tests {
 
     #[test]
     fn changed_anchor_cannot_revive_a_newly_downed_pad() {
-        extern "C" fn blocked(_: Handle, _: &Vec3, _: &Vec3) -> bool {
-            true
-        }
         let mut plan = Plan::AwaitingCheckpoint;
         let (mut host, pad, guest) = (player(0), player(3155), player(3159));
         plan.begin(host.id, &[host, pad]);
         assert!(plan.due(0., false, |_| true));
         // Seven bots already took all the free spots. The guest joins later.
         assert!(
-            plan.placements(&Scene { blocked, ..scene() }, &[host, pad], &[])
-                .is_empty()
+            plan.placements(
+                &Scene {
+                    blocked: &|_, _| true,
+                    ..scene()
+                },
+                &[host, pad],
+                &[]
+            )
+            .is_empty()
         );
         host.awake = false;
         let down = Player {
@@ -488,16 +437,16 @@ mod tests {
             plan.placements(&scene(), &[host, down, guest], &[])
                 .is_empty()
         );
-        assert!(!lich_regroup_pending(&plan));
+        assert!(!plan.pending());
 
         // The next reset must still restore a player who started down.
-        lich_regroup_reset(&mut plan, true);
+        plan.reset(true);
         plan.begin(host.id, &[host, down]);
         assert!(plan.due(400., false, |_| false));
         let moves = plan.placements(&scene(), &[host, down, guest], &[]);
         assert_eq!(moves.len(), 1);
         assert_eq!((moves[0].member, moves[0].anchor), (pad.id, guest.id));
-        assert!(!lich_regroup_pending(&plan));
+        assert!(!plan.pending());
     }
 
     #[test]
@@ -526,7 +475,7 @@ mod tests {
         plan.begin(0, &[host, pad]);
         assert!(!plan.due(400., true, |_| true));
         assert!(!plan.due(401., false, |_| false));
-        assert!(!lich_regroup_pending(&plan));
+        assert!(!plan.pending());
     }
 
     #[test]
@@ -546,16 +495,16 @@ mod tests {
         };
         let roster = [host, bot, enemy];
         plan.begin(0, &roster);
-        assert!(!lich_regroup_pending(&plan));
-        lich_regroup_reset(&mut plan, true);
+        assert!(!plan.pending());
+        plan.reset(true);
         assert!(!plan.due(20., false, |_| true));
         plan.begin(0, &roster);
         assert!(plan.due(20., false, |_| true));
         assert!(plan.placements(&scene(), &roster, &[]).is_empty());
-        assert!(lich_regroup_pending(&plan));
-        lich_regroup_reset(&mut plan, false);
+        assert!(plan.pending());
+        plan.reset(false);
         assert!(!plan.due(1000., false, |_| true));
-        assert!(!lich_regroup_pending(&plan));
+        assert!(!plan.pending());
     }
 
     #[test]
@@ -607,29 +556,14 @@ mod tests {
                 }
             ]
         );
-        assert!(!lich_regroup_pending(&plan));
+        assert!(!plan.pending());
     }
 
     #[test]
     fn rejects_drops_and_head_obstructions_before_searching_outer_rings() {
-        extern "C" fn ground(
-            _: Handle,
-            base: &Vec3,
-            _: &Vec3,
-            slot: i32,
-            out: &mut Vec3,
-            _: i32,
-        ) -> bool {
-            *out = if slot > 1 { *base - Vec3::UP } else { *base };
-            true
-        }
-        extern "C" fn wall(_: Handle, from: &Vec3, to: &Vec3) -> bool {
-            from.1 > 0. && to.0 == 0.
-        }
         let scene = Scene {
-            safe: ground,
-            blocked: wall,
-            ..scene()
+            safe: &|base, _, slot, _| Some(if slot > 1 { base - Vec3::UP } else { base }),
+            blocked: &|from, to| from.1 > 0. && to.0 == 0.,
         };
         let mut anchor = player(0);
         let spot = scene.find_spot(&anchor, 1., 1, &[], 0).unwrap().position;

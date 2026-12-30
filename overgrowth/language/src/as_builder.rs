@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -269,37 +268,9 @@ const TT_IN_OUT: u32 = 98u32;
 const AS_TM_INOUTREF: u32 = 3u32;
 const AS_OBJ_NOCOUNT: u32 = 262144u32;
 const TT_PLUS: u32 = 14u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZN17asCScriptFunctionC1EP15asCScriptEngineP9asCModule11asEFuncType"]
-        pub(super) fn init_as_c_script_function(object: Ptr, a0: Ptr, a1: Ptr, a2: i32);
-        #[link_name = "_ZN13asCObjectTypeC1EP15asCScriptEngine"]
-        pub(super) fn init_as_c_object_type(object: Ptr, a0: Ptr);
-    }
-}
+use crate::as_scriptfunction::lifetime::new as init_as_c_script_function;
+use crate::as_objecttype::lifetime::create as init_as_c_object_type;
 // asCSymbolTable<sGlobalVariableDescription>::GetKey
-
-// asCSymbolTable template specializations for sGlobalVariableDescription entries
-#[unsafe(export_name = "_ZNK14asCSymbolTableI26sGlobalVariableDescriptionE6GetKeyEPKS0_R20asSNameSpaceNamePair")]
-unsafe extern "C" fn as_c_symbol_table_get_key(this: Ptr, mut entry: Ptr, mut key_value: Ptr) {
-    unsafe {
-        let mut ns: Ptr = *entry.add(S_GLOBAL_VARIABLE_DESCRIPTION_NS).cast::<Ptr>();
-        let mut name_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
-        let name = name_storage.create(|dst| {
-            super::as_string::copy(dst, entry.add(S_GLOBAL_VARIABLE_DESCRIPTION_NAME));
-        });
-        {
-            let mut tmp = std::pin::pin!(Storage::<32>::new(Some(super::map::Qualified::destroy)));
-            super::map::Qualified::assign(
-                key_value,
-                tmp.create(|dst| {
-                    super::map::Qualified::init_pair(dst, ns, name);
-                }),
-            );
-        }
-    }
-}
 
 // asCBuilder::asCBuilder
 unsafe extern "C" fn initialize_as_c_builder_as_c_builder(
@@ -677,8 +648,7 @@ unsafe extern "C" fn destroy_as_c_builder_as_c_builder(this: Ptr) {
 }
 
 // asCBuilder::Reset
-#[unsafe(export_name = "_ZN10asCBuilder5ResetEv")]
-pub(crate) unsafe extern "C" fn as_c_builder_reset(this: Ptr) {
+pub(crate) unsafe fn as_c_builder_reset(this: Ptr) {
     unsafe {
         *this.add(AS_C_BUILDER_NUM_ERRORS).cast::<i32>() = 0i32;
         *this.add(AS_C_BUILDER_NUM_WARNINGS).cast::<i32>() = 0i32;
@@ -692,8 +662,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_reset(this: Ptr) {
 }
 
 // asCBuilder::AddCode
-#[unsafe(export_name = "_ZN10asCBuilder7AddCodeEPKcS1_iiib")]
-pub(crate) unsafe extern "C" fn as_c_builder_add_code(
+pub(crate) unsafe fn as_c_builder_add_code(
     this: Ptr,
     mut name: Ptr,
     mut code: Ptr,
@@ -737,8 +706,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_add_code(
 }
 
 // asCBuilder::EvaluateTemplateInstances
-#[unsafe(export_name = "_ZN10asCBuilder25EvaluateTemplateInstancesEjb")]
-pub(crate) unsafe extern "C" fn as_c_builder_evaluate_template_instances(
+pub(crate) unsafe fn as_c_builder_evaluate_template_instances(
     this: Ptr,
     mut start_idx: u32,
     mut keep_silent: bool,
@@ -955,8 +923,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_evaluate_template_instances(
 }
 
 // asCBuilder::Build
-#[unsafe(export_name = "_ZN10asCBuilder5BuildEv")]
-pub(crate) unsafe extern "C" fn as_c_builder_build(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_builder_build(this: Ptr) -> i32 {
     unsafe {
         self::as_c_builder_reset(this);
         // The template callbacks must only be called after the subtypes have a known structure,
@@ -1031,8 +998,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_build(this: Ptr) -> i32 {
 }
 
 // asCBuilder::CompileGlobalVar
-#[unsafe(export_name = "_ZN10asCBuilder16CompileGlobalVarEPKcS1_i")]
-pub(crate) unsafe extern "C" fn as_c_builder_compile_global_var(
+pub(crate) unsafe fn as_c_builder_compile_global_var(
     this: Ptr,
     mut section_name: Ptr,
     mut code: Ptr,
@@ -1241,8 +1207,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_global_var(
 }
 
 // asCBuilder::ValidateDefaultArgs
-#[unsafe(export_name = "_ZN10asCBuilder19ValidateDefaultArgsEP13asCScriptCodeP13asCScriptNodeP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_builder_validate_default_args(
+pub(crate) unsafe fn as_c_builder_validate_default_args(
     this: Ptr,
     mut script: Ptr,
     mut node: Ptr,
@@ -1290,8 +1255,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_validate_default_args(
 
 // This function will verify if the newly created function will conflict another overload due to having
 // identical function arguments that are not default args, e.g: foo(int) and foo(int, int=0)
-#[unsafe(export_name = "_ZN10asCBuilder33CheckForConflictsDueToDefaultArgsEP13asCScriptCodeP13asCScriptNodeP17asCScriptFunctionP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_builder_check_for_conflicts_due_to_default_args(
+pub(crate) unsafe fn as_c_builder_check_for_conflicts_due_to_default_args(
     this: Ptr,
     mut script: Ptr,
     mut node: Ptr,
@@ -1482,8 +1446,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_check_for_conflicts_due_to_default_
 }
 
 // asCBuilder::CompileFunction
-#[unsafe(export_name = "_ZN10asCBuilder15CompileFunctionEPKcS1_ijPP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_builder_compile_function(
+pub(crate) unsafe fn as_c_builder_compile_function(
     this: Ptr,
     mut section_name: Ptr,
     mut code: Ptr,
@@ -1566,7 +1529,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_function(
         });
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>(),
                 (if ((compile_flags & AS_COMP_ADD_TO_MODULE) != 0u32) {
@@ -1814,8 +1777,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_function(
 }
 
 // asCBuilder::ParseScripts
-#[unsafe(export_name = "_ZN10asCBuilder12ParseScriptsEv")]
-pub(crate) unsafe extern "C" fn as_c_builder_parse_scripts(this: Ptr) {
+pub(crate) unsafe fn as_c_builder_parse_scripts(this: Ptr) {
     unsafe {
         let mut parsers_storage =
             std::pin::pin!(Storage::<32>::new(Some(array::Array::<Ptr>::destroy)));
@@ -2194,8 +2156,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_parse_scripts(this: Ptr) {
 }
 
 // asCBuilder::RegisterTypesFromScript
-#[unsafe(export_name = "_ZN10asCBuilder23RegisterTypesFromScriptEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_types_from_script(
+pub(crate) unsafe fn as_c_builder_register_types_from_script(
     this: Ptr,
     mut node: Ptr,
     mut script: Ptr,
@@ -2320,8 +2281,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_types_from_script(
 }
 
 // asCBuilder::RegisterNonTypesFromScript
-#[unsafe(export_name = "_ZN10asCBuilder26RegisterNonTypesFromScriptEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_non_types_from_script(
+pub(crate) unsafe fn as_c_builder_register_non_types_from_script(
     this: Ptr,
     mut node: Ptr,
     mut script: Ptr,
@@ -2476,8 +2436,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_non_types_from_script(
 }
 
 // asCBuilder::CompileFunctions
-#[unsafe(export_name = "_ZN10asCBuilder16CompileFunctionsEv")]
-pub(crate) unsafe extern "C" fn as_c_builder_compile_functions(this: Ptr) {
+pub(crate) unsafe fn as_c_builder_compile_functions(this: Ptr) {
     unsafe {
         // Compile each function
         {
@@ -2679,8 +2638,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_functions(this: Ptr) {
 // asCBuilder::ParseDataType
 
 // Called from module and engine
-#[unsafe(export_name = "_ZN10asCBuilder13ParseDataTypeEPKcP11asCDataTypeP12asSNameSpaceb")]
-pub(crate) unsafe extern "C" fn as_c_builder_parse_data_type(
+pub(crate) unsafe fn as_c_builder_parse_data_type(
     this: Ptr,
     mut datatype: Ptr,
     mut result_2: Ptr,
@@ -2758,8 +2716,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_parse_data_type(
 }
 
 // asCBuilder::ParseTemplateDecl
-#[unsafe(export_name = "_ZN10asCBuilder17ParseTemplateDeclEPKcP9asCStringR8asCArrayIS2_E")]
-pub(crate) unsafe extern "C" fn as_c_builder_parse_template_decl(
+pub(crate) unsafe fn as_c_builder_parse_template_decl(
     this: Ptr,
     mut decl: Ptr,
     mut name: Ptr,
@@ -2825,8 +2782,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_parse_template_decl(
 }
 
 // asCBuilder::VerifyProperty
-#[unsafe(export_name = "_ZN10asCBuilder14VerifyPropertyEP11asCDataTypePKcR9asCStringRS0_P12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_verify_property(
+pub(crate) unsafe fn as_c_builder_verify_property(
     this: Ptr,
     mut dt: Ptr,
     mut decl: Ptr,
@@ -2954,8 +2910,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_verify_property(
 }
 
 // asCBuilder::GetObjectProperty
-#[unsafe(export_name = "_ZN10asCBuilder17GetObjectPropertyER11asCDataTypePKc")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_object_property(
+pub(crate) unsafe fn as_c_builder_get_object_property(
     this: Ptr,
     mut obj: Ptr,
     mut prop: Ptr,
@@ -2996,8 +2951,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_object_property(
 }
 
 // asCBuilder::DoesGlobalPropertyExist
-#[unsafe(export_name = "_ZN10asCBuilder23DoesGlobalPropertyExistEPKcP12asSNameSpacePP17asCGlobalPropertyPP26sGlobalVariableDescriptionPb")]
-pub(crate) unsafe extern "C" fn as_c_builder_does_global_property_exist(
+pub(crate) unsafe fn as_c_builder_does_global_property_exist(
     this: Ptr,
     mut prop: Ptr,
     mut ns: Ptr,
@@ -3085,8 +3039,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_does_global_property_exist(
 }
 
 // asCBuilder::GetGlobalProperty
-#[unsafe(export_name = "_ZN10asCBuilder17GetGlobalPropertyEPKcP12asSNameSpacePbS4_PmS4_")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_global_property(
+pub(crate) unsafe fn as_c_builder_get_global_property(
     this: Ptr,
     mut prop: Ptr,
     mut ns: Ptr,
@@ -3157,8 +3110,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_global_property(
 }
 
 // asCBuilder::ParseFunctionDeclaration
-#[unsafe(export_name = "_ZN10asCBuilder24ParseFunctionDeclarationEP13asCObjectTypePKcP17asCScriptFunctionbP8asCArrayIbEPbP12asSNameSpacePP13asCScriptNodePS1_")]
-pub(crate) unsafe extern "C" fn as_c_builder_parse_function_declaration(
+pub(crate) unsafe fn as_c_builder_parse_function_declaration(
     this: Ptr,
     mut obj_type: Ptr,
     mut decl: Ptr,
@@ -3558,8 +3510,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_parse_function_declaration(
 }
 
 // asCBuilder::ParseVariableDeclaration
-#[unsafe(export_name = "_ZN10asCBuilder24ParseVariableDeclarationEPKcP12asSNameSpaceR9asCStringRS3_R11asCDataType")]
-pub(crate) unsafe extern "C" fn as_c_builder_parse_variable_declaration(
+pub(crate) unsafe fn as_c_builder_parse_variable_declaration(
     this: Ptr,
     mut decl: Ptr,
     mut implicit_namespace: Ptr,
@@ -3647,8 +3598,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_parse_variable_declaration(
 }
 
 // asCBuilder::CheckNameConflictMember
-#[unsafe(export_name = "_ZN10asCBuilder23CheckNameConflictMemberEP11asCTypeInfoPKcP13asCScriptNodeP13asCScriptCodeb")]
-pub(crate) unsafe extern "C" fn as_c_builder_check_name_conflict_member(
+pub(crate) unsafe fn as_c_builder_check_name_conflict_member(
     this: Ptr,
     mut t: Ptr,
     mut name: Ptr,
@@ -3766,8 +3716,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_check_name_conflict_member(
 }
 
 // asCBuilder::CheckNameConflict
-#[unsafe(export_name = "_ZN10asCBuilder17CheckNameConflictEPKcP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_check_name_conflict(
+pub(crate) unsafe fn as_c_builder_check_name_conflict(
     this: Ptr,
     mut name: Ptr,
     mut node: Ptr,
@@ -3967,8 +3916,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_check_name_conflict(
 }
 
 // asCBuilder::GetMixinClass
-#[unsafe(export_name = "_ZN10asCBuilder13GetMixinClassEPKcP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_mixin_class(
+pub(crate) unsafe fn as_c_builder_get_mixin_class(
     this: Ptr,
     mut name: Ptr,
     mut ns: Ptr,
@@ -4004,8 +3952,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_mixin_class(
 }
 
 // asCBuilder::RegisterFuncDef
-#[unsafe(export_name = "_ZN10asCBuilder15RegisterFuncDefEP13asCScriptNodeP13asCScriptCodeP12asSNameSpaceP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_func_def(
+pub(crate) unsafe fn as_c_builder_register_func_def(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -4097,8 +4044,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_func_def(
 }
 
 // asCBuilder::CompleteFuncDef
-#[unsafe(export_name = "_ZN10asCBuilder15CompleteFuncDefEP8sFuncDef")]
-pub(crate) unsafe extern "C" fn as_c_builder_complete_func_def(this: Ptr, mut func_def: Ptr) {
+pub(crate) unsafe fn as_c_builder_complete_func_def(this: Ptr, mut func_def: Ptr) {
     unsafe {
         let mut default_args_storage =
             std::pin::pin!(Storage::<32>::new(Some(array::Array::<Ptr>::destroy)));
@@ -4354,8 +4300,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_complete_func_def(this: Ptr, mut fu
 }
 
 // asCBuilder::RegisterGlobalVar
-#[unsafe(export_name = "_ZN10asCBuilder17RegisterGlobalVarEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_global_var(
+pub(crate) unsafe fn as_c_builder_register_global_var(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -4540,8 +4485,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_global_var(
 }
 
 // asCBuilder::RegisterMixinClass
-#[unsafe(export_name = "_ZN10asCBuilder18RegisterMixinClassEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_mixin_class(
+pub(crate) unsafe fn as_c_builder_register_mixin_class(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -4672,8 +4616,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_mixin_class(
 }
 
 // asCBuilder::RegisterClass
-#[unsafe(export_name = "_ZN10asCBuilder13RegisterClassEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_class(
+pub(crate) unsafe fn as_c_builder_register_class(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -5030,7 +4973,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_class(
             // Create a new object type for this class
             st = {
                 let placement = as_memory::allocate(488u64);
-                ffi::init_as_c_object_type(placement, *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>());
+                init_as_c_object_type(placement, *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>());
                 placement
             };
             if st.is_null() {
@@ -5242,8 +5185,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_class(
 }
 
 // asCBuilder::RegisterInterface
-#[unsafe(export_name = "_ZN10asCBuilder17RegisterInterfaceEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_interface(
+pub(crate) unsafe fn as_c_builder_register_interface(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -5423,7 +5365,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_interface(
         // Register the object type for the interface
         let mut st_2: Ptr = {
             let placement = as_memory::allocate(488u64);
-            ffi::init_as_c_object_type(placement, *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>());
+            init_as_c_object_type(placement, *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>());
             placement
         };
         if st_2.is_null() {
@@ -5507,8 +5449,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_interface(
 }
 
 // asCBuilder::CompileGlobalVariables
-#[unsafe(export_name = "_ZN10asCBuilder22CompileGlobalVariablesEv")]
-pub(crate) unsafe extern "C" fn as_c_builder_compile_global_variables(this: Ptr) {
+pub(crate) unsafe fn as_c_builder_compile_global_variables(this: Ptr) {
     unsafe {
         let mut compile_succeeded: bool = true;
         // Store state of compilation (errors, warning, output)
@@ -5688,7 +5629,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_global_variables(this: Ptr)
                                 super::dynamic::release_function
                             )));
                             let func = func_storage.create(|dst| {
-                                ffi::init_as_c_script_function(
+                                init_as_c_script_function(
                                     dst,
                                     *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>(),
                                     *this.add(AS_C_BUILDER_MODULE).cast::<Ptr>(),
@@ -5859,7 +5800,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_global_variables(this: Ptr)
                         // Compile the global variable
                         init_func = {
                             let placement = as_memory::allocate(344u64);
-                            ffi::init_as_c_script_function(
+                            init_as_c_script_function(
                                 placement,
                                 *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>(),
                                 *this.add(AS_C_BUILDER_MODULE).cast::<Ptr>(),
@@ -6215,8 +6156,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_global_variables(this: Ptr)
 }
 
 // asCBuilder::GetNamespaceAndNameFromNode
-#[unsafe(export_name = "_ZN10asCBuilder27GetNamespaceAndNameFromNodeEP13asCScriptNodeP13asCScriptCodeP12asSNameSpaceRS5_R9asCString")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_namespace_and_name_from_node(
+pub(crate) unsafe fn as_c_builder_get_namespace_and_name_from_node(
     this: Ptr,
     mut n: Ptr,
     mut script: Ptr,
@@ -6261,8 +6201,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_namespace_and_name_from_node(
 }
 
 // asCBuilder::AddInterfaceFromMixinToClass
-#[unsafe(export_name = "_ZN10asCBuilder28AddInterfaceFromMixinToClassEP17sClassDeclarationP13asCScriptNodeP11sMixinClass")]
-pub(crate) unsafe extern "C" fn as_c_builder_add_interface_from_mixin_to_class(
+pub(crate) unsafe fn as_c_builder_add_interface_from_mixin_to_class(
     this: Ptr,
     mut decl: Ptr,
     mut err_node: Ptr,
@@ -6345,8 +6284,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_add_interface_from_mixin_to_class(
 }
 
 // asCBuilder::AddInterfaceToClass
-#[unsafe(export_name = "_ZN10asCBuilder19AddInterfaceToClassEP17sClassDeclarationP13asCScriptNodeP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_builder_add_interface_to_class(
+pub(crate) unsafe fn as_c_builder_add_interface_to_class(
     this: Ptr,
     mut decl: Ptr,
     mut err_node: Ptr,
@@ -6453,8 +6391,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_add_interface_to_class(
 }
 
 // asCBuilder::CompileInterfaces
-#[unsafe(export_name = "_ZN10asCBuilder17CompileInterfacesEv")]
-pub(crate) unsafe extern "C" fn as_c_builder_compile_interfaces(this: Ptr) {
+pub(crate) unsafe fn as_c_builder_compile_interfaces(this: Ptr) {
     unsafe {
         let mut n: u32 = 0u32;
         // Order the interfaces with inheritances so that the inherited
@@ -6648,8 +6585,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_interfaces(this: Ptr) {
 }
 
 // asCBuilder::DetermineTypeRelations
-#[unsafe(export_name = "_ZN10asCBuilder22DetermineTypeRelationsEv")]
-pub(crate) unsafe extern "C" fn as_c_builder_determine_type_relations(this: Ptr) {
+pub(crate) unsafe fn as_c_builder_determine_type_relations(this: Ptr) {
     unsafe {
         // Determine inheritance between interfaces
         {
@@ -7140,8 +7076,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_determine_type_relations(this: Ptr)
 // asCBuilder::CompileClasses
 
 // numTempl is the number of template instances that existed in the engine before the build begun
-#[unsafe(export_name = "_ZN10asCBuilder14CompileClassesEj")]
-pub(crate) unsafe extern "C" fn as_c_builder_compile_classes(this: Ptr, mut num_templ: u32) {
+pub(crate) unsafe fn as_c_builder_compile_classes(this: Ptr, mut num_templ: u32) {
     unsafe {
         let mut n: u32 = 0u32;
         let mut to_validate_storage =
@@ -8469,8 +8404,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_compile_classes(this: Ptr, mut num_
 }
 
 // asCBuilder::IncludeMethodsFromMixins
-#[unsafe(export_name = "_ZN10asCBuilder24IncludeMethodsFromMixinsEP17sClassDeclaration")]
-pub(crate) unsafe extern "C" fn as_c_builder_include_methods_from_mixins(this: Ptr, mut decl: Ptr) {
+pub(crate) unsafe fn as_c_builder_include_methods_from_mixins(this: Ptr, mut decl: Ptr) {
     unsafe {
         let mut node: Ptr = *((*decl.add(S_CLASS_DECLARATION_NODE).cast::<Ptr>())
             .add(AS_C_SCRIPT_NODE_FIRST_CHILD))
@@ -8605,8 +8539,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_include_methods_from_mixins(this: P
 }
 
 // asCBuilder::IncludePropertiesFromMixins
-#[unsafe(export_name = "_ZN10asCBuilder27IncludePropertiesFromMixinsEP17sClassDeclaration")]
-pub(crate) unsafe extern "C" fn as_c_builder_include_properties_from_mixins(
+pub(crate) unsafe fn as_c_builder_include_properties_from_mixins(
     this: Ptr,
     mut decl: Ptr,
 ) {
@@ -8961,8 +8894,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_include_properties_from_mixins(
 }
 
 // asCBuilder::CreateVirtualFunction
-#[unsafe(export_name = "_ZN10asCBuilder21CreateVirtualFunctionEP17asCScriptFunctioni")]
-pub(crate) unsafe extern "C" fn as_c_builder_create_virtual_function(
+pub(crate) unsafe fn as_c_builder_create_virtual_function(
     this: Ptr,
     mut func: Ptr,
     mut idx: i32,
@@ -8970,7 +8902,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_create_virtual_function(
     unsafe {
         let mut vf: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 *this.add(AS_C_BUILDER_ENGINE).cast::<Ptr>(),
                 *this.add(AS_C_BUILDER_MODULE).cast::<Ptr>(),
@@ -9032,8 +8964,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_create_virtual_function(
 }
 
 // asCBuilder::AddPropertyToClass
-#[unsafe(export_name = "_ZN10asCBuilder18AddPropertyToClassEP17sClassDeclarationRK9asCStringRK11asCDataTypebbbP13asCScriptCodeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_builder_add_property_to_class(
+pub(crate) unsafe fn as_c_builder_add_property_to_class(
     this: Ptr,
     mut decl: Ptr,
     mut name: Ptr,
@@ -9155,8 +9086,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_add_property_to_class(
 }
 
 // asCBuilder::DoesMethodExist
-#[unsafe(export_name = "_ZN10asCBuilder15DoesMethodExistEP13asCObjectTypeiPj")]
-pub(crate) unsafe extern "C" fn as_c_builder_does_method_exist(
+pub(crate) unsafe fn as_c_builder_does_method_exist(
     this: Ptr,
     mut obj_type: Ptr,
     mut method_id: i32,
@@ -9215,8 +9145,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_does_method_exist(
 }
 
 // asCBuilder::AddDefaultConstructor
-#[unsafe(export_name = "_ZN10asCBuilder21AddDefaultConstructorEP13asCObjectTypeP13asCScriptCode")]
-pub(crate) unsafe extern "C" fn as_c_builder_add_default_constructor(
+pub(crate) unsafe fn as_c_builder_add_default_constructor(
     this: Ptr,
     mut obj_type: Ptr,
     mut file: Ptr,
@@ -9448,8 +9377,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_add_default_constructor(
 }
 
 // asCBuilder::RegisterEnum
-#[unsafe(export_name = "_ZN10asCBuilder12RegisterEnumEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_enum(
+pub(crate) unsafe fn as_c_builder_register_enum(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -9872,8 +9800,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_enum(
 }
 
 // asCBuilder::RegisterTypedef
-#[unsafe(export_name = "_ZN10asCBuilder15RegisterTypedefEP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_typedef(
+pub(crate) unsafe fn as_c_builder_register_typedef(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -9982,8 +9909,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_typedef(
 }
 
 // asCBuilder::GetParsedFunctionDetails
-#[unsafe(export_name = "_ZN10asCBuilder24GetParsedFunctionDetailsEP13asCScriptNodeP13asCScriptCodeP13asCObjectTypeR9asCStringR11asCDataTypeR8asCArrayIS6_ERSA_IS8_ERSA_I16asETypeModifiersERSA_IPS6_ER17asSFunctionTraitsP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_parsed_function_details(
+pub(crate) unsafe fn as_c_builder_get_parsed_function_details(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -10367,8 +10293,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_parsed_function_details(
 }
 
 // asCBuilder::GetCleanExpressionString
-#[unsafe(export_name = "_ZN10asCBuilder24GetCleanExpressionStringEP13asCScriptNodeP13asCScriptCode")]
-unsafe extern "C" fn as_c_builder_get_clean_expression_string(
+unsafe fn as_c_builder_get_clean_expression_string(
     output: Ptr,
     this: Ptr,
     mut node: Ptr,
@@ -10420,8 +10345,7 @@ unsafe extern "C" fn as_c_builder_get_clean_expression_string(
 }
 
 // asCBuilder::RegisterScriptFunctionFromNode
-#[unsafe(export_name = "_ZN10asCBuilder30RegisterScriptFunctionFromNodeEP13asCScriptNodeP13asCScriptCodeP13asCObjectTypebbP12asSNameSpacebb")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_script_function_from_node(
+pub(crate) unsafe fn as_c_builder_register_script_function_from_node(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -10523,8 +10447,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_script_function_from_node(
 }
 
 // asCBuilder::RegisterLambda
-#[unsafe(export_name = "_ZN10asCBuilder14RegisterLambdaEP13asCScriptNodeP13asCScriptCodeP17asCScriptFunctionRK9asCStringP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_lambda(
+pub(crate) unsafe fn as_c_builder_register_lambda(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -11603,8 +11526,7 @@ unsafe fn as_c_builder_register_script_function(
 }
 
 // asCBuilder::RegisterVirtualProperty
-#[unsafe(export_name = "_ZN10asCBuilder23RegisterVirtualPropertyEP13asCScriptNodeP13asCScriptCodeP13asCObjectTypebbP12asSNameSpaceb")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_virtual_property(
+pub(crate) unsafe fn as_c_builder_register_virtual_property(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -12059,8 +11981,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_virtual_property(
 }
 
 // asCBuilder::RegisterImportedFunction
-#[unsafe(export_name = "_ZN10asCBuilder24RegisterImportedFunctionEiP13asCScriptNodeP13asCScriptCodeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_register_imported_function(
+pub(crate) unsafe fn as_c_builder_register_imported_function(
     this: Ptr,
     mut import_id: i32,
     mut node: Ptr,
@@ -12213,8 +12134,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_register_imported_function(
 }
 
 // asCBuilder::GetFunctionDescription
-#[unsafe(export_name = "_ZN10asCBuilder22GetFunctionDescriptionEi")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_function_description(
+pub(crate) unsafe fn as_c_builder_get_function_description(
     this: Ptr,
     mut id: i32,
 ) -> Ptr {
@@ -12242,8 +12162,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_function_description(
 }
 
 // asCBuilder::GetFunctionDescriptions
-#[unsafe(export_name = "_ZN10asCBuilder23GetFunctionDescriptionsEPKcR8asCArrayIiEP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_function_descriptions(
+pub(crate) unsafe fn as_c_builder_get_function_descriptions(
     this: Ptr,
     mut name: Ptr,
     mut funcs: Ptr,
@@ -12361,8 +12280,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_function_descriptions(
 // asCBuilder::GetObjectMethodDescriptions
 
 // scope is only informed when looking for a base class' method
-#[unsafe(export_name = "_ZN10asCBuilder27GetObjectMethodDescriptionsEPKcP13asCObjectTypeR8asCArrayIiEbRK9asCStringP13asCScriptNodeP13asCScriptCode")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_object_method_descriptions(
+pub(crate) unsafe fn as_c_builder_get_object_method_descriptions(
     this: Ptr,
     mut name: Ptr,
     mut object_type: Ptr,
@@ -12508,8 +12426,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_object_method_descriptions(
 }
 
 // asCBuilder::WriteInfo
-#[unsafe(export_name = "_ZN10asCBuilder9WriteInfoERK9asCStringS2_iib")]
-pub(crate) unsafe extern "C" fn as_c_builder_write_info(
+pub(crate) unsafe fn as_c_builder_write_info(
     this: Ptr,
     mut scriptname: Ptr,
     mut message: Ptr,
@@ -12564,8 +12481,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_write_info(
 }
 
 // asCBuilder::WriteInfo
-#[unsafe(export_name = "_ZN10asCBuilder9WriteInfoERK9asCStringP13asCScriptCodeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_builder_write_info_2(
+pub(crate) unsafe fn as_c_builder_write_info_2(
     this: Ptr,
     mut message: Ptr,
     mut file: Ptr,
@@ -12587,8 +12503,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_write_info_2(
 }
 
 // asCBuilder::WriteError
-#[unsafe(export_name = "_ZN10asCBuilder10WriteErrorERK9asCStringP13asCScriptCodeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_builder_write_error(
+pub(crate) unsafe fn as_c_builder_write_error(
     this: Ptr,
     mut message: Ptr,
     mut file: Ptr,
@@ -12628,8 +12543,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_write_error(
 }
 
 // asCBuilder::WriteError
-#[unsafe(export_name = "_ZN10asCBuilder10WriteErrorERK9asCStringS2_ii")]
-pub(crate) unsafe extern "C" fn as_c_builder_write_error_2(
+pub(crate) unsafe fn as_c_builder_write_error_2(
     this: Ptr,
     mut scriptname: Ptr,
     mut message: Ptr,
@@ -12655,8 +12569,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_write_error_2(
 }
 
 // asCBuilder::WriteWarning
-#[unsafe(export_name = "_ZN10asCBuilder12WriteWarningERK9asCStringS2_ii")]
-pub(crate) unsafe extern "C" fn as_c_builder_write_warning(
+pub(crate) unsafe fn as_c_builder_write_warning(
     this: Ptr,
     mut scriptname: Ptr,
     mut message: Ptr,
@@ -12688,8 +12601,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_write_warning(
 }
 
 // asCBuilder::WriteWarning
-#[unsafe(export_name = "_ZN10asCBuilder12WriteWarningERK9asCStringP13asCScriptCodeP13asCScriptNode")]
-pub(crate) unsafe extern "C" fn as_c_builder_write_warning_2(
+pub(crate) unsafe fn as_c_builder_write_warning_2(
     this: Ptr,
     mut message: Ptr,
     mut file: Ptr,
@@ -12731,8 +12643,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_write_warning_2(
 // asCBuilder::GetScopeFromNode
 
 // TODO: child funcdef: Should try to eliminate this function. GetNameSpaceFromNode is more complete
-#[unsafe(export_name = "_ZN10asCBuilder16GetScopeFromNodeEP13asCScriptNodeP13asCScriptCodePS1_")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_scope_from_node(
+pub(crate) unsafe fn as_c_builder_get_scope_from_node(
     output: Ptr,
     this: Ptr,
     mut node: Ptr,
@@ -12792,8 +12703,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_scope_from_node(
 }
 
 // asCBuilder::GetNameSpaceFromNode
-#[unsafe(export_name = "_ZN10asCBuilder20GetNameSpaceFromNodeEP13asCScriptNodeP13asCScriptCodeP12asSNameSpacePS1_PP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_name_space_from_node(
+pub(crate) unsafe fn as_c_builder_get_name_space_from_node(
     this: Ptr,
     mut node: Ptr,
     mut script: Ptr,
@@ -12934,8 +12844,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_name_space_from_node(
 }
 
 // asCBuilder::GetNameSpaceByString
-#[unsafe(export_name = "_ZN10asCBuilder20GetNameSpaceByStringERK9asCStringP12asSNameSpaceP13asCScriptNodeP13asCScriptCodePP11asCTypeInfob")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_name_space_by_string(
+pub(crate) unsafe fn as_c_builder_get_name_space_by_string(
     this: Ptr,
     mut ns_name: Ptr,
     mut implicit_ns: Ptr,
@@ -13072,8 +12981,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_name_space_by_string(
 }
 
 // asCBuilder::CreateDataTypeFromNode
-#[unsafe(export_name = "_ZN10asCBuilder22CreateDataTypeFromNodeEP13asCScriptNodeP13asCScriptCodeP12asSNameSpacebP13asCObjectTypebPb")]
-pub(crate) unsafe extern "C" fn as_c_builder_create_data_type_from_node(
+pub(crate) unsafe fn as_c_builder_create_data_type_from_node(
     output: Ptr,
     this: Ptr,
     mut node: Ptr,
@@ -13636,8 +13544,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_create_data_type_from_node(
 }
 
 // asCBuilder::GetTemplateInstanceFromNode
-#[unsafe(export_name = "_ZN10asCBuilder27GetTemplateInstanceFromNodeEP13asCScriptNodeP13asCScriptCodeP13asCObjectTypeP12asSNameSpaceS5_PS1_")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_template_instance_from_node(
+pub(crate) unsafe fn as_c_builder_get_template_instance_from_node(
     this: Ptr,
     mut node: Ptr,
     mut file: Ptr,
@@ -13836,8 +13743,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_template_instance_from_node(
 }
 
 // asCBuilder::ModifyDataTypeFromNode
-#[unsafe(export_name = "_ZN10asCBuilder22ModifyDataTypeFromNodeERK11asCDataTypeP13asCScriptNodeP13asCScriptCodeP16asETypeModifiersPb")]
-unsafe extern "C" fn as_c_builder_modify_data_type_from_node(
+unsafe fn as_c_builder_modify_data_type_from_node(
     output: Ptr,
     this: Ptr,
     mut type_value: Ptr,
@@ -14032,8 +13938,7 @@ unsafe extern "C" fn as_c_builder_modify_data_type_from_node(
 }
 
 // asCBuilder::GetType
-#[unsafe(export_name = "_ZN10asCBuilder7GetTypeEPKcP12asSNameSpaceP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_type(
+pub(crate) unsafe fn as_c_builder_get_type(
     this: Ptr,
     mut type_value: Ptr,
     mut ns: Ptr,
@@ -14092,8 +13997,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_type(
 }
 
 // asCBuilder::GetObjectType
-#[unsafe(export_name = "_ZN10asCBuilder13GetObjectTypeEPKcP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_object_type(
+pub(crate) unsafe fn as_c_builder_get_object_type(
     this: Ptr,
     mut type_value: Ptr,
     mut ns: Ptr,
@@ -14112,8 +14016,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_object_type(
 
 // This function will return true if there are any types in the engine or module
 // with the given name. The namespace is ignored in this verification.
-#[unsafe(export_name = "_ZN10asCBuilder13DoesTypeExistERK9asCString")]
-pub(crate) unsafe extern "C" fn as_c_builder_does_type_exist(
+pub(crate) unsafe fn as_c_builder_does_type_exist(
     this: Ptr,
     mut type_value: Ptr,
 ) -> bool {
@@ -14320,8 +14223,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_does_type_exist(
 }
 
 // asCBuilder::GetTypeFromTypesKnownByObject
-#[unsafe(export_name = "_ZN10asCBuilder29GetTypeFromTypesKnownByObjectEPKcP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_type_from_types_known_by_object(
+pub(crate) unsafe fn as_c_builder_get_type_from_types_known_by_object(
     this: Ptr,
     mut type_value: Ptr,
     mut current_type: Ptr,
@@ -14450,8 +14352,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_type_from_types_known_by_object
 }
 
 // asCBuilder::GetFuncDef
-#[unsafe(export_name = "_ZN10asCBuilder10GetFuncDefEPKcP12asSNameSpaceP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_func_def(
+pub(crate) unsafe fn as_c_builder_get_func_def(
     this: Ptr,
     mut type_value: Ptr,
     mut ns: Ptr,
@@ -14551,8 +14452,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_func_def(
 }
 
 // asCBuilder::GetEnumValueFromType
-#[unsafe(export_name = "_ZN10asCBuilder20GetEnumValueFromTypeEP11asCEnumTypePKcR11asCDataTypeRj")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_enum_value_from_type(
+pub(crate) unsafe fn as_c_builder_get_enum_value_from_type(
     this: Ptr,
     mut type_value: Ptr,
     mut name: Ptr,
@@ -14604,8 +14504,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_enum_value_from_type(
 }
 
 // asCBuilder::GetEnumValue
-#[unsafe(export_name = "_ZN10asCBuilder12GetEnumValueEPKcR11asCDataTypeRjP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_builder_get_enum_value(
+pub(crate) unsafe fn as_c_builder_get_enum_value(
     this: Ptr,
     mut name: Ptr,
     mut out_dt: Ptr,
@@ -14694,8 +14593,7 @@ pub(crate) unsafe extern "C" fn as_c_builder_get_enum_value(
 }
 
 // asCBuilder member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN10asCBuilderC1EP15asCScriptEngineP9asCModule")]
-pub(super) unsafe extern "C" fn construct_as_c_builder(this: Ptr, engine: Ptr, module: Ptr) {
+pub(super) unsafe fn construct_as_c_builder(this: Ptr, engine: Ptr, module: Ptr) {
     unsafe {
         super::array::init(this.add(32));
         super::array::init(this.add(64));
@@ -14709,13 +14607,7 @@ pub(super) unsafe extern "C" fn construct_as_c_builder(this: Ptr, engine: Ptr, m
         initialize_as_c_builder_as_c_builder(this, engine, module);
     }
 }
-#[unsafe(export_name = "_ZN10asCBuilderC2EP15asCScriptEngineP9asCModule")]
-unsafe extern "C" fn base_construct_as_c_builder(this: Ptr, engine: Ptr, module: Ptr) {
-    unsafe { construct_as_c_builder(this, engine, module) }
-}
-
 // asCBuilder member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN10asCBuilderD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_builder(this: Ptr) {
     unsafe {
         destroy_as_c_builder_as_c_builder(this);
@@ -14728,52 +14620,5 @@ pub(super) unsafe extern "C" fn dispose_as_c_builder(this: Ptr) {
         super::symbols::dispose(this.add(96));
         super::array::Array::<Ptr>::destroy(this.add(64));
         super::array::Array::<Ptr>::destroy(this.add(32));
-    }
-}
-#[unsafe(export_name = "_ZN10asCBuilderD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_builder(this: Ptr) {
-    unsafe { dispose_as_c_builder(this) }
-}
-
-// The public signature takes the 32-bit flags by value. Internal callers
-// also work on their own copies, including the extra traits inferred during parsing.
-#[unsafe(export_name = "_ZN10asCBuilder22RegisterScriptFunctionEP13asCScriptNodeP13asCScriptCodeP13asCObjectTypebbP12asSNameSpacebbR9asCStringR11asCDataTypeR8asCArrayIS8_ERSC_ISA_ERSC_I16asETypeModifiersERSC_IPS8_E17asSFunctionTraits")]
-unsafe extern "C" fn register_with_flags(
-    this: Ptr,
-    node: Ptr,
-    file: Ptr,
-    obj_type: Ptr,
-    is_interface: bool,
-    is_global_function: bool,
-    ns: Ptr,
-    is_existing_shared: bool,
-    is_mixin: bool,
-    name: Ptr,
-    return_type: Ptr,
-    parameter_names: Ptr,
-    parameter_types: Ptr,
-    in_out_flags: Ptr,
-    default_args: Ptr,
-    mut func_traits: u32,
-) -> i32 {
-    unsafe {
-        as_c_builder_register_script_function(
-            this,
-            node,
-            file,
-            obj_type,
-            is_interface,
-            is_global_function,
-            ns,
-            is_existing_shared,
-            is_mixin,
-            name,
-            return_type,
-            parameter_names,
-            parameter_types,
-            in_out_flags,
-            default_args,
-            (&raw mut func_traits).cast(),
-        )
     }
 }

@@ -154,7 +154,6 @@ pub(crate) unsafe extern "C" fn sound_group_get_sound_path(output: Ptr, this: Pt
 }
 
 // SoundGroup::GetPath
-#[unsafe(export_name = "_ZNK10SoundGroup7GetPathB5cxx11Ev")]
 pub(crate) unsafe extern "C" fn sound_group_get_path(output: Ptr, this: Ptr) -> Ptr {
     unsafe {
         ffi::init_basic_string(output, this.add(ASSET_PATH));
@@ -163,7 +162,6 @@ pub(crate) unsafe extern "C" fn sound_group_get_path(output: Ptr, this: Ptr) -> 
 }
 
 // SoundGroup::GetNumVariants
-#[unsafe(export_name = "_ZNK10SoundGroup14GetNumVariantsEv")]
 pub(crate) unsafe extern "C" fn sound_group_get_num_variants(this: Ptr) -> i32 {
     unsafe {
         ffi::sound_group_info_get_num_variants(ffi::asset_ref_get(
@@ -173,7 +171,6 @@ pub(crate) unsafe extern "C" fn sound_group_get_num_variants(this: Ptr) -> i32 {
 }
 
 // SoundGroup::GetVolume
-#[unsafe(export_name = "_ZNK10SoundGroup9GetVolumeEv")]
 pub(crate) unsafe extern "C" fn sound_group_get_volume(this: Ptr) -> f32 {
     unsafe {
         ffi::sound_group_info_get_volume(ffi::asset_ref_get(this.add(SOUND_GROUP_SOUND_GROUP_INFO)))
@@ -181,7 +178,6 @@ pub(crate) unsafe extern "C" fn sound_group_get_volume(this: Ptr) -> f32 {
 }
 
 // SoundGroup::GetDelay
-#[unsafe(export_name = "_ZNK10SoundGroup8GetDelayEv")]
 pub(crate) unsafe extern "C" fn sound_group_get_delay(this: Ptr) -> f32 {
     unsafe {
         ffi::sound_group_info_get_delay(ffi::asset_ref_get(this.add(SOUND_GROUP_SOUND_GROUP_INFO)))
@@ -189,7 +185,6 @@ pub(crate) unsafe extern "C" fn sound_group_get_delay(this: Ptr) -> f32 {
 }
 
 // SoundGroup::GetMaxDistance
-#[unsafe(export_name = "_ZNK10SoundGroup14GetMaxDistanceEv")]
 pub(crate) unsafe extern "C" fn sound_group_get_max_distance(this: Ptr) -> f32 {
     unsafe {
         ffi::sound_group_info_get_max_distance(ffi::asset_ref_get(
@@ -204,7 +199,7 @@ pub(crate) unsafe extern "C" fn sound_group_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "10SoundGroup", "5Asset", 112;
+    "10SoundGroup", crate::asset::assetbase::INFO, 112;
     crate::asset::assetbase::loaded, super::sound_group_new_loader;
     members {
         56 => crate::asset::assetref::SoundGroupInfo,

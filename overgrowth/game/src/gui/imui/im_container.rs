@@ -1712,7 +1712,7 @@ unsafe extern "C" fn delete_widget(this: Ptr) {
     }
 }
 
-crate::class::derived_class!("11IMContainer","9IMElement"; @table 95, {
+crate::class::derived_class!("11IMContainer", crate::gui::imui::im_element::INFO; @table 95, {
     let mut entries=super::im_element::methods();
     entries[0]=im_container_destroyed_im_element as *const ();
     entries[1]=im_container_destroyed_imgui as *const ();

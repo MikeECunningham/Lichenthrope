@@ -29,17 +29,26 @@ pub(super) mod tree;
 use std::array::from_fn;
 use std::ffi::c_void;
 use std::mem::{MaybeUninit, offset_of, size_of};
+#[cfg(not(feature = "game"))]
 use std::sync::atomic::{AtomicI32, Ordering};
 
 // Bullet's maximum traversal diagnostic used to race when worker pairs
 // queried the same terrain. No simulation decisions depend on it.
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "maxIterations")]
 static MAX_ITERATIONS: AtomicI32 = AtomicI32::new(0);
 
+#[cfg(not(feature = "game"))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_bvh_steps(steps: i32) {
     MAX_ITERATIONS.fetch_max(steps, Ordering::Relaxed);
 }
+
+// Only the external Bullet comparison reads this statistic. Keep traversal
+// and callbacks, but avoid a shared atomic operation on every game query.
+#[cfg(feature = "game")]
+#[inline]
+fn lich_bvh_steps(_: i32) {}
 
 type Vec3 = [f32; 3];
 type Packed = [u16; 3];

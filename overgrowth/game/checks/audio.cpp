@@ -20,6 +20,8 @@ SoundGroupPlayInfo::SoundGroupPlayInfo(const SoundGroup&, const vec3&) :
     filter_info.type=_simple_filter;
 }
 extern "C" void* operation(size_t);
+extern "C" void inspect_clip(const SoundPlayInfo*, void*, void(*)(void*, void*));
+extern "C" void inspect_group(const SoundGroupPlayInfo*, void*, void(*)(void*, void*));
 static std::string label(unsigned i) {
     static const unsigned lengths[]={0,1,7,14,15,16,17,31,32,97,261};
     std::string v(lengths[i%11],char(i));
@@ -45,19 +47,13 @@ extern "C" void sound_play(void* sound, void* handle, void* moved) {
 }
 int main() {
     static_assert(sizeof(SoundPlayInfo)==136 && sizeof(SoundGroupPlayInfo)==208, "descriptor layout");
-    auto voice=(void*(*)(void*))operation(0);
-    auto release=(void(*)(void*))operation(1);
-    auto copy=(void(*)(void*,void*))operation(2);
-    auto assign=(void*(*)(void*,void*))operation(3);
-    auto clear=(void(*)(void*))operation(4);
-    auto group=(void*(*)(void*))operation(5);
-    auto discard=(void(*)(void*))operation(6);
-    auto send=(void(*)(void*,void*,void*))operation(7);
-    auto filter=(void*(*)(void*,void*))operation(8);
+    auto copy=(void(*)(void*,void*))operation(0);
+    auto assign=(void*(*)(void*,void*))operation(1);
+    auto clear=(void(*)(void*))operation(2);
+    auto send=(void(*)(void*,void*,void*))operation(3);
+    auto filter=(void*(*)(void*,void*))operation(4);
     SoundPlayInfo a,b;
     SoundGroupPlayInfo c(SoundGroup{},vec3{});
-    release(nullptr);
-    discard(nullptr);
     for(unsigned i=0;i<65536;++i){
         a.position[1]=float(i); a.priority=i%5; a.play_past_tick=i*41; a.created_by_id=i;
         a.path=label(i); a.filter_info.path=label(i/11);
@@ -65,11 +61,14 @@ int main() {
         a.filter_info.type=FilterType(i%2);
         SoundPlayInfo ref=a;
         alignas(SoundPlayInfo) unsigned char local[sizeof(SoundPlayInfo)];
-        auto p=(SoundPlayInfo*)voice(&a);
-        copy(local,p);
-        assert(assign(p,p)==p && assign(&b,p)==&b);
-        same(*p,ref);
-        release(p);
+        auto check=[&](SoundPlayInfo* p){
+            copy(local,p);
+            assert(assign(p,p)==p && assign(&b,p)==&b);
+            same(*p,ref);
+        };
+        inspect_clip(&a,&check,[](void* ctx,void* p){
+            (*static_cast<decltype(check)*>(ctx))(static_cast<SoundPlayInfo*>(p));
+        });
         same(b,ref);
         same(*(SoundPlayInfo*)local,ref);
         send(&ref,local,local);
@@ -78,13 +77,16 @@ int main() {
         c.specific_path=label(i/5); c.sound_base_path=label(i/31); c.num_variants=i%8;
         assert(filter(&c.filter_info,&a.filter_info)==&c.filter_info);
         SoundGroupPlayInfo original=c;
-        auto d=(SoundGroupPlayInfo*)group(&c);
-        c.path.clear(); c.specific_path.clear(); c.sound_base_path.clear(); c.filter_info.path.clear();
-        assert(original.path==d->path && original.previous_sound_id==d->previous_sound_id);
-        assert(original.specific_path==d->specific_path && original.sound_base_path==d->sound_base_path);
-        assert(original.num_variants==d->num_variants);
-        same(original.filter_info,d->filter_info);
-        discard(d);
+        auto check_group=[&](SoundGroupPlayInfo* d){
+            c.path.clear(); c.specific_path.clear(); c.sound_base_path.clear(); c.filter_info.path.clear();
+            assert(original.path==d->path && original.previous_sound_id==d->previous_sound_id);
+            assert(original.specific_path==d->specific_path && original.sound_base_path==d->sound_base_path);
+            assert(original.num_variants==d->num_variants);
+            same(original.filter_info,d->filter_info);
+        };
+        inspect_group(&c,&check_group,[](void* ctx,void* p){
+            (*static_cast<decltype(check_group)*>(ctx))(static_cast<SoundGroupPlayInfo*>(p));
+        });
     }
     std::puts("65536 queued, copied and moved sound and group descriptions matched");
 }

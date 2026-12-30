@@ -66,7 +66,6 @@ pub(crate) unsafe extern "C" fn s_dictionary_cache_cleanup(engine: Ptr) {
 }
 
 // lich_dict_key_destroy
-#[unsafe(export_name = "lich_dict_key_destroy")]
 pub(crate) unsafe extern "C" fn lich_dict_key_destroy(p: Ptr) {
     unsafe {
         ffi::basic_string_basic_string(p);
@@ -74,7 +73,6 @@ pub(crate) unsafe extern "C" fn lich_dict_key_destroy(p: Ptr) {
 }
 
 // lich_dict_error
-#[unsafe(export_name = "lich_dict_error")]
 pub(crate) unsafe extern "C" fn lich_dict_error() {
     unsafe {
         let ctx: Ptr = ffi::as_get_active_context();
@@ -88,16 +86,16 @@ pub(crate) unsafe extern "C" fn lich_dict_error() {
 }
 
 // lich_dict_enum
-#[unsafe(export_name = "lich_dict_enum")]
 pub(crate) unsafe extern "C" fn lich_dict_enum(e: Ptr, obj: Ptr) {
     unsafe {
         ffi::as_i_script_engine_gc_enum_callback(e, obj);
     }
 }
 
-// lich_dict_create
-#[unsafe(export_name = "lich_dict_create")]
-pub(crate) unsafe extern "C" fn lich_dict_create(e: Ptr, id: i32) -> Ptr {
+/// # Safety
+/// The engine and type must be live. Any object argument belongs to
+/// that type and is held by the caller for this reference operation.
+pub unsafe fn lich_dict_create(e: Ptr, id: i32) -> Ptr {
     unsafe {
         ffi::as_i_script_engine_create_script_object(
             e,
@@ -106,9 +104,10 @@ pub(crate) unsafe extern "C" fn lich_dict_create(e: Ptr, id: i32) -> Ptr {
     }
 }
 
-// lich_dict_release
-#[unsafe(export_name = "lich_dict_release")]
-pub(crate) unsafe extern "C" fn lich_dict_release(e: Ptr, p: Ptr, id: i32) {
+/// # Safety
+/// The engine and type must be live. Any object argument belongs to
+/// that type and is held by the caller for this reference operation.
+pub unsafe fn lich_dict_release(e: Ptr, p: Ptr, id: i32) {
     unsafe {
         ffi::as_i_script_engine_release_script_object(
             e,
@@ -118,9 +117,10 @@ pub(crate) unsafe extern "C" fn lich_dict_release(e: Ptr, p: Ptr, id: i32) {
     }
 }
 
-// lich_dict_retain
-#[unsafe(export_name = "lich_dict_retain")]
-pub(crate) unsafe extern "C" fn lich_dict_retain(e: Ptr, p: Ptr, id: i32) {
+/// # Safety
+/// The engine and type must be live. Any object argument belongs to
+/// that type and is held by the caller for this reference operation.
+pub unsafe fn lich_dict_retain(e: Ptr, p: Ptr, id: i32) {
     unsafe {
         ffi::as_i_script_engine_add_ref_script_object(
             e,
@@ -131,7 +131,6 @@ pub(crate) unsafe extern "C" fn lich_dict_retain(e: Ptr, p: Ptr, id: i32) {
 }
 
 // lich_dict_copy
-#[unsafe(export_name = "lich_dict_copy")]
 pub(crate) unsafe extern "C" fn lich_dict_copy(e: Ptr, p: Ptr, id: i32) -> Ptr {
     unsafe {
         ffi::as_i_script_engine_create_script_object_copy(
@@ -143,7 +142,6 @@ pub(crate) unsafe extern "C" fn lich_dict_copy(e: Ptr, p: Ptr, id: i32) -> Ptr {
 }
 
 // lich_dict_assign
-#[unsafe(export_name = "lich_dict_assign")]
 pub(crate) unsafe extern "C" fn lich_dict_assign(e: Ptr, dst_value: Ptr, src_value: Ptr, id: i32) {
     unsafe {
         ffi::as_i_script_engine_assign_script_object(
@@ -156,7 +154,6 @@ pub(crate) unsafe extern "C" fn lich_dict_assign(e: Ptr, dst_value: Ptr, src_val
 }
 
 // lich_dict_cast
-#[unsafe(export_name = "lich_dict_cast")]
 pub(crate) unsafe extern "C" fn lich_dict_cast(e: Ptr, p: Ptr, id: i32, dest: i32, out_value: Ptr) {
     unsafe {
         ffi::as_i_script_engine_ref_cast_object(
@@ -170,7 +167,6 @@ pub(crate) unsafe extern "C" fn lich_dict_cast(e: Ptr, p: Ptr, id: i32, dest: i3
 }
 
 // lich_dict_width
-#[unsafe(export_name = "lich_dict_width")]
 pub(crate) unsafe extern "C" fn lich_dict_width(e: Ptr, id: i32) -> i32 {
     unsafe {
         let t: Ptr = ffi::as_i_script_engine_get_type_info_by_id(e, id);
@@ -187,7 +183,6 @@ pub(crate) unsafe extern "C" fn lich_dict_width(e: Ptr, id: i32) -> i32 {
 }
 
 // lich_dict_keys
-#[unsafe(export_name = "lich_dict_keys")]
 pub(crate) unsafe extern "C" fn lich_dict_keys(e: Ptr, count: u32) -> Ptr {
     unsafe {
         let types: Ptr = ffi::as_i_script_engine_get_user_data(e, 1003u64);
@@ -199,7 +194,6 @@ pub(crate) unsafe extern "C" fn lich_dict_keys(e: Ptr, count: u32) -> Ptr {
 }
 
 // lich_dict_key
-#[unsafe(export_name = "lich_dict_key")]
 pub(crate) unsafe extern "C" fn lich_dict_key(keys: Ptr, i: u32) -> Ptr {
     unsafe { ffi::c_script_array_at(keys, i) }
 }
@@ -253,7 +247,7 @@ pub(crate) unsafe extern "C" fn c_script_dictionary_init(this: Ptr, e: Ptr) {
         // We don't increment the reference counter, because the
         // engine will hold a pointer to the object in the GC.
         *this.add(C_SCRIPT_DICTIONARY_ENGINE).cast::<Ptr>() = e;
-        ffi::lich_dictionary_new(this);
+        ffi::lich_dictionary_new(this.cast());
         // The dictionary object type is cached to avoid dynamically parsing it each time
         let cache: Ptr = ffi::as_i_script_engine_get_user_data(
             *this.add(C_SCRIPT_DICTIONARY_ENGINE).cast::<Ptr>(),
@@ -279,7 +273,7 @@ pub(crate) unsafe extern "C" fn initialize_c_script_dictionary_c_script_dictiona
         // so we can get the engine from the active context
         let ctx: Ptr = ffi::as_get_active_context();
         ffi::c_script_dictionary_init(this, ffi::as_i_script_context_get_engine(ctx));
-        ffi::lich_dictionary_list(this, buffer);
+        ffi::lich_dictionary_list(&mut *this.cast(), buffer);
     }
 }
 
@@ -287,7 +281,7 @@ pub(crate) unsafe extern "C" fn initialize_c_script_dictionary_c_script_dictiona
 pub(crate) unsafe extern "C" fn destroy_c_script_dictionary_c_script_dictionary(this: Ptr) {
     unsafe {
         // Delete all keys and values
-        ffi::lich_dictionary_drop(this);
+        ffi::lich_dictionary_drop(&mut *this.cast());
     }
 }
 
@@ -368,7 +362,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_assign_generic(gen_value: Ptr)
         let dict: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         let other: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
-        ffi::c_script_dictionary_assign(dict, other);
+        ffi::c_script_dictionary_assign(dict.cast(), other.cast());
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<Ptr>() = dict;
     }
 }
@@ -382,7 +376,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_set_generic(gen_value: Ptr) {
         let ref_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 1i32 as u32)).cast::<Ptr>();
         let type_id: i32 = ffi::as_i_script_generic_get_arg_type_id(gen_value, 1i32 as u32);
-        ffi::c_script_dictionary_set(dict, key_value, ref_value, type_id);
+        ffi::c_script_dictionary_set(&mut *dict.cast(), &*key_value.cast(), ref_value, type_id);
     }
 }
 
@@ -394,7 +388,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_set_int_generic(gen_value: Ptr
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
         let ref_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 1i32 as u32)).cast::<Ptr>();
-        ffi::c_script_dictionary_set_2(dict, key_value, ref_value);
+        ffi::c_script_dictionary_set_2(&mut *dict.cast(), &*key_value.cast(), ref_value);
     }
 }
 
@@ -406,7 +400,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_set_flt_generic(gen_value: Ptr
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
         let ref_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 1i32 as u32)).cast::<Ptr>();
-        ffi::c_script_dictionary_set_3(dict, key_value, ref_value);
+        ffi::c_script_dictionary_set_3(&mut *dict.cast(), &*key_value.cast(), ref_value);
     }
 }
 
@@ -420,7 +414,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_get_generic(gen_value: Ptr) {
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 1i32 as u32)).cast::<Ptr>();
         let type_id: i32 = ffi::as_i_script_generic_get_arg_type_id(gen_value, 1i32 as u32);
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<bool>() =
-            ffi::c_script_dictionary_get(dict, key_value, ref_value, type_id);
+            ffi::c_script_dictionary_get(&*dict.cast(), &*key_value.cast(), ref_value, type_id);
     }
 }
 
@@ -433,7 +427,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_get_int_generic(gen_value: Ptr
         let ref_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 1i32 as u32)).cast::<Ptr>();
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<bool>() =
-            ffi::c_script_dictionary_get_2(dict, key_value, ref_value);
+            ffi::c_script_dictionary_get_2(&*dict.cast(), &*key_value.cast(), ref_value);
     }
 }
 
@@ -446,7 +440,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_get_flt_generic(gen_value: Ptr
         let ref_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 1i32 as u32)).cast::<Ptr>();
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<bool>() =
-            ffi::c_script_dictionary_get_3(dict, key_value, ref_value);
+            ffi::c_script_dictionary_get_3(&*dict.cast(), &*key_value.cast(), ref_value);
     }
 }
 
@@ -456,7 +450,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_exists_generic(gen_value: Ptr)
         let dict: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         let key_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
-        let ret: bool = ffi::c_script_dictionary_exists(dict, key_value);
+        let ret: bool = ffi::c_script_dictionary_exists(&*dict.cast(), &*key_value.cast());
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<bool>() = ret;
     }
 }
@@ -465,7 +459,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_exists_generic(gen_value: Ptr)
 pub(crate) unsafe extern "C" fn script_dictionary_is_empty_generic(gen_value: Ptr) {
     unsafe {
         let dict: Ptr = ffi::as_i_script_generic_get_object(gen_value);
-        let ret: bool = ffi::c_script_dictionary_is_empty(dict);
+        let ret: bool = ffi::c_script_dictionary_is_empty(&*dict.cast());
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<bool>() = ret;
     }
 }
@@ -474,7 +468,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_is_empty_generic(gen_value: Pt
 pub(crate) unsafe extern "C" fn script_dictionary_get_size_generic(gen_value: Ptr) {
     unsafe {
         let dict: Ptr = ffi::as_i_script_generic_get_object(gen_value);
-        let ret: u32 = ffi::c_script_dictionary_get_size(dict);
+        let ret: u32 = ffi::c_script_dictionary_get_size(&*dict.cast());
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<u32>() = ret;
     }
 }
@@ -486,7 +480,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_delete_generic(gen_value: Ptr)
         let key_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<bool>() =
-            ffi::c_script_dictionary_delete(dict, key_value);
+            ffi::c_script_dictionary_delete(&mut *dict.cast(), &*key_value.cast());
     }
 }
 
@@ -494,7 +488,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_delete_generic(gen_value: Ptr)
 pub(crate) unsafe extern "C" fn script_dictionary_delete_all_generic(gen_value: Ptr) {
     unsafe {
         let dict: Ptr = ffi::as_i_script_generic_get_object(gen_value);
-        ffi::c_script_dictionary_delete_all(dict);
+        ffi::c_script_dictionary_delete_all(&mut *dict.cast());
     }
 }
 
@@ -530,7 +524,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_enum_references_generic(gen_va
         let self_value: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         let engine: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
-        ffi::c_script_dictionary_enum_references(self_value, engine);
+        ffi::c_script_dictionary_enum_references(&*self_value.cast(), engine);
     }
 }
 
@@ -540,7 +534,7 @@ pub(crate) unsafe extern "C" fn script_dictionary_release_all_references_generic
         let self_value: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         let engine: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
-        ffi::c_script_dictionary_release_all_references(self_value, engine);
+        ffi::c_script_dictionary_release_all_references(&mut *self_value.cast(), engine);
     }
 }
 
@@ -549,7 +543,7 @@ pub(crate) unsafe extern "C" fn c_script_dictionary_get_keys_generic(gen_value: 
     unsafe {
         let self_value: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<Ptr>() =
-            ffi::c_script_dictionary_get_keys(self_value);
+            ffi::c_script_dictionary_get_keys(&*self_value.cast());
     }
 }
 
@@ -560,7 +554,7 @@ pub(crate) unsafe extern "C" fn c_script_dictionary_op_index_generic(gen_value: 
         let key_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<Ptr>() =
-            ffi::c_script_dictionary_at(self_value, key_value);
+            ffi::c_script_dictionary_at(&mut *self_value.cast(), &*key_value.cast()).cast();
     }
 }
 
@@ -571,7 +565,7 @@ pub(crate) unsafe extern "C" fn c_script_dictionary_op_index_const_generic(gen_v
         let key_value: Ptr =
             *(ffi::as_i_script_generic_get_address_of_arg(gen_value, 0i32 as u32)).cast::<Ptr>();
         *ffi::as_i_script_generic_get_address_of_return_location(gen_value).cast::<Ptr>() =
-            ffi::c_script_dictionary_at_2(self_value, key_value);
+            ffi::c_script_dictionary_at_2(&*self_value.cast(), &*key_value.cast()).cast_mut().cast();
     }
 }
 
@@ -596,7 +590,7 @@ pub(crate) unsafe extern "C" fn initialize_c_script_dict_value_c_script_dict_val
     unsafe {
         *this.add(0).add(M_VALUE_OBJ).cast::<Ptr>() = NULL;
         *this.add(C_SCRIPT_DICT_VALUE_M_TYPE_ID).cast::<i32>() = 0i32;
-        ffi::c_script_dict_value_set(this, engine, value, type_id);
+        ffi::c_script_dict_value_set(&mut *this.cast(), engine, value, type_id);
     }
 }
 pub(crate) unsafe extern "C" fn base_initialize_c_script_dict_value_c_script_dict_value_2(
@@ -635,7 +629,7 @@ pub(crate) unsafe extern "C" fn c_script_dict_value_destruct(obj: Ptr) {
         let ctx: Ptr = ffi::as_get_active_context();
         if !ctx.is_null() {
             let engine: Ptr = ffi::as_i_script_context_get_engine(ctx);
-            ffi::c_script_dict_value_free_value(obj, engine);
+            ffi::c_script_dict_value_free_value(&mut *obj.cast(), engine);
         }
         ffi::c_script_dict_value_c_script_dict_value(obj);
     }
@@ -651,7 +645,7 @@ pub(crate) unsafe extern "C" fn c_script_dict_value_op_assign(
         let ctx: Ptr = ffi::as_get_active_context();
         if !ctx.is_null() {
             let engine: Ptr = ffi::as_i_script_context_get_engine(ctx);
-            ffi::c_script_dict_value_set(obj, engine, ref_value, type_id);
+            ffi::c_script_dict_value_set(&mut *obj.cast(), engine, ref_value, type_id);
         }
         obj
     }
@@ -663,7 +657,7 @@ pub(crate) unsafe extern "C" fn c_script_dict_value_op_assign_2(other: Ptr, obj:
         let ctx: Ptr = ffi::as_get_active_context();
         if !ctx.is_null() {
             let engine: Ptr = ffi::as_i_script_context_get_engine(ctx);
-            ffi::c_script_dict_value_set_2(obj, engine, other);
+            ffi::c_script_dict_value_set_2(obj.cast(), engine, other.cast());
         }
         obj
     }
@@ -697,7 +691,7 @@ pub(crate) unsafe extern "C" fn c_script_dict_value_op_cast(
         let ctx: Ptr = ffi::as_get_active_context();
         if !ctx.is_null() {
             let engine: Ptr = ffi::as_i_script_context_get_engine(ctx);
-            ffi::c_script_dict_value_get(obj, engine, ref_value, type_id);
+            ffi::c_script_dict_value_get(&*obj.cast(), engine, ref_value, type_id);
         }
     }
 }
@@ -734,7 +728,7 @@ pub(crate) unsafe extern "C" fn c_script_dict_value_op_conv_double_generic(gen_v
         let self_value: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         let mut value: f64 = 0.0f64;
         ffi::c_script_dict_value_get_2(
-            self_value,
+            &*self_value.cast(),
             ffi::as_i_script_generic_get_engine(gen_value),
             (&raw mut value).cast::<u8>(),
         );
@@ -748,7 +742,7 @@ pub(crate) unsafe extern "C" fn c_script_dict_value_op_conv_int_generic(gen_valu
         let self_value: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         let mut value: i64 = 0i64;
         ffi::c_script_dict_value_get_3(
-            self_value,
+            &*self_value.cast(),
             ffi::as_i_script_generic_get_engine(gen_value),
             (&raw mut value).cast::<u8>(),
         );
@@ -761,7 +755,7 @@ pub(crate) unsafe extern "C" fn c_script_dict_value_op_cast_generic(gen_value: P
     unsafe {
         let self_value: Ptr = ffi::as_i_script_generic_get_object(gen_value);
         ffi::c_script_dict_value_get(
-            self_value,
+            &*self_value.cast(),
             ffi::as_i_script_generic_get_engine(gen_value),
             ffi::as_i_script_generic_get_arg_address(gen_value, 0i32 as u32),
             ffi::as_i_script_generic_get_arg_type_id(gen_value, 0i32 as u32),

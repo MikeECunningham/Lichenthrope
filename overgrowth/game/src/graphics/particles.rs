@@ -238,38 +238,6 @@ unsafe fn view_for(cam: Ptr, scene: Ptr) -> model::View {
     }
 }
 
-// (anonymous namespace)::ParticleRay
-pub(crate) unsafe extern "C" fn anonymous_namespace_particle_ray(
-    graph: Ptr,
-    characters: bool,
-    start: Ptr,
-    end: Ptr,
-    point: Ptr,
-    normal: Ptr,
-) -> i32 {
-    unsafe {
-        let scene: Ptr = graph;
-        if characters {
-            return ffi::scene_graph_check_ray_collision_characters(
-                scene, start, end, point, normal, NULL,
-            );
-        }
-        if !(ffi::bullet_world_check_ray_collision(
-            *scene.add(SCENE_GRAPH_BULLET_WORLD).cast::<Ptr>(),
-            start,
-            end,
-            point,
-            normal,
-        ))
-        .is_null()
-        {
-            0i32
-        } else {
-            1i32.wrapping_neg()
-        }
-    }
-}
-
 pub(crate) unsafe extern "C" fn draw_gpu_particle_field(scenegraph: Ptr, type_value: Ptr) {
     unsafe {
         let shader_options = crate::graphics::suffix::current();
@@ -2123,20 +2091,22 @@ pub(crate) unsafe extern "C" fn particle_system_draw(this: Ptr, scenegraph: Ptr)
 struct Queries(Ptr);
 unsafe impl Sync for Queries {}
 impl Queries {
-    fn cast(&self, characters: bool, mut start: Vec3, mut end: Vec3) -> Option<(i32, Vec3, Vec3)> {
-        let mut point = Vec3::ZERO;
-        let mut normal = Vec3::ZERO;
-        let id = unsafe {
-            anonymous_namespace_particle_ray(
-                self.0,
-                characters,
-                std::ptr::from_mut(&mut start).cast(),
-                std::ptr::from_mut(&mut end).cast(),
-                std::ptr::from_mut(&mut point).cast(),
-                std::ptr::from_mut(&mut normal).cast(),
-            )
-        };
-        (id != -1).then_some((id, point, normal))
+    fn cast(&self, characters: bool, start: Vec3, end: Vec3) -> Option<(i32, Vec3, Vec3)> {
+        let from = [start.0, start.1, start.2];
+        let to = [end.0, end.1, end.2];
+        let vector = |[x, y, z]: [f32; 3]| Vec3(x, y, z);
+        // SAFETY: joined ray jobs borrow a frozen scene. Only values leave
+        // this scope, never an actor, world, or contact body pointer.
+        unsafe {
+            if characters {
+                let hit = crate::main::scenegraph::character_ray(self.0, from, to, false)?;
+                (hit.id != -1).then(|| (hit.id, vector(hit.point), vector(hit.normal)))
+            } else {
+                let world = self.0.add(SCENE_GRAPH_BULLET_WORLD).cast::<Ptr>().read();
+                let hit = crate::physics::bulletworld::cast_ray(world, from, to, true)?;
+                (!hit.object.is_null()).then(|| (0, vector(hit.point), vector(hit.normal)))
+            }
+        }
     }
 }
 
@@ -2285,10 +2255,7 @@ pub(crate) unsafe extern "C" fn destroy_particle_system_particle_system(this: Pt
         release_context(this.add(PARTICLE_SYSTEM_SCRIPT_CONTEXT));
     }
 }
-unsafe extern "C" {
-    #[link_name = "_ZN9ASContextD1Ev"]
-    fn release_context(p: Ptr);
-}
+use crate::scripting::angelscript::ascontext::destroy_as_context_as_context as release_context;
 
 fn quad_layout() -> super::vertex_layout::Layout {
     super::vertex_layout::cached!(layout, {

@@ -159,8 +159,6 @@ bind!(game_level_map_at, nodes::Pair::<Word, Ordered<Word>>::ACCESS, (tree, key)
 bind!(graphics_skeleton_map_at, nodes::Pair::<Word, Int>::ACCESS, (tree, key) -> Ptr, access(Key::Word, tree, key));
 bind!(main_engine_map_at_2, nodes::Pair::<Word, Array<4>>::ACCESS, (tree, key) -> Ptr, access(Key::Word, tree, key));
 bind!(physics_bulletworld_map_at, nodes::Pair::<Word, Ordered<Word>>::ACCESS, (tree, key) -> Ptr, access(Key::Word, tree, key));
-bind!(sound_threaded_sound_wrapper_map_at, nodes::Pair::<Word, Word>::ACCESS, (tree, key) -> Ptr, access(Key::Word, tree, key));
-bind!(sound_threaded_sound_wrapper_map_at_2, crate::sound::threaded_sound_wrapper::bridge::Instances::ACCESS, (tree, key) -> Ptr, access(Key::Word, tree, key));
 bind!(online_lobby_map_at_2, crate::roster::snapshot::LEADERS, (tree, key) -> Ptr, at(Key::Byte, tree, key));
 bind!(graphics_font_renderer_map_at_4, nodes::Pair::<Int, nodes::Word>::COPY, (tree, key) -> Ptr, at(Key::Signed, tree, key));
 bind!(gui_player_menu_context_map_at, crate::internal::config::snapshot::ENTRIES, (tree, key) -> Ptr, at(Key::Text, tree, key));
@@ -592,7 +590,6 @@ bind!(
     (out, tree, a),
     insert(Key::Text, out, tree, a, null_mut(), true)
 );
-pub(crate) use crate::scripting::scriptparams::owned::insert as scripting_scriptparams_map_insert;
 bind!(
     online_friendly_progression_set_emplace_2,
     nodes::Pair::<Int, Int>::MOVE_VALUE,
@@ -879,18 +876,6 @@ bind!(
 bind!(
     sound_soundtrack_map_erase,
     crate::xml::parsers::musicxmlparser::library::LIBRARY,
-    (out, tree, iter),
-    erase(out, tree, iter)
-);
-bind!(
-    sound_threaded_sound_wrapper_map_erase,
-    nodes::Pair::<Word, Word>::COPY,
-    (out, tree, iter),
-    erase(out, tree, iter)
-);
-bind!(
-    sound_threaded_sound_wrapper_map_erase_2,
-    crate::sound::threaded_sound_wrapper::bridge::Instances::COPY,
     (out, tree, iter),
     erase(out, tree, iter)
 );
@@ -1286,7 +1271,6 @@ bind!(online_edit_sync_set_assign, nodes::Pair::<Int>::COPY, (dst, src) -> Ptr, 
 bind!(online_lobby_map_assign_2, nodes::Pair::<Int, crate::view::records::online::Player>::COPY, (dst, src) -> Ptr, copy_assign(dst, src));
 bind!(objects_movementobject_map_assign, nodes::Pair::<Int,Int>::COPY, (dst, src) -> Ptr, copy_assign(dst, src));
 bind!(sdk_map_assign, nodes::Pair::<Text,Int>::COPY, (dst, src) -> Ptr, copy_assign(dst, src));
-bind!(sound_threaded_sound_wrapper_map_assign, nodes::Pair::<Word, Word>::COPY, (dst, src) -> Ptr, copy_assign(dst, src));
 bind!(
     graphics_halfedge_init_set_2,
     nodes::Pair::<Word>::COPY,

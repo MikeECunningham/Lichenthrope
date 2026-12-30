@@ -297,5 +297,5 @@ pub(crate) mod interface {
         level_xml_parser_clear as clear, level_xml_parser_load as load,
         level_xml_parser_save as save,
     };
-    crate::class::derived_class!("14LevelXMLParser","13XMLParserBase";load,save,clear);
+    crate::class::derived_class!("14LevelXMLParser", crate::xml::parsers::base::INFO;load,save,clear);
 }

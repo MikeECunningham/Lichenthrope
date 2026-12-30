@@ -3,9 +3,11 @@
 //! One recycled node per tree, exactly as in Bullet 2.89. No allocator
 //! address influences either a split decision or the order of equal bounds.
 use super::super::{
-    bullet_array::{Array, method, new_array},
+    bullet_array::{Array, new_array},
     bullet_memory::release,
 };
+#[cfg(not(feature = "game"))]
+use super::super::bullet_array::method;
 use super::{rebuild::*, *};
 
 #[repr(C)]
@@ -58,7 +60,7 @@ impl Dbvt {
         })
     }
 }
-#[unsafe(export_name = "_ZN6btDbvtC1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN6btDbvtC1Ev"))]
 pub(in super::super) unsafe extern "C" fn create(tree: *mut Dbvt) {
     unsafe {
         tree.write(Dbvt {
@@ -71,11 +73,12 @@ pub(in super::super) unsafe extern "C" fn create(tree: *mut Dbvt) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvtC2Ev")]
 unsafe extern "C" fn create_base(tree: *mut Dbvt) {
     unsafe { create(tree) }
 }
-#[unsafe(export_name = "_ZN6btDbvt5clearEv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN6btDbvt5clearEv"))]
 pub(super) unsafe extern "C" fn clear(owner: &mut Dbvt) {
     unsafe {
         owner.edit(|tree| lich_dbvt_release(tree));
@@ -84,15 +87,16 @@ pub(super) unsafe extern "C" fn clear(owner: &mut Dbvt) {
         create(owner);
     }
 }
-#[unsafe(export_name = "_ZN6btDbvtD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN6btDbvtD1Ev"))]
 pub(in super::super) unsafe extern "C" fn destroy(owner: &mut Dbvt) {
     unsafe { clear(owner) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvtD2Ev")]
 unsafe extern "C" fn destroy_base(owner: &mut Dbvt) {
     unsafe { clear(owner) }
 }
-#[unsafe(export_name = "_ZN6btDbvt6insertERK12btDbvtAabbMmPv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN6btDbvt6insertERK12btDbvtAabbMmPv"))]
 pub(in super::super) unsafe extern "C" fn insert(
     owner: &mut Dbvt,
     volume: &Volume,
@@ -108,7 +112,7 @@ pub(in super::super) unsafe extern "C" fn insert(
     owner.leaves += 1;
     leaf
 }
-#[unsafe(export_name = "_ZN6btDbvt6removeEP10btDbvtNode")]
+
 pub(in super::super) unsafe extern "C" fn remove(owner: &mut Dbvt, leaf: Link) {
     owner.edit(|tree| unsafe {
         lich_dbvt_remove(tree, leaf);
@@ -133,7 +137,7 @@ pub(super) unsafe fn settle([moving, fixed]: &mut [Dbvt; 2], leaf: Link, bounds:
         fixed.leaves += 1;
     }
 }
-#[unsafe(export_name = "_ZN6btDbvt6updateEP10btDbvtNodeR12btDbvtAabbMm")]
+
 pub(in super::super) unsafe extern "C" fn update(
     owner: &mut Dbvt,
     leaf: Link,
@@ -144,6 +148,7 @@ pub(in super::super) unsafe extern "C" fn update(
         lich_dbvt_update(tree, leaf, ahead, volume, false, ptr::null(), ptr::null())
     });
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt6updateEP10btDbvtNodeR12btDbvtAabbMmRK9btVector3")]
 unsafe extern "C" fn moving(
     owner: &mut Dbvt,
@@ -153,6 +158,7 @@ unsafe extern "C" fn moving(
 ) -> bool {
     unsafe { owner.change(leaf, volume, v, ptr::null()) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt6updateEP10btDbvtNodeR12btDbvtAabbMmRK9btVector3f")]
 unsafe extern "C" fn moving_margin(
     owner: &mut Dbvt,
@@ -163,10 +169,12 @@ unsafe extern "C" fn moving_margin(
 ) -> bool {
     unsafe { owner.change(leaf, volume, v, &m) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt6updateEP10btDbvtNodeR12btDbvtAabbMmf")]
 unsafe extern "C" fn padded(owner: &mut Dbvt, leaf: Link, volume: *mut Volume, m: f32) -> bool {
     unsafe { owner.change(leaf, volume, ptr::null(), &m) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt6updateEP10btDbvtNodei")]
 unsafe extern "C" fn ahead(owner: &mut Dbvt, leaf: Link, n: i32) {
     owner.edit(|tree| unsafe {
@@ -181,27 +189,32 @@ unsafe extern "C" fn ahead(owner: &mut Dbvt, leaf: Link, n: i32) {
         )
     });
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt15optimizeTopDownEi")]
 pub(super) unsafe extern "C" fn top_down(owner: &mut Dbvt, threshold: i32) {
     owner.edit(|tree| unsafe { lich_dbvt_rebuild(tree, threshold) });
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt16optimizeBottomUpEv")]
 unsafe extern "C" fn bottom_up(owner: &mut Dbvt) {
     unsafe { top_down(owner, i32::MAX) }
 }
-#[unsafe(export_name = "_ZN6btDbvt19optimizeIncrementalEi")]
+
 pub(super) unsafe extern "C" fn optimize(owner: &mut Dbvt, passes: i32) {
     let (path, count) = (owner.path, owner.leaves);
     owner.path = owner.edit(|tree| unsafe { lich_dbvt_incremental(tree, path, passes, count) });
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt11countLeavesEPK10btDbvtNode")]
 unsafe extern "C" fn count(node: Link) -> i32 {
     unsafe { lich_dbvt_stats(node, ptr::null_mut(), None) }.count
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt8maxdepthEPK10btDbvtNode")]
 unsafe extern "C" fn depth(node: Link) -> i32 {
     unsafe { lich_dbvt_stats(node, ptr::null_mut(), None) }.depth
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN6btDbvt13extractLeavesEPK10btDbvtNodeR20btAlignedObjectArrayIS2_E")]
 unsafe extern "C" fn extract(node: Link, out: Opaque) {
     extern "C" fn append(target: Opaque, leaf: Link) {
@@ -211,6 +224,7 @@ unsafe extern "C" fn extract(node: Link, out: Opaque) {
         lich_dbvt_stats(node, out, Some(append));
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK6btDbvt5cloneERS_PNS_6ICloneE")]
 unsafe extern "C" fn clone(source: *const Dbvt, output: *mut Dbvt, visitor: Opaque) {
     if ptr::eq(source, output) {
@@ -227,6 +241,7 @@ unsafe extern "C" fn clone(source: *const Dbvt, output: *mut Dbvt, visitor: Opaq
         dest.leaves = dest.edit(|tree| lich_dbvt_clone((*source).root, tree, visitor, copy));
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK6btDbvt5writeEPNS_7IWriterE")]
 unsafe extern "C" fn write(owner: &Dbvt, writer: Opaque) {
     extern "C" fn prepare(writer: Opaque, node: Link, n: i32) {

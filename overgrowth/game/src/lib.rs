@@ -41,7 +41,7 @@ pub use graphics::particles::wind_at;
 pub use graphics::raytrace::ProbeBake;
 pub use graphics::temporal::ViewTemporal;
 pub use gui::controls::Overlay;
-pub use main::engine::EngineFrame;
+pub use main::engine::{CheckpointScene, EngineFrame};
 pub use main::engine::render::{RenderFrame, Screen};
 pub use main::platform::{Launch, Mode, Runtime, launch, load_config};
 pub use version::version::{set_client_build, version};
@@ -52,6 +52,90 @@ mod mod_validity;
 pub use mod_validity::ModValidity;
 pub mod save_io;
 use lichenthrope_physics::collision;
+// Compile the simulation kernels in their caller's crate. Each remains a
+// standalone source file so the reference drivers can exercise it directly.
+#[path = "../../src/assets.rs"]
+mod assets;
+#[path = "../../src/audio.rs"]
+mod audio;
+#[path = "../../src/awareness.rs"]
+mod awareness;
+#[path = "../../src/body.rs"]
+mod body;
+#[path = "../../src/byte_text.rs"]
+mod byte_text;
+#[path = "../../src/camera.rs"]
+mod camera;
+#[path = "../../src/commands.rs"]
+mod commands;
+#[path = "../../src/connection.rs"]
+mod connection;
+#[path = "../../src/defense.rs"]
+mod defense;
+#[path = "../../src/dictionary.rs"]
+#[doc(hidden)]
+pub mod dictionary;
+#[path = "../../src/engine_math.rs"]
+mod engine_math;
+#[path = "../../src/file_hash.rs"]
+mod file_hash;
+#[path = "../../src/flags.rs"]
+mod flags;
+#[path = "../../src/geometry_queries.rs"]
+mod geometry_queries;
+mod host_abi {
+    pub(crate) use crate::EngineText as Text;
+    pub(crate) type Handle = *mut std::ffi::c_void;
+    pub(crate) type Const = *const std::ffi::c_void;
+    pub(crate) use crate::logging::logdata::lich_host_timer;
+}
+#[path = "../../src/host_time.rs"]
+mod host_time;
+#[path = "../../src/inventory.rs"]
+mod inventory;
+#[path = "../../src/keymap.rs"]
+mod keymap;
+#[path = "../../src/ledge.rs"]
+mod ledge;
+#[path = "../../src/nav_chunks.rs"]
+mod nav_chunks;
+#[path = "../../src/nav_input.rs"]
+mod nav_input;
+#[path = "../../src/navigation.rs"]
+mod navigation;
+#[path = "../../src/pcg.rs"]
+mod pcg;
+#[path = "../../src/player.rs"]
+mod player;
+#[path = "../../src/presentation.rs"]
+mod presentation;
+#[path = "../../src/registry.rs"]
+mod registry;
+#[path = "../../src/shop.rs"]
+mod shop;
+#[cfg(test)]
+#[path = "../../src/skeleton_tree.rs"]
+mod skeleton_tree;
+#[path = "../../src/soundtrack.rs"]
+mod soundtrack;
+
+#[doc(hidden)]
+pub use awareness::CHECKS as AWARENESS_CHECKS;
+#[doc(hidden)]
+pub use byte_text::CHECKS as BYTE_TEXT_CHECKS;
+#[doc(hidden)]
+pub use camera::CHECKS as CAMERA_CHECKS;
+#[doc(hidden)]
+pub use inventory::CHECKS as INVENTORY_CHECKS;
+#[doc(hidden)]
+pub use ledge::CHECKS as LEDGE_CHECKS;
+#[doc(hidden)]
+pub use player::CHECKS as PLAYER_CHECKS;
+#[doc(hidden)]
+pub use presentation::CHECKS as PRESENTATION_CHECKS;
+#[doc(hidden)]
+pub use shop::CHECKS as SHOP_CHECKS;
+
 mod blood;
 mod objectives;
 pub use objectives::CHECKS as OBJECTIVE_CHECKS;
@@ -164,10 +248,12 @@ pub(crate) mod xml;
 pub use graphics::camera::spectator;
 pub use internal::path::AssetPath;
 use lichenthrope_physics::physics::abi_bool;
+pub use main::perception::Perception;
+pub use user_input::controls::{Controls, KeyState};
 pub use main::reports::Reports;
-pub use main::scenegraph::{scene_navigation, scene_update_order};
+pub use main::scenegraph::scene_navigation;
 pub use main::steps::{
-    ActorMotion, ActorSample, BodySample, Driver, EngineCall, EngineOp, Measurements, WorldAction,
+    ActorMotion, ActorSample, BodySample, Driver, EngineCall, EngineOp, Measurements, Transition, WorldAction,
 };
 pub use objects::movementobject::equipment::embedded_joints;
 pub use online::message::CHECKS as WIRE_CHECKS;
@@ -184,6 +270,7 @@ pub use main::scenegraph::placements::{
 };
 pub use main::scenegraph::removals::Removals;
 pub use main::scenegraph::roster::Roster;
+pub use main::scenegraph::tick::SceneWork;
 pub use main::scenegraph::script_reference::SceneReference;
 pub use online::checkpoint as rules;
 pub use scripting::scriptfile::source::install as install_script_processor;

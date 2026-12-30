@@ -225,11 +225,11 @@ pub(crate) unsafe extern "C" fn detail_object_surface_attach_to(
         {
             let tmp = std::pin::pin!(Storage::<80>::new(None));
             ffi::anonymous_namespace_lich_detail_areas(
-                tmp.create(|dst| {
+                &*tmp.create(|dst| {
                     ffi::anonymous_namespace_geometry_of(dst, model);
-                }),
-                transform,
-                view::elements::<4>(this.add(DETAIL_OBJECT_SURFACE_TRIANGLE_AREA)).first,
+                }).cast(),
+                &*transform.cast(),
+                view::elements::<4>(this.add(DETAIL_OBJECT_SURFACE_TRIANGLE_AREA)).first.cast(),
             );
         }
     }
@@ -247,32 +247,27 @@ pub(crate) unsafe extern "C" fn detail_object_surface_get_tris_in_patches(
             let tmp = std::pin::pin!(Storage::<80>::new(None));
             let _tmp_2 = std::pin::pin!(Storage::<1>::new(None));
             ffi::anonymous_namespace_lich_detail_patches(
-                tmp.create(|dst| {
+                &*tmp.create(|dst| {
                     ffi::anonymous_namespace_geometry_of(
                         dst,
                         *this.add(DETAIL_OBJECT_SURFACE_BASE_MODEL_PTR).cast::<Ptr>(),
                     );
-                }),
-                transform,
-                this.add(DETAIL_OBJECT_SURFACE_BOUNDING_BOX),
-                this,
-                detail_object_surface_get_tris_in_patches_callback as *const () as Ptr,
+                }).cast(),
+                &*transform.cast(),
+                &mut *this.add(DETAIL_OBJECT_SURFACE_BOUNDING_BOX).cast(),
+                |tile, i, triangle| append_triangle(this, *tile, i, triangle),
             );
         }
     }
 }
-pub(crate) unsafe extern "C" fn detail_object_surface_get_tris_in_patches_callback(
-    ctx: Ptr,
-    tile: Ptr,
-    mut i: i32,
-    t: Ptr,
-) {
+unsafe fn append_triangle(ctx: Ptr, tile: [i32; 3], mut i: i32, triangle: &crate::detail::Triangle) {
+    let t = std::ptr::from_ref(triangle).cast_mut().cast::<u8>();
     unsafe {
         {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             let patch: Ptr = ffi::flat_hash_map_at(
                 ctx.add(DETAIL_OBJECT_SURFACE_PATCHES),
-                tmp.put(tile.cast::<Tile>().read_unaligned()),
+                tmp.put(Tile(tile)),
             );
             ffi::vector_push_back(patch.add(DO_PATCH_TRIS), (&raw mut i).cast::<u8>());
             {
@@ -502,12 +497,12 @@ pub(crate) unsafe extern "C" fn detail_object_surface_pre_draw_camera(this: Ptr,
             };
         });
         ffi::anonymous_namespace_lich_detail_view(
-            cam_pos,
+            &*cam_pos.cast(),
             *ffi::camera_get_fov(cam).cast::<f32>(),
             *this.add(DETAIL_OBJECT_SURFACE_VIEW_DIST).cast::<f32>(),
             *model.add(MODEL_BOUNDING_SPHERE_RADIUS).cast::<f32>(),
-            this.add(DETAIL_OBJECT_SURFACE_BOUNDING_BOX),
-            view,
+            &*this.add(DETAIL_OBJECT_SURFACE_BOUNDING_BOX).cast(),
+            &mut *view.cast(),
         );
         if ffi::graphics_config_detail_objects(ffi::graphics_instance().add(GRAPHICS_CONFIG)) {
             let _zone = crate::graphics::frame_timers::zone(c"Calculate visible detail instances");
@@ -520,7 +515,7 @@ pub(crate) unsafe extern "C" fn detail_object_surface_pre_draw_camera(this: Ptr,
             |patch| {
                 let coords = patch.add(CALCULATED_PATCH_COORDS);
                 let last_used = patch.add(CALCULATED_PATCH_LAST_USED_TIME).cast::<f32>();
-                if ffi::anonymous_namespace_lich_detail_expire(view, coords, *last_used, cur_time) {
+                if ffi::anonymous_namespace_lich_detail_expire(&*view.cast(), &*coords.cast(), *last_used, cur_time) {
                     ffi::detail_object_surface_clear_patch(
                         this,
                         ffi::flat_hash_map_at_2(this.add(DETAIL_OBJECT_SURFACE_PATCHES), coords),
@@ -1398,16 +1393,16 @@ pub(crate) unsafe extern "C" fn batch_model_create(this: Ptr, detail_model: Ptr)
             let tmp = std::pin::pin!(Storage::<80>::new(None));
             *this.add(BATCH_MODEL_HEIGHT).cast::<f32>() =
                 ffi::anonymous_namespace_lich_detail_batch(
-                    tmp.create(|dst| {
+                    &*tmp.create(|dst| {
                         ffi::anonymous_namespace_geometry_of(dst, detail_model);
-                    }),
-                    view::elements::<4>(detail_model.add(MODEL_TANGENTS)).first,
+                    }).cast(),
+                    view::elements::<4>(detail_model.add(MODEL_TANGENTS)).first.cast(),
                     (view::elements::<4>(detail_model.add(MODEL_TANGENTS)).len())
-                        .wrapping_div(3i32 as u64),
-                    view::elements::<4>(detail_model.add(MODEL_BITANGENTS)).first,
+                        .wrapping_div(3i32 as u64) as usize,
+                    view::elements::<4>(detail_model.add(MODEL_BITANGENTS)).first.cast(),
                     (view::elements::<4>(detail_model.add(MODEL_BITANGENTS)).len())
-                        .wrapping_div(3i32 as u64),
-                    view::elements::<64>(bvs).first,
+                        .wrapping_div(3i32 as u64) as usize,
+                    view::elements::<64>(bvs).first.cast(),
                 );
         }
         ffi::vbo_container_fill(

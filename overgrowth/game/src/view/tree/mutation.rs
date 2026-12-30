@@ -94,13 +94,21 @@ impl Ops {
     // operator[] default-constructs only for an absent key. Preserve the
     // caller's rvalue when a hit needs no insertion.
     pub(crate) unsafe fn access(&self, kind: Key, tree: Ptr, key: Ptr) -> Ptr {
+        unsafe { self.entry(kind, tree, key).0 }
+    }
+
+    /// Return the mapped value and whether this call inserted it. Callers
+    /// supplying defaults need only one walk of the tree, including on a miss.
+    #[inline]
+    pub(crate) unsafe fn entry(&self, kind: Key, tree: Ptr, key: Ptr) -> (Ptr, bool) {
         unsafe {
-            let (mut found, parent, side) = kind.locate(tree, key);
-            if found == tree.add(HEADER) {
-                found = self.make(key, null_mut());
-                balance::insert(tree, parent, side, found);
+            let (found, parent, side) = kind.locate(tree, key);
+            if found != tree.add(HEADER) {
+                return (found.add(PAYLOAD + self.mapped), false);
             }
-            found.add(PAYLOAD + self.mapped)
+            let node = self.make(key, null_mut());
+            balance::insert(tree, parent, side, node);
+            (node.add(PAYLOAD + self.mapped), true)
         }
     }
 

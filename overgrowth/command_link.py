@@ -345,6 +345,9 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
             assert 430 < count < ticks, count
             assert count == int.from_bytes(prefix[-40:-32], 'little')
             assert not (Path(clients[1].writedir) / "Data/SessionSaves/slot2.json").exists()
+            if mod_input:
+                assert _probe(host, "ExportLeaked()", "level") == "false"
+                assert "Test metadata visible during save" in (Path(host.dir) / "console.log").read_text(errors="replace")
             print("Confirmed host save at", count, "ticks", flush=True)
         if shop == "downed":
             # Individual intermissions don't wait for any knocked-out human.

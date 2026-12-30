@@ -51,20 +51,12 @@ pub(super) use crate::json::jsoncpp::api::{
     copy as init_value_6,
     destroy as drop_value,
 };
-unsafe extern "C" {
-
-
-
-
-
-
-    #[link_name = "_Z6lengthRK4vec3"] pub(super) fn length(a0: Ptr) -> f32;
-    #[link_name = "_ZN4Json5ValueC1ENS_9ValueTypeE"] pub(super) fn init_value(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueixEPKc"] pub(super) fn value_at(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZN4Json5ValueC1EPKc"] pub(super) fn init_value_3(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN4Json5ValueC1Ei"] pub(super) fn init_value_4(object: Ptr, a0: i32);
-    #[link_name = "_ZN4Json5ValueC1Ed"] pub(super) fn init_value_5(object: Ptr, a0: f64);
-}
+pub(super) use crate::json::jsoncpp::api::new_kind as init_value;
+pub(super) use crate::json::jsoncpp::api::member_c as value_at;
+pub(super) use crate::json::jsoncpp::api::from_c as init_value_3;
+pub(super) use crate::json::jsoncpp::api::from_int as init_value_4;
+pub(super) use crate::json::jsoncpp::api::from_double as init_value_5;
+pub(super) use crate::engine_math::spatial_length as length;
 pub(super) use crate::view::owners::clear as vector_clear;
 
 crate::view::vector::bind!(crate::view::records::online::PINS, vector_push_back, push_move(object: Ptr, a0: Ptr));

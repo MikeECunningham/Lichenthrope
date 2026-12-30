@@ -47,6 +47,13 @@ impl<const N: usize> Storage<N> {
         self.bytes.as_ptr().cast::<u8>().cast_mut()
     }
 
+    /// Borrow an initialized record for an in-place operation on its contents.
+    pub(crate) fn address_mut(self: Pin<&mut Self>) -> Ptr {
+        assert!(self.alive);
+        // SAFETY: only return the byte address. The pin is never moved.
+        unsafe { self.get_unchecked_mut().bytes.as_mut_ptr().cast() }
+    }
+
     /// # Safety
     /// The initializer must construct exactly one object of the layout and
     /// destructor registered here. The slot must be unused. Its address must

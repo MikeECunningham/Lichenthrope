@@ -20,24 +20,23 @@
 use super::{
     Transform, V, Vector, add, cross, dot, frame, normalize, scalar, scale, sub, transpose, unit,
 };
-use std::{array::from_fn, ffi::c_void, mem::MaybeUninit, slice};
+use std::array::from_fn;
 
 const STATIC: i16 = 2;
 const DYNAMIC: i16 = 1;
 const DECAL: i16 = 64;
 
 #[repr(C)]
-struct Settings {
-    friction: f32,
-    restitution: f32,
-    sleep_linear: f32,
-    sleep_angular: f32,
-    group: i16,
-    mask: i16,
+pub struct Settings {
+    pub friction: f32,
+    pub restitution: f32,
+    pub sleep_linear: f32,
+    pub sleep_angular: f32,
+    pub group: i16,
+    pub mask: i16,
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_body(mass: f32, flags: u8, out: &mut MaybeUninit<Settings>) -> bool {
+pub fn body_settings(mass: f32, flags: u8) -> (Settings, bool) {
     let dynamic = mass != 0.;
     let (mut group, mut mask) = if dynamic {
         (DYNAMIC, -1)
@@ -59,30 +58,28 @@ extern "C" fn lich_game_body(mass: f32, flags: u8, out: &mut MaybeUninit<Setting
         group = STATIC;
         mask = !STATIC;
     }
-    out.write(Settings {
-        friction: 1.,
-        restitution: 0.4,
-        sleep_linear: 2.4,
-        sleep_angular: 3.,
-        group,
-        mask,
-    });
-    dynamic
+    (
+        Settings {
+            friction: 1.,
+            restitution: 0.4,
+            sleep_linear: 2.4,
+            sleep_angular: 3.,
+            group,
+            mask,
+        },
+        dynamic,
+    )
 }
 
-#[unsafe(no_mangle)]
-pub(in crate::physics) extern "C" fn lich_game_primitive(
-    flags: u8,
-    size: Option<&V>,
-    half: *mut Vector,
-) -> f32 {
-    if let Some(size) = size {
-        unsafe { half.write(Vector::new(scale(*size, 0.5))) };
-    }
+pub fn half_extents(size: V) -> Vector {
+    Vector::new(scale(size, 0.5))
+}
+
+pub fn primitive_mass(flags: u8) -> f32 {
     if flags & 8 == 0 { 1. } else { 0. }
 }
 
-type Mat4 = [f32; 16];
+pub type Mat4 = [f32; 16];
 fn orientation(delta: V, origin: V) -> Mat4 {
     let z = normalize(delta);
     let mut up = [0., 0., 1.];
@@ -99,58 +96,46 @@ fn orientation(delta: V, origin: V) -> Mat4 {
     matrix
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_bone_matrix(start: &V, end: &V, out: &mut MaybeUninit<Mat4>) {
-    out.write(orientation(
-        sub(*end, *start),
-        scale(add(*start, *end), 0.5),
-    ));
+pub fn bone_matrix(start: &V, end: &V) -> Mat4 {
+    orientation(sub(*end, *start), scale(add(*start, *end), 0.5))
 }
 
 #[repr(C)]
-struct Capsule {
-    matrix: Mat4,
-    center: V,
-    points: [Vector; 2],
-    radii: [f32; 2],
+pub struct Capsule {
+    pub matrix: Mat4,
+    pub center: V,
+    pub points: [Vector; 2],
+    pub radii: [f32; 2],
 }
 fn distance(a: V, b: V) -> f32 {
     let delta = sub(a, b);
     scalar::sqrt(dot(delta, delta))
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_capsule(start: &V, end: &V, radius: f32, out: &mut MaybeUninit<Capsule>) {
+pub fn capsule(start: &V, end: &V, radius: f32) -> Capsule {
     let center = scale(add(*start, *end), 0.5);
     // Do not simplify to end-start. The original rounds both offsets
     // around the midpoint before obtaining the length and direction.
     let a = sub(*start, center);
     let b = sub(*end, center);
     let h = distance(a, b) * 0.5;
-    out.write(Capsule {
+    Capsule {
         matrix: orientation(sub(b, a), [0.; 3]),
         center,
         points: [Vector::new([0., 0., h]), Vector::new([0., 0., -h])],
         radii: [radius; 2],
-    });
+    }
 }
 
 #[repr(C)]
-struct Spike {
-    local: Transform,
-    bounds: [Vector; 4],
-    erp: f32,
-    cfm: f32,
-    target: f32,
-    force: f32,
+pub struct Spike {
+    pub local: Transform,
+    pub bounds: [Vector; 4],
+    pub erp: f32,
+    pub cfm: f32,
+    pub target: f32,
+    pub force: f32,
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_slide_joint(
-    body: &Transform,
-    from: &V,
-    to: &V,
-    pos: &V,
-    out: &mut MaybeUninit<Spike>,
-) {
+pub fn slide_joint(body: &Transform, from: &V, to: &V, pos: &V) -> Spike {
     let axis = normalize(sub(*to, *from));
     // Keep the same single-precision direction seed and second normalization.
     let normal = normalize(cross(axis, [31.1341, 51_513.6, 6_314_123.123_1_f64 as f32]));
@@ -158,7 +143,7 @@ extern "C" fn lich_game_slide_joint(
     let y = unit(normal);
     let x = cross(y, z);
     let strength = 0.999;
-    out.write(Spike {
+    Spike {
         local: frame(body, *pos, transpose([x, y, z])),
         bounds: [
             [0., 0., -distance(*from, *pos)],
@@ -171,13 +156,16 @@ extern "C" fn lich_game_slide_joint(
         cfm: 1. - strength,
         target: 0.,
         force: 5.,
-    });
+    }
 }
 
 // A standalone triangle marks the pivot of some hulls. Preserve the
 // original loop's use of the *incidence count* as its lookup index. For
 // valid meshes it samples vertex 1 three times, not each marker vertex.
-fn center_hull(vertices: &mut [V], faces: &[u32], center: &mut V) -> usize {
+pub fn center_hull(vertices: &mut [V], faces: &[u32], center: &mut V) -> usize {
+    if vertices.is_empty() || faces.is_empty() {
+        return vertices.len();
+    }
     let mut uses = vec![0usize; vertices.len()];
     if !faces.len().is_multiple_of(3) {
         return vertices.len();
@@ -214,85 +202,9 @@ fn center_hull(vertices: &mut [V], faces: &[u32], center: &mut V) -> usize {
     size
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_game_center_hull(
-    vertices: *mut V,
-    n: usize,
-    faces: *const u32,
-    count: usize,
-    center: &mut V,
-) -> usize {
-    if n == 0 || count == 0 {
-        return n;
-    }
-    unsafe {
-        center_hull(
-            slice::from_raw_parts_mut(vertices, n),
-            slice::from_raw_parts(faces, count),
-            center,
-        )
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_game_static_entry(
-    transform: &Mat4,
-    vertices: *const V,
-    n: usize,
-    faces: *const u32,
-    count: usize,
-    base: u32,
-    out: *mut V,
-    indices: *mut i32,
-) {
-    for i in 0..n {
-        let [x, y, z] = unsafe { vertices.add(i).read() };
-        let point = from_fn(|r| {
-            transform[r] * x + transform[4 + r] * y + transform[8 + r] * z + transform[12 + r]
-        });
-        unsafe { out.add(i).write(point) };
-    }
-    for i in 0..count {
-        unsafe {
-            indices
-                .add(i)
-                .write(base.wrapping_add(faces.add(i).read()) as i32)
-        };
-    }
-}
-
-type Handle = *mut c_void;
-// Scan through callbacks instead of aliasing std::pair storage as Rust
-// tuples. The game keeps empty slots in both queues until the next purge.
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_constraints(
-    queue: Handle,
-    body: Handle,
-    count: usize,
-    owner: extern "C" fn(Handle, usize) -> Handle,
-    remove: extern "C" fn(Handle, usize),
-) {
-    for i in 0..count {
-        if body.is_null() || owner(queue, i) == body {
-            remove(queue, i);
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_link_joint(
-    world: Handle,
-    joint: Handle,
-    count: i32,
-    at: extern "C" fn(Handle, i32) -> Handle,
-) -> bool {
-    !(0..count).rev().any(|i| at(world, i) == joint)
-}
-
 // Source/Physics/bulletobject.cpp. The OpenGL matrix is column major.
 // Bullet ignores the homogeneous row and stores three padded xyz rows.
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_to_gl(t: &Transform, out: &mut MaybeUninit<Mat4>) {
+pub fn to_matrix(t: &Transform) -> Mat4 {
     let mut m = [0.; 16];
     for col in 0..3 {
         for row in 0..3 {
@@ -301,37 +213,29 @@ extern "C" fn lich_game_to_gl(t: &Transform, out: &mut MaybeUninit<Mat4>) {
     }
     m[12..15].copy_from_slice(&t.origin.xyz);
     m[15] = 1.;
-    out.write(m);
+    m
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_from_gl(
-    m: &Mat4,
-    origin: Option<&Vector>,
-    out: &mut MaybeUninit<Transform>,
-) {
-    out.write(Transform {
+pub fn from_matrix(m: &Mat4, origin: Option<&Vector>) -> Transform {
+    Transform {
         basis: from_fn(|row| Vector::new([m[row], m[4 + row], m[8 + row]])),
         origin: origin
             .copied()
             .unwrap_or_else(|| Vector::new([m[12], m[13], m[14]])),
-    });
+    }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_from_quat(q: &[f32; 4], origin: &Vector, out: &mut MaybeUninit<Transform>) {
-    out.write(Transform {
+pub fn from_quaternion(q: &[f32; 4], origin: &Vector) -> Transform {
+    Transform {
         basis: super::super::dynamics::rotation(*q).map(Vector::new),
         origin: *origin,
-    });
+    }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_restore_inertia(inverse: &Vector, out: &mut MaybeUninit<Vector>) {
+pub fn restore_inertia(inverse: &Vector) -> Vector {
     // Infinite inertia on a locked axis converts back to zero in Bullet.
-    out.write(Vector::new(inverse.xyz.map(|v| 1. / v)));
+    Vector::new(inverse.xyz.map(|v| 1. / v))
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_game_awake(state: i32) -> i32 {
-    i32::from(matches!(state, 1 | 4))
+pub fn awake(state: i32) -> bool {
+    matches!(state, 1 | 4)
 }
 
 #[cfg(test)]
@@ -339,13 +243,13 @@ mod tests {
     use super::*;
     #[test]
     fn collision_mask_precedence() {
-        let mut out = MaybeUninit::uninit();
-        assert!(!lich_game_body(0., 1, &mut out));
-        assert_eq!(unsafe { out.assume_init_ref() }.mask, -1);
-        assert!(lich_game_body(1., 19, &mut out));
-        assert_eq!(unsafe { out.assume_init_ref() }.mask, DECAL);
-        lich_game_body(1., 51, &mut out);
-        let s = unsafe { out.assume_init() };
+        let (s, dynamic) = body_settings(0., 1);
+        assert!(!dynamic);
+        assert_eq!(s.mask, -1);
+        let (s, dynamic) = body_settings(1., 19);
+        assert!(dynamic);
+        assert_eq!(s.mask, DECAL);
+        let (s, _) = body_settings(1., 51);
         assert_eq!((s.group, s.mask), (STATIC, !STATIC));
     }
     #[test]

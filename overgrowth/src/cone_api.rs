@@ -50,7 +50,7 @@ struct Cone {
     ang_cfm: f32,
 }
 const _: () = assert!(size_of::<Cone>() == 632 && std::mem::offset_of!(Cone, flags) == 616);
-bt_class!("21btConeTwistConstraint","17btTypedConstraint";12,api::BASE;0=>ignore,1=>dispose,2=>build,4=>count,5=>fill,
+bt_class!("21btConeTwistConstraint", super::super::joints::api::INFO;12,api::BASE;0=>ignore,1=>dispose,2=>build,4=>count,5=>fill,
     6=>obsolete,7=>set,8=>get,9=>bytes::<224>,10=>serialize,11=>frames);
 impl Cone {
     fn limits(&self) -> Limits {
@@ -90,10 +90,11 @@ impl Cone {
 }
 // The pinned game builds with CONETWIST_USE_OBSOLETE_SOLVER false. All
 // constraints are solved through getInfo1 / getInfo2 in that configuration.
-#[unsafe(export_name = "_ZN21btConeTwistConstraint13buildJacobianEv")]
+
 extern "C" fn build(_p: Object) {}
-#[unsafe(export_name = "_ZN21btConeTwistConstraint23solveConstraintObsoleteER12btSolverBodyS1_f")]
+
 extern "C" fn obsolete(_p: Raw, _a: Raw, _b: Raw, _dt: f32) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint13calcAngleInfoEv")]
 unsafe extern "C" fn legacy(c: &mut Cone) {
     unsafe {
@@ -108,7 +109,7 @@ unsafe extern "C" fn legacy(c: &mut Cone) {
         )
     }
 }
-#[unsafe(export_name = "_ZN21btConeTwistConstraint14calcAngleInfo2ERK11btTransformS2_RK11btMatrix3x3S5_")]
+
 extern "C" fn angles(c: &mut Cone, a: &Transform, b: &Transform, ia: &Basis, ib: &Basis) {
     let (x, y, q) = (c.a, c.b, c.target);
     lich_cone_angles(
@@ -123,6 +124,7 @@ extern "C" fn angles(c: &mut Cone, a: &Transform, b: &Transform, ia: &Basis, ib:
         &mut c.feedback(),
     )
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint14setMotorTargetERK12btQuaternion")]
 unsafe extern "C" fn motor(p: *mut Cone, q: *const Quaternion) {
     unsafe {
@@ -131,11 +133,12 @@ unsafe extern "C" fn motor(p: *mut Cone, q: *const Quaternion) {
         lich_cone_target(&c.limits(), &v, Some(&c.a), Some(&c.b), &mut c.target)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint18getInfo1NonVirtualEPN17btTypedConstraint17btConstraintInfo1E")]
 unsafe extern "C" fn direct_count(_p: Object, out: *mut [i32; 2]) {
     unsafe { out.write([6, 0]) }
 }
-#[unsafe(export_name = "_ZN21btConeTwistConstraint18getInfo2NonVirtualEPN17btTypedConstraint17btConstraintInfo2ERK11btTransformS5_RK11btMatrix3x3S8_")]
+
 extern "C" fn direct(c: &mut Cone, r: &Rows, a: &Transform, b: &Transform, ia: &Basis, ib: &Basis) {
     angles(c, a, b, ia, ib);
     let params = Params {
@@ -162,6 +165,7 @@ extern "C" fn direct(c: &mut Cone, r: &Rows, a: &Transform, b: &Transform, ia: &
         if c.twist { c.twist_error } else { 0. },
     )
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint20computeConeLimitInfoERK12btQuaternionRfR9btVector3S3_")]
 extern "C" fn compute_swing(
     c: &Cone,
@@ -172,6 +176,7 @@ extern "C" fn compute_swing(
 ) {
     lich_cone_swing(c.span_a, c.span_b, q, a, v, l)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint21computeTwistLimitInfoERK12btQuaternionRfR9btVector3")]
 extern "C" fn compute_twist(
     _p: Object,
@@ -181,6 +186,7 @@ extern "C" fn compute_twist(
 ) {
     lich_cone_twist(q, a, v)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint31setMotorTargetInConstraintSpaceERK12btQuaternion")]
 unsafe extern "C" fn motor_local(p: *mut Cone, q: *const Quaternion) {
     unsafe {
@@ -189,6 +195,7 @@ unsafe extern "C" fn motor_local(p: *mut Cone, q: *const Quaternion) {
         lich_cone_target(&c.limits(), &v, None, None, &mut c.target)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint4initEv")]
 extern "C" fn init(c: &mut Cone) {
     c.angular_only = false;
@@ -209,7 +216,7 @@ extern "C" fn init(c: &mut Cone) {
     c.lin_erp = 0.7;
     c.ang_cfm = 0.
 }
-#[unsafe(export_name = "_ZN21btConeTwistConstraint8getInfo1EPN17btTypedConstraint17btConstraintInfo1E")]
+
 unsafe extern "C" fn count(c: &mut Cone, out: *mut [i32; 2]) {
     unsafe {
         let (a, b) = c.bodies();
@@ -224,7 +231,7 @@ unsafe extern "C" fn count(c: &mut Cone, out: *mut [i32; 2]) {
         out.write([n, 6 - n])
     }
 }
-#[unsafe(export_name = "_ZN21btConeTwistConstraint8getInfo2EPN17btTypedConstraint17btConstraintInfo2E")]
+
 unsafe extern "C" fn fill(c: &mut Cone, r: &Rows) {
     unsafe {
         let (a, b) = c.bodies();
@@ -238,7 +245,7 @@ unsafe extern "C" fn fill(c: &mut Cone, r: &Rows) {
         )
     }
 }
-#[unsafe(export_name = "_ZN21btConeTwistConstraint8setParamEifi")]
+
 extern "C" fn set(c: &mut Cone, n: i32, v: f32, axis: i32) {
     match (n, axis) {
         (1 | 2, 0..=2) => {
@@ -257,7 +264,7 @@ extern "C" fn set(c: &mut Cone, n: i32, v: f32, axis: i32) {
         _ => {}
     }
 }
-#[unsafe(export_name = "_ZN21btConeTwistConstraint9setFramesERK11btTransformS2_")]
+
 unsafe extern "C" fn frames(p: *mut Cone, a: *const Transform, b: *const Transform) {
     unsafe {
         (*p).a = *a;
@@ -265,14 +272,17 @@ unsafe extern "C" fn frames(p: *mut Cone, a: *const Transform, b: *const Transfo
         method::<extern "C" fn(*mut Cone)>(p.cast(), 2)(p)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraint9updateRHSEf")]
 extern "C" fn rhs(_p: Raw, _dt: f32) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraintC1ER11btRigidBodyRK11btTransform")]
 unsafe extern "C" fn single(p: *mut Cone, a: *mut Rigid, x: &Transform) {
     let mut y = *x;
     y.origin = Vector::new([0.; 3]);
     unsafe { both(p, a, api::fixed(), x, &y) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraintC1ER11btRigidBodyS1_RK11btTransformS4_")]
 unsafe extern "C" fn both(
     p: *mut Cone,
@@ -290,10 +300,12 @@ unsafe extern "C" fn both(
         init(&mut *p)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraintC2ER11btRigidBodyRK11btTransform")]
 unsafe extern "C" fn single_base(p: *mut Cone, a: *mut Rigid, x: &Transform) {
     unsafe { single(p, a, x) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btConeTwistConstraintC2ER11btRigidBodyS1_RK11btTransformS4_")]
 unsafe extern "C" fn both_base(
     p: *mut Cone,
@@ -304,17 +316,18 @@ unsafe extern "C" fn both_base(
 ) {
     unsafe { both(p, a, b, x, y) }
 }
-#[unsafe(export_name = "_ZNK21btConeTwistConstraint16GetPointForAngleEff")]
+
 extern "C" fn at(c: &Cone, theta: f32, len: f32) -> Vector {
     let mut v = MaybeUninit::uninit();
     lich_cone_point(c.span_a, c.span_b, theta, len, &mut v);
     unsafe { v.assume_init() }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK21btConeTwistConstraint33adjustSwingAxisToUseEllipseNormalER9btVector3")]
 extern "C" fn adjust(c: &Cone, v: &mut Vector) {
     lich_cone_normal(c.span_a, c.span_b, v)
 }
-#[unsafe(export_name = "_ZNK21btConeTwistConstraint8getParamEii")]
+
 extern "C" fn get(c: &Cone, n: i32, axis: i32) -> f32 {
     match (n, axis) {
         (1 | 2, 0..=2) => c.lin_erp,

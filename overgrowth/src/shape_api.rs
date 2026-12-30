@@ -98,15 +98,13 @@ pub(in super::super) mod base {
     use super::*;
     bt_class!("16btCollisionShape";16,[];
         0=>EMPTY,1=>EMPTY,3=>sphere,4=>disc,5=>threshold,10=>friction,13=>data_size,14=>serialize,15=>single);
-    #[unsafe(export_name = "_ZNK16btCollisionShape38getAnisotropicRollingFrictionDirectionEv")]
     extern "C" fn friction(_p: Object) -> Vector {
         vector([1.; 3])
     }
-    #[unsafe(export_name = "_ZNK16btCollisionShape28calculateSerializeBufferSizeEv")]
     extern "C" fn data_size(_p: Object) -> i32 {
         16
     }
-    #[unsafe(export_name = "_ZNK16btCollisionShape17getBoundingSphereER9btVector3Rf")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK16btCollisionShape17getBoundingSphereER9btVector3Rf"))]
     unsafe extern "C" fn sphere(p: Object, out: *mut Vector, r: *mut f32) {
         unsafe {
             let pair = aabb(p, &IDENTITY);
@@ -115,7 +113,7 @@ pub(in super::super) mod base {
             out.write(center)
         }
     }
-    #[unsafe(export_name = "_ZNK16btCollisionShape20getAngularMotionDiscEv")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK16btCollisionShape20getAngularMotionDiscEv"))]
     unsafe extern "C" fn disc(p: Object) -> f32 {
         let mut center = vector(ZERO);
         let mut radius = 0.;
@@ -128,7 +126,7 @@ pub(in super::super) mod base {
         }
         lich_shape_angular_disc(&center, radius)
     }
-    #[unsafe(export_name = "_ZNK16btCollisionShape20serializeSingleShapeEP12btSerializer")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK16btCollisionShape20serializeSingleShapeEP12btSerializer"))]
     pub(in super::super::super) unsafe extern "C" fn single(p: Object, s: Raw) {
         unsafe {
             let size = method::<extern "C" fn(Object) -> i32>(p, 13)(p);
@@ -137,7 +135,6 @@ pub(in super::super) mod base {
             finish(s, chunk, name, b"SHAP", p)
         }
     }
-    #[unsafe(export_name = "_ZNK16btCollisionShape21calculateTemporalAabbERK11btTransformRK9btVector3S5_fRS3_S6_")]
     pub(in super::super::super) unsafe extern "C" fn temporal(
         p: Object,
         t: &Transform,
@@ -154,11 +151,11 @@ pub(in super::super) mod base {
             bounds_out(out, lo, hi)
         }
     }
-    #[unsafe(export_name = "_ZNK16btCollisionShape27getContactBreakingThresholdEf")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK16btCollisionShape27getContactBreakingThresholdEf"))]
     unsafe extern "C" fn threshold(p: Object, factor: f32) -> f32 {
         unsafe { method::<ScalarFn>(p, 4)(p) * factor }
     }
-    #[unsafe(export_name = "_ZNK16btCollisionShape9serializeEPvP12btSerializer")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK16btCollisionShape9serializeEPvP12btSerializer"))]
     pub(in super::super::super) unsafe extern "C" fn serialize(
         p: Object,
         out: Raw,
@@ -171,17 +168,27 @@ pub(in super::super) mod base {
         }
         c"btCollisionShapeData".as_ptr()
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "btBulletCollisionProbe")]
     extern "C" fn probe() {}
 }
 unsafe fn sphere_radius(p: Object) -> f32 {
     unsafe { implicit(p)[0] * scaling(p)[0] }
 }
-unsafe fn primitive(p: Object) -> Shape {
+// Bullet permits a null data pointer only for an empty array. Hosts must
+// keep the populated prefix live and immutable for the entire search.
+unsafe fn borrowed<'a, T>(data: *const T, count: i32) -> &'a [T] {
+    if count <= 0 {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(data, count as usize) }
+    }
+}
+
+unsafe fn primitive<'a>(p: Object) -> Shape<'a> {
     let mut s = Shape {
-        points: null(),
-        radii: null(),
-        count: 0,
+        points: &[],
+        radii: &[],
         kind: -1,
         up: 0,
         margin: 0.,
@@ -207,20 +214,17 @@ unsafe fn primitive(p: Object) -> Shape {
             }
             1 => {
                 s.margin = (*header(p)).margin;
-                s.count = 3;
-                s.points = p.cast::<u8>().add(80).cast();
+                s.points = borrowed(p.cast::<u8>().add(80).cast(), 3);
                 TRIANGLE
             }
             4 => {
                 let a = &*p.cast::<u8>().add(120).cast::<Array<Vector>>();
-                s.points = a.data;
-                s.count = a.len;
+                s.points = borrowed(a.data, a.len);
                 s.params = scaling(p);
                 HULL
             }
             5 => {
-                s.points = read(p, 120);
-                s.count = read(p, 128);
+                s.points = borrowed(read(p, 120), read(p, 128));
                 s.params = scaling(p);
                 CLOUD
             }
@@ -232,11 +236,19 @@ unsafe fn primitive(p: Object) -> Shape {
 /// GJK queries the same two immutable shapes in several directions. Decode
 /// the Bullet layout once for that search, retaining the virtual fallback
 /// for shapes whose support function is supplied by the caller.
-pub(in super::super) struct SupportMap {
-    pub(in super::super) object: Object,
-    geometry: Shape,
+pub(in super::super) struct SupportMap<'a> {
+    object: Object,
+    geometry: Shape<'a>,
 }
-impl SupportMap {
+impl SupportMap<'_> {
+    pub(in super::super) fn object(&self) -> Object {
+        self.object
+    }
+
+    /// # Safety
+    /// The object, its vtable and its backing arrays must remain valid
+    /// for the lifetime of this view. Custom probes may update private
+    /// counters but must not invalidate the geometry of either shape.
     pub(in super::super) unsafe fn new(object: Object) -> Self {
         // Multi-spheres have their own virtual bounds and inertia. Only
         // specialize the support query, not the general shape classifier.
@@ -260,12 +272,12 @@ impl SupportMap {
     /// Same normalization and margin application as convex::support.
     /// Query the margin by its original virtual route on custom shapes.
     #[inline]
-    pub(in super::super) unsafe fn sample(&self, d: V, with_margin: bool) -> V {
+    pub(in super::super) fn sample(&self, d: V, with_margin: bool) -> V {
         if !with_margin {
-            return unsafe { self.vertex(d) };
+            return self.vertex(d);
         }
         let dir = margin_direction(d);
-        let point = unsafe { self.vertex(dir) };
+        let point = self.vertex(dir);
         let margin = match self.geometry.kind {
             SPHERE | MULTI | BOX | TRIANGLE | CYLINDER | CAPSULE => self.geometry.margin,
             _ => unsafe { convex::margin(self.object) },
@@ -273,22 +285,18 @@ impl SupportMap {
         add(point, scale(dir, margin))
     }
 
-    /// The shape and its vertex arrays must still be live and unchanged.
     #[inline]
-    pub(in super::super) unsafe fn vertex(&self, d: V) -> V {
+    pub(in super::super) fn vertex(&self, d: V) -> V {
         let s = &self.geometry;
         match s.kind {
             // Repeated triangle and hull queries need only the witness.
             // Avoid dispatching through the batch/virtual shape interface.
             SPHERE => ZERO,
-            TRIANGLE => triangle(unsafe { s.points() }, d),
-            HULL | CLOUD => hull(unsafe { s.points() }, s.params, d, false).point,
-            MULTI if s.count > 0 => {
-                let radii = unsafe { slice::from_raw_parts(s.radii, s.count as usize) };
-                multi_sphere(unsafe { s.points() }, radii, s.params, s.margin, d, false).point
-            }
+            TRIANGLE => triangle(s.points, d),
+            HULL | CLOUD => hull(s.points, s.params, d, false).point,
+            MULTI => multi_sphere(s.points, s.radii, s.params, s.margin, d, false).point,
             ..0 => unsafe { method::<SupportFn>(self.object, 17)(self.object, &vector(d)).0 },
-            _ => unsafe { s.support(d, NONVIRTUAL).point },
+            _ => s.support(d, NONVIRTUAL).point,
         }
     }
 }
@@ -325,9 +333,10 @@ unsafe fn init_cache(p: Raw, offset: usize) {
         store(p, offset + 32, false)
     }
 }
-mod convex {
+pub(in crate::physics) mod convex {
     use super::*;
-    bt_class!("13btConvexShape","16btCollisionShape";23,base::SLOTS;18=>project);
+    bt_class!("13btConvexShape", super::base::INFO;23,base::SLOTS;18=>project);
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN13btConvexShapeC1Ev")]
     unsafe extern "C" fn init(p: Raw) {
         unsafe {
@@ -337,18 +346,23 @@ mod convex {
             store(p, 24, -1i32)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN13btConvexShapeC2Ev")]
     unsafe extern "C" fn base_init(p: Raw) {
         unsafe { init(p) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN13btConvexShapeD0Ev")]
     unsafe extern "C" fn free(p: Raw) {
         unsafe { dispose(p) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN13btConvexShapeD1Ev")]
     extern "C" fn drop_self(_p: Raw) {}
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN13btConvexShapeD2Ev")]
     extern "C" fn drop_base(_p: Raw) {}
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZNK13btConvexShape17getAabbNonVirtualERK11btTransformR9btVector3S4_")]
     unsafe extern "C" fn bounds(p: Object, t: &Transform, lo: *mut Vector, hi: *mut Vector) {
         unsafe {
@@ -364,8 +378,7 @@ mod convex {
             }
         }
     }
-    #[unsafe(export_name = "_ZNK13btConvexShape19getMarginNonVirtualEv")]
-    pub(super) unsafe extern "C" fn margin(p: Object) -> f32 {
+    pub(in crate::physics) unsafe extern "C" fn margin(p: Object) -> f32 {
         unsafe {
             match shape_type(p) {
                 8 => sphere_radius(p),
@@ -374,13 +387,11 @@ mod convex {
             }
         }
     }
-    #[unsafe(export_name = "_ZNK13btConvexShape31localGetSupportVertexNonVirtualERK9btVector3")]
-    pub(super) unsafe extern "C" fn support(p: Object, d: &Vector) -> Vector {
+    pub(in crate::physics) unsafe extern "C" fn support(p: Object, d: &Vector) -> Vector {
         let dir = vector(margin_direction(d.0));
         unsafe { vector(add(core(p, &dir).0, scale(dir.0, margin(p)))) }
     }
-    #[unsafe(export_name = "_ZNK13btConvexShape44localGetSupportVertexWithoutMarginNonVirtualERK9btVector3")]
-    pub(super) unsafe extern "C" fn core(p: Object, d: &Vector) -> Vector {
+    pub(in crate::physics) unsafe extern "C" fn core(p: Object, d: &Vector) -> Vector {
         unsafe {
             let s = primitive(p);
             if s.kind < 0 {
@@ -390,7 +401,6 @@ mod convex {
             }
         }
     }
-    #[unsafe(export_name = "_ZNK13btConvexShape7projectERK11btTransformRK9btVector3RfS6_RS3_S7_")]
     unsafe extern "C" fn project(
         p: Object,
         t: &Transform,
@@ -417,22 +427,22 @@ mod convex {
 }
 mod internal {
     use super::*;
-    bt_class!("21btConvexInternalShape","13btConvexShape";23,convex::SLOTS;
+    bt_class!("21btConvexInternalShape", super::convex::INFO;23,convex::SLOTS;
         2=>get,6=>set_scale,7=>get_scale,11=>set_margin,12=>get_margin,
         13=>bytes::<56>,14=>serialize,16=>support,20=>slow,21=>none,22=>nop);
-    #[unsafe(export_name = "_ZN21btConvexInternalShape15setLocalScalingERK9btVector3")]
     pub(super) unsafe extern "C" fn set_scale(p: Raw, s: &Vector) {
         unsafe { (*p.cast::<Internal>()).scaling = vector(s.0.map(f32::abs)) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN21btConvexInternalShapeC1Ev")]
     unsafe extern "C" fn init(p: Raw) {
         unsafe { init_internal(p, VIRTUALS, 35) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN21btConvexInternalShapeC2Ev")]
     unsafe extern "C" fn init_base(p: Raw) {
         unsafe { init(p) }
     }
-    #[unsafe(export_name = "_ZNK21btConvexInternalShape11getAabbSlowERK11btTransformR9btVector3S4_")]
     unsafe extern "C" fn slow(p: Object, t: &Transform, lo: *mut Vector, hi: *mut Vector) {
         let mut out = [vector(ZERO); 2];
         unsafe {
@@ -440,7 +450,6 @@ mod internal {
             xyz_out(out, lo, hi)
         }
     }
-    #[unsafe(export_name = "_ZNK21btConvexInternalShape24localGetSupportingVertexERK9btVector3")]
     pub(super) unsafe extern "C" fn support(p: Object, d: &Vector) -> Vector {
         unsafe {
             let point = method::<SupportFn>(p, 17)(p, d);
@@ -485,18 +494,17 @@ mod internal {
 }
 mod internal_cache {
     use super::*;
-    bt_class!("32btConvexInternalAabbCachingShape","21btConvexInternalShape";23,internal::SLOTS;2=>get,6=>set_scale);
-    #[unsafe(export_name = "_ZN32btConvexInternalAabbCachingShape15recalcLocalAabbEv")]
+    bt_class!("32btConvexInternalAabbCachingShape", super::internal::INFO;23,internal::SLOTS;2=>get,6=>set_scale);
     unsafe extern "C" fn refresh(p: Raw) {
         unsafe { recalc(p, 68) }
     }
-    #[unsafe(export_name = "_ZN32btConvexInternalAabbCachingShape15setLocalScalingERK9btVector3")]
     unsafe extern "C" fn set_scale(p: Raw, s: &Vector) {
         unsafe {
             internal::set_scale(p, s);
             refresh(p)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN32btConvexInternalAabbCachingShapeC1Ev")]
     unsafe extern "C" fn init(p: Raw) {
         unsafe {
@@ -504,11 +512,11 @@ mod internal_cache {
             init_cache(p, 68)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN32btConvexInternalAabbCachingShapeC2Ev")]
     unsafe extern "C" fn init_base(p: Raw) {
         unsafe { init(p) }
     }
-    #[unsafe(export_name = "_ZNK32btConvexInternalAabbCachingShape7getAabbERK11btTransformR9btVector3S4_")]
     unsafe extern "C" fn get(p: Object, t: &Transform, lo: *mut Vector, hi: *mut Vector) {
         unsafe { cached(p, 68, effective_margin(p), t, lo, hi) }
     }
@@ -518,7 +526,7 @@ mod poly {
     use super::super::super::{hull_computer::lich_hull_features, polyhedron::api as hull};
     use super::*;
     use hull::Hull;
-    bt_class!("23btPolyhedralConvexShape","21btConvexInternalShape";32,internal::SLOTS;
+    bt_class!("23btPolyhedralConvexShape", super::internal::INFO;32,internal::SLOTS;
         8=>inertia,17=>core,19=>batch,23=>features,24=>set);
     unsafe fn slot(p: Raw) -> *mut *mut Hull {
         unsafe { field(p, 72) }
@@ -532,7 +540,6 @@ mod poly {
             slot(p).write(null_mut())
         }
     }
-    #[unsafe(export_name = "_ZN23btPolyhedralConvexShape21setPolyhedralFeaturesER18btConvexPolyhedron")]
     unsafe extern "C" fn set(p: Raw, src: *const Hull) {
         unsafe {
             let dest = &mut *slot(p);
@@ -544,7 +551,7 @@ mod poly {
             }
         }
     }
-    #[unsafe(export_name = "_ZN23btPolyhedralConvexShape28initializePolyhedralFeaturesEi")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btPolyhedralConvexShape28initializePolyhedralFeaturesEi"))]
     unsafe extern "C" fn features(p: Raw, shift: i32) -> bool {
         unsafe {
             destroy(p);
@@ -569,22 +576,22 @@ mod poly {
             ok
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btPolyhedralConvexShapeC1Ev")]
     unsafe extern "C" fn init(p: Raw) {
         unsafe { construct(p, VIRTUALS, 35) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btPolyhedralConvexShapeC2Ev")]
     unsafe extern "C" fn base_init(p: Raw) {
         unsafe { init(p) }
     }
-    #[unsafe(export_name = "_ZN23btPolyhedralConvexShapeD0Ev")]
     pub(super) unsafe extern "C" fn dispose(p: Raw) {
         unsafe {
             destroy(p);
             release(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN23btPolyhedralConvexShapeD1Ev")]
     pub(super) unsafe extern "C" fn destroy(p: Raw) {
         unsafe {
             let old = slot(p).replace(null_mut());
@@ -593,11 +600,11 @@ mod poly {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btPolyhedralConvexShapeD2Ev")]
     unsafe extern "C" fn destroy_base(p: Raw) {
         unsafe { destroy(p) }
     }
-    #[unsafe(export_name = "_ZNK23btPolyhedralConvexShape21calculateLocalInertiaEfR9btVector3")]
     unsafe extern "C" fn inertia(p: Object, mass: f32, out: *mut Vector) {
         unsafe {
             let m = effective_margin(p);
@@ -607,31 +614,28 @@ mod poly {
             out.write(v)
         }
     }
-    #[unsafe(export_name = "_ZNK23btPolyhedralConvexShape37localGetSupportingVertexWithoutMarginERK9btVector3")]
     unsafe extern "C" fn core(p: Object, d: &Vector) -> Vector {
         let mut out = vector(ZERO);
         unsafe { lich_shape_poly_support(p, method(p, 28), count(p), VIRTUAL, d, &mut out, 1) }
         out
     }
-    #[unsafe(export_name = "_ZNK23btPolyhedralConvexShape49batchedUnitVectorGetSupportingVertexWithoutMarginEPK9btVector3PS0_i")]
     unsafe extern "C" fn batch(p: Object, d: *const Vector, out: *mut Vector, n: i32) {
         unsafe { lich_shape_poly_support(p, method(p, 28), count(p), BATCH, d, out, n) }
     }
 }
 mod poly_cache {
     use super::*;
-    bt_class!("34btPolyhedralConvexAabbCachingShape","23btPolyhedralConvexShape";32,poly::SLOTS;2=>get,6=>set_scale);
-    #[unsafe(export_name = "_ZN34btPolyhedralConvexAabbCachingShape15recalcLocalAabbEv")]
+    bt_class!("34btPolyhedralConvexAabbCachingShape", super::poly::INFO;32,poly::SLOTS;2=>get,6=>set_scale);
     unsafe extern "C" fn refresh(p: Raw) {
         unsafe { recalc(p, 80) }
     }
-    #[unsafe(export_name = "_ZN34btPolyhedralConvexAabbCachingShape15setLocalScalingERK9btVector3")]
     unsafe extern "C" fn set_scale(p: Raw, s: &Vector) {
         unsafe {
             internal::set_scale(p, s);
             refresh(p)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN34btPolyhedralConvexAabbCachingShapeC1Ev")]
     unsafe extern "C" fn init(p: Raw) {
         unsafe {
@@ -639,11 +643,11 @@ mod poly_cache {
             init_cache(p, 80)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN34btPolyhedralConvexAabbCachingShapeC2Ev")]
     unsafe extern "C" fn base_init(p: Raw) {
         unsafe { init(p) }
     }
-    #[unsafe(export_name = "_ZNK34btPolyhedralConvexAabbCachingShape7getAabbERK11btTransformR9btVector3S4_")]
     unsafe extern "C" fn get(p: Object, t: &Transform, lo: *mut Vector, hi: *mut Vector) {
         unsafe { cached(p, 80, effective_margin(p), t, lo, hi) }
     }
@@ -751,7 +755,7 @@ pub(in super::super) unsafe fn triangle_shape(p: Raw, vertices: *const c_void, m
 mod triangle_class {
     use super::*;
     use crate::collision::cross;
-    bt_class!("15btTriangleShape","23btPolyhedralConvexShape";33,poly::SLOTS;
+    bt_class!("15btTriangleShape", super::poly::INFO;33,poly::SLOTS;
         0=>poly::destroy,1=>poly::dispose,8=>zero,9=>name,17=>core,19=>batch,21=>fixed::<2>,22=>preferred,
         25=>fixed::<3>,26=>fixed::<3>,27=>edge,28=>vertex,29=>fixed::<1>,30=>plane,31=>inside,32=>equation);
     label!(c"Triangle");
@@ -818,9 +822,9 @@ pub(in crate::physics) mod points;
 #[path = "shape_aux.rs"]
 pub(in super::super) mod auxiliary;
 
-mod concave {
+pub(in crate::physics) mod concave {
     use super::*;
-    bt_class!("14btConcaveShape","16btCollisionShape";17,base::SLOTS;11=>set_margin,12=>margin);
+    bt_class!("14btConcaveShape", super::base::INFO;17,base::SLOTS;11=>set_margin,12=>margin);
     pub(super) unsafe fn init(p: Raw, table: *const (), kind: i32) {
         unsafe {
             store(p, 0, table);
@@ -830,28 +834,31 @@ mod concave {
             store(p, 28, 0f32)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btConcaveShapeC1Ev")]
     unsafe extern "C" fn construct(p: Raw) {
         unsafe { init(p, VIRTUALS, 35) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btConcaveShapeC2Ev")]
     unsafe extern "C" fn construct_base(p: Raw) {
         unsafe { construct(p) }
     }
-    #[unsafe(export_name = "_ZN14btConcaveShape9setMarginEf")]
     unsafe extern "C" fn set_margin(p: Raw, m: f32) {
         unsafe { store(p, 28, m) }
     }
-    #[unsafe(export_name = "_ZNK14btConcaveShape9getMarginEv")]
     unsafe extern "C" fn margin(p: Object) -> f32 {
         unsafe { read(p, 28) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btConcaveShapeD0Ev")]
     unsafe extern "C" fn free(p: Raw) {
         unsafe { dispose(p) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btConcaveShapeD1Ev")]
     extern "C" fn drop_self(_p: Raw) {}
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN14btConcaveShapeD2Ev")]
     extern "C" fn drop_base(_p: Raw) {}
 }
@@ -870,7 +877,7 @@ pub(in super::super) unsafe fn sphere_shape(p: Raw, r: f32) {
 
 mod mesh_face {
     use super::*;
-    bt_class!("17btTriangleShapeEx","15btTriangleShape";33,triangle_class::SLOTS;2=>bounds);
+    bt_class!("17btTriangleShapeEx", super::triangle_class::INFO;33,triangle_class::SLOTS;2=>bounds);
     unsafe extern "C" fn bounds(p: Object, t: &Transform, lo: *mut Vector, hi: *mut Vector) {
         unsafe {
             let face = read::<[Vector; 3]>(p, 80).map(|v| {

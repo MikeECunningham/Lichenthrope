@@ -43,6 +43,7 @@ thread_local! {
 }
 
 use crate::online::races;
+use crate::json::jsoncpp::Value as Json;
 pub(crate) mod party;
 pub(crate) mod team_changes;
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
@@ -3306,7 +3307,9 @@ pub(crate) unsafe extern "C" fn online_get_lobby_slots_callback(p: Ptr, view: Pt
 }
 
 // Online::SaveLobbySlots
-pub(crate) unsafe extern "C" fn online_save_lobby_slots(output: Ptr, this: Ptr) -> Ptr {
+pub(crate) unsafe fn online_save_lobby_slots(this: Ptr) -> Json {
+    // SAFETY: the scene thread keeps the lobby alive. The snapshot owns
+    // the rows until the writer finishes. No borrowed fields leave here.
     unsafe {
         let meta_storage = std::pin::pin!(Storage::<16>::new(None));
         let meta = meta_storage.create(|dst| {
@@ -3356,18 +3359,15 @@ pub(crate) unsafe extern "C" fn online_save_lobby_slots(output: Ptr, this: Ptr) 
                 }),
             );
         }
-        let result_2_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let result_2 = result_2_storage.create(|dst| {
-            ffi::init_value(dst);
-        });
-        if !ffi::reader_parse(data, result_2, false) {
-            ffi::init_value(output);
-            return output;
+        let mut slots = Json::default();
+        if crate::json::jsoncpp::reader::decode(crate::text::bytes(data), &mut slots, false)
+            .is_err()
+        {
+            return Json::default();
         }
-        party::save(&mut *result_2.cast());
-        ffi::local_profiles_save_slots(result_2);
-        ffi::init_value_7(output, result_2);
-        output
+        party::save(&mut slots);
+        ffi::local_profiles_save_slots((&raw mut slots).cast());
+        slots
     }
 }
 
@@ -4578,24 +4578,10 @@ pub(crate) unsafe extern "C" fn online_lobby_payload(output: Ptr, this: Ptr) -> 
                 }),
             );
         }
-        {
-            let tmp_12 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(message, c_text(c"mode_settings")),
-                tmp_12.create(|dst| {
-                    ffi::online_lobby_mode_settings(dst, this);
-                }),
-            );
-        }
-        {
-            let tmp_13 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(message, c_text(c"session_mods")),
-                tmp_13.create(|dst| {
-                    ffi::session_mods_snapshot(dst, NETWORK);
-                }),
-            );
-        }
+        let field = ffi::online_lobby_mode_settings(this);
+        *(*message.cast::<crate::json::jsoncpp::Value>()).member(b"mode_settings") = field;
+        let field = ffi::session_mods_snapshot(NETWORK);
+        *(*message.cast::<crate::json::jsoncpp::Value>()).member(b"session_mods") = field;
         {
             let tmp_14 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
@@ -4608,15 +4594,8 @@ pub(crate) unsafe extern "C" fn online_lobby_payload(output: Ptr, this: Ptr) -> 
                 }),
             );
         }
-        {
-            let tmp_15 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(message, c_text(c"slot_definitions")),
-                tmp_15.create(|dst| {
-                    ffi::online_save_lobby_slots(dst, this);
-                }),
-            );
-        }
+        let field = online_save_lobby_slots(this);
+        *(*message.cast::<crate::json::jsoncpp::Value>()).member(b"slot_definitions") = field;
         {
             let tmp_16 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
             ffi::value_assign(
@@ -5326,15 +5305,8 @@ pub(crate) unsafe extern "C" fn online_export_lobby_for_migration(output: Ptr, t
                 }),
             );
         }
-        {
-            let tmp_8 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(message, c_text(c"saved_mods")),
-                tmp_8.create(|dst| {
-                    ffi::session_mods_snapshot(dst, HANDOFF);
-                }),
-            );
-        }
+        let field = ffi::session_mods_snapshot(HANDOFF);
+        *(*message.cast::<crate::json::jsoncpp::Value>()).member(b"saved_mods") = field;
         party::handoff(&mut *message.cast());
         anonymous_namespace_encode(output, message);
         output
@@ -6743,7 +6715,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_end_team_life(body: Ptr) {
             ffi::movement_object_has_function(
                 body,
                 tmp_5.create(|dst| {
-                    ffi::init_basic_string_4(dst, c_text(c"void Ragdoll(RagdollType)"));
+                    ffi::init_basic_string_4(dst, c_text(c"void Ragdoll(int)"));
                 }),
             )
         } {
@@ -9939,183 +9911,55 @@ pub(crate) unsafe extern "C" fn pv_p_rules_restore_match_options(snapshot: Ptr) 
 }
 
 // Online::SaveGameRules
-pub(crate) unsafe extern "C" fn online_save_game_rules(output: Ptr, this: Ptr) -> Ptr {
+pub(crate) unsafe fn online_save_game_rules(this: Ptr) -> Json {
+    use crate::{internal::config::lookup, text};
+    // SAFETY: the active lobby owns the configuration and the four
+    // bool fields below. Copy bytes before calling other engine methods.
     unsafe {
-        let rules_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let rules = rules_storage.create(|dst| {
-            ffi::init_value(dst);
+        let mut settings = Json::object();
+        let scaling = crate::calls::with_text(b"scaling", |name| {
+            ffi::mod_loading_has_session_feature(ffi::mod_loading_instance(), name)
         });
+        for key in MIGRATION_MATCH_SETTINGS
+            .into_iter()
+            .chain(crate::insane::keys())
         {
-            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"match")),
-                tmp.create(|dst| {
-                    ffi::init_value_8(dst, OBJECT_VALUE);
-                }),
-            );
-        }
-        {
-            for key in MIGRATION_MATCH_SETTINGS
-                .into_iter()
-                .chain(crate::insane::keys())
-            {
-                {
-                    let key_value = c_text(key);
-                    {
-                        if {
-                            let tmp_2 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::anonymous_namespace_match_setting_available(tmp_2.create(|dst| {
-                                ffi::init_basic_string_4(dst, key_value);
-                            })) && ffi::config_has_key(ffi::global_config(), key_value)
-                        } {
-                            {
-                                let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_5 =
-                                    std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                                ffi::value_assign(
-                                    ffi::value_at_2(
-                                        ffi::value_at_2(rules, c_text(c"match")),
-                                        key_value,
-                                    ),
-                                    tmp_5.create(|dst| {
-                                        ffi::init_value_6(
-                                            dst,
-                                            tmp_4.create(|dst| {
-                                                ffi::string_variant_str(
-                                                    dst,
-                                                    ffi::config_at(
-                                                        ffi::global_config(),
-                                                        tmp_3.create(|dst| {
-                                                            ffi::init_basic_string_4(
-                                                                dst, key_value,
-                                                            );
-                                                        }),
-                                                    ),
-                                                );
-                                            }),
-                                        );
-                                    }),
-                                );
-                            }
-                        }
-                    }
-                }
+            let name = key.to_bytes();
+            if !scaling && crate::scripting::angelscript::asfuncs::scaling_setting(name) {
+                continue;
+            }
+            if let Some(value) = lookup::read_setting(name, Json::string) {
+                *settings.member(name) = value;
             }
         }
-        if !(ffi::value_is_member(
-            ffi::value_at_2(rules, c_text(c"match")),
-            c_text(c"oo_arena_random"),
-        )) {
-            {
-                let tmp_6 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at_2(
-                        ffi::value_at_2(rules, c_text(c"match")),
-                        c_text(c"oo_arena_random"),
-                    ),
-                    tmp_6.create(|dst| {
-                        ffi::init_value_2(dst, c_text(c"0"));
-                    }),
-                );
+        for (key, default) in [
+            (b"oo_arena_random".as_slice(), b"0"),
+            (b"oo_public_game", b"1"),
+        ] {
+            if settings.lookup(key).is_none() {
+                *settings.member(key) = Json::string(default);
             }
         }
-        if !(ffi::value_is_member(
-            ffi::value_at_2(rules, c_text(c"match")),
-            c_text(c"oo_public_game"),
-        )) {
-            {
-                let tmp_7 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-                ffi::value_assign(
-                    ffi::value_at_2(
-                        ffi::value_at_2(rules, c_text(c"match")),
-                        c_text(c"oo_public_game"),
-                    ),
-                    tmp_7.create(|dst| {
-                        ffi::init_value_2(dst, c_text(c"1"));
-                    }),
-                );
-            }
+
+        let mut rules = Json::object();
+        *rules.member(b"match") = settings;
+        let preset = std::pin::pin!(Storage::<32>::new(Some(text::destroy)));
+        let name = preset.create(|dst| {
+            ffi::config_get_difficulty_preset(dst, ffi::global_config(), false);
+        });
+        *rules.member(b"preset") = Json::string(text::bytes(name));
+        *rules.member(b"join_character") =
+            Json::string(text::bytes(this.add(ONLINE_DEFAULT_HOT_JOIN_CHARACTE_PATH)));
+        for (key, offset) in [
+            (b"allow_pause".as_slice(), ONLINE_LOBBY_ALLOW_ALL_PAUSE),
+            (b"force_teams", ONLINE_LOBBY_FORCE_TEAMS),
+            (b"host_teams", ONLINE_LOBBY_HOST_CONTROLS_TEAMS),
+            (b"build", ONLINE_LOBBY_BUILD),
+        ] {
+            *rules.member(key) = Json::boolean(this.add(offset).cast::<bool>().read());
         }
-        {
-            let tmp_8 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_9 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"preset")),
-                tmp_9.create(|dst| {
-                    ffi::init_value_6(
-                        dst,
-                        tmp_8.create(|dst| {
-                            ffi::config_get_difficulty_preset(dst, ffi::global_config(), false);
-                        }),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_10 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"join_character")),
-                tmp_10.create(|dst| {
-                    ffi::init_value_6(dst, this.add(ONLINE_DEFAULT_HOT_JOIN_CHARACTE_PATH));
-                }),
-            );
-        }
-        {
-            let tmp_11 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"allow_pause")),
-                tmp_11.create(|dst| {
-                    ffi::init_value_4(dst, *this.add(ONLINE_LOBBY_ALLOW_ALL_PAUSE).cast::<bool>());
-                }),
-            );
-        }
-        {
-            let tmp_12 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"force_teams")),
-                tmp_12.create(|dst| {
-                    ffi::init_value_4(dst, *this.add(ONLINE_LOBBY_FORCE_TEAMS).cast::<bool>());
-                }),
-            );
-        }
-        {
-            let tmp_13 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"host_teams")),
-                tmp_13.create(|dst| {
-                    ffi::init_value_4(
-                        dst,
-                        *this.add(ONLINE_LOBBY_HOST_CONTROLS_TEAMS).cast::<bool>(),
-                    );
-                }),
-            );
-        }
-        {
-            let tmp_14 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"build")),
-                tmp_14.create(|dst| {
-                    ffi::init_value_4(dst, *this.add(ONLINE_LOBBY_BUILD).cast::<bool>());
-                }),
-            );
-        }
-        {
-            let tmp_15 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-            ffi::value_assign(
-                ffi::value_at_2(rules, c_text(c"mode_settings")),
-                tmp_15.create(|dst| {
-                    ffi::online_lobby_mode_settings(dst, this);
-                }),
-            );
-        }
-        ffi::init_value_7(output, rules);
-        output
+        *rules.member(b"mode_settings") = ffi::online_lobby_mode_settings(this);
+        rules
     }
 }
 

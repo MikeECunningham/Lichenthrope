@@ -54,7 +54,7 @@ pub(crate) fn in_draw_range(
 pub struct MeshInput {
     pub(super) objects: Vec<Instance>,
     pub(super) serial: u64,
-    pub(super) dirty: Vec<bool>,
+    pub(super) dirty: super::changes::Pages,
 }
 
 pub(super) const PAGE: usize = 256;
@@ -67,6 +67,27 @@ impl MeshInput {
     /// immutable batch for a frame, never a borrowed scene pointer.
     pub fn update(&self, page: usize, packed: &mut MeshPage) -> bool {
         let src = self.objects.chunks(PAGE).nth(page).unwrap_or_default();
+        let change = self.dirty.changes.get(page).copied().unwrap_or_default();
+        let previous = std::mem::replace(&mut packed.version, change.current);
+        // A movement notification cannot affect material order, mesh IDs or
+        // the number of objects. Rebuild just its SIMD group, including the
+        // final partial group. Skipped frames and new pages take the full path.
+        if previous != 0 && previous == change.previous
+            && change.groups != 0 && change.groups != u64::MAX
+            && packed.source.len() == src.len()
+        {
+            let mut mask = change.groups;
+            while mask != 0 {
+                let group = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let first = group * 4;
+                let range = first..(first + 4).min(src.len());
+                let items = &src[range.clone()];
+                packed.source[range].copy_from_slice(items);
+                packed.spheres[group] = Spheres::pack(items);
+            }
+            return true;
+        }
         if packed.source == src {
             return false;
         }
@@ -77,20 +98,18 @@ impl MeshInput {
         true
     }
 
-    pub fn dirty_pages(&self) -> impl Iterator<Item = usize> + '_ {
-        self.dirty
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &dirty)| dirty.then_some(index))
+    pub fn dirty_pages(&self) -> &[usize] {
+        &self.dirty.pending
     }
 
     pub fn page_changed(&self, page: usize) -> bool {
-        self.dirty.get(page).copied().unwrap_or(false)
+        self.dirty.changes.get(page).is_some_and(|entry| entry.groups != 0)
     }
 }
 
 #[derive(Default, Clone)]
 pub struct MeshPage {
+    version: u64,
     source: Vec<Instance>,
     spheres: Vec<Spheres>,
 }
@@ -478,6 +497,52 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(seen, expected);
         }
+    }
+
+    #[test]
+    fn sparse_groups_match_full_repacking_after_skips_and_page_reuse() {
+        let mut input = MeshInput::default();
+        input.objects.extend((0..PAGE * 2 + 3).map(|i| Instance {
+            slot: i as u32,
+            center: [i as f32, 0., 0.],
+            radius: 1.,
+            ..Default::default()
+        }));
+        input.dirty.rebuild(input.pages());
+        let mut pages = vec![MeshPage::default(); input.pages()];
+        for (i, page) in pages.iter_mut().enumerate() {
+            input.update(i, page);
+        }
+        let mut skipped = pages[0].clone();
+        for tick in 1..=3 {
+            input.dirty.begin();
+            for row in [tick, 4 * tick, PAGE - 1, 2 * PAGE + 2] {
+                input.objects[row].center[0] = -(tick as f32);
+                input.objects[row].radius = 0.25;
+                input.dirty.mark(row);
+            }
+            assert_eq!(input.dirty_pages(), [0, 2]);
+            for &i in input.dirty_pages() {
+                let mut full = MeshPage::default();
+                input.update(i, &mut full);
+                let page = &mut pages[i];
+                assert!(input.update(i, page));
+                assert_eq!(page.source, full.source);
+                for (a, b) in page.spheres.iter().zip(&full.spheres) {
+                    assert_eq!([a.x,a.y,a.z,a.outside], [b.x,b.y,b.z,b.outside]);
+                }
+                assert!(!input.update(i, page));
+            }
+        }
+        input.update(0, &mut skipped);
+        assert_eq!(skipped.source, pages[0].source);
+        // Equal-sized buffer from a different page cannot take the patch path.
+        input.update(0, &mut pages[1]);
+        assert_eq!(pages[0].source, pages[1].source);
+        input.objects.swap(0, 1);
+        input.dirty.rebuild(input.pages());
+        input.update(0, &mut pages[0]);
+        assert_eq!(pages[0].source[0].slot, 1);
     }
 
     #[test]

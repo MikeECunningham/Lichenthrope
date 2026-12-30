@@ -76,16 +76,16 @@ pub(super) use crate::internal::filesystem::sanitize_path as sanitize_path;
 pub(super) use crate::asset::asset::image_sampler::image_sampler_get_interpolated_color_uv as image_sampler_get_interpolated_color_uv;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::graphics::model::initialize_model_model as init_model;
+pub(super) use crate::mesh::lich_mesh_measure;
+pub(super) use crate::mesh::lich_mesh_bounds;
+pub(super) use crate::mesh::lich_mesh_radius;
+pub(super) use crate::mesh::lich_mesh_normals;
+pub(super) use crate::mesh::lich_mesh_tangents;
+pub(super) use crate::mesh::lich_mesh_hit;
+pub(super) use crate::mesh::lich_mesh_compact;
 unsafe extern "C" {
     #[link_name = "fwrite"] pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
-    #[link_name = "lich_mesh_measure"] pub(super) fn lich_mesh_measure(a0: Ptr, a1: bool) -> f32;
-    #[link_name = "lich_mesh_bounds"] pub(super) fn lich_mesh_bounds(a0: Ptr, a1: u64, a2: bool, a3: Ptr, a4: Ptr, a5: Ptr);
-    #[link_name = "lich_mesh_radius"] pub(super) fn lich_mesh_radius(a0: Ptr, a1: u64, a2: Ptr) -> f32;
-    #[link_name = "lich_mesh_normals"] pub(super) fn lich_mesh_normals(a0: Ptr, a1: Ptr, a2: Ptr, a3: bool);
-    #[link_name = "lich_mesh_tangents"] pub(super) fn lich_mesh_tangents(a0: Ptr, a1: Ptr, a2: u64, a3: Ptr, a4: Ptr);
-    #[link_name = "lich_mesh_hit"] pub(super) fn lich_mesh_hit(a0: Ptr, a1: Ptr, a2: u64, a3: Ptr, a4: f32, a5: Ptr, a6: Ptr, a7: Ptr, a8: Ptr) -> i32;
-    #[link_name = "lich_mesh_compact"] pub(super) fn lich_mesh_compact(a0: Ptr, a1: u64) -> u64;
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
 }
 pub(super) use crate::view::tree::init as init_rb_tree_iterator;

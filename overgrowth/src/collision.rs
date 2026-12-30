@@ -14,7 +14,7 @@
 // limitations under the License.
 
 //! Overgrowth's segment, triangle and box queries. The C++ adapters pass
-//! pointers to three consecutive floats (vec3::entries or float[3]) and
+//! pointers to three consecutive floats (`vec3::entries` or `float[3]`) and
 //! separate initialized storage for outputs. No C++ object layout is assumed.
 //! Return flags as int to keep the full register defined across this ABI.
 //! Keep the original operation order: rounding changes hits on shared edges.

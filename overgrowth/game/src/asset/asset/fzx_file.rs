@@ -133,7 +133,7 @@ pub(crate) unsafe extern "C" fn fzx_asset_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "8FZXAsset", "5Asset", 88;
+    "8FZXAsset", crate::asset::assetbase::INFO, 88;
     crate::asset::assetbase::loaded, super::fzx_asset_new_loader;
     members {
         56 => crate::view::nodes::Entries<crate::view::records::geometry::Effect>,

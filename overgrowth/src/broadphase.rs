@@ -47,7 +47,7 @@ pub(super) fn changing(world: &World) {
     }
 }
 const _: () = assert!(size_of::<World>() == 256 && std::mem::offset_of!(World, rays) == 224);
-#[unsafe(export_name = "gDbvtMargin")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "gDbvtMargin"))]
 static MARGIN: crate::physics::tuning::Float = crate::physics::tuning::Float::new(0.05);
 unsafe fn reset_counts(p: W) {
     unsafe {
@@ -68,7 +68,7 @@ unsafe fn reset_counts(p: W) {
         (*p).roots = [null_mut(); 3]
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphaseC1EP22btOverlappingPairCache")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btDbvtBroadphaseC1EP22btOverlappingPairCache"))]
 pub(in crate::physics) unsafe extern "C" fn init(p: W, mut c: Raw) {
     unsafe {
         (*p).table = VIRTUALS;
@@ -92,18 +92,19 @@ pub(in crate::physics) unsafe extern "C" fn init(p: W, mut c: Raw) {
         (&raw mut (*p).rays).write(stacks);
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btDbvtBroadphaseC2EP22btOverlappingPairCache")]
 unsafe extern "C" fn base(p: W, c: Raw) {
     unsafe { init(p, c) }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphaseD0Ev")]
+
 unsafe extern "C" fn dispose(p: W) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), 256)
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphaseD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btDbvtBroadphaseD1Ev"))]
 unsafe extern "C" fn destroy(p: W) {
     unsafe {
         #[cfg(feature = "game")]
@@ -125,15 +126,17 @@ unsafe extern "C" fn destroy(p: W) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btDbvtBroadphaseD2Ev")]
 unsafe extern "C" fn destroy_base(p: W) {
     unsafe { destroy(p) }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase10printStatsEv")]
+
 extern "C" fn stats(_: W) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btDbvtBroadphase9benchmarkEP21btBroadphaseInterface")]
 extern "C" fn benchmark(_: Raw) {}
-#[unsafe(export_name = "_ZN16btDbvtBroadphase9resetPoolEP12btDispatcher")]
+
 unsafe extern "C" fn reset(p: W, _: Raw) {
     unsafe {
         if (*p).trees[0].leaves == 0 && (*p).trees[1].leaves == 0 {
@@ -144,6 +147,7 @@ unsafe extern "C" fn reset(p: W, _: Raw) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btDbvtBroadphase8optimizeEv")]
 unsafe extern "C" fn optimize(p: W) {
     unsafe {
@@ -153,11 +157,11 @@ unsafe extern "C" fn optimize(p: W) {
         }
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase23getOverlappingPairCacheEv")]
+
 unsafe extern "C" fn pair_cache(p: W) -> Raw {
     unsafe { (*p).cache }
 }
-#[unsafe(export_name = "_ZNK16btDbvtBroadphase23getOverlappingPairCacheEv")]
+
 unsafe extern "C" fn pair_cache_const(p: W) -> Raw {
     unsafe { (*p).cache }
 }
@@ -224,7 +228,7 @@ unsafe fn stages(p: W) -> Stages {
         }
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase11createProxyERK9btVector3S2_iPviiP12btDispatcher")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btDbvtBroadphase11createProxyERK9btVector3S2_iPviiP12btDispatcher"))]
 unsafe extern "C" fn create(
     p: W,
     a: &Axis,
@@ -253,7 +257,7 @@ unsafe extern "C" fn create(
         q
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase12destroyProxyEP17btBroadphaseProxyP12btDispatcher")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btDbvtBroadphase12destroyProxyEP17btBroadphaseProxyP12btDispatcher"))]
 unsafe extern "C" fn erase(p: W, q: Item, d: Raw) {
     unsafe {
         // A cached fixed prefix cannot be reordered by removing a
@@ -272,7 +276,7 @@ unsafe extern "C" fn erase(p: W, q: Item, d: Raw) {
         (*p).dirty = true
     }
 }
-#[unsafe(export_name = "_ZNK16btDbvtBroadphase17getBroadphaseAabbER9btVector3S1_")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK16btDbvtBroadphase17getBroadphaseAabbER9btVector3S1_"))]
 unsafe extern "C" fn region(p: W, lo: *mut Axis, hi: *mut Axis) {
     unsafe {
         let mut v = MaybeUninit::uninit();
@@ -282,7 +286,7 @@ unsafe extern "C" fn region(p: W, lo: *mut Axis, hi: *mut Axis) {
         hi.write(b.hi)
     }
 }
-#[unsafe(export_name = "_ZNK16btDbvtBroadphase7getAabbEP17btBroadphaseProxyR9btVector3S3_")]
+
 unsafe extern "C" fn get(_: W, p: Item, lo: *mut Axis, hi: *mut Axis) {
     unsafe {
         lo.write((*p).bounds.lo);
@@ -294,7 +298,7 @@ extern "C" fn deliver(cb: Raw, node: Link) {
         method::<extern "C" fn(Raw, Item) -> bool>(cb, 2)(cb, (*node).child[0].cast());
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase7rayTestERK9btVector3S2_R23btBroadphaseRayCallbackS2_S2_")]
+
 unsafe extern "C" fn ray(p: W, from: &Axis, _: *const Axis, cb: Raw, lo: &Axis, hi: &Axis) {
     unsafe {
         for i in 0..2 {
@@ -310,7 +314,7 @@ unsafe extern "C" fn ray(p: W, from: &Axis, _: *const Axis, cb: Raw, lo: &Axis, 
         }
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase8aabbTestERK9btVector3S2_R24btBroadphaseAabbCallback")]
+
 unsafe extern "C" fn aabb(p: W, lo: &Axis, hi: &Axis, cb: Raw) {
     let bounds = Volume { lo: *lo, hi: *hi };
     unsafe {
@@ -398,11 +402,12 @@ unsafe fn update(p: W, q: Item, lo: &Axis, hi: &Axis, force: bool) {
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btDbvtBroadphase18setAabbForceUpdateEP17btBroadphaseProxyRK9btVector3S4_P12btDispatcher")]
 unsafe extern "C" fn force(p: W, q: Item, a: &Axis, b: &Axis, _: Raw) {
     unsafe { update(p, q, a, b, true) }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase7setAabbEP17btBroadphaseProxyRK9btVector3S4_P12btDispatcher")]
+
 unsafe extern "C" fn set(p: W, q: Item, a: &Axis, b: &Axis, _: Raw) {
     unsafe { update(p, q, a, b, false) }
 }
@@ -448,7 +453,7 @@ extern "C" fn clean_pair(ctx: Raw, i: i32) {
         method::<extern "C" fn(Raw, *mut Overlap, Raw)>(c.cache, 8)(c.cache, c.pair(i), c.d)
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase22performDeferredRemovalEP12btDispatcher")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btDbvtBroadphase22performDeferredRemovalEP12btDispatcher"))]
 unsafe extern "C" fn deferred(p: W, d: Raw) {
     unsafe {
         let cache = (*p).cache;
@@ -518,7 +523,7 @@ extern "C" fn cleanup(ctx: Raw) {
         )
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase7collideEP12btDispatcher")]
+
 unsafe extern "C" fn collide(p: W, d: Raw) {
     unsafe {
         let mut s = Stage { p, d };
@@ -550,7 +555,7 @@ unsafe extern "C" fn collide(p: W, d: Raw) {
         (*p).calls = pass.calls;
     }
 }
-#[unsafe(export_name = "_ZN16btDbvtBroadphase25calculateOverlappingPairsEP12btDispatcher")]
+
 unsafe extern "C" fn calculate(p: W, d: Raw) {
     unsafe {
         collide(p, d);
@@ -561,5 +566,5 @@ mod root {
     use super::*;
     bt_meta!("21btBroadphaseInterface");
 }
-bt_class!("16btDbvtBroadphase","21btBroadphaseInterface";14,[];0=>destroy,1=>dispose,2=>create,3=>erase,4=>set,5=>get,6=>ray,7=>aabb,
+bt_class!("16btDbvtBroadphase", root::INFO;14,[];0=>destroy,1=>dispose,2=>create,3=>erase,4=>set,5=>get,6=>ray,7=>aabb,
     8=>calculate,9=>pair_cache,10=>pair_cache_const,11=>region,12=>reset,13=>stats);

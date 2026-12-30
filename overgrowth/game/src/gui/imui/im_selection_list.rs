@@ -259,7 +259,7 @@ unsafe extern "C" fn delete_widget(this: Ptr) {
     }
 }
 
-crate::class::derived_class!("19IMTextSelectionList","9IMDivider"; @table 95, {
+crate::class::derived_class!("19IMTextSelectionList", crate::gui::imui::im_divider::INFO; @table 95, {
     let mut entries=super::im_divider::methods();
     entries[2]=list_name as *const ();
     entries[93]=destroy_im_text_selection_list_im_text_selection_list as *const ();

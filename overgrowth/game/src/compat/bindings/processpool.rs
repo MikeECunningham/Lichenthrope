@@ -66,8 +66,8 @@ crate::view::vector::bind!(crate::view::records::WIDE, vector_resize, resize_rep
 crate::view::vector::bind!(crate::view::records::WIDE, vector_push_back, push_move(object: Ptr, a0: Ptr));
 pub(super) use crate::view::deque::empty as queue_empty;
 pub(super) use crate::view::deque::front as queue_front;
-pub(super) use crate::view::deque_ops::testing_test_bridge_deque_pop_front as queue_pop;
-pub(super) use crate::view::deque_ops::testing_test_bridge_deque_push_back_2 as queue_push;
+pub(super) use crate::view::deque_ops::text_pop as queue_pop;
+pub(super) use crate::view::deque_ops::text_push as queue_push;
 pub(super) use crate::view::deque_ops::compat_processpool_init_queue as init_queue;
 pub(super) use crate::view::deque_ops::compat_processpool_drop_queue as drop_queue;
 pub(super) use crate::view::deque::swap as std_swap;

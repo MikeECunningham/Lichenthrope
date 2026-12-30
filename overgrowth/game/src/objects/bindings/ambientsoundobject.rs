@@ -3,7 +3,6 @@ pub(super) use crate::sound::descriptors::copy as init_sound_play_info_2;
 pub(super) use crate::sound::descriptors::queue as threaded_sound_play;
 pub(super) use crate::sound::descriptors::destroy_group as drop_sound_group_play_info;
 // Imports for Objects/ambientsoundobject. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::asset::asset::ambientsounds::ambient_sound_get_sound_type as ambient_sound_get_sound_type;
 pub(super) use crate::asset::asset::ambientsounds::ambient_sound_get_path as ambient_sound_get_path;
@@ -31,10 +30,8 @@ pub(super) use crate::objects::object::{
     object_moved,
     object_set_from_desc,
 };
-unsafe extern "C" {
-    #[link_name = "_ZN13SoundPlayInfoC1Ev"] pub(super) fn init_sound_play_info(object: Ptr);
-    #[link_name = "_ZN18SoundGroupPlayInfoC1ERK10SoundGroupRK4vec3"] pub(super) fn init_sound_group_play_info(object: Ptr, a0: Ptr, a1: Ptr);
-}
+pub(super) use crate::playback::sound as init_sound_play_info;
+pub(super) use crate::playback::group as init_sound_group_play_info;
 pub(super) use crate::asset::assetref::get as asset_ref_get;
 pub(super) use crate::asset::assetref::valid as asset_ref_valid;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;

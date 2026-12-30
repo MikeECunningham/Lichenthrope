@@ -68,6 +68,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recordings", type=Path, nargs="+")
     parser.add_argument("--baseline", type=Path, required=True, help="Earlier Lichenthrope executable")
+    parser.add_argument("--mod", dest="mods", action="append", default=[], type=Path, metavar="DIR",
+                        help="Mount a local mod directory for both executables. Repeat in load order.")
     parser.add_argument("--passes", type=int, default=2)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=100, help="Ignore the first N verified ticks")
@@ -88,7 +90,12 @@ def main():
         parser.error("Checkpoint interval must be positive")
     if args.seek is not None and (not args.checkpoint_every or args.seek < args.checkpoint_every):
         parser.error("--seek requires --checkpoint-every and a target at or after the first checkpoint")
-    for file in [CLIENT, args.baseline, *args.recordings]:
+    # The replay harness copies each mod into the profile by directory name.
+    # Check all inputs before starting either client. Never infer mods from a tape.
+    mods = [directory.resolve() for directory in args.mods]
+    if len({p.name for p in mods}) != len(mods):
+        parser.error("Mod directories must have distinct names")
+    for file in [CLIENT, args.baseline, *args.recordings, *(p / "mod.xml" for p in mods)]:
         if not file.is_file():
             parser.error(f"Missing file {file}")
     if CLIENT.samefile(args.baseline):
@@ -105,6 +112,7 @@ def main():
     clients = {"baseline": args.baseline.resolve(), "current": CLIENT}
     for name, binary in clients.items():
         pin_executable(binary, out / name)
+    bundles = [str(directory) for directory in mods]
     runs = []
     for index, recording in enumerate(args.recordings):
         tape = recording.resolve()
@@ -121,7 +129,8 @@ def main():
                     # and check that no snapshot actually slipped through.
                     flags += ["--checkpoint-cache", cache, "--checkpoint-every",
                               interval if interval else 2**64 - 1]
-                log = drive(f"{index}-{name}", flags, args.workers, timeout=1800, reuse_profile=i > 0)
+                log = drive(f"{index}-{name}", flags, args.workers, mods=bundles,
+                            timeout=1800, reuse_profile=i > 0)
                 if args.no_checkpoints and ("Checkpoint capture " in log or any(cache.glob("*.lcx"))):
                     raise RuntimeError(f"{name} captured a checkpoint while timing {tape.name}")
                 ticks, costs = measure(log, args.warmup)
@@ -136,7 +145,7 @@ def main():
                             parser.error(f"Seek target must precede the end of {tape.name}")
                         at = args.seek // interval * interval
                         log = drive(f"{index}-{name}", flags + ["--seek", args.seek],
-                                    args.workers, timeout=1800, reuse_profile=True)
+                                    args.workers, mods=bundles, timeout=1800, reuse_profile=True)
                         if (f"Restored tick {at}." not in log or
                                 f"Replayed {ticks} ticks with matching observations" not in log):
                             raise RuntimeError(f"Seek from tick {at} did not verify\n{log[-1200:]}")
@@ -144,7 +153,7 @@ def main():
                         print("Verified seek from", at, flush=True)
     report = dict(clients=clients, workers=args.workers, batch=args.batch, warmup=args.warmup,
                   checkpoint_every=args.checkpoint_every, no_checkpoints=args.no_checkpoints,
-                  seek=args.seek, runs=runs)
+                  seek=args.seek, mods=bundles, runs=runs)
     (out / "timing.json").write_text(json.dumps(report, default=str, indent=2))
 
 

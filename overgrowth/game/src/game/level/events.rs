@@ -172,7 +172,7 @@ pub(super) unsafe fn dispatch(level: Ptr, source: Ptr) {
         if !network(level, msg) {
             return;
         }
-        ffi::test_bridge_note_level_message(ffi::test_bridge_instance(), msg);
+        ffi::test_bridge_note_level_message(crate::text::bytes(msg));
         let owner = std::pin::pin!(Storage::<144>::new(Some(ffi::drop_as_arglist)));
         let args = owner.create(|dst| ffi::init_as_arglist(dst));
         ffi::as_arglist_add_object(args, msg);

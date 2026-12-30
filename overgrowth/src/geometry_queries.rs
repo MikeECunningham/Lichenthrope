@@ -211,8 +211,8 @@ fn closest_lines(a: V, b: V, c: V, d: V) -> Option<(V, V)> {
     Some((along(a, p21, mua), along(c, p43, mub)))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_axis(index: i32, axis: i32, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_axis(index: i32, axis: i32, out: &mut V) {
     *out = FACES
         .get(index as usize)
         .map_or([0.; 3], |face| match axis {
@@ -222,8 +222,8 @@ extern "C" fn lich_geometry_axis(index: i32, axis: i32, out: &mut V) {
         });
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_point(center: &V, dims: &V, index: i32, plane: bool, out: &mut V) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_point(center: &V, dims: &V, index: i32, plane: bool, out: &mut V) {
     let bounds = Bounds {
         center: *center,
         dims: *dims,
@@ -239,8 +239,8 @@ extern "C" fn lich_geometry_point(center: &V, dims: &V, index: i32, plane: bool,
     };
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_nearest(center: &V, dims: &V, point: &V, distance: &mut f32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_nearest(center: &V, dims: &V, point: &V, distance: &mut f32) -> i32 {
     let (i, d) = Bounds {
         center: *center,
         dims: *dims,
@@ -250,13 +250,13 @@ extern "C" fn lich_geometry_nearest(center: &V, dims: &V, point: &V, distance: &
     i
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_hit_face(normal: &V) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_hit_face(normal: &V) -> i32 {
     face_index(*normal)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_in_face(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_in_face(
     center: &V,
     dims: &V,
     point: &V,
@@ -274,8 +274,8 @@ extern "C" fn lich_geometry_in_face(
     )
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_box_line(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_box_line(
     center: &V,
     dims: &V,
     start: &V,
@@ -295,7 +295,7 @@ extern "C" fn lich_geometry_box_line(
     1
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_geometry_box_face(
     center: &V,
     dims: &V,
@@ -321,11 +321,11 @@ extern "C" fn lich_geometry_box_face(
     hit.distance
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_geometry_equal(a: &V, da: &V, b: &V, db: &V) -> i32 {
     i32::from(a == b && da == db)
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_geometry_lines(
     a: &V,
     b: &V,
@@ -345,13 +345,13 @@ extern "C" fn lich_geometry_lines(
     }
     1
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_ray_plane(start: &V, dir: &V, point: &V, normal: &V) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_ray_plane(start: &V, dir: &V, point: &V, normal: &V) -> f32 {
     ray_plane(*start, *dir, *point, *normal)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_ray_line(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_ray_line(
     start: &V,
     dir: &V,
     point: &V,
@@ -365,8 +365,8 @@ extern "C" fn lich_geometry_ray_line(
     lich_geometry_lines(start, &b, point, &d, None, out)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_geometry_angle(a: &V, b: &V) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_geometry_angle(a: &V, b: &V) -> f32 {
     let cosine = dot(unit(*a), unit(*b)).clamp(-1., 1.);
     TO_DEGREES * scalar::acos(cosine)
 }

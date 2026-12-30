@@ -5,7 +5,7 @@ use crate::{
     asset::assetref::Texture,
     view::{nodes::Field, records::TEXT},
 };
-crate::objects::prototype::scene_class!("7Hotspot", 928, 26, "6Object", crate::objects::object::lifetime, 76, 77;
+crate::objects::prototype::scene_class!("7Hotspot", 928, 26, crate::objects::object::lifetime, 76, 77;
     5=>super::hotspot_get_display_name,
     12=>super::hotspot_set_enabled,
     25=>super::hotspot_update,

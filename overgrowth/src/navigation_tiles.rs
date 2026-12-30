@@ -36,53 +36,76 @@ const NEIGHBORS: [(i32, i32); 8] = [
     (1, -1),
 ];
 
-type Allocate = unsafe extern "C" fn(usize, u32) -> *mut u8;
-type Release = unsafe extern "C" fn(*mut u8);
+#[cfg(lich_client)]
+#[path = "navigation_owned.rs"]
+pub(crate) mod owned;
 
-#[derive(Clone, Copy)]
-struct Allocator {
-    alloc: Option<Allocate>,
-    free: Option<Release>,
-}
+// The standalone harness installs an allocator to track allocation failures.
+// The client always uses the engine allocator, including its deallocator
+// on rejected tiles. No process-wide callback or lock is needed there.
+#[cfg(not(lich_client))]
+mod adapter {
+    type Allocate = unsafe extern "C" fn(usize, u32) -> *mut u8;
+    type Release = unsafe extern "C" fn(*mut u8);
 
-static ALLOCATOR: std::sync::Mutex<Allocator> = std::sync::Mutex::new(Allocator {
-    alloc: None,
-    free: None,
-});
+    #[derive(Clone, Copy)]
+    struct Allocator {
+        alloc: Option<Allocate>,
+        free: Option<Release>,
+    }
 
-unsafe extern "C" {
-    fn malloc(bytes: usize) -> *mut std::ffi::c_void;
-    fn free(ptr: *mut std::ffi::c_void);
-}
+    static ALLOCATOR: std::sync::Mutex<Allocator> = std::sync::Mutex::new(Allocator {
+        alloc: None,
+        free: None,
+    });
 
-// Installed at startup, before creating a mesh. Both operations must
-// retain the same ownership convention while an allocation is live.
-#[unsafe(no_mangle)]
-extern "C" fn lich_tiles_set_allocator(alloc: Option<Allocate>, free: Option<Release>) {
-    *ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner()) = Allocator { alloc, free };
-}
-#[unsafe(export_name = "lich_tiles_allocate")]
-unsafe extern "C" fn allocate(bytes: usize, hint: u32) -> *mut u8 {
-    let callback = ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner()).alloc;
-    unsafe {
-        match callback {
-            Some(f) => f(bytes, hint),
-            None => malloc(bytes).cast(),
+    unsafe extern "C" {
+        fn malloc(bytes: usize) -> *mut std::ffi::c_void;
+        fn free(ptr: *mut std::ffi::c_void);
+    }
+
+    // Installed at startup, before creating a mesh. Both operations must
+    // retain the same ownership convention while an allocation is live.
+    #[unsafe(no_mangle)]
+    extern "C" fn lich_tiles_set_allocator(alloc: Option<Allocate>, free: Option<Release>) {
+        *ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner()) = Allocator { alloc, free };
+    }
+    #[unsafe(export_name = "lich_tiles_allocate")]
+    pub(super) unsafe extern "C" fn allocate(bytes: usize, hint: u32) -> *mut u8 {
+        let callback = ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner()).alloc;
+        unsafe {
+            match callback {
+                Some(f) => f(bytes, hint),
+                None => malloc(bytes).cast(),
+            }
+        }
+    }
+
+    #[unsafe(export_name = "lich_tiles_release")]
+    pub(super) unsafe extern "C" fn release(p: *mut u8) {
+        if p.is_null() {
+            return;
+        }
+        let callback = ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner()).free;
+        unsafe {
+            match callback {
+                Some(f) => f(p),
+                None => free(p.cast()),
+            }
         }
     }
 }
+#[cfg(not(lich_client))]
+use adapter::{allocate, release};
 
-#[unsafe(export_name = "lich_tiles_release")]
-unsafe extern "C" fn release(p: *mut u8) {
-    if p.is_null() {
-        return;
-    }
-    let callback = ALLOCATOR.lock().unwrap_or_else(|e| e.into_inner()).free;
-    unsafe {
-        match callback {
-            Some(f) => f(p),
-            None => free(p.cast()),
-        }
+#[cfg(lich_client)]
+unsafe fn allocate(bytes: usize, _hint: u32) -> *mut u8 {
+    unsafe { crate::memory::allocation::og_malloc(bytes as u64, 4) }
+}
+#[cfg(lich_client)]
+unsafe fn release(p: *mut u8) {
+    if !p.is_null() {
+        unsafe { crate::memory::allocation::og_free(p) }
     }
 }
 
@@ -101,12 +124,12 @@ pub(super) fn array<T>(count: i32) -> *mut T {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_tiles_new() -> *mut Mesh {
     array::<Mesh>(1)
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 unsafe extern "C" fn lich_tiles_free(mesh: *mut Mesh) {
     unsafe {
         let Some(heap) = mesh.as_mut() else { return };
@@ -278,7 +301,7 @@ impl Mesh {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 unsafe extern "C" fn lich_tiles_init(heap: &mut Mesh, settings: *const Parameters) -> Status {
     if settings.is_null() {
         return FAILURE;
@@ -338,15 +361,17 @@ unsafe extern "C" fn lich_tiles_init(heap: &mut Mesh, settings: *const Parameter
     SUCCESS
 }
 
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_tiles_params(heap: &Mesh) -> *const Parameters {
     &heap.parameters
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_tiles_capacity(heap: &Mesh) -> i32 {
     heap.capacity
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_tiles_get(heap: &Mesh, index: i32) -> *const Tile {
     if (0..heap.capacity).contains(&index) && !heap.tiles.is_null() {
         unsafe { heap.tiles.add(index as usize) }
@@ -354,10 +379,12 @@ extern "C" fn lich_tiles_get(heap: &Mesh, index: i32) -> *const Tile {
         null()
     }
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_tiles_ref(heap: &Mesh, tile: *const Tile) -> Poly {
     heap.index(tile).map(|i| heap.base(i)).unwrap_or(0)
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_tiles_at(heap: &Mesh, x: i32, z: i32, layer: i32) -> Poly {
     heap.reference_at(x, z, layer)
@@ -465,7 +492,7 @@ impl Tile {
     }
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 unsafe extern "C" fn lich_tiles_add(
     heap: &mut Mesh,
     data: *mut u8,
@@ -488,6 +515,7 @@ unsafe extern "C" fn lich_tiles_add(
         Err(error) => error,
     }
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 unsafe extern "C" fn lich_tiles_remove(
     heap: &mut Mesh,

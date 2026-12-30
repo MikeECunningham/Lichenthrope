@@ -66,14 +66,14 @@ pub(crate) unsafe extern "C" fn image_sampler_get_interpolated_color_uv(
             (view::Components::<4>([0.0, 0.0, 0.0, 1.0])).store(dst);
         });
         ffi::lich_detail_sample(
-            view::elements::<4>(this.add(IMAGE_SAMPLER_PIXELS)).first,
-            view::elements::<4>(this.add(IMAGE_SAMPLER_PIXELS)).len(),
+            view::elements::<4>(this.add(IMAGE_SAMPLER_PIXELS)).first.cast(),
+            (view::elements::<4>(this.add(IMAGE_SAMPLER_PIXELS)).len()) as usize,
             *this.add(IMAGE_SAMPLER_WIDTH).cast::<i32>(),
             *this.add(IMAGE_SAMPLER_HEIGHT).cast::<i32>(),
             x,
             y,
             true,
-            color,
+            &mut *color.cast(),
         );
         crate::view::Components::<4>::load(color)
     }
@@ -398,7 +398,7 @@ mod tests {
 }
 
 crate::asset::lifetime::asset!(
-    "12ImageSampler", "5Asset", 104;
+    "12ImageSampler", crate::asset::assetbase::INFO, 104;
     super::image_sampler_report_load, super::image_sampler_new_loader;
     members {
         60 => crate::view::nodes::Unassigned,

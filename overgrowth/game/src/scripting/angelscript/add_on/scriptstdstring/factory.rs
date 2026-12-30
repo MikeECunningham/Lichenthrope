@@ -12,7 +12,7 @@ mod interface {
         lichenthrope_storage::abstract_method, lichenthrope_storage::abstract_method, lichenthrope_storage::abstract_method, finish, finish);
 }
 unsafe extern "C" fn finish(_: Ptr) {}
-crate::class::derived_class!("14LiteralFactory", "16asIStringFactory";
+crate::class::derived_class!("14LiteralFactory", interface::INFO;
     get, release, raw_data, finish, finish);
 
 pub(super) fn address() -> Ptr {

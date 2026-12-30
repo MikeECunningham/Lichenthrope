@@ -38,6 +38,7 @@ const FINAL: u32 = 1 << 23;
 type This = *mut Array;
 type Allocate = unsafe extern "C" fn(u64) -> Ptr;
 type Free = unsafe extern "C" fn(Ptr);
+#[cfg(lich_addon_fixture)]
 unsafe extern "C" {
     fn asGetActiveContext() -> Ptr;
     fn asGetLibraryOptions() -> Ptr;
@@ -46,6 +47,18 @@ unsafe extern "C" {
     fn asAcquireExclusiveLock();
     fn asReleaseExclusiveLock();
 }
+#[cfg(not(lich_addon_fixture))]
+use lichenthrope_language::host::current as asGetActiveContext;
+#[cfg(not(lich_addon_fixture))]
+use lichenthrope_language::host::as_get_library_options as asGetLibraryOptions;
+#[cfg(not(lich_addon_fixture))]
+use lichenthrope_language::host::allocate as asAllocMem;
+#[cfg(not(lich_addon_fixture))]
+use lichenthrope_language::host::release as asFreeMem;
+#[cfg(not(lich_addon_fixture))]
+use lichenthrope_language::host::lock_writer as asAcquireExclusiveLock;
+#[cfg(not(lich_addon_fixture))]
+use lichenthrope_language::host::unlock_writer as asReleaseExclusiveLock;
 
 #[repr(C)]
 pub(crate) struct Array {

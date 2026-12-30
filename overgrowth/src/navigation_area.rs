@@ -200,8 +200,8 @@ fn search(
     status
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_circle(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_circle(
     q: &Query,
     id: Poly,
     p: &V,
@@ -225,8 +225,8 @@ unsafe extern "C" fn lich_query_circle(
     status
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_shape(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_shape(
     q: &Query,
     id: Poly,
     points: *const V,
@@ -263,8 +263,8 @@ unsafe extern "C" fn lich_query_shape(
     status
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_query_wall(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_query_wall(
     q: &Query,
     id: Poly,
     p: &V,
@@ -353,8 +353,8 @@ fn overlap(a: &Cell, b: &Cell) -> bool {
     true
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_local(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_local(
     q: &Query,
     first: Poly,
     p: &V,
@@ -422,8 +422,8 @@ unsafe extern "C" fn lich_query_local(
     status
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_query_move(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_query_move(
     q: &Query,
     first: Poly,
     start: *const V,

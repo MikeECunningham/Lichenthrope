@@ -476,8 +476,7 @@ impl Timer {
         n
     }
     pub(crate) fn report_frame(&self) {
-        // SAFETY: reads the monotonic process timer, with no borrowed buffers.
-        let stamp = unsafe { ffi::get_precision_time() };
+        let stamp = ffi::get_precision_time();
         frame_sample(&mut self.cadence.lock().unwrap().frames, stamp);
     }
     pub(crate) fn cancel_slow_motion(&self) {
@@ -497,13 +496,11 @@ impl Timer {
     }
 }
 
-// SAFETY: both host functions take and return plain numbers. Never call
-// either host while holding the cadence lock (callbacks can read clocks).
 fn wall_ticks() -> u32 {
-    unsafe { ffi::sdl_ts_get_ticks() }
+    ffi::sdl_ts_get_ticks()
 }
 fn simulation_millis(real: u32) -> u32 {
-    unsafe { ffi::lich_sim_millis(real) }
+    crate::timeline::watch::millis().unwrap_or(real)
 }
 
 /// A checkpoint contains simulation state only. No wall time, interpolation

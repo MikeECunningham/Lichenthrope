@@ -27,7 +27,7 @@ unsafe fn fields(this: Ptr) {
         }
     }
 }
-crate::class::derived_class!("13asCObjectType","11asCTypeInfo"; @table 45, {
+crate::class::derived_class!("13asCObjectType", crate::as_typeinfo::lifetime::INFO; @table 45, {
     let mut slots = base::METHODS;
     slots[8]=as_c_object_type_get_base_type as *const ();
     slots[9]=as_c_object_type_derives_from as *const ();
@@ -56,7 +56,6 @@ crate::class::derived_class!("13asCObjectType","11asCTypeInfo"; @table 45, {
     slots[44]=as_c_object_type_destroy_internal as *const ();
     slots
 });
-#[unsafe(export_name = "_ZN13asCObjectTypeC1Ev")]
 pub(crate) unsafe extern "C" fn new(this: Ptr) {
     unsafe {
         base::new(this);
@@ -64,11 +63,6 @@ pub(crate) unsafe extern "C" fn new(this: Ptr) {
         initialize_as_c_object_type_as_c_object_type(this);
     }
 }
-#[unsafe(export_name = "_ZN13asCObjectTypeC2Ev")]
-unsafe extern "C" fn new_base(this: Ptr) {
-    unsafe { new(this) }
-}
-#[unsafe(export_name = "_ZN13asCObjectTypeC1EP15asCScriptEngine")]
 pub(crate) unsafe extern "C" fn create(this: Ptr, engine: Ptr) {
     unsafe {
         base::create(this, engine);
@@ -76,11 +70,6 @@ pub(crate) unsafe extern "C" fn create(this: Ptr, engine: Ptr) {
         initialize_as_c_object_type_as_c_object_type_2(this, engine);
     }
 }
-#[unsafe(export_name = "_ZN13asCObjectTypeC2EP15asCScriptEngine")]
-unsafe extern "C" fn create_base(this: Ptr, engine: Ptr) {
-    unsafe { create(this, engine) }
-}
-#[unsafe(export_name = "_ZN13asCObjectTypeD1Ev")]
 pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -97,11 +86,6 @@ pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
         base::drop_members(this);
     }
 }
-#[unsafe(export_name = "_ZN13asCObjectTypeD2Ev")]
-unsafe extern "C" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN13asCObjectTypeD0Ev")]
 unsafe extern "C" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

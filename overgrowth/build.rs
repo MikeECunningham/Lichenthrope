@@ -20,7 +20,7 @@ fn configure() {
     // exports. Resolve the active crate when Cargo runs it.
     println!("cargo:rerun-if-changed=Cargo.toml");
     let project = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    let root = source_paths::overrides(project.parent().unwrap());
+    let root = source_paths::build_overrides(project.parent().unwrap());
     let package_tag = source_paths::package_tag(env::var("LICH_RELOCATABLE").ok().as_deref());
     println!(
         "cargo:rustc-env=LICH_BUILD_KIND={}",

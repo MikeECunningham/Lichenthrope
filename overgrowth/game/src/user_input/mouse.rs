@@ -67,7 +67,10 @@ pub(crate) unsafe extern "C" fn read_window_pointer() -> WindowPointer {
         let x = (&raw mut point.x).cast();
         let y = (&raw mut point.y).cast();
         point.buttons = ffi::sdl_get_mouse_state(x, y);
-        if ffi::test_bridge_pointer_state(x, y, (&raw mut point.buttons).cast()) {
+        if let Some(([px, py], buttons)) = ffi::test_bridge_pointer_state() {
+            point.x = px;
+            point.y = py;
+            point.buttons = buttons;
             point.available = true;
             return point;
         }

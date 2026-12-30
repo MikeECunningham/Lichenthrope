@@ -4,6 +4,7 @@ import os
 import subprocess
 import shlex
 import file_hash
+from check_crates import workspace_crate
 
 HERE = Path(__file__).resolve().parents[1]
 ROOT = Path(os.environ.get("OVERDONE_SOURCE",HERE.parents[1]/"overgrowth-online")).resolve()
@@ -11,7 +12,7 @@ OUT = HERE.parent/"target/file-hash"
 OUT.mkdir(parents=True,exist_ok=True)
 source = '#[path="'+str(HERE/'src/file_hash.rs')+'"] mod file_hash;'
 subprocess.run(["rustc","--edition=2024","--crate-type=staticlib","-O","-C","panic=abort",
-                "-","-o",OUT/"hash.a"],check=True,input=source,text=True)
+                *workspace_crate("lichenthrope-storage"), "-", "-o", OUT/"hash.a"],check=True,input=source,text=True)
 common=(ROOT/"Source/Internal/common.cpp").read_text()
 checksum=(ROOT/"Source/Internal/checksum.cpp").read_text()
 reference=common[common.index("int djb2_hash("):]+checksum[checksum.index("unsigned long djb2_string_hash("):]

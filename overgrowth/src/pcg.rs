@@ -6,17 +6,23 @@
 use std::sync::Mutex;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
-struct Stream {
+pub(crate) struct Stream {
     state: u64,
     inc: u64,
 }
+#[cfg(not(lich_client))]
 static GLOBAL: Mutex<Stream> = Mutex::new(Stream {
     state: 0x853c49e6748fea9b,
     inc: 0xda3e39cb94b95bdb,
 });
 static WORKER: Mutex<Stream> = Mutex::new(Stream { state: 0, inc: 0 });
 impl Stream {
-    fn next(&mut self) -> u32 {
+    pub(crate) fn seeded(seed: u64, seq: u64) -> Self {
+        let mut stream = Self::default();
+        stream.seed(seed, seq);
+        stream
+    }
+    pub(crate) fn next(&mut self) -> u32 {
         let old = self.state as u32;
         self.state = u64::from(old)
             .wrapping_mul(6364136223846793005)
@@ -48,35 +54,41 @@ impl Stream {
 fn lock(m: &Mutex<Stream>) -> std::sync::MutexGuard<'_, Stream> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn pcg32_srandom_r(s: &mut Stream, seed: u64, seq: u64) {
     s.seed(seed, seq)
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn pcg32_srandom(seed: u64, seq: u64) {
     lock(&GLOBAL).seed(seed, seq)
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn pcg32_random_r(s: &mut Stream) -> u32 {
     s.next()
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn pcg32_random() -> u32 {
     lock(&GLOBAL).next()
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn pcg32_boundedrand_r(s: &mut Stream, bound: u32) -> u32 {
     s.bounded(bound)
 }
+#[cfg(not(lich_client))]
 #[unsafe(no_mangle)]
 extern "C" fn pcg32_boundedrand(bound: u32) -> u32 {
     lock(&GLOBAL).bounded(bound)
 }
-#[unsafe(export_name = "_Z12rand_ts_seedj")]
-extern "C" fn seed_thread(seed: u32) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z12rand_ts_seedj"))]
+pub(crate) extern "C" fn seed_thread(seed: u32) {
     lock(&WORKER).seed(seed.into(), seed.into())
 }
-#[unsafe(export_name = "_Z7rand_tsv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z7rand_tsv"))]
 extern "C" fn thread_draw() -> u32 {
     lock(&WORKER).next()
 }

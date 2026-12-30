@@ -374,19 +374,16 @@ const ROLLING: i32 = 3;
 const INTERLEAVED: i32 = 4;
 const PUSH: i32 = 5;
 
-/// Run one sequential iteration. The native callback handles only Bullet's
-/// obsolete virtual constraint interface and refreshes pool pointers if a
-/// callback caused a solver body allocation.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_impulse_step(
+/// Obsolete constraints may allocate solver bodies. Refresh the pool
+/// pointers after invoking them before processing contacts.
+unsafe fn lich_impulse_step(
     pools: &mut Pools,
     orders: &[RowOrder; 3],
     seed: *mut c_ulong,
     iteration: i32,
     iterations: i32,
     mode: i32,
-    context: *mut c_void,
-    obsolete: Option<unsafe extern "C" fn(*mut c_void, *mut Pools)>,
+    obsolete: Option<impl FnOnce() -> Pools>,
 ) -> f32 {
     const RANDOMIZE: i32 = 1;
     const TWO_AXES: i32 = 16;
@@ -422,7 +419,7 @@ unsafe extern "C" fn lich_impulse_step(
             return residual;
         }
         if let Some(solve) = obsolete {
-            solve(context, pools);
+            *pools = solve();
         }
         let pass = if interleaved { INTERLEAVED } else { CONTACTS };
         residual = lich_impulse_batch(
@@ -1265,20 +1262,13 @@ unsafe fn lich_impulse_rolling_axes(
     mask
 }
 
-unsafe fn solver_for(
-    first: i32,
-    end: i32,
-    grain: i32,
-    job: *const c_void,
-    work: unsafe extern "C" fn(*const c_void, i32, i32),
-) {
-    unsafe {
-        if !api::mt::NESTED.load(crate::physics::tuning::ORDER) && super::bullet_threads::running()
-        {
-            work(job, first, end)
-        } else {
-            super::bullet_threads::ranges(first, end, grain, job, work)
-        }
+/// Workers may process any disjoint subranges concurrently. Submissions
+/// join before the solver can resize a pool or start the next phase.
+unsafe fn solver_for(first: i32, end: i32, grain: i32, run: impl Fn(i32, i32)) {
+    if !api::mt::NESTED.load(crate::physics::tuning::ORDER) && super::bullet_threads::running() {
+        run(first, end)
+    } else {
+        unsafe { super::bullet_threads::ranges(first, end, grain, run) }
     }
 }
 

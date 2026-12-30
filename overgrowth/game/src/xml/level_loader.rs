@@ -1069,14 +1069,14 @@ pub(crate) unsafe extern "C" fn analyze_for_line_breaks(str_value: Ptr, len: i32
 }
 
 // LevelLoader::LoadLevel
-pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr) -> bool {
+pub(crate) unsafe fn level_loader_load_level(level_path: &crate::AssetPath, s: Ptr) -> bool {
     unsafe {
         let gi: Ptr = ffi::graphics_instance();
-        if (ffi::path_is_valid(level_path) as i32) == (false as i32) {
+        if !level_path.valid() {
             ffi::fatal_error(
                 c_text(c"Error"),
                 c_text(c"Could not find level file: %s"),
-                ffi::path_get_full_path(level_path),
+                level_path.resolved().as_ptr().cast_mut(),
             );
         }
         let session: Ptr = ffi::online_instance();
@@ -1101,7 +1101,7 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
                 let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::parse_level_xml(
                     tmp.create(|dst| {
-                        ffi::init_basic_string(dst, ffi::path_get_full_path(level_path));
+                        crate::EngineText::create(dst.cast(), level_path.resolved());
                     }),
                     li,
                 );
@@ -1129,7 +1129,7 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
                         ffi::find_shortest_path(
                             dst,
                             tmp_4.create(|dst| {
-                                ffi::init_basic_string(dst, ffi::path_get_full_path(level_path));
+                                crate::EngineText::create(dst.cast(), level_path.resolved());
                             }),
                         );
                     }))
@@ -1161,10 +1161,7 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
                             ffi::find_shortest_path(
                                 dst,
                                 tmp_6.create(|dst| {
-                                    ffi::init_basic_string(
-                                        dst,
-                                        ffi::path_get_full_path(level_path),
-                                    );
+                                    crate::EngineText::create(dst.cast(), level_path.resolved());
                                 }),
                             );
                         }))
@@ -1344,7 +1341,7 @@ pub(crate) unsafe extern "C" fn level_loader_load_level(level_path: Ptr, s: Ptr)
                     ffi::find_shortest_path2(
                         dst,
                         tmp_15.create(|dst| {
-                            ffi::init_basic_string(dst, ffi::path_get_full_path(level_path));
+                            crate::EngineText::create(dst.cast(), level_path.resolved());
                         }),
                     );
                 }),
@@ -2306,39 +2303,10 @@ pub(crate) unsafe extern "C" fn level_loader_save_level(s: Ptr, type_value: u32)
         {
             let ambient_sound_element: Ptr = ffi::new_ti_xml_element(c_text(c"AmbientSounds"));
             ffi::ti_xml_node_link_end_child(e_root, ambient_sound_element);
-            let tmp_17 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let ambient_triangles: Ptr = tmp_17.create(|dst| {
-                ffi::threaded_sound_get_ambient_triangles(
-                    dst,
-                    ffi::engine_get_sound(ffi::engine_instance()),
-                );
-            });
-            {
-                let range1: Ptr = ambient_triangles;
-                let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-                let begin1 = begin1_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<104>(range1).first);
-                });
-                let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-                let end1 = end1_storage.create(|dst| {
-                    view::set_pointer(dst, view::elements::<104>(range1).last);
-                });
-                while view::cursor(begin1) != view::cursor(end1) {
-                    {
-                        let ambient_triangle: Ptr = view::cursor(begin1);
-                        {
-                            let mut ambient: Ptr = NULL;
-                            ambient = ffi::new_ti_xml_element(c_text(c"Ambient"));
-                            ffi::ti_xml_node_link_end_child(ambient_sound_element, ambient);
-                            ffi::ti_xml_element_set_attribute(
-                                ambient,
-                                c_text(c"path"),
-                                view::characters(ambient_triangle.add(AMBIENT_TRIANGLE_PATH)).first,
-                            );
-                        }
-                    }
-                    view::advance_cursor(begin1, 104);
-                }
+            for mut path in crate::sound::threaded_sound_wrapper::bridge::ambient_paths() {
+                let ambient = ffi::new_ti_xml_element(c_text(c"Ambient"));
+                ffi::ti_xml_node_link_end_child(ambient_sound_element, ambient);
+                ffi::ti_xml_element_set_attribute(ambient, c_text(c"path"), path.as_mut_ptr());
             }
         }
         {

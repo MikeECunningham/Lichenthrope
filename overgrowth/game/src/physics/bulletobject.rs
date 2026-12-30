@@ -25,9 +25,12 @@
 #[rustfmt::skip]
 #[path = "bindings/bulletobject.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, copy_bytes, view};
+use super::{
+    body::setup::{self, Mat4, Vector},
+    input,
+};
+use crate::{NULL, Ptr, body::Poses, math::matrix, view};
 
-const MAT4_ENTRIES: usize = 0;
 const BULLET_OBJECT_SHAPE: usize = 160;
 const BULLET_OBJECT_BODY: usize = 152;
 const PHYSICS_GRAVITY: usize = 0;
@@ -43,27 +46,29 @@ const BULLET_OBJECT_KEEP_HISTORY: usize = 229;
 const SHAPE_DISPOSAL_DATA_FACES: usize = 0;
 const SHAPE_DISPOSAL_DATA_INDEX_VERT_ARRAY: usize = 24;
 const SHAPE_DISPOSAL_DATA_TRIANGLE_INFO_MAP: usize = 32;
-const VEC3_ENTRIES: usize = 0;
-const VEC4_ENTRIES: usize = 0;
-const QUATERNION_ENTRIES: usize = 0;
 const FATAL: u32 = 32u32;
 
-// SafeGetOpenGLMatrix
-pub(crate) unsafe extern "C" fn safe_get_open_gl_matrix(output: Ptr, t: Ptr) -> Ptr {
-    unsafe {
-        let out_value_storage = std::pin::pin!(Storage::<64>::new(None));
-        let out_value = out_value_storage.create(|dst| {
-            ffi::init_mat4(dst);
-        });
-        ffi::lich_game_to_gl(t, out_value.add(MAT4_ENTRIES));
-        ffi::init_mat4_2(output, out_value);
-        output
-    }
+const _: () = {
+    assert!(size_of::<Poses>() == BULLET_OBJECT_TRANSFORM_HISTORY);
+    assert!(std::mem::offset_of!(Poses, current) == BULLET_OBJECT_TRANSFORM);
+    assert!(std::mem::offset_of!(Poses, previous) == BULLET_OBJECT_OLD_TRANSFORM);
+};
+
+// These helpers take a live BulletObject with its rigid body installed.
+// Copy out the values synchronously. The solver may update its storage
+// again as soon as the caller returns.
+#[inline]
+unsafe fn rigid(this: Ptr) -> Ptr {
+    unsafe { this.add(BULLET_OBJECT_BODY).cast::<Ptr>().read() }
+}
+#[inline]
+unsafe fn world_matrix(this: Ptr) -> Mat4 {
+    unsafe { setup::to_matrix(&*ffi::bt_collision_object_get_world_transform(rigid(this)).cast()) }
 }
 
-// ValidateTransform
-pub(crate) unsafe extern "C" fn validate_transform(_bt_transform: Ptr) {
-    {}
+#[inline]
+unsafe fn offset(this: Ptr) -> [f32; 3] {
+    unsafe { this.add(BULLET_OBJECT_COM_OFFSET).cast::<[f32; 3]>().read() }
 }
 
 // BulletObject::SetMargin
@@ -88,52 +93,22 @@ pub(crate) unsafe extern "C" fn bullet_object_get_margin(this: Ptr) -> f32 {
 // BulletObject::SetGravity
 pub(crate) unsafe extern "C" fn bullet_object_set_gravity(this: Ptr, gravity: bool) {
     unsafe {
-        if !gravity {
-            {
-                let tmp = std::pin::pin!(Storage::<4>::new(None));
-                let tmp_2 = std::pin::pin!(Storage::<4>::new(None));
-                let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
-                let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-                ffi::bt_rigid_body_set_gravity(
-                    *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                    tmp_4.create(|dst| {
-                        ffi::init_bt_vector3(
-                            dst,
-                            tmp.put(0.0f32),
-                            tmp_2.put(0.0f32),
-                            tmp_3.put(0.0f32),
-                        );
-                    }),
-                );
-            }
+        let xyz = if gravity {
+            ffi::physics_instance()
+                .add(PHYSICS_GRAVITY)
+                .cast::<[f32; 3]>()
+                .read()
         } else {
-            let grav: Ptr = ffi::physics_instance().add(PHYSICS_GRAVITY);
-            {
-                let tmp_5 = std::pin::pin!(Storage::<16>::new(None));
-                ffi::bt_rigid_body_set_gravity(
-                    *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                    tmp_5.create(|dst| {
-                        ffi::init_bt_vector3(
-                            dst,
-                            grav.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                            grav.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                            grav.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                        );
-                    }),
-                );
-            }
-        }
+            [0.; 3]
+        };
+        ffi::bt_rigid_body_set_gravity(rigid(this), input(&mut Vector::new(xyz)));
     }
 }
 
 // BulletObject::SetDamping
 pub(crate) unsafe extern "C" fn bullet_object_set_damping(this: Ptr, damping: f32) {
     unsafe {
-        ffi::bt_rigid_body_set_damping(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            damping,
-            damping,
-        );
+        ffi::bt_rigid_body_set_damping(rigid(this), damping, damping);
     }
 }
 
@@ -144,57 +119,29 @@ pub(crate) unsafe extern "C" fn bullet_object_set_damping_2(
     ang_damping: f32,
 ) {
     unsafe {
-        ffi::bt_rigid_body_set_damping(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            lin_damping,
-            ang_damping,
-        );
+        ffi::bt_rigid_body_set_damping(rigid(this), lin_damping, ang_damping);
     }
 }
 
 // BulletObject::SetAngularVelocity
 pub(crate) unsafe extern "C" fn bullet_object_set_angular_velocity(this: Ptr, vel: Ptr) {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_rigid_body_set_angular_velocity(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                tmp.create(|dst| {
-                    ffi::init_bt_vector3(
-                        dst,
-                        vel.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                        vel.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                        vel.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                    );
-                }),
-            );
-        }
+        let mut velocity = Vector::new(vel.cast::<[f32; 3]>().read());
+        ffi::bt_rigid_body_set_angular_velocity(rigid(this), input(&mut velocity));
     }
 }
 
 // BulletObject::SetLinearVelocity
 pub(crate) unsafe extern "C" fn bullet_object_set_linear_velocity(this: Ptr, vel: Ptr) {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_rigid_body_set_linear_velocity(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                tmp.create(|dst| {
-                    ffi::init_bt_vector3(
-                        dst,
-                        vel.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                        vel.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                        vel.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                    );
-                }),
-            );
-        }
+        let mut velocity = Vector::new(vel.cast::<[f32; 3]>().read());
+        ffi::bt_rigid_body_set_linear_velocity(rigid(this), input(&mut velocity));
     }
 }
 
 // BulletObject::GetMass
 pub(crate) unsafe extern "C" fn bullet_object_get_mass(this: Ptr) -> f32 {
-    unsafe { 1.0f32 / ffi::bt_rigid_body_get_inv_mass(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>()) }
+    unsafe { 1.0f32 / ffi::bt_rigid_body_get_inv_mass(rigid(this)) }
 }
 
 // BulletObject::GetLinearVelocity
@@ -202,35 +149,16 @@ pub(crate) unsafe extern "C" fn bullet_object_get_linear_velocity(
     this: Ptr,
 ) -> crate::view::Components<3> {
     unsafe {
-        let vec_storage = std::pin::pin!(Storage::<16>::new(None));
-        let vec = vec_storage.create(|dst| {
-            copy_bytes(
-                ffi::bt_rigid_body_get_linear_velocity(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>()),
-                dst,
-                16,
-            );
-        });
-        view::Components::<3>([
-            *ffi::bt_vector3_as_float(vec).cast::<f32>(),
-            *ffi::bt_vector3_as_float(vec).wrapping_add(4).cast::<f32>(),
-            *ffi::bt_vector3_as_float(vec).wrapping_add(8).cast::<f32>(),
-        ])
+        let v = ffi::bt_rigid_body_get_linear_velocity(rigid(this));
+        view::Components::load(v)
     }
 }
 
 // BulletObject::GetRotation
 pub(crate) unsafe extern "C" fn bullet_object_get_rotation(output: Ptr, this: Ptr) -> Ptr {
     unsafe {
-        let rotation_storage = std::pin::pin!(Storage::<64>::new(None));
-        let rotation = rotation_storage.create(|dst| {
-            ffi::safe_get_open_gl_matrix(
-                dst,
-                ffi::bt_collision_object_get_world_transform(
-                    *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                ),
-            );
-        });
-        ffi::mat4_get_rotation_part(output, rotation);
+        let mut rotation = world_matrix(this);
+        ffi::mat4_get_rotation_part(output, input(&mut rotation));
         output
     }
 }
@@ -238,12 +166,7 @@ pub(crate) unsafe extern "C" fn bullet_object_get_rotation(output: Ptr, this: Pt
 // BulletObject::GetTransform
 pub(crate) unsafe extern "C" fn bullet_object_get_transform(output: Ptr, this: Ptr) -> Ptr {
     unsafe {
-        ffi::safe_get_open_gl_matrix(
-            output,
-            ffi::bt_collision_object_get_world_transform(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ),
-        );
+        output.cast::<Mat4>().write(world_matrix(this));
         output
     }
 }
@@ -255,34 +178,11 @@ pub(crate) unsafe extern "C" fn bullet_object_apply_force_at_world_point(
     impulse: Ptr,
 ) {
     unsafe {
-        let local_point_storage = std::pin::pin!(Storage::<12>::new(None));
-        let local_point = local_point_storage.create(|dst| {
-            ffi::bullet_object_world_to_object(this, point).store(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_rigid_body_apply_force(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                tmp.create(|dst| {
-                    ffi::init_bt_vector3(
-                        dst,
-                        impulse.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                        impulse.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                        impulse.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                    );
-                }),
-                tmp_2.create(|dst| {
-                    ffi::init_bt_vector3(
-                        dst,
-                        local_point.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                        local_point.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                        local_point.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                    );
-                }),
-            );
-        }
-        ffi::bt_collision_object_activate(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>());
+        let mut local = Vector::new(bullet_object_world_to_object(this, point).0);
+        let mut force = Vector::new(impulse.cast::<[f32; 3]>().read());
+        let body = rigid(this);
+        ffi::bt_rigid_body_apply_force(body, input(&mut force), input(&mut local));
+        ffi::bt_collision_object_activate(body);
     }
 }
 
@@ -301,52 +201,39 @@ pub(crate) unsafe extern "C" fn bullet_object_is_visible(this: Ptr) -> bool {
 // BulletObject::Activate
 pub(crate) unsafe extern "C" fn bullet_object_activate(this: Ptr) {
     unsafe {
-        ffi::bt_collision_object_activate(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>());
+        ffi::bt_collision_object_activate(rigid(this));
     }
 }
 
 // BulletObject::Sleep
 pub(crate) unsafe extern "C" fn bullet_object_sleep(this: Ptr) {
     unsafe {
-        ffi::bt_collision_object_set_activation_state(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            2i32,
-        );
+        ffi::bt_collision_object_set_activation_state(rigid(this), 2i32);
     }
 }
 
 // BulletObject::NoSleep
 pub(crate) unsafe extern "C" fn bullet_object_no_sleep(this: Ptr) {
     unsafe {
-        ffi::bt_collision_object_set_activation_state(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            4i32,
-        );
+        ffi::bt_collision_object_set_activation_state(rigid(this), 4i32);
     }
 }
 
 // BulletObject::CanSleep
 pub(crate) unsafe extern "C" fn bullet_object_can_sleep(this: Ptr) {
     unsafe {
-        ffi::bt_collision_object_force_activation_state(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            1i32,
-        );
-        ffi::bt_collision_object_activate_2(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>(), true);
+        ffi::bt_collision_object_force_activation_state(rigid(this), 1i32);
+        ffi::bt_collision_object_activate_2(rigid(this), true);
     }
 }
 
 // BulletObject::Dispose
 pub(crate) unsafe extern "C" fn bullet_object_dispose(this: Ptr) {
     unsafe {
-        if !(ffi::bt_rigid_body_get_motion_state(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>()))
-            .is_null()
-        {
-            ffi::delete_bt_motion_state(ffi::bt_rigid_body_get_motion_state(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ));
+        if !(ffi::bt_rigid_body_get_motion_state(rigid(this))).is_null() {
+            ffi::delete_bt_motion_state(ffi::bt_rigid_body_get_motion_state(rigid(this)));
         }
-        ffi::delete_bt_rigid_body(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>());
+        ffi::delete_bt_rigid_body(rigid(this));
         *this.add(BULLET_OBJECT_BODY).cast::<Ptr>() = NULL;
         ffi::shared_ptr_reset(this.add(BULLET_OBJECT_SHAPE));
     }
@@ -357,7 +244,7 @@ pub(crate) unsafe extern "C" fn bullet_object_set_shape(this: Ptr, shape: Ptr) {
     unsafe {
         ffi::shared_ptr_assign(this.add(BULLET_OBJECT_SHAPE), shape);
         ffi::bt_collision_object_set_collision_shape(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
+            rigid(this),
             ffi::shared_ptr_get(this.add(BULLET_OBJECT_SHAPE)),
         );
     }
@@ -380,10 +267,9 @@ pub(crate) unsafe fn initialize_bullet_object_bullet_object(this: Ptr) {
 }
 
 // BulletObject::~BulletObject
-#[unsafe(export_name = "_ZN12BulletObjectD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_bullet_object_bullet_object(this: Ptr) {
     unsafe {
-        if !(*this.add(BULLET_OBJECT_BODY).cast::<Ptr>() == NULL) {
+        if !(rigid(this) == NULL) {
             {
                 crate::logging::Line::new(FATAL, b"__", b"body.cpp", 236)
                     .bytes(b"Failed assert \x22body == NULL\x22")
@@ -403,21 +289,8 @@ pub(crate) unsafe extern "C" fn bullet_object_get_angular_velocity(
     this: Ptr,
 ) -> crate::view::Components<3> {
     unsafe {
-        let vec_storage = std::pin::pin!(Storage::<16>::new(None));
-        let vec = vec_storage.create(|dst| {
-            copy_bytes(
-                ffi::bt_rigid_body_get_angular_velocity(
-                    *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                ),
-                dst,
-                16,
-            );
-        });
-        view::Components::<3>([
-            *ffi::bt_vector3_as_float(vec).cast::<f32>(),
-            *ffi::bt_vector3_as_float(vec).wrapping_add(4).cast::<f32>(),
-            *ffi::bt_vector3_as_float(vec).wrapping_add(8).cast::<f32>(),
-        ])
+        let v = ffi::bt_rigid_body_get_angular_velocity(rigid(this));
+        view::Components::load(v)
     }
 }
 
@@ -453,7 +326,6 @@ pub(crate) unsafe fn initialize_shape_disposal_data_shape_disposal_data(this: Pt
 }
 
 // ShapeDisposalData::~ShapeDisposalData
-#[unsafe(export_name = "_ZN17ShapeDisposalDataD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_shape_disposal_data_shape_disposal_data(this: Ptr) {
     unsafe {
         ffi::delete_bt_triangle_index_vertex_array(
@@ -468,61 +340,27 @@ pub(crate) unsafe extern "C" fn destroy_shape_disposal_data_shape_disposal_data(
     }
 }
 
-// BodyOrigin
-pub(crate) unsafe extern "C" fn body_origin(output: Ptr, obj: Ptr, position: Ptr) -> Ptr {
+#[inline]
+unsafe fn body_origin(obj: Ptr, position: Ptr) -> Vector {
     unsafe {
-        let result_2_storage = std::pin::pin!(Storage::<12>::new(None));
-        let result_2 = result_2_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::lich_body_origin(
-                (tmp.create(|dst| {
-                    ffi::bullet_object_get_transform(dst, obj);
-                }))
-                .add(MAT4_ENTRIES),
-                position,
-                obj.add(BULLET_OBJECT_COM_OFFSET).add(VEC3_ENTRIES),
-                result_2.add(VEC3_ENTRIES),
-            );
-        }
-        ffi::init_bt_vector3(
-            output,
-            result_2.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-            result_2.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-            result_2.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-        );
-        output
+        let mut v = [0.; 3];
+        ffi::lich_body_origin(&world_matrix(obj), &*position.cast(), &offset(obj), &mut v);
+        Vector::new(v)
     }
 }
 
 // BulletObject::SetPosition
 pub(crate) unsafe extern "C" fn bullet_object_set_position(this: Ptr, position: Ptr) {
     unsafe {
-        let world_storage = std::pin::pin!(Storage::<64>::new(None));
-        let world = world_storage.create(|dst| {
-            ffi::init_bt_transform_2(
-                dst,
-                ffi::bt_collision_object_get_world_transform(
-                    *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-                ),
-            );
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_transform_set_origin(
-                world,
-                tmp.create(|dst| {
-                    ffi::body_origin(dst, this, position.add(VEC3_ENTRIES));
-                }),
-            );
-        }
-        ffi::validate_transform(world);
-        ffi::bt_collision_object_set_world_transform(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            world,
+        let body = rigid(this);
+        let mut transform = ffi::bt_collision_object_get_world_transform(body)
+            .cast::<setup::Transform>()
+            .read();
+        ffi::bt_transform_set_origin(
+            input(&mut transform),
+            input(&mut body_origin(this, position)),
         );
+        ffi::bt_collision_object_set_world_transform(body, input(&mut transform));
     }
 }
 
@@ -534,39 +372,15 @@ pub(crate) unsafe extern "C" fn bullet_object_set_transform(
     scale: Ptr,
 ) {
     unsafe {
-        let world_storage = std::pin::pin!(Storage::<64>::new(None));
-        let world = world_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        ffi::lich_game_from_gl(rotation.add(MAT4_ENTRIES), NULL, world);
-        {
-            let tmp = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_transform_set_origin(
-                world,
-                tmp.create(|dst| {
-                    ffi::body_origin(dst, this, position.add(VEC4_ENTRIES));
-                }),
-            );
-        }
-        {
-            let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_collision_shape_set_local_scaling(
-                ffi::shared_ptr_access_get(this.add(BULLET_OBJECT_SHAPE)),
-                tmp_2.create(|dst| {
-                    ffi::init_bt_vector3(
-                        dst,
-                        scale.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                        scale.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                        scale.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-                    );
-                }),
-            );
-        }
-        ffi::validate_transform(world);
-        ffi::bt_collision_object_set_world_transform(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            world,
+        // As in the original, center-of-mass compensation uses the prior orientation.
+        let origin = body_origin(this, position);
+        let mut transform = setup::from_matrix(&*rotation.cast(), Some(&origin));
+        let mut scale = Vector::new(scale.cast::<[f32; 3]>().read());
+        ffi::bt_collision_shape_set_local_scaling(
+            ffi::shared_ptr_access_get(this.add(BULLET_OBJECT_SHAPE)),
+            input(&mut scale),
         );
+        ffi::bt_collision_object_set_world_transform(rigid(this), input(&mut transform));
     }
 }
 
@@ -575,44 +389,18 @@ pub(crate) unsafe extern "C" fn bullet_object_get_position(
     this: Ptr,
 ) -> crate::view::Components<3> {
     unsafe {
-        let result_2_storage = std::pin::pin!(Storage::<12>::new(None));
-        let result_2 = result_2_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::lich_body_position(
-                (tmp.create(|dst| {
-                    ffi::bullet_object_get_transform(dst, this);
-                }))
-                .add(MAT4_ENTRIES),
-                this.add(BULLET_OBJECT_COM_OFFSET).add(VEC3_ENTRIES),
-                result_2.add(VEC3_ENTRIES),
-            );
-        }
-        crate::view::Components::<3>::load(result_2)
+        let mut point = [0.; 3];
+        ffi::lich_body_position(&world_matrix(this), &offset(this), &mut point);
+        view::Components(point)
     }
 }
 
 // BulletObject::ApplyTransform
 pub(crate) unsafe extern "C" fn bullet_object_apply_transform(this: Ptr, transform: Ptr) {
     unsafe {
-        let result_2_storage = std::pin::pin!(Storage::<64>::new(None));
-        let result_2 = result_2_storage.create(|dst| {
-            ffi::init_mat4(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::lich_body_apply(
-                transform.add(MAT4_ENTRIES),
-                (tmp.create(|dst| {
-                    ffi::bullet_object_get_transform(dst, this);
-                }))
-                .add(MAT4_ENTRIES),
-                result_2.add(MAT4_ENTRIES),
-            );
-        }
-        ffi::bullet_object_set_transform(this, result_2);
+        let mut next = [0.; 16];
+        ffi::lich_body_apply(&*transform.cast(), &world_matrix(this), &mut next);
+        ffi::bullet_object_set_transform(this, input(&mut next));
     }
 }
 
@@ -622,31 +410,15 @@ pub(crate) unsafe extern "C" fn bullet_object_world_to_object(
     world_point: Ptr,
 ) -> crate::view::Components<3> {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::mat4_assign(
-                this.add(BULLET_OBJECT_TRANSFORM),
-                tmp.create(|dst| {
-                    ffi::bullet_object_get_transform(dst, this);
-                }),
-            );
-        }
-        let result_2_storage = std::pin::pin!(Storage::<12>::new(None));
-        let result_2 = result_2_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        {
-            let tmp_2 = std::pin::pin!(Storage::<64>::new(None));
-            ffi::lich_body_point(
-                (tmp_2.create(|dst| {
-                    ffi::invert(dst, this.add(BULLET_OBJECT_TRANSFORM));
-                }))
-                .add(MAT4_ENTRIES),
-                world_point.add(VEC3_ENTRIES),
-                result_2.add(VEC3_ENTRIES),
-            );
-        }
-        crate::view::Components::<3>::load(result_2)
+        // WorldToObject also synchronizes the current pose, without shifting history.
+        let matrix = world_matrix(this);
+        this.add(BULLET_OBJECT_TRANSFORM)
+            .cast::<Mat4>()
+            .write(matrix);
+        let inverse = matrix::transposed(&matrix::inverse_transpose(&matrix));
+        let mut point = [0.; 3];
+        ffi::lich_body_point(&inverse, &*world_point.cast(), &mut point);
+        view::Components(point)
     }
 }
 
@@ -657,51 +429,34 @@ pub(crate) unsafe extern "C" fn bullet_object_set_position_and_vel(
     frames: i32,
 ) {
     unsafe {
-        let velocity_storage = std::pin::pin!(Storage::<12>::new(None));
-        let velocity = velocity_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<12>::new(None));
-            ffi::lich_body_target_velocity(
-                (tmp.create(|dst| {
-                    ffi::bullet_object_get_position(this).store(dst);
-                }))
-                .add(VEC3_ENTRIES),
-                position.add(VEC3_ENTRIES),
-                crate::internal::timer::GAME.timestep.get(),
-                frames,
-                velocity.add(VEC3_ENTRIES),
-            );
-        }
-        ffi::bullet_object_set_linear_velocity(this, velocity);
+        let mut velocity = [0.; 3];
+        ffi::lich_body_target_velocity(
+            &bullet_object_get_position(this).0,
+            &*position.cast(),
+            crate::internal::timer::GAME.timestep.get(),
+            frames,
+            &mut velocity,
+        );
+        bullet_object_set_linear_velocity(this, input(&mut velocity));
     }
 }
 
-// SetBodyRotationTarget
-pub(crate) unsafe extern "C" fn set_body_rotation_target(obj: Ptr, target: Ptr, frames: i32) {
+unsafe fn set_body_rotation_target(obj: Ptr, target: &setup::Transform, frames: i32) {
     unsafe {
-        let current: Ptr = ffi::bt_collision_object_get_world_transform(
+        let current = ffi::bt_collision_object_get_world_transform(
             *obj.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
         );
-        ffi::bt_transform_set_origin(target, ffi::bt_transform_get_origin(current));
-        let axis_storage = std::pin::pin!(Storage::<16>::new(None));
-        let axis = axis_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let angle: f32 = ffi::lich_bt_diff_angle(current, target, axis);
-        let velocity_storage = std::pin::pin!(Storage::<12>::new(None));
-        let velocity = velocity_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
+        // Angular difference uses only the bases. No translation update is needed.
+        let (axis, angle) = setup::angular_difference(&*current.cast(), target);
+        let mut velocity = [0.0; 3];
         ffi::lich_body_angular_velocity(
-            ffi::bt_vector3_as_float(axis),
+            &axis,
             angle,
             crate::internal::timer::GAME.timestep.get(),
             frames,
-            velocity.add(VEC3_ENTRIES),
+            &mut velocity,
         );
-        ffi::bullet_object_set_angular_velocity(obj, velocity);
+        ffi::bullet_object_set_angular_velocity(obj, input(&mut velocity));
     }
 }
 
@@ -712,12 +467,8 @@ pub(crate) unsafe extern "C" fn bullet_object_set_rotation_and_vel(
     frames: i32,
 ) {
     unsafe {
-        let target_storage = std::pin::pin!(Storage::<64>::new(None));
-        let target = target_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        ffi::lich_game_from_gl(rotation.add(MAT4_ENTRIES), NULL, target);
-        ffi::set_body_rotation_target(this, target, frames);
+        let target = setup::from_matrix(&*rotation.cast(), None);
+        set_body_rotation_target(this, &target, frames);
     }
 }
 
@@ -728,56 +479,34 @@ pub(crate) unsafe extern "C" fn bullet_object_set_rotation_and_vel_2(
     frames: i32,
 ) {
     unsafe {
-        let target_storage = std::pin::pin!(Storage::<64>::new(None));
-        let target = target_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        ffi::lich_game_from_quat(
-            rotation.add(QUATERNION_ENTRIES),
-            ffi::bt_transform_get_origin_2(ffi::bt_collision_object_get_world_transform(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            )),
-            target,
-        );
-        ffi::set_body_rotation_target(this, target, frames);
+        let target = setup::from_quaternion(&*rotation.cast(), &setup::Vector::new([0.0; 3]));
+        set_body_rotation_target(this, &target, frames);
     }
 }
 
 // BulletObject::AddLinearVelocity
 pub(crate) unsafe extern "C" fn bullet_object_add_linear_velocity(this: Ptr, vel: Ptr) {
     unsafe {
-        let result_2_storage = std::pin::pin!(Storage::<12>::new(None));
-        let result_2 = result_2_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
+        let mut result = [0.; 3];
         ffi::lich_body_add_velocity(
-            ffi::bt_vector3_as_const_float(ffi::bt_rigid_body_get_linear_velocity(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            )),
-            vel.add(VEC3_ENTRIES),
-            result_2.add(VEC3_ENTRIES),
+            &bullet_object_get_linear_velocity(this).0,
+            &*vel.cast(),
+            &mut result,
         );
-        ffi::bullet_object_set_linear_velocity(this, result_2);
+        bullet_object_set_linear_velocity(this, input(&mut result));
     }
 }
 
 // BodyDisplayMatrix
-pub(crate) unsafe extern "C" fn body_display_matrix(output: Ptr, obj: Ptr) -> Ptr {
+#[inline]
+unsafe fn display_matrix(this: Ptr) -> Mat4 {
     unsafe {
-        let matrix_storage = std::pin::pin!(Storage::<64>::new(None));
-        let matrix = matrix_storage.create(|dst| {
-            ffi::bullet_object_get_transform(dst, obj);
-        });
-        let scale: Ptr = ffi::bt_collision_shape_get_local_scaling(ffi::shared_ptr_access_get(
-            obj.add(BULLET_OBJECT_SHAPE),
+        let mut matrix = world_matrix(this);
+        let scale = ffi::bt_collision_shape_get_local_scaling(ffi::shared_ptr_access_get(
+            this.add(BULLET_OBJECT_SHAPE),
         ));
-        ffi::lich_body_display(
-            matrix.add(MAT4_ENTRIES),
-            obj.add(BULLET_OBJECT_COM_OFFSET).add(VEC3_ENTRIES),
-            ffi::bt_vector3_as_const_float(scale),
-        );
-        ffi::init_mat4_2(output, matrix);
-        output
+        ffi::lich_body_display(&mut matrix, &offset(this), &*scale.cast());
+        matrix
     }
 }
 
@@ -787,64 +516,34 @@ pub(crate) unsafe extern "C" fn bullet_object_get_display_transform(
     display_transform: Ptr,
 ) {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::lich_game_from_gl(
-                (tmp.create(|dst| {
-                    body_display_matrix(dst, this);
-                }))
-                .add(MAT4_ENTRIES),
-                NULL,
-                display_transform,
-            );
-        }
+        display_transform
+            .cast::<setup::Transform>()
+            .write(setup::from_matrix(&display_matrix(this), None));
     }
 }
 
 // BulletObject::FixDiscontinuity
 pub(crate) unsafe extern "C" fn bullet_object_fix_discontinuity(this: Ptr) {
     unsafe {
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::mat4_assign(
-                this.add(BULLET_OBJECT_TRANSFORM),
-                tmp.create(|dst| {
-                    body_display_matrix(dst, this);
-                }),
-            );
-        }
-        ffi::mat4_assign(
-            this.add(BULLET_OBJECT_OLD_TRANSFORM),
-            this.add(BULLET_OBJECT_TRANSFORM),
-        );
+        let matrix = display_matrix(this);
+        (*this.cast::<Poses>()).reset(matrix);
     }
 }
 
 // BulletObject::UpdateTransform
 pub(crate) unsafe extern "C" fn bullet_object_update_transform(this: Ptr) {
     unsafe {
-        if *this.add(BULLET_OBJECT_KEEP_HISTORY).cast::<bool>()
-            && view::elements::<64>(this.add(BULLET_OBJECT_TRANSFORM_HISTORY)).is_empty()
-        {
-            ffi::vector_resize(this.add(BULLET_OBJECT_TRANSFORM_HISTORY), 1i32 as u64);
-        }
-        {
-            let tmp = std::pin::pin!(Storage::<64>::new(None));
-            ffi::lich_body_record(
-                (tmp.create(|dst| {
-                    body_display_matrix(dst, this);
-                }))
-                .add(MAT4_ENTRIES),
-                this.add(BULLET_OBJECT_TRANSFORM).add(MAT4_ENTRIES),
-                this.add(BULLET_OBJECT_OLD_TRANSFORM).add(MAT4_ENTRIES),
-                view::elements::<64>(this.add(BULLET_OBJECT_TRANSFORM_HISTORY)).first,
-                if *this.add(BULLET_OBJECT_KEEP_HISTORY).cast::<bool>() {
-                    view::elements::<64>(this.add(BULLET_OBJECT_TRANSFORM_HISTORY)).len()
-                } else {
-                    0i32 as u64
-                },
-            );
-        }
+        let matrix = display_matrix(this);
+        let history = if this.add(BULLET_OBJECT_KEEP_HISTORY).cast::<bool>().read() {
+            let storage = this.add(BULLET_OBJECT_TRANSFORM_HISTORY);
+            if view::elements::<64>(storage).is_empty() {
+                ffi::vector_resize(storage, 1);
+            }
+            view::elements::<64>(storage).write_slice::<Mat4>()
+        } else {
+            &mut []
+        };
+        (*this.cast::<Poses>()).record(matrix, history);
     }
 }
 
@@ -854,17 +553,10 @@ pub(crate) unsafe extern "C" fn bullet_object_get_interp_weight_position(
     weight: f32,
 ) -> crate::view::Components<3> {
     unsafe {
-        let result_2_storage = std::pin::pin!(Storage::<12>::new(None));
-        let result_2 = result_2_storage.create(|dst| {
-            (view::Components::<3>::splat(0.0)).store(dst);
-        });
-        ffi::lich_body_interp_position(
-            this.add(BULLET_OBJECT_OLD_TRANSFORM).add(MAT4_ENTRIES),
-            this.add(BULLET_OBJECT_TRANSFORM).add(MAT4_ENTRIES),
-            weight,
-            result_2.add(VEC3_ENTRIES),
-        );
-        crate::view::Components::<3>::load(result_2)
+        let poses = &*this.cast::<Poses>();
+        let mut point = [0.; 3];
+        ffi::lich_body_interp_position(&poses.previous, &poses.current, weight, &mut point);
+        view::Components(point)
     }
 }
 
@@ -875,17 +567,10 @@ pub(crate) unsafe extern "C" fn bullet_object_get_interp_weight_rotation(
     weight: f32,
 ) -> Ptr {
     unsafe {
-        let result_2_storage = std::pin::pin!(Storage::<64>::new(None));
-        let result_2 = result_2_storage.create(|dst| {
-            ffi::init_mat4(dst);
-        });
-        ffi::lich_body_interp_rotation(
-            this.add(BULLET_OBJECT_OLD_TRANSFORM).add(MAT4_ENTRIES),
-            this.add(BULLET_OBJECT_TRANSFORM).add(MAT4_ENTRIES),
-            weight,
-            result_2.add(MAT4_ENTRIES),
-        );
-        ffi::init_mat4_2(output, result_2);
+        let poses = &*this.cast::<Poses>();
+        let mut result = [0.; 16];
+        ffi::lich_body_interp_rotation(&poses.previous, &poses.current, weight, &mut result);
+        output.cast::<Mat4>().write(result);
         output
     }
 }
@@ -924,81 +609,43 @@ pub(crate) unsafe extern "C" fn bullet_object_get_interp_rotation_x(
 // BulletObject::SetRotation
 pub(crate) unsafe extern "C" fn bullet_object_set_rotation(this: Ptr, rotation: Ptr) {
     unsafe {
-        let out_value_storage = std::pin::pin!(Storage::<64>::new(None));
-        let out_value = out_value_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        ffi::lich_game_from_gl(
-            rotation.add(MAT4_ENTRIES),
-            ffi::bt_transform_get_origin_2(ffi::bt_collision_object_get_world_transform(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            )),
-            out_value,
-        );
-        ffi::validate_transform(out_value);
-        ffi::bt_collision_object_set_world_transform(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            out_value,
-        );
+        let body = rigid(this);
+        let origin =
+            &*ffi::bt_transform_get_origin(ffi::bt_collision_object_get_world_transform(body))
+                .cast();
+        let mut new_transform = setup::from_matrix(&*rotation.cast(), Some(origin));
+        ffi::bt_collision_object_set_world_transform(body, input(&mut new_transform));
     }
 }
 
 // BulletObject::SetRotation
 pub(crate) unsafe extern "C" fn bullet_object_set_rotation_2(this: Ptr, rotation: Ptr) {
     unsafe {
-        let out_value_storage = std::pin::pin!(Storage::<64>::new(None));
-        let out_value = out_value_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        ffi::lich_game_from_quat(
-            rotation.add(QUATERNION_ENTRIES),
-            ffi::bt_transform_get_origin_2(ffi::bt_collision_object_get_world_transform(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            )),
-            out_value,
-        );
-        ffi::validate_transform(out_value);
-        ffi::bt_collision_object_set_world_transform(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            out_value,
-        );
+        let body = rigid(this);
+        let origin =
+            &*ffi::bt_transform_get_origin(ffi::bt_collision_object_get_world_transform(body))
+                .cast();
+        let mut new_transform = setup::from_quaternion(&*rotation.cast(), origin);
+        ffi::bt_collision_object_set_world_transform(body, input(&mut new_transform));
     }
 }
 
 // BulletObject::SetTransform
 pub(crate) unsafe extern "C" fn bullet_object_set_transform_2(this: Ptr, transform: Ptr) {
     unsafe {
-        let out_value_storage = std::pin::pin!(Storage::<64>::new(None));
-        let out_value = out_value_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        ffi::lich_game_from_gl(transform.add(MAT4_ENTRIES), NULL, out_value);
-        ffi::validate_transform(out_value);
-        ffi::bt_collision_object_set_world_transform(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            out_value,
-        );
+        let body = rigid(this);
+        let mut new_transform = setup::from_matrix(&*transform.cast(), None);
+        ffi::bt_collision_object_set_world_transform(body, input(&mut new_transform));
     }
 }
 
 // BulletObject::SetMass
 pub(crate) unsafe extern "C" fn bullet_object_set_mass(this: Ptr, mass: f32) {
     unsafe {
-        let inertia_storage = std::pin::pin!(Storage::<16>::new(None));
-        let inertia = inertia_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        ffi::lich_game_restore_inertia(
-            ffi::bt_rigid_body_get_inv_inertia_diag_local(
-                *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ),
-            inertia,
-        );
-        ffi::bt_rigid_body_set_mass_props(
-            *this.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            mass,
-            inertia,
-        );
+        let body = rigid(this);
+        let mut inertia =
+            setup::restore_inertia(&*ffi::bt_rigid_body_get_inv_inertia_diag_local(body).cast());
+        ffi::bt_rigid_body_set_mass_props(body, mass, input(&mut inertia));
         ffi::bullet_object_set_gravity(this, true);
     }
 }
@@ -1007,8 +654,7 @@ pub(crate) unsafe extern "C" fn bullet_object_set_mass(this: Ptr, mass: f32) {
 pub(crate) unsafe extern "C" fn bullet_object_is_active(this: Ptr) -> bool {
     unsafe {
         let body = this.add(BULLET_OBJECT_BODY).cast::<Ptr>().read();
-        !body.is_null()
-            && ffi::lich_game_awake(ffi::bt_collision_object_get_activation_state(body)) != 0
+        !body.is_null() && setup::awake(ffi::bt_collision_object_get_activation_state(body))
     }
 }
 

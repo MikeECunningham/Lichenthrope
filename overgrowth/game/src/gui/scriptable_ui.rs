@@ -533,7 +533,7 @@ pub(crate) unsafe fn send(callback: Ptr, context: Ptr, message: Ptr) {
     unsafe { std::mem::transmute::<Ptr, Callback>(callback)(context, message) }
 }
 
-crate::class::derived_class!("12ScriptableUI","18ModLoadingCallback";
+crate::class::derived_class!("12ScriptableUI", crate::internal::modloading::callback_base::INFO;
     scriptable_ui_mod_activation_change,complete,delete);
 
 unsafe fn delete_hud_images(p: Ptr) {

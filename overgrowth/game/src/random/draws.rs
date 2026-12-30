@@ -230,10 +230,13 @@ pub fn submission() -> Option<Submission> {
     Some(Submission(mix_seed(key, 6, index)))
 }
 pub fn in_range<T>(key: Option<Submission>, start: u64, f: impl FnOnce() -> T) -> T {
-    let Some(Submission(key)) = key else {
-        return f();
-    };
-    isolated(mix_seed(key, 7, start), f)
+    let _restore = range_guard(key, start);
+    f()
+}
+
+/// Hold the selected stream for just the lifetime of a claimed work range.
+pub(crate) fn range_guard(key: Option<Submission>, start: u64) -> Option<impl Drop> {
+    Some(isolate(mix_seed(key?.0, 7, start)))
 }
 
 // Asset decoding, blood decals, particles, the sound mixer and the renderer
@@ -314,6 +317,8 @@ fn draw_in(source: &'static std::thread::LocalKey<RefCell<Option<Stream>>>, doma
 }
 
 struct Parent {
+    // Restores thread-local streams. Never let a guard move to another worker.
+    _local: std::marker::PhantomData<*mut ()>,
     gameplay: Draws,
     script: Option<Stream>,
     hits: Option<Stream>,
@@ -335,15 +340,21 @@ impl Drop for Parent {
 
 #[inline]
 fn isolated<T>(seed: u32, f: impl FnOnce() -> T) -> T {
-    let _restore = Parent {
+    let _restore = isolate(seed);
+    f()
+}
+
+#[inline]
+fn isolate(seed: u32) -> Parent {
+    Parent {
+        _local: std::marker::PhantomData,
         gameplay: GAMEPLAY.replace(Draws::Seed(seed)),
         script: SCRIPT.take(),
         hits: HITS.take(),
         pose: POSE.take(),
         batch: BATCH.replace(Some((seed, 0))),
         lane: LANE.replace(Some((seed, 0))),
-    };
-    f()
+    }
 }
 
 pub fn actor<T>(id: i32, after_pose: bool, f: impl FnOnce() -> T) -> T {

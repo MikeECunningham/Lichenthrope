@@ -1,4 +1,5 @@
 pub mod actions;
+pub(crate) mod controls;
 pub mod devices;
 pub(crate) mod input;
 pub(crate) mod joystick;

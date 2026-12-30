@@ -380,7 +380,6 @@ pub(crate) use crate::text::edit::push as basic_string_push_back;
 pub(crate) use crate::text::edit::replace_c as basic_string_replace;
 pub(crate) use crate::text::edit::replace_char as std_replace;
 pub(crate) use crate::text::edit::resize as basic_string_resize;
-pub(crate) use crate::view::sync::atomic_as_bool;
 pub(crate) use crate::view::sync::atomic_assign;
 pub(crate) use crate::view::sync::atomic_base_as_int as atomic_base_load_v2;
 pub(crate) use crate::view::sync::atomic_base_assign;
@@ -390,7 +389,6 @@ pub(crate) use crate::view::sync::atomic_exchange;
 pub(crate) use crate::view::sync::atomic_load;
 pub(crate) use crate::view::sync::drop_lock_guard;
 pub(crate) use crate::view::sync::init_lock_guard;
-pub(crate) use crate::view::sync::init_mutex;
 pub(crate) use crate::view::sync::mutex_lock;
 pub(crate) use crate::view::sync::mutex_unlock;
 

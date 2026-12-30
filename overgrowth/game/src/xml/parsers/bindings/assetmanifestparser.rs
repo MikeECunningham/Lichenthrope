@@ -15,12 +15,10 @@ pub(super) use crate::xml::nodes::{
     first_named as ti_xml_node_first_child_element,
     sibling as ti_xml_node_next_sibling_element,
 };
-unsafe extern "C" {
-    #[link_name = "_Z11nullAsEmptyPKc"] pub(super) fn null_as_empty(a0: Ptr) -> Ptr;
-    #[link_name = "_Z17GetAssetTypeValuePKc"] pub(super) fn get_asset_type_value(a0: Ptr) -> u32;
-    #[link_name = "_Z8saysTruePKc"] pub(super) fn says_true(a0: Ptr) -> i32;
-    #[link_name = "_Z22string_flags_to_uint32PjPKc"] pub(super) fn string_flags_to_uint32(a0: Ptr, a1: Ptr) -> i32;
-}
+pub(super) use crate::byte_text::string as null_as_empty;
+pub(super) use crate::registry::lookup as get_asset_type_value;
+pub(super) use crate::byte_text::checkbox as says_true;
+pub(super) use crate::flags::read_flags as string_flags_to_uint32;
 
 crate::view::vector::bind!(crate::view::records::assets::MANIFEST, vector_push_back, push(object: Ptr, a0: Ptr));
 crate::view::vector::bind!(crate::view::records::assets::MANIFEST, vector_clear, clear(object: Ptr));

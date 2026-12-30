@@ -43,8 +43,7 @@ const PLAYER_INPUT_REMOTE_CONTROLLED: usize = 1;
 const PLAYER_INPUT_KEY_DOWN: usize = 8;
 const PLAYER_INPUT_HELD_IN_SHOP: usize = 56;
 
-#[unsafe(export_name = "_ZN8KeyState15kDepthThresholdE")]
-static DEPTH_THRESHOLD: f32 = 0.5;
+pub(crate) const DEPTH_THRESHOLD: f32 = 0.5;
 
 const INPUT_COUNT: usize = 30;
 const BINDING_NAME: usize = 8;

@@ -10,14 +10,15 @@
 use std::ptr;
 
 use lichenthrope_storage::{
-    DERIVED as DERIVED_TYPE, Metadata, ROOT as ROOT_TYPE, abstract_method as __cxa_pure_virtual,
+    DERIVED as DERIVED_TYPE, Metadata, ROOT as ROOT_TYPE,
 };
 unsafe fn delete(p: *mut (), bytes: usize) {
     unsafe { lichenthrope_storage::release(p.cast(), bytes) }
 }
 
+#[cfg(not(feature = "game"))]
 const fn abstract_slots<const N: usize>() -> [*const (); N] {
-    let mut slots = [__cxa_pure_virtual as *const (); N];
+    let mut slots = [lichenthrope_storage::abstract_method as *const (); N];
     // GCC reserves two null destructor entries for abstract classes.
     slots[0] = ptr::null();
     slots[1] = ptr::null();
@@ -31,33 +32,38 @@ struct Algorithm {
 }
 
 macro_rules! interface {
-    ($name:literal,$size:literal,$count:literal,$slots:expr,$type:ident,$bases:literal,$base:expr) => {
+    ($name:literal,$size:literal,$count:literal,$slots:expr,$type:ident,$bases:literal,$base:expr $(, $gated:meta)?) => {
         const LEN: usize = $name.len() + 1;
-        #[unsafe(export_name=concat!("_ZTS",$name))]
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTS",$name)))]
         static NAME: [u8; LEN] = *concat!($name, "\0")
             .as_bytes()
             .first_chunk::<LEN>()
             .unwrap();
-        #[unsafe(export_name=concat!("_ZTI",$name))]
-        pub(super) static INFO: Metadata<{ 2 + $bases }> = Metadata::prefixed::<$bases>(
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTI",$name)))]
+        pub(in crate::physics) static INFO: Metadata<{ 2 + $bases }> = Metadata::prefixed::<$bases>(
             (&raw const $type).cast::<usize>().wrapping_add(2).cast(),
             NAME.as_ptr().cast(),
             $base,
         );
-        #[unsafe(export_name=concat!("_ZTV",$name))]
+        $(#[$gated])?
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZTV",$name)))]
         static VTABLE: Metadata<{ 2 + $count }> =
             Metadata::prefixed::<$count>(ptr::null(), (&raw const INFO).cast(), $slots);
-        #[unsafe(export_name=concat!("_ZN",$name,"D1Ev"))]
+        $(#[$gated])?
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZN",$name,"D1Ev")))]
         extern "C" fn destroy(_object: *mut ()) {}
-        #[unsafe(export_name=concat!("_ZN",$name,"D2Ev"))]
+        $(#[$gated])?
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZN",$name,"D2Ev")))]
+        #[cfg(not(feature = "game"))]
         extern "C" fn destroy_base(_object: *mut ()) {}
-        #[unsafe(export_name=concat!("_ZN",$name,"D0Ev"))]
+        $(#[$gated])?
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZN",$name,"D0Ev")))]
         unsafe extern "C" fn destroy_and_free(object: *mut ()) {
             unsafe { delete(object, $size) }
         }
     };
     ($name:literal,$size:literal,$count:literal) => {
-        interface!($name, $size, $count, abstract_slots(), ROOT_TYPE, 0, []);
+        interface!($name, $size, $count, abstract_slots(), ROOT_TYPE, 0, [], cfg(not(feature = "game")));
     };
 }
 
@@ -65,7 +71,7 @@ macro_rules! algorithm {
     ($name:literal) => {
         // Each construction info starts with the dispatcher's address.
         // Only read that first word. Its manifold field can be uninitialized.
-        #[unsafe(export_name=concat!("_ZN",$name,"C1ERK36btCollisionAlgorithmConstructionInfo"))]
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZN",$name,"C1ERK36btCollisionAlgorithmConstructionInfo")))]
         unsafe extern "C" fn construct(out: *mut Algorithm, info: *const *mut ()) {
             unsafe {
                 out.write(Algorithm {
@@ -74,35 +80,38 @@ macro_rules! algorithm {
                 })
             }
         }
-        #[unsafe(export_name=concat!("_ZN",$name,"C2ERK36btCollisionAlgorithmConstructionInfo"))]
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZN",$name,"C2ERK36btCollisionAlgorithmConstructionInfo")))]
+        #[cfg(not(feature = "game"))]
         unsafe extern "C" fn construct_base(out: *mut Algorithm, info: *const *mut ()) {
             unsafe { construct(out, info) }
         }
     };
 }
 
-mod triangle {
+pub(in crate::physics) mod triangle {
     use super::*;
     interface!("18btTriangleCallback", 8, 3);
 }
+#[cfg(not(feature = "game"))]
 mod indexed_triangle {
     use super::*;
     interface!("31btInternalTriangleIndexCallback", 8, 3);
 }
-mod cast {
+pub(in crate::physics) mod cast {
     use super::*;
     interface!("12btConvexCast", 8, 3);
 }
-mod dispatcher {
+pub(in crate::physics) mod dispatcher {
     use super::*;
     interface!("12btDispatcher", 8, 16);
 }
-mod base {
+pub(in crate::physics) mod base {
     use super::*;
     interface!("20btCollisionAlgorithm", 16, 5);
+    #[cfg(not(feature = "game"))]
     algorithm!("20btCollisionAlgorithm");
 }
-mod activating {
+pub(in crate::physics) mod activating {
     use super::*;
     interface!(
         "30btActivatingCollisionAlgorithm",
@@ -111,11 +120,14 @@ mod activating {
         abstract_slots(),
         DERIVED_TYPE,
         1,
-        [(&raw const base::INFO).cast()]
+        [(&raw const base::INFO).cast()],
+        cfg(not(feature = "game"))
     );
+    #[cfg(not(feature = "game"))]
     algorithm!("30btActivatingCollisionAlgorithm");
     // The two object wrappers are unused in 2.89. Construction alone
     // must never wake either body.
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN30btActivatingCollisionAlgorithmC1ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_")]
     unsafe extern "C" fn with_objects(
         out: *mut Algorithm,
@@ -125,6 +137,7 @@ mod activating {
     ) {
         unsafe { construct(out, info) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN30btActivatingCollisionAlgorithmC2ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_")]
     unsafe extern "C" fn with_objects_base(
         out: *mut Algorithm,
@@ -157,7 +170,7 @@ mod empty {
         unsafe { construct(out.cast(), &d) }
     }
 
-    #[unsafe(export_name = "_ZN16btEmptyAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btEmptyAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult"))]
     extern "C" fn process(
         _obj: *mut Algorithm,
         _a: *const (),
@@ -166,7 +179,6 @@ mod empty {
         _result: *mut (),
     ) {
     }
-    #[unsafe(export_name = "_ZN16btEmptyAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
     extern "C" fn impact(
         _obj: *mut Algorithm,
         _a: *mut (),
@@ -176,11 +188,10 @@ mod empty {
     ) -> f32 {
         1.0
     }
-    #[unsafe(export_name = "_ZN16btEmptyAlgorithm22getAllContactManifoldsER20btAlignedObjectArrayIP20btPersistentManifoldE")]
     extern "C" fn manifolds(_obj: *mut Algorithm, _array: *mut ()) {}
 }
 
-mod penetration_depth {
+pub(in crate::physics) mod penetration_depth {
     use super::*;
     interface!("30btConvexPenetrationDepthSolver", 8, 3);
 }
@@ -206,11 +217,12 @@ mod gjk_depth {
         [(&raw const penetration_depth::INFO).cast()]
     );
 }
-mod closest_points {
+pub(in crate::physics) mod closest_points {
     use super::*;
     interface!("36btDiscreteCollisionDetectorInterface", 8, 3);
 }
-mod parallel_body {
+#[cfg(not(feature = "game"))]
+pub(in crate::physics) mod parallel_body {
     use super::*;
     interface!("18btIParallelForBody", 8, 3);
 }

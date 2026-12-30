@@ -30,6 +30,7 @@ use std::{cmp::Ordering, ptr::null_mut};
 // Every AssetRef<T> is one virtual table pointer followed by the owned
 // reference. Balance acquisitions here, including synchronous temporaries.
 // A native subtype can still have its own complete destructor in slot zero.
+pub(super) use interface::INFO as REF_CLASS;
 mod interface {
     crate::class::abstract_interface!("12AssetRefBase"; get_type);
 }

@@ -1702,6 +1702,14 @@ pub(crate) mod simplex {
     };
 
     impl State {
+        fn push(&mut self, w: V, p: V, q: V) {
+            let n = self.count as usize;
+            self.w[n].write(w);
+            self.p[n].write(p);
+            self.q[n].write(q);
+            self.count += 1;
+        }
+
         // SAFETY: All entry points require a reset solver whose active
         // vertices were supplied with addVertex. Reduction preserves this.
         fn active<'a>(&'a self, data: &'a Vertices) -> &'a [V] {
@@ -1800,11 +1808,7 @@ pub(crate) mod simplex {
         // Inputs may alias the solver's own points.
         let (w, p, q) = unsafe { (*w, *p, *q) };
         let state = unsafe { &mut *state };
-        let n = state.count as usize;
-        state.w[n].write(w);
-        state.p[n].write(p);
-        state.q[n].write(q);
-        state.count += 1;
+        state.push(w, p, q);
     }
     #[unsafe(no_mangle)]
     pub extern "C" fn lich_simplex_remove(state: &mut State, index: i32) {

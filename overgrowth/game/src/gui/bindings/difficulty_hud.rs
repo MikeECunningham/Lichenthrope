@@ -63,28 +63,28 @@ pub(super) use crate::json::jsoncpp::api::{
     destroy as drop_value,
 };
 pub(super) use crate::internal::path::valid as path_is_valid;
+pub(super) use crate::json::jsoncpp::api::new_kind as init_value;
+pub(super) use crate::json::jsoncpp::api::from_double as init_value_2;
+pub(super) use crate::json::jsoncpp::api::member_c as value_at;
+pub(super) use crate::json::jsoncpp::api::from_bool as init_value_4;
+pub(super) use crate::json::jsoncpp::api::is_object as value_is_object;
+pub(super) use crate::json::jsoncpp::api::as_bool as value_as_bool;
+pub(super) use crate::json::jsoncpp::api::is_array as value_is_array;
+pub(super) use crate::json::jsoncpp::api::is_string as value_is_string;
+pub(super) use crate::json::jsoncpp::api::as_double as value_as_double;
+pub(super) use crate::json::jsoncpp::api::from_text as init_value_6;
+pub(super) use crate::json::jsoncpp::api::from_uint as init_value_7;
+pub(super) use crate::json::jsoncpp::api::from_int as init_value_8;
 unsafe extern "C" {
 
-    #[link_name = "_ZN4Json5ValueC1ENS_9ValueTypeE"] pub(super) fn init_value(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueC1Ed"] pub(super) fn init_value_2(object: Ptr, a0: f64);
-    #[link_name = "_ZN4Json5ValueixEPKc"] pub(super) fn value_at(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZN4Json5ValueC1Eb"] pub(super) fn init_value_4(object: Ptr, a0: bool);
 
     #[link_name = "roundf"] pub(super) fn std_round(a0: f32) -> f32;
-    #[link_name = "_ZNK4Json5Value8isObjectEv"] pub(super) fn value_is_object(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value6asBoolEv"] pub(super) fn value_as_bool(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value7isArrayEv"] pub(super) fn value_is_array(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value8isStringEv"] pub(super) fn value_is_string(object: Ptr) -> bool;
-
-    #[link_name = "_ZNK4Json5Value8asDoubleEv"] pub(super) fn value_as_double(object: Ptr) -> f64;
 
 
 
 
-    #[link_name = "_ZN4Json5ValueC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn init_value_6(object: Ptr, a0: Ptr);
 
-    #[link_name = "_ZN4Json5ValueC1Ej"] pub(super) fn init_value_7(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueC1Ei"] pub(super) fn init_value_8(object: Ptr, a0: i32);
+
 
 }
 pub(super) use crate::asset::assetref::valid as asset_ref_valid;

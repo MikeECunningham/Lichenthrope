@@ -24,26 +24,27 @@ pub(in super::super::super) struct Parallel {
 }
 type Mt = *mut Parallel;
 const _: () = assert!(size_of::<Parallel>() == 920 && std::mem::offset_of!(Parallel, lock) == 816);
-bt_class!("37btSequentialImpulseConstraintSolverMt","35btSequentialImpulseConstraintSolver";23,super::SLOTS;
+bt_class!("37btSequentialImpulseConstraintSolverMt", super::INFO;23,super::SLOTS;
  0=>destroy,1=>dispose,7=>convert_contacts,8=>convert_joints,9=>convert_bodies,10=>split_iterations,11=>finish,
  12=>iteration,13=>prepare,15=>randomize,16=>all_joints,17=>all_contacts,18=>all_friction,
  19=>interleaved,20=>all_rolling,21=>batch_contacts,22=>batch_joints);
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt29s_allowNestedParallelForLoopsE")]
+
 pub(in super::super) static NESTED: crate::physics::tuning::AtomicBool =
     crate::physics::tuning::AtomicBool::new(false);
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt36s_minimumContactManifoldsForBatchingE")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt36s_minimumContactManifoldsForBatchingE"))]
 pub(in super::super::super) static MIN_CONTACTS: crate::physics::tuning::AtomicI32 =
     crate::physics::tuning::AtomicI32::new(250);
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt14s_maxBatchSizeE")]
+
 static MAX_BATCH: crate::physics::tuning::AtomicI32 = crate::physics::tuning::AtomicI32::new(100);
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt14s_minBatchSizeE")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt14s_minBatchSizeE"))]
 static MIN_BATCH: crate::physics::tuning::AtomicI32 = crate::physics::tuning::AtomicI32::new(50);
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt21s_jointBatchingMethodE")]
+
 static JOINT_METHOD: crate::physics::tuning::AtomicI32 = crate::physics::tuning::AtomicI32::new(0);
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt23s_contactBatchingMethodE")]
+
 static CONTACT_METHOD: crate::physics::tuning::AtomicI32 =
     crate::physics::tuning::AtomicI32::new(0);
 
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMtC1Ev")]
 pub(in super::super::super) unsafe extern "C" fn init(t: Mt) {
     unsafe {
@@ -61,18 +62,19 @@ pub(in super::super::super) unsafe extern "C" fn init(t: Mt) {
         (*t).scratch = Array::default();
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMtC2Ev")]
 unsafe extern "C" fn init_base(t: Mt) {
     unsafe { init(t) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMtD0Ev")]
+
 unsafe extern "C" fn dispose(t: Mt) {
     unsafe {
         destroy(t);
         release(t.cast())
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMtD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMtD1Ev"))]
 unsafe extern "C" fn destroy(t: Mt) {
     unsafe {
         (*t).base.table = VIRTUALS;
@@ -89,10 +91,12 @@ unsafe extern "C" fn destroy(t: Mt) {
         super::destroy(t.cast())
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMtD2Ev")]
 unsafe extern "C" fn destroy_base(t: Mt) {
     unsafe { destroy(t) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt29getOrInitSolverBodyThreadsafeER17btCollisionObjectf")]
 unsafe extern "C" fn locked_id(t: Mt, b: Obj, dt: f32) -> i32 {
     unsafe {
@@ -105,7 +109,7 @@ unsafe extern "C" fn locked_id(t: Mt, b: Obj, dt: f32) -> i32 {
         id
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt28solveGroupCacheFriendlySetupEPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDraw")]
+
 unsafe extern "C" fn prepare(
     t: Mt,
     b: Bodies,
@@ -127,8 +131,8 @@ unsafe extern "C" fn prepare(
         super::prepare(t.cast(), b, n, m, nm, j, nj, q, debug)
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt21internalConvertBodiesEPP17btCollisionObjectiiRK19btContactSolverInfo")]
-unsafe extern "C" fn init_range(t: Mt, b: Bodies, first: i32, end: i32, q: Q) {
+
+unsafe fn init_range(t: Mt, b: Bodies, first: i32, end: i32, q: Q) {
     unsafe {
         let slots = (*t).base.bodies.data;
         for i in first..end {
@@ -142,47 +146,23 @@ unsafe extern "C" fn init_range(t: Mt, b: Bodies, first: i32, end: i32, q: Q) {
         }
     }
 }
-struct BodyTask {
-    t: Mt,
-    b: Bodies,
-    q: Q,
-}
-unsafe extern "C" fn init_worker(ctx: *const c_void, a: i32, b: i32) {
-    unsafe {
-        let task = &*ctx.cast::<BodyTask>();
-        init_range(task.t, task.b, a, b, task.q)
-    }
-}
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt13convertBodiesEPP17btCollisionObjectiRK19btContactSolverInfo")]
 unsafe extern "C" fn convert_bodies(t: Mt, b: Bodies, n: i32, q: Q) {
     unsafe {
         (*t).base.kinematic.len = 0;
         let slots = (*t).base.bodies.resize_raw(n + 1);
         (*t).base.fixed = n;
         init_body(t.cast(), slots.add(n as usize), null_mut(), (*q).dt);
-        let task = BodyTask { t, b, q };
-        solver_for(0, n, 40, (&raw const task).cast(), init_worker)
+        solver_for(0, n, 40, |first, end| init_range(t, b, first, end, q))
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt26internalInitMultipleJointsEPP17btTypedConstraintii")]
 unsafe extern "C" fn init_joints(t: Mt, j: Joints, first: i32, end: i32) {
     unsafe {
-        for i in first as usize..end as usize {
-            let c = (*j.add(i)).cast();
-            let size = (*t).base.sizes.data.add(i);
-            if enabled(c) {
-                build(c);
-                let f = feedback(c);
-                if !f.is_null() {
-                    f.write([Velocity::default(); 2])
-                }
-                measure(c, size)
-            } else {
-                size.write_bytes(0, 1)
-            }
-        }
+        measure_joints(j, (*t).base.sizes.data, first, end, true);
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt29internalConvertMultipleJointsERK20btAlignedObjectArrayINS_11JointParamsEEPP17btTypedConstraintiiRK19btContactSolverInfo")]
 unsafe extern "C" fn convert_range(
     t: Mt,
@@ -210,17 +190,17 @@ unsafe extern "C" fn convert_range(
         }
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt13convertJointsEPP17btTypedConstraintiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn convert_joints(t: Mt, j: Joints, n: i32, q: Q) {
     unsafe {
         if !(*t).batched {
             return super::convert_joints(t.cast(), j, n, q);
         }
-        joint_pass(t.cast(), j, n, q, serial_id, true);
+        joint_pass(t.cast(), j, n, q, true);
         method::<extern "C" fn(Mt)>(t.cast(), 22)(t)
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt28setupBatchedJointConstraintsEv")]
+
 unsafe extern "C" fn batch_joints(t: Mt) {
     unsafe {
         batches::setup(
@@ -234,7 +214,7 @@ unsafe extern "C" fn batch_joints(t: Mt) {
         )
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt30setupBatchedContactConstraintsEv")]
+
 unsafe extern "C" fn batch_contacts(t: Mt) {
     unsafe {
         batches::setup(
@@ -248,7 +228,7 @@ unsafe extern "C" fn batch_contacts(t: Mt) {
         )
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt40internalCollectContactManifoldCachedInfoEPNS_27btContactManifoldCachedInfoEPP20btPersistentManifoldiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn collect(t: Mt, out: *mut Cache, m: Contacts, n: i32, q: Q) {
     unsafe {
         for i in 0..n as usize {
@@ -256,7 +236,7 @@ unsafe extern "C" fn collect(t: Mt, out: *mut Cache, m: Contacts, n: i32, q: Q) 
             let [a, b] = (*manifold)
                 .bodies
                 .map(|x| body_id(t.cast(), x.cast(), (*q).dt));
-            parallel::lich_mt_collect(
+            parallel::collect(
                 &mut *out.add(i).cast(),
                 a,
                 b,
@@ -267,10 +247,10 @@ unsafe extern "C" fn collect(t: Mt, out: *mut Cache, m: Contacts, n: i32, q: Q) 
         }
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt31internalAllocContactConstraintsEPKNS_27btContactManifoldCachedInfoEi")]
-unsafe extern "C" fn allocate_rows(t: Mt, cache: *const Cache, n: i32) {
+
+unsafe fn allocate_rows(t: Mt, cache: *const Cache, n: i32) {
     unsafe {
-        parallel::lich_mt_allocate(
+        parallel::allocate(
             cache,
             n,
             (*t).directions,
@@ -281,17 +261,6 @@ unsafe extern "C" fn allocate_rows(t: Mt, cache: *const Cache, n: i32) {
         );
     }
 }
-struct AllocTask {
-    t: Mt,
-    cache: *const Cache,
-}
-unsafe extern "C" fn allocate_worker(ctx: *const c_void, a: i32, b: i32) {
-    unsafe {
-        let task = &*ctx.cast::<AllocTask>();
-        allocate_rows(task.t, task.cache.add(a as usize), b - a)
-    }
-}
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt26allocAllContactConstraintsEPP20btPersistentManifoldiRK19btContactSolverInfo")]
 unsafe extern "C" fn allocate_all(t: Mt, m: Contacts, n: i32, q: Q) {
     if n <= 0 {
         return;
@@ -299,7 +268,7 @@ unsafe extern "C" fn allocate_all(t: Mt, m: Contacts, n: i32, q: Q) {
     unsafe {
         let cache = (*t).cached.resize_raw(n);
         collect(t, cache, m, n, q);
-        let counts = parallel::lich_mt_offsets(cache, n);
+        let counts = parallel::offsets(cache, n);
         let k = counts.contacts;
         let r = counts.rolling;
         let dirs = (*t).directions;
@@ -314,12 +283,13 @@ unsafe extern "C" fn allocate_all(t: Mt, m: Contacts, n: i32, q: Q) {
         (*t).torques.resize_raw(k);
         (*t).base.friction.resize_raw(k * dirs);
         (*t).base.rolling.resize_raw(r);
-        let task = AllocTask { t, cache };
-        solver_for(0, n, 200, (&raw const task).cast(), allocate_worker);
+        solver_for(0, n, 200, |a, b| {
+            allocate_rows(t, cache.add(a as usize), b - a)
+        });
         (*t).cached.len = 0;
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt31internalSetupContactConstraintsEiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn setup_row(t: Mt, k: i32, q: Q) {
     unsafe {
         let r = (*t).base.contacts.data.add(k as usize);
@@ -355,29 +325,19 @@ unsafe fn graph(t: Mt, g: *const Batches) -> parallel::Schedule {
             contacts: (*t).base.contacts.len,
             torques: (*t).torques.data,
             directions: (*t).directions,
-            parallel: schedule,
         }
     }
 }
-extern "C" fn make_row(ctx: Raw, i: i32) {
-    unsafe {
-        let c = &*ctx.cast::<Commit>();
-        setup_row(c.p.cast(), i, c.q)
-    }
-}
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt26setupAllContactConstraintsERK19btContactSolverInfo")]
 unsafe extern "C" fn setup_all(t: Mt, q: Q) {
     unsafe {
-        let mut c = Commit { p: t.cast(), q };
-        parallel::lich_mt_contact_setup(
+        parallel::contact_setup(
             &graph(t, &raw const (*t).contacts),
             (*t).batched,
-            (&raw mut c).cast(),
-            make_row,
+            |i| setup_row(t, i, q),
         )
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt15convertContactsEPP20btPersistentManifoldiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn convert_contacts(t: Mt, m: Contacts, n: i32, q: Q) {
     unsafe {
         if !(*t).batched {
@@ -423,9 +383,10 @@ unsafe fn phases(t: Mt, op: i32, i: i32) -> f32 {
         } else {
             &raw const (*t).contacts
         };
-        parallel::lich_mt_phases(&graph(t, g), &pools(t.cast()), op, i)
+        parallel::phases(&graph(t, g), &pools(t.cast()), op, i)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt31resolveMultipleJointConstraintsERK20btAlignedObjectArrayIiEiii")]
 unsafe extern "C" fn joint_batch(
     t: Mt,
@@ -436,18 +397,20 @@ unsafe extern "C" fn joint_batch(
 ) -> f32 {
     unsafe { batch(t, indices, first, end, JOINTS, i) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt26resolveAllJointConstraintsEi")]
+
 unsafe extern "C" fn all_joints(t: Mt, i: i32) -> f32 {
     unsafe { phases(t, JOINTS, i) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt33resolveMultipleContactConstraintsERK20btAlignedObjectArrayIiEii")]
 unsafe extern "C" fn contact_batch(t: Mt, indices: *const Array<i32>, first: i32, end: i32) -> f32 {
     unsafe { batch(t, indices, first, end, CONTACTS, 0) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt28resolveAllContactConstraintsEv")]
+
 unsafe extern "C" fn all_contacts(t: Mt) -> f32 {
     unsafe { phases(t, CONTACTS, 0) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt41resolveMultipleContactFrictionConstraintsERK20btAlignedObjectArrayIiEii")]
 unsafe extern "C" fn friction_batch(
     t: Mt,
@@ -457,46 +420,32 @@ unsafe extern "C" fn friction_batch(
 ) -> f32 {
     unsafe { batch(t, indices, first, end, FRICTION, 0) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt36resolveAllContactFrictionConstraintsEv")]
+
 unsafe extern "C" fn all_friction(t: Mt) -> f32 {
     unsafe { phases(t, FRICTION, 0) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt44resolveMultipleContactConstraintsInterleavedERK20btAlignedObjectArrayIiEii")]
 unsafe extern "C" fn mixed_batch(t: Mt, indices: *const Array<i32>, first: i32, end: i32) -> f32 {
     unsafe { batch(t, indices, first, end, INTERLEAVED, 0) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt39resolveAllContactConstraintsInterleavedEv")]
+
 unsafe extern "C" fn interleaved(t: Mt) -> f32 {
     unsafe { phases(t, INTERLEAVED, 0) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt48resolveMultipleContactRollingFrictionConstraintsERK20btAlignedObjectArrayIiEii")]
 unsafe extern "C" fn rolling_batch(t: Mt, indices: *const Array<i32>, first: i32, end: i32) -> f32 {
     unsafe { batch(t, indices, first, end, ROLLING, 0) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt36resolveAllRollingFrictionConstraintsEv")]
+
 unsafe extern "C" fn all_rolling(t: Mt) -> f32 {
     unsafe { phases(t, ROLLING, 0) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt56resolveMultipleContactSplitPenetrationImpulseConstraintsERK20btAlignedObjectArrayIiEii")]
+
 unsafe extern "C" fn split_batch(t: Mt, indices: *const Array<i32>, first: i32, end: i32) -> f32 {
     unsafe { batch(t, indices, first, end, PUSH, 0) }
 }
-extern "C" fn split_pass(ctx: Raw) -> f32 {
-    unsafe {
-        let t = ctx.cast::<Parallel>();
-        if (*t).batched {
-            phases(t, PUSH, 0)
-        } else {
-            split_batch(
-                t,
-                &raw const (*t).base.contact_order,
-                0,
-                (*t).base.contacts.len,
-            )
-        }
-    }
-}
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt45solveGroupCacheFriendlySplitImpulseIterationsEPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDraw")]
 unsafe extern "C" fn split_iterations(
     t: Mt,
     _b: Bodies,
@@ -510,11 +459,25 @@ unsafe extern "C" fn split_iterations(
 ) {
     unsafe {
         if (*q).split != 0 {
-            parallel::lich_mt_split(t.cast(), (*q).iterations, (*q).threshold, split_pass)
+            for _ in 0..(*q).iterations {
+                let residual = if (*t).batched {
+                    phases(t, PUSH, 0)
+                } else {
+                    split_batch(
+                        t,
+                        &raw const (*t).base.contact_order,
+                        0,
+                        (*t).base.contacts.len,
+                    )
+                };
+                if residual <= (*q).threshold {
+                    break;
+                }
+            }
         }
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt34randomizeBatchedConstraintOrderingEP20btBatchedConstraints")]
+
 unsafe extern "C" fn shuffle(t: Mt, g: *mut Batches) {
     unsafe {
         batches::lich_batches_shuffle(
@@ -527,7 +490,7 @@ unsafe extern "C" fn shuffle(t: Mt, g: *mut Batches) {
         )
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt27randomizeConstraintOrderingEii")]
+
 unsafe extern "C" fn randomize(t: Mt, i: i32, n: i32) {
     unsafe {
         shuffle(t, &raw mut (*t).joints);
@@ -536,24 +499,15 @@ unsafe extern "C" fn randomize(t: Mt, i: i32, n: i32) {
         }
     }
 }
-struct Step {
-    old: Legacy,
-    i: i32,
-    n: i32,
-}
-extern "C" fn operation(ctx: Raw, op: i32) -> f32 {
+unsafe fn operation(t: Mt, i: i32, j: Joints, nj: i32, q: Q, op: i32) -> f32 {
     unsafe {
-        let c = ctx.cast::<Step>();
-        let t = (*c).old.p.cast::<Parallel>();
-        let i = (*c).i;
         match op {
             -1 => {
-                method::<extern "C" fn(Mt, i32, i32)>(t.cast(), 15)(t, i, (*c).n);
+                method::<extern "C" fn(Mt, i32, i32)>(t.cast(), 15)(t, i, (*q).iterations);
                 0.
             }
             -2 => {
-                let mut pool = pools(t.cast());
-                legacy((&raw mut (*c).old).cast(), &raw mut pool);
+                legacy(t.cast(), j, nj, (*q).dt);
                 0.
             }
             JOINTS => method::<extern "C" fn(Mt, i32) -> f32>(t.cast(), 16)(t, i),
@@ -570,7 +524,7 @@ extern "C" fn operation(ctx: Raw, op: i32) -> f32 {
         }
     }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt20solveSingleIterationEiPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDraw")]
+
 unsafe extern "C" fn iteration(
     t: Mt,
     i: i32,
@@ -587,19 +541,8 @@ unsafe extern "C" fn iteration(
         if !(*t).batched {
             return super::iteration(t.cast(), i, b, n, m, nm, j, nj, q, debug);
         }
-        let mut c = Step {
-            old: Legacy {
-                p: t.cast(),
-                j,
-                n: nj,
-                dt: (*q).dt,
-            },
-            i,
-            n: (*q).iterations,
-        };
-        parallel::lich_mt_iteration(
-            (&raw mut c).cast(),
-            operation,
+        parallel::iteration(
+            |op| operation(t, i, j, nj, q, op),
             i,
             (*q).iterations,
             (*q).mode,
@@ -607,19 +550,22 @@ unsafe extern "C" fn iteration(
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt25internalWriteBackContactsEiiRK19btContactSolverInfo")]
 unsafe extern "C" fn writeback_contacts(t: Mt, a: i32, b: i32, q: Q) {
     unsafe { write_contacts(t.cast(), a, b, q) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt23internalWriteBackJointsEiiRK19btContactSolverInfo")]
 unsafe extern "C" fn writeback_joints(t: Mt, a: i32, b: i32, q: Q) {
     unsafe { write_joints(t.cast(), a, b, q) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt23internalWriteBackBodiesEiiRK19btContactSolverInfo")]
 unsafe extern "C" fn writeback_bodies(t: Mt, a: i32, b: i32, q: Q) {
     unsafe { write_bodies(t.cast(), a, b, q) }
 }
-#[unsafe(export_name = "_ZN37btSequentialImpulseConstraintSolverMt29solveGroupCacheFriendlyFinishEPP17btCollisionObjectiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn finish(t: Mt, _b: Bodies, _n: i32, q: Q) -> f32 {
     unsafe { commit(t.cast(), q, true) };
     0.

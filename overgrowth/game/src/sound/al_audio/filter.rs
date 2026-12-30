@@ -17,7 +17,7 @@ mod interface {
         }
     }
 }
-crate::class::derived_class!("15SimpleFIRFilter","11AudioFilter";
+crate::class::derived_class!("15SimpleFIRFilter", crate::sound::al_audio::filter::interface::INFO;
     simple_fir_filter_load,simple_fir_filter_apply,complete,delete);
 pub(crate) unsafe fn create(p: Ptr) {
     unsafe {

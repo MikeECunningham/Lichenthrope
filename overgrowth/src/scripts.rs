@@ -16,7 +16,16 @@ struct Group {
 const GROUPS: &[Group] = include!("scripts/groups.rs");
 const SURVIVAL: Group = include!("scripts/survival.rs");
 const LOAD_MENU_DIGEST: &str = "443246516f78b538a78ef343bf882a145f4270e0d3316baad485b9aa68715c91";
-const SURVIVAL_DIGEST: &str = "46b866314573861e375377850c81ff734f9fc3572eed265100d7569cb3123f3f";
+// The released script and the build with live raider restoration share
+// these hook sites. Keep checking the entire source before adapting either.
+const SURVIVAL_DIGESTS: &[&str] = &[
+    "46b866314573861e375377850c81ff734f9fc3572eed265100d7569cb3123f3f",
+    "f2236d57391d4d5552a17f053b45b395b345f8b2dbe4fb373a95c90aae888fa7",
+];
+
+fn stock_survival(text: &[u8]) -> bool {
+    SURVIVAL_DIGESTS.contains(&blake3::hash(text).to_hex().as_str())
+}
 
 // Compare the source *before* applying any edits. Custom versions and
 // differently formatted overrides must retain their original behavior.
@@ -129,7 +138,7 @@ pub fn adapt(path: &Path, core: bool, mut text: Vec<u8>, log: &mut dyn FnMut(&[u
     // HUD and simultaneous final-clear handling need stock script bindings.
     // Match the full path suffix and source, so custom versions remain intact.
     if path.ends_with("og-online-survival/Data/Scripts/survival.as")
-        && stock(&text, SURVIVAL_DIGEST)
+        && stock_survival(&text)
         && SURVIVAL.bind(&mut text)
     {
         log(b"Survival replay HUD and final clears bound");
@@ -212,10 +221,10 @@ mod tests {
         )
         .unwrap();
         let mut text = bytes.replace("\r\n", "\n").into_bytes();
-        assert_eq!(blake3::hash(&text).to_hex().as_str(), SURVIVAL_DIGEST);
+        assert!(stock_survival(&text), "Unknown Survival source {}", blake3::hash(&text));
         let mut custom = text.clone();
         custom.extend_from_slice(b"// mod override\n");
-        assert!(!stock(&custom, SURVIVAL_DIGEST));
+        assert!(!stock_survival(&custom));
         assert!(SURVIVAL.bind(&mut text));
     }
 

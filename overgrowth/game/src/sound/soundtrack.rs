@@ -26,6 +26,8 @@
 #[path = "bindings/soundtrack.rs"]
 mod ffi;
 pub(crate) mod player;
+pub(super) mod report;
+use super::loader::Decoder;
 use crate::{NULL, OnceValue, Ptr, Storage, c_text, copy_bytes, view};
 
 const PLAYED_INTERFACE_OWNER: usize = 8;
@@ -89,17 +91,10 @@ const INFO: u32 = 4u32;
 const FATAL: u32 = 32u32;
 const WARNING: u32 = 8u32;
 
-// ToHighResBufferSegment
-pub(crate) unsafe extern "C" fn to_high_res_buffer_segment(out_value: Ptr, in_value: Ptr) {
-    unsafe {
-        ffi::lich_audio_widen(out_value, in_value);
-    }
-}
-
 // ToBufferSegment
 pub(crate) unsafe extern "C" fn to_buffer_segment(out_value: Ptr, in_value: Ptr) {
     unsafe {
-        ffi::lich_audio_narrow(out_value, in_value);
+        ffi::lich_audio_narrow(&mut *out_value.cast(), &*in_value.cast());
     }
 }
 
@@ -166,22 +161,7 @@ pub(crate) unsafe extern "C" fn initialize_played_segment_played_segment_2(
                 );
             });
             if ffi::path_is_valid(p) {
-                {
-                    let tmp = std::pin::pin!(Storage::<4108>::new(None));
-                    let tmp_2 =
-                        std::pin::pin!(Storage::<16>::new(Some(ffi::drop_reference_counter)));
-                    ffi::reference_counter_assign(
-                        this.add(PLAYED_SEGMENT_DATA),
-                        tmp_2.create(|dst| {
-                            ffi::init_reference_counter(
-                                dst,
-                                ffi::new_ogg_loader(tmp.create(|dst| {
-                                    copy_bytes(p, dst, 4108);
-                                })),
-                            );
-                        }),
-                    );
-                }
+                *this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>() = Decoder::open(&*p.cast());
             } else {
                 {
                     crate::logging::Line::new(ERROR, b"__", b"soundtrack.cpp", 85)
@@ -201,43 +181,8 @@ pub(crate) unsafe extern "C" fn initialize_played_segment_played_segment_2(
 // Soundtrack::PlayedSegment::update
 pub(crate) unsafe extern "C" fn played_segment_update(this: Ptr, out_value: Ptr) {
     unsafe {
-        let mut result_2: i32 = 1i32;
-        let buffer_storage = std::pin::pin!(Storage::<16416>::new(None));
-        let buffer = buffer_storage.create(|dst| {
-            ffi::init_buffer_segment(dst);
-        });
-        *buffer.add(BUFFER_SEGMENT_CHANNELS).cast::<u64>() = ffi::base_loader_get_channels(
-            ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)),
-        );
-        *buffer.add(BUFFER_SEGMENT_SAMPLE_RATE).cast::<u64>() = ffi::base_loader_get_sample_rate(
-            ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)),
-        ) as u64;
-        while (result_2 > 0i32) && (*buffer.add(BUFFER_SEGMENT_DATA_SIZE).cast::<u64>() < 16384u64)
-        {
-            result_2 = ffi::base_loader_stream_buffer_int16(
-                ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)),
-                buffer
-                    .add(BUFFER_SEGMENT_BUF)
-                    .wrapping_offset(*buffer.add(BUFFER_SEGMENT_DATA_SIZE).cast::<u64>() as isize),
-                16384u64.wrapping_sub(*buffer.add(BUFFER_SEGMENT_DATA_SIZE).cast::<u64>()) as i32,
-            );
-            if result_2 > 0i32 {
-                {
-                    let place = buffer.add(BUFFER_SEGMENT_DATA_SIZE);
-                    *place.cast::<u64>() = (*place.cast::<u64>()).wrapping_add(result_2 as u64);
-                };
-            } else {
-                if result_2 < 0i32 {
-                    {
-                        crate::logging::Line::new(ERROR, b"__", b"soundtrack.cpp", 104)
-                            .bytes(b"Got error from underlying stream_buffer_int16 call")
-                            .newline();
-                    }
-                    *buffer.add(BUFFER_SEGMENT_ERROR_CODE).cast::<i32>() = result_2;
-                }
-            }
-        }
-        ffi::to_high_res_buffer_segment(out_value, buffer);
+        let samples = (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).decode();
+        ffi::lich_audio_widen(&mut *out_value.cast(), &samples);
     }
 }
 
@@ -248,54 +193,37 @@ pub(crate) unsafe extern "C" fn played_segment_get_segment(this: Ptr) -> Ptr {
 
 // Soundtrack::PlayedSegment::IsAtEnd
 pub(crate) unsafe extern "C" fn played_segment_is_at_end(this: Ptr) -> bool {
-    unsafe { ffi::base_loader_is_at_end(ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA))) }
+    unsafe { (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).at_end() }
 }
 
 // Soundtrack::PlayedSegment::Rewind
 pub(crate) unsafe extern "C" fn played_segment_rewind(this: Ptr) {
-    unsafe {
-        ffi::base_loader_rewind(ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)));
-    }
+    unsafe { (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).rewind(); }
 }
 
 // Soundtrack::PlayedSegment::GetPCMPos
 pub(crate) unsafe extern "C" fn played_segment_get_pcm_pos(this: Ptr) -> i64 {
-    unsafe {
-        ffi::base_loader_get_pcm_pos(ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)))
-    }
+    unsafe { (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).position() }
 }
 
 // Soundtrack::PlayedSegment::SetPCMPos
 pub(crate) unsafe extern "C" fn played_segment_set_pcm_pos(this: Ptr, pos: i64) {
-    unsafe {
-        ffi::base_loader_set_pcm_pos(
-            ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)),
-            pos,
-        );
-    }
+    unsafe { (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).seek(pos) }
 }
 
 // Soundtrack::PlayedSegment::GetPCMCount
 pub(crate) unsafe extern "C" fn played_segment_get_pcm_count(this: Ptr) -> i64 {
-    unsafe {
-        ffi::base_loader_get_sample_count(ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)))
-            as i64
-    }
+    unsafe { (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).frames() }
 }
 
 // Soundtrack::PlayedSegment::SampleRate
 pub(crate) unsafe extern "C" fn played_segment_sample_rate(this: Ptr) -> i32 {
-    unsafe {
-        ffi::base_loader_get_sample_rate(ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)))
-    }
+    unsafe { (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).rate() as i32 }
 }
 
 // Soundtrack::PlayedSegment::Channels
 pub(crate) unsafe extern "C" fn played_segment_channels(this: Ptr) -> i32 {
-    unsafe {
-        ffi::base_loader_get_channels(ffi::reference_counter_get(this.add(PLAYED_SEGMENT_DATA)))
-            as i32
-    }
+    unsafe { (&*this.add(PLAYED_SEGMENT_DATA).cast::<Decoder>()).channels() as i32 }
 }
 
 // Soundtrack::PlayedSegment::GetSegmentName
@@ -341,12 +269,12 @@ pub(crate) unsafe extern "C" fn played_segmented_song_update(this: Ptr, buffer: 
             let mut first_storage = Box::pin(Storage::<32800>::new(None));
             let first_storage = first_storage.as_mut();
             let first = first_storage.create(|dst| {
-                ffi::init_high_res_buffer_segment(dst);
+                ffi::init_high_res_buffer_segment(&mut *dst.cast());
             });
             let mut second_storage = Box::pin(Storage::<32800>::new(None));
             let second_storage = second_storage.as_mut();
             let second = second_storage.create(|dst| {
-                ffi::init_high_res_buffer_segment(dst);
+                ffi::init_high_res_buffer_segment(&mut *dst.cast());
             });
             if (*((ffi::deque_front(this.add(PLAYED_SEGMENTED_SONG_SEGMENT_QUEUE)))
                 .add(PLAYED_SEGMENT_STARTED))
@@ -363,7 +291,7 @@ pub(crate) unsafe extern "C" fn played_segmented_song_update(this: Ptr, buffer: 
                 *((ffi::deque_front(this.add(PLAYED_SEGMENTED_SONG_SEGMENT_QUEUE)))
                     .add(PLAYED_SEGMENT_STARTED))
                 .cast::<bool>() = true;
-                ffi::transition_mixer_reset(this.add(PLAYED_SEGMENTED_SONG_MIXER));
+                ffi::transition_mixer_reset(&mut *this.add(PLAYED_SEGMENTED_SONG_MIXER).cast());
             }
             ffi::played_segment_update(this.add(PLAYED_SEGMENTED_SONG_CURRENT_SEGMENT), first);
             ffi::played_segment_update(
@@ -382,10 +310,10 @@ pub(crate) unsafe extern "C" fn played_segmented_song_update(this: Ptr, buffer: 
             }
             // If we're done transitioning, go to next.
             if ffi::transition_mixer_step(
-                this.add(PLAYED_SEGMENTED_SONG_MIXER),
-                buffer,
-                first,
-                second,
+                &mut *this.add(PLAYED_SEGMENTED_SONG_MIXER).cast(),
+                &mut *buffer.cast(),
+                &*first.cast(),
+                &*second.cast(),
             ) {
                 ffi::played_segment_assign(
                     this.add(PLAYED_SEGMENTED_SONG_CURRENT_SEGMENT),
@@ -644,22 +572,7 @@ pub(crate) unsafe extern "C" fn initialize_played_single_song_played_single_song
                 );
             });
             if ffi::path_is_valid(p) {
-                {
-                    let tmp = std::pin::pin!(Storage::<4108>::new(None));
-                    let tmp_2 =
-                        std::pin::pin!(Storage::<16>::new(Some(ffi::drop_reference_counter)));
-                    ffi::reference_counter_assign(
-                        this.add(PLAYED_SINGLE_SONG_DATA),
-                        tmp_2.create(|dst| {
-                            ffi::init_reference_counter(
-                                dst,
-                                ffi::new_ogg_loader(tmp.create(|dst| {
-                                    copy_bytes(p, dst, 4108);
-                                })),
-                            );
-                        }),
-                    );
-                }
+                *this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>() = Decoder::open(&*p.cast());
             } else {
                 {
                     crate::logging::Line::new(ERROR, b"__", b"soundtrack.cpp", 310)
@@ -679,103 +592,48 @@ pub(crate) unsafe extern "C" fn initialize_played_single_song_played_single_song
 // Soundtrack::PlayedSingleSong::update
 pub(crate) unsafe extern "C" fn played_single_song_update(this: Ptr, buffer: Ptr) {
     unsafe {
-        let mut result_2: i32 = 1i32;
-        let songbuf_storage = std::pin::pin!(Storage::<16416>::new(None));
-        let songbuf = songbuf_storage.create(|dst| {
-            ffi::init_buffer_segment(dst);
-        });
-        *songbuf.add(BUFFER_SEGMENT_CHANNELS).cast::<u64>() = ffi::base_loader_get_channels(
-            ffi::reference_counter_get(this.add(PLAYED_SINGLE_SONG_DATA)),
-        );
-        *songbuf.add(BUFFER_SEGMENT_SAMPLE_RATE).cast::<u64>() = ffi::base_loader_get_sample_rate(
-            ffi::reference_counter_get(this.add(PLAYED_SINGLE_SONG_DATA)),
-        ) as u64;
-        while (result_2 > 0i32) && (*songbuf.add(BUFFER_SEGMENT_DATA_SIZE).cast::<u64>() < 16384u64)
-        {
-            result_2 = ffi::base_loader_stream_buffer_int16(
-                ffi::reference_counter_get(this.add(PLAYED_SINGLE_SONG_DATA)),
-                songbuf
-                    .add(BUFFER_SEGMENT_BUF)
-                    .wrapping_offset(*songbuf.add(BUFFER_SEGMENT_DATA_SIZE).cast::<u64>() as isize),
-                16384u64.wrapping_sub(*songbuf.add(BUFFER_SEGMENT_DATA_SIZE).cast::<u64>()) as i32,
-            );
-            if result_2 > 0i32 {
-                {
-                    let place = songbuf.add(BUFFER_SEGMENT_DATA_SIZE);
-                    *place.cast::<u64>() = (*place.cast::<u64>()).wrapping_add(result_2 as u64);
-                };
-            } else {
-                if result_2 < 0i32 {
-                    {
-                        crate::logging::Line::new(ERROR, b"__", b"soundtrack.cpp", 328)
-                            .bytes(b"Got error from underlying stream_buffer_int16 call")
-                            .newline();
-                    }
-                    *songbuf.add(BUFFER_SEGMENT_ERROR_CODE).cast::<i32>() = result_2;
-                }
-            }
-        }
+        let decoder = &*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>();
+        let mut samples = decoder.decode();
         ffi::lich_channel_gain(
-            songbuf,
-            this.add(PLAYED_SINGLE_SONG_CURRENT_VOLUME_STEP),
-            this.add(PLAYED_SINGLE_SONG_FROM_GAIN),
+            &mut samples,
+            &mut *this.add(PLAYED_SINGLE_SONG_CURRENT_VOLUME_STEP).cast(),
+            &mut *this.add(PLAYED_SINGLE_SONG_FROM_GAIN).cast(),
             *this.add(PLAYED_SINGLE_SONG_TARGET_GAIN).cast::<f32>(),
-            this.add(PLAYED_SINGLE_SONG_CURRENT_GAIN),
+            &mut *this.add(PLAYED_SINGLE_SONG_CURRENT_GAIN).cast(),
             *this
                 .add(PLAYED_SINGLE_SONG_VOLUME_CHANGE_PER_SECOND)
                 .cast::<f32>(),
         );
-        if ffi::played_single_song_is_at_end(this) {
-            ffi::played_single_song_rewind(this);
+        if decoder.at_end() {
+            decoder.rewind();
         }
-        ffi::to_high_res_buffer_segment(buffer, songbuf);
+        ffi::lich_audio_widen(&mut *buffer.cast(), &samples);
     }
 }
 
 // Soundtrack::PlayedSingleSong::IsAtEnd
 pub(crate) unsafe extern "C" fn played_single_song_is_at_end(this: Ptr) -> bool {
-    unsafe {
-        ffi::base_loader_is_at_end(ffi::reference_counter_get(
-            this.add(PLAYED_SINGLE_SONG_DATA),
-        ))
-    }
+    unsafe { (&*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>()).at_end() }
 }
 
 // Soundtrack::PlayedSingleSong::Rewind
 pub(crate) unsafe extern "C" fn played_single_song_rewind(this: Ptr) {
-    unsafe {
-        ffi::base_loader_rewind(ffi::reference_counter_get(
-            this.add(PLAYED_SINGLE_SONG_DATA),
-        ));
-    }
+    unsafe { (&*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>()).rewind(); }
 }
 
 // Soundtrack::PlayedSingleSong::GetPCMPos
 pub(crate) unsafe extern "C" fn played_single_song_get_pcm_pos(this: Ptr) -> i64 {
-    unsafe {
-        ffi::base_loader_get_pcm_pos(ffi::reference_counter_get(
-            this.add(PLAYED_SINGLE_SONG_DATA),
-        ))
-    }
+    unsafe { (&*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>()).position() }
 }
 
 // Soundtrack::PlayedSingleSong::SetPCMPos
 pub(crate) unsafe extern "C" fn played_single_song_set_pcm_pos(this: Ptr, pos: i64) {
-    unsafe {
-        ffi::base_loader_set_pcm_pos(
-            ffi::reference_counter_get(this.add(PLAYED_SINGLE_SONG_DATA)),
-            pos,
-        );
-    }
+    unsafe { (&*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>()).seek(pos) }
 }
 
 // Soundtrack::PlayedSingleSong::GetPCMCount
 pub(crate) unsafe extern "C" fn played_single_song_get_pcm_count(this: Ptr) -> i64 {
-    unsafe {
-        ffi::base_loader_get_sample_count(ffi::reference_counter_get(
-            this.add(PLAYED_SINGLE_SONG_DATA),
-        )) as i64
-    }
+    unsafe { (&*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>()).frames() }
 }
 
 // Soundtrack::PlayedSingleSong::SetGain
@@ -794,20 +652,12 @@ pub(crate) unsafe extern "C" fn played_single_song_get_gain(this: Ptr) -> f32 {
 
 // Soundtrack::PlayedSingleSong::SampleRate
 pub(crate) unsafe extern "C" fn played_single_song_sample_rate(this: Ptr) -> i32 {
-    unsafe {
-        ffi::base_loader_get_sample_rate(ffi::reference_counter_get(
-            this.add(PLAYED_SINGLE_SONG_DATA),
-        ))
-    }
+    unsafe { (&*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>()).rate() as i32 }
 }
 
 // Soundtrack::PlayedSingleSong::Channels
 pub(crate) unsafe extern "C" fn played_single_song_channels(this: Ptr) -> i32 {
-    unsafe {
-        ffi::base_loader_get_channels(ffi::reference_counter_get(
-            this.add(PLAYED_SINGLE_SONG_DATA),
-        )) as i32
-    }
+    unsafe { (&*this.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>()).channels() as i32 }
 }
 
 // Soundtrack::PlayedLayeredSong::PlayedLayeredSong
@@ -1004,7 +854,7 @@ pub(crate) unsafe extern "C" fn played_layered_song_update(this: Ptr, buffer: Pt
         let mut second_storage = Box::pin(Storage::<32800>::new(None));
         let second_storage = second_storage.as_mut();
         let second = second_storage.create(|dst| {
-            ffi::init_high_res_buffer_segment(dst);
+            ffi::init_high_res_buffer_segment(&mut *dst.cast());
         });
         ffi::memset(first.add(HIGH_RES_BUFFER_SEGMENT_BUF), 0i32, 32768u64);
         *first.add(HIGH_RES_BUFFER_SEGMENT_DATA_SIZE).cast::<u64>() = 32768u64;
@@ -1020,7 +870,7 @@ pub(crate) unsafe extern "C" fn played_layered_song_update(this: Ptr, buffer: Pt
                         ffi::high_res_buffer_segment_assign(
                             second,
                             tmp.create(|dst| {
-                                ffi::init_high_res_buffer_segment(dst);
+                                ffi::init_high_res_buffer_segment(&mut *dst.cast());
                             }),
                         );
                     }
@@ -1066,13 +916,13 @@ pub(crate) unsafe extern "C" fn played_layered_song_update(this: Ptr, buffer: Pt
                         max_sample_count = *(ffi::std_max(
                             (&raw mut max_sample_count).cast::<u8>(),
                             tmp_4
-                                .put(ffi::high_res_buffer_segment_flat_sample_count(second) as u32),
+                                .put(ffi::high_res_buffer_segment_flat_sample_count(&*second.cast()) as u32),
                         ))
                         .cast::<u32>();
                     }
                     ffi::lich_audio_add(
-                        first,
-                        second,
+                        &mut *first.cast(),
+                        &*second.cast(),
                         ffi::played_song_interface_get_gain(ffi::reference_counter_get_2(
                             view::elements::<16>(this.add(PLAYED_LAYERED_SONG_SUBSONGS))
                                 .get(i as u64),
@@ -1092,7 +942,7 @@ pub(crate) unsafe extern "C" fn played_layered_song_update(this: Ptr, buffer: Pt
         }
         *this.add(PLAYED_LAYERED_SONG_PCM_POS).cast::<i64>() = max_pcm_pos;
         *first.add(HIGH_RES_BUFFER_SEGMENT_DATA_SIZE).cast::<u64>() =
-            (max_sample_count as u64).wrapping_mul(ffi::high_res_buffer_segment_sample_size(first));
+            (max_sample_count as u64).wrapping_mul(ffi::high_res_buffer_segment_sample_size(&*first.cast()) as u64);
         if ffi::played_layered_song_is_at_end(this) {
             ffi::played_layered_song_rewind(this);
         }
@@ -1299,94 +1149,6 @@ pub(crate) unsafe extern "C" fn played_layered_song_set_layer_gain(
     }
 }
 
-// Soundtrack::PlayedLayeredSong::GetLayerGains
-pub(crate) unsafe extern "C" fn played_layered_song_get_layer_gains(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        let gains_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_map)));
-        let gains = gains_storage.create(|dst| {
-            ffi::init_map(dst);
-        });
-        {
-            let range1: Ptr = this.add(PLAYED_LAYERED_SONG_SUBSONGS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<16>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<16>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let subsong: Ptr = view::cursor(begin1);
-                    {
-                        {
-                            let tmp =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            *(ffi::map_at(
-                                gains,
-                                tmp.create(|dst| {
-                                    ffi::played_song_interface_get_song_name(
-                                        dst,
-                                        ffi::reference_counter_get_2(subsong),
-                                    );
-                                }),
-                            ))
-                            .cast::<f32>() = ffi::played_song_interface_get_gain(
-                                ffi::reference_counter_get_2(subsong),
-                            );
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 16);
-            }
-        }
-        ffi::init_map_2(output, gains);
-        output
-    }
-}
-
-// Soundtrack::PlayedLayeredSong::GetLayerNames
-pub(crate) unsafe extern "C" fn played_layered_song_get_layer_names(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        let layers_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let layers = layers_storage.create(|dst| {
-            ffi::init_vector(dst);
-        });
-        {
-            let range1: Ptr = this.add(PLAYED_SONG_INTERFACE_SONG).add(SONG_SONGREFS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<32>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<32>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let songref: Ptr = view::cursor(begin1);
-                    {
-                        {
-                            let tmp =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            ffi::vector_push_back_2(
-                                layers,
-                                tmp.create(|dst| {
-                                    ffi::init_basic_string(dst, songref.add(SONG_REF_NAME));
-                                }),
-                            );
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 32);
-            }
-        }
-        ffi::init_vector_2(output, layers);
-        output
-    }
-}
-
 // Soundtrack::TransitionPlayer::TransitionPlayer
 pub(crate) unsafe extern "C" fn initialize_transition_player_transition_player(
     this: Ptr,
@@ -1413,7 +1175,7 @@ pub(crate) unsafe extern "C" fn transition_player_update(this: Ptr, buffer: Ptr)
                         .newline();
                 }
             }
-            ffi::transition_mixer_reset(this.add(TRANSITION_PLAYER_MIXER));
+            ffi::transition_mixer_reset(&mut *this.add(TRANSITION_PLAYER_MIXER).cast());
         } else {
             if ffi::played_interface_sample_rate(ffi::reference_counter_get_2(
                 this.add(TRANSITION_PLAYER_CURRENT_SONG),
@@ -1428,12 +1190,12 @@ pub(crate) unsafe extern "C" fn transition_player_update(this: Ptr, buffer: Ptr)
                     let mut first_storage = Box::pin(Storage::<32800>::new(None));
                     let first_storage = first_storage.as_mut();
                     let first = first_storage.create(|dst| {
-                        ffi::init_high_res_buffer_segment(dst);
+                        ffi::init_high_res_buffer_segment(&mut *dst.cast());
                     });
                     let mut second_storage = Box::pin(Storage::<32800>::new(None));
                     let second_storage = second_storage.as_mut();
                     let second = second_storage.create(|dst| {
-                        ffi::init_high_res_buffer_segment(dst);
+                        ffi::init_high_res_buffer_segment(&mut *dst.cast());
                     });
                     ffi::played_interface_update(
                         ffi::reference_counter_get_2(this.add(TRANSITION_PLAYER_CURRENT_SONG)),
@@ -1446,10 +1208,10 @@ pub(crate) unsafe extern "C" fn transition_player_update(this: Ptr, buffer: Ptr)
                         second,
                     );
                     if ffi::transition_mixer_step(
-                        this.add(TRANSITION_PLAYER_MIXER),
-                        buffer,
-                        first,
-                        second,
+                        &mut *this.add(TRANSITION_PLAYER_MIXER).cast(),
+                        &mut *buffer.cast(),
+                        &*first.cast(),
+                        &*second.cast(),
                     ) {
                         {
                             let tmp_2 =
@@ -1475,7 +1237,7 @@ pub(crate) unsafe extern "C" fn transition_player_update(this: Ptr, buffer: Ptr)
                             ffi::deque_front_2(this.add(TRANSITION_PLAYER_SONG_QUEUE)),
                         );
                         ffi::deque_pop_front_2(this.add(TRANSITION_PLAYER_SONG_QUEUE));
-                        ffi::transition_mixer_reset(this.add(TRANSITION_PLAYER_MIXER));
+                        ffi::transition_mixer_reset(&mut *this.add(TRANSITION_PLAYER_MIXER).cast());
                     }
                 } else {
                     {
@@ -1524,7 +1286,7 @@ pub(crate) unsafe extern "C" fn transition_player_update(this: Ptr, buffer: Ptr)
                         ffi::deque_front_2(this.add(TRANSITION_PLAYER_SONG_QUEUE)),
                     );
                     ffi::deque_pop_front_2(this.add(TRANSITION_PLAYER_SONG_QUEUE));
-                    ffi::transition_mixer_reset(this.add(TRANSITION_PLAYER_MIXER));
+                    ffi::transition_mixer_reset(&mut *this.add(TRANSITION_PLAYER_MIXER).cast());
                 }
             } else {
                 {
@@ -1571,7 +1333,7 @@ pub(crate) unsafe extern "C" fn transition_player_update(this: Ptr, buffer: Ptr)
                     ffi::deque_front_2(this.add(TRANSITION_PLAYER_SONG_QUEUE)),
                 );
                 ffi::deque_pop_front_2(this.add(TRANSITION_PLAYER_SONG_QUEUE));
-                ffi::transition_mixer_reset(this.add(TRANSITION_PLAYER_MIXER));
+                ffi::transition_mixer_reset(&mut *this.add(TRANSITION_PLAYER_MIXER).cast());
             }
         }
     }
@@ -1680,7 +1442,7 @@ pub(crate) unsafe extern "C" fn transition_player_transition_to_song(this: Ptr, 
 // Soundtrack::TransitionPlayer::SetSong
 pub(crate) unsafe extern "C" fn transition_player_set_song(this: Ptr, ns: Ptr) -> bool {
     unsafe {
-        ffi::transition_mixer_reset(this.add(TRANSITION_PLAYER_MIXER));
+        ffi::transition_mixer_reset(&mut *this.add(TRANSITION_PLAYER_MIXER).cast());
         {
             crate::logging::Line::new(INFO, b"__", b"soundtrack.cpp", 682)
                 .bytes(b"Setting song to ")
@@ -2589,107 +2351,6 @@ pub(crate) unsafe extern "C" fn transition_player_set_layer_gain(
     }
 }
 
-// Soundtrack::TransitionPlayer::GetLayerNames
-pub(crate) unsafe extern "C" fn transition_player_get_layer_names(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            (ffi::deque_size_2(this.add(TRANSITION_PLAYER_SONG_QUEUE)) > (0i32 as u64))
-                && ffi::strmtch_2(
-                    tmp.create(|dst| {
-                        ffi::played_song_interface_get_song_type(
-                            dst,
-                            ffi::reference_counter_get_const(ffi::deque_at(
-                                this.add(TRANSITION_PLAYER_SONG_QUEUE),
-                                0i32 as u64,
-                            )),
-                        );
-                    }),
-                    c_text(c"layered"),
-                )
-        } {
-            let pss: Ptr = ffi::reference_counter_get_const_ptr_2(ffi::deque_at(
-                this.add(TRANSITION_PLAYER_SONG_QUEUE),
-                0i32 as u64,
-            ));
-            ffi::played_layered_song_get_layer_names(output, pss);
-            return output;
-        } else {
-            if {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::strmtch_2(
-                    tmp_2.create(|dst| {
-                        ffi::played_song_interface_get_song_type(
-                            dst,
-                            ffi::reference_counter_get_const(
-                                this.add(TRANSITION_PLAYER_CURRENT_SONG),
-                            ),
-                        );
-                    }),
-                    c_text(c"layered"),
-                )
-            } {
-                let pss_2: Ptr = ffi::reference_counter_get_const_ptr_2(
-                    this.add(TRANSITION_PLAYER_CURRENT_SONG),
-                );
-                ffi::played_layered_song_get_layer_names(output, pss_2);
-                return output;
-            }
-        }
-        ffi::init_vector(output);
-        output
-    }
-}
-
-// Soundtrack::TransitionPlayer::GetLayerGains
-pub(crate) unsafe extern "C" fn transition_player_get_layer_gains(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            (ffi::deque_size_2(this.add(TRANSITION_PLAYER_SONG_QUEUE)) > (0i32 as u64))
-                && ffi::strmtch_2(
-                    tmp.create(|dst| {
-                        ffi::played_song_interface_get_song_type(
-                            dst,
-                            ffi::reference_counter_get_2(ffi::deque_at_2(
-                                this.add(TRANSITION_PLAYER_SONG_QUEUE),
-                                0i32 as u64,
-                            )),
-                        );
-                    }),
-                    c_text(c"layered"),
-                )
-        } {
-            let pss: Ptr = ffi::reference_counter_get_ptr_2(ffi::deque_at_2(
-                this.add(TRANSITION_PLAYER_SONG_QUEUE),
-                0i32 as u64,
-            ));
-            ffi::played_layered_song_get_layer_gains(output, pss);
-            return output;
-        } else {
-            if {
-                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::strmtch_2(
-                    tmp_2.create(|dst| {
-                        ffi::played_song_interface_get_song_type(
-                            dst,
-                            ffi::reference_counter_get_2(this.add(TRANSITION_PLAYER_CURRENT_SONG)),
-                        );
-                    }),
-                    c_text(c"layered"),
-                )
-            } {
-                let pss_2: Ptr =
-                    ffi::reference_counter_get_ptr_2(this.add(TRANSITION_PLAYER_CURRENT_SONG));
-                ffi::played_layered_song_get_layer_gains(output, pss_2);
-                return output;
-            }
-        }
-        ffi::init_map(output);
-        output
-    }
-}
-
 // Soundtrack::QueueSegment
 pub(crate) unsafe extern "C" fn soundtrack_queue_segment(this: Ptr, name: Ptr) -> bool {
     unsafe { ffi::transition_player_queue_segment(this.add(SOUNDTRACK_TRANSITION_PLAYER), name) }
@@ -2705,14 +2366,6 @@ pub(crate) unsafe extern "C" fn soundtrack_transition_into_segment(this: Ptr, na
 // Soundtrack::SetSegment
 pub(crate) unsafe extern "C" fn soundtrack_set_segment(this: Ptr, name: Ptr) -> bool {
     unsafe { ffi::transition_player_set_segment(this.add(SOUNDTRACK_TRANSITION_PLAYER), name) }
-}
-
-// Soundtrack::GetSegment
-pub(crate) unsafe extern "C" fn soundtrack_get_segment(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::transition_player_get_segment_name(output, this.add(SOUNDTRACK_TRANSITION_PLAYER));
-        output
-    }
 }
 
 // Soundtrack::TransitionToSong
@@ -2937,38 +2590,6 @@ pub(crate) unsafe extern "C" fn soundtrack_set_layer_gain(this: Ptr, layer: Ptr,
     }
 }
 
-// Soundtrack::GetSongName
-pub(crate) unsafe extern "C" fn soundtrack_get_song_name(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::transition_player_get_song_name(output, this.add(SOUNDTRACK_TRANSITION_PLAYER));
-        output
-    }
-}
-
-// Soundtrack::GetSongType
-pub(crate) unsafe extern "C" fn soundtrack_get_song_type(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::transition_player_get_song_type(output, this.add(SOUNDTRACK_TRANSITION_PLAYER));
-        output
-    }
-}
-
-// Soundtrack::GetNextSongName
-pub(crate) unsafe extern "C" fn soundtrack_get_next_song_name(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::transition_player_get_next_song_name(output, this.add(SOUNDTRACK_TRANSITION_PLAYER));
-        output
-    }
-}
-
-// Soundtrack::GetNextSongType
-pub(crate) unsafe extern "C" fn soundtrack_get_next_song_type(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::transition_player_get_next_song_type(output, this.add(SOUNDTRACK_TRANSITION_PLAYER));
-        output
-    }
-}
-
 // Soundtrack::GetSong
 pub(crate) unsafe extern "C" fn soundtrack_get_song(output: Ptr, this: Ptr, name: Ptr) -> Ptr {
     unsafe {
@@ -3078,29 +2699,13 @@ pub(crate) unsafe extern "C" fn soundtrack_get_song(output: Ptr, this: Ptr, name
     }
 }
 
-// Soundtrack::GetLayerGains
-pub(crate) unsafe extern "C" fn soundtrack_get_layer_gains(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::transition_player_get_layer_gains(output, this.add(SOUNDTRACK_TRANSITION_PLAYER));
-        output
-    }
-}
-
-// Soundtrack::GetLayerNames
-pub(crate) unsafe extern "C" fn soundtrack_get_layer_names(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        ffi::transition_player_get_layer_names(output, this.add(SOUNDTRACK_TRANSITION_PLAYER));
-        output
-    }
-}
-
 // Soundtrack::PostProcessVolume
 pub(crate) unsafe extern "C" fn soundtrack_post_process_volume(this: Ptr, buffer: Ptr) {
     unsafe {
         ffi::lich_master_gain(
-            buffer,
-            this.add(SOUNDTRACK_CURRENT_VOLUME_STEP),
-            this.add(SOUNDTRACK_VOLUME_START),
+            &mut *buffer.cast(),
+            &mut *this.add(SOUNDTRACK_CURRENT_VOLUME_STEP).cast(),
+            &mut *this.add(SOUNDTRACK_VOLUME_START).cast(),
             *this.add(SOUNDTRACK_VOLUME_TARGET).cast::<f32>(),
             *this.add(SOUNDTRACK_VOLUME_CHANGE_PER_SECOND).cast::<f32>(),
         );
@@ -3118,7 +2723,7 @@ pub(crate) unsafe extern "C" fn soundtrack_update(this: Ptr, buffer: Ptr) {
         let mut hbs_storage = Box::pin(Storage::<32800>::new(None));
         let hbs_storage = hbs_storage.as_mut();
         let hbs = hbs_storage.create(|dst| {
-            ffi::init_high_res_buffer_segment(dst);
+            ffi::init_high_res_buffer_segment(&mut *dst.cast());
         });
         let mix = || {
             ffi::transition_player_update(this.add(SOUNDTRACK_TRANSITION_PLAYER), hbs);
@@ -3132,24 +2737,24 @@ pub(crate) unsafe extern "C" fn soundtrack_update(this: Ptr, buffer: Ptr) {
         if crate::globals::SOUND_ENABLE_LAYERED_SOUNDTRACK_LIMITER.get() {
             let limiter = this.add(SOUNDTRACK_LIMITER);
             let valid_input = has_samples();
-            ffi::limiter_audio_filter_step(limiter, hbs);
+            ffi::limiter_audio_filter_step(&mut *limiter.cast(), &mut *hbs.cast());
             // The limiter retains a block for lookahead. During priming
             // the first valid input has no predecessor to send to OpenAL.
             // Mix one more block so the first output contains that initial
             // audio. Do not retry an empty source or discard its diagnostic.
             if valid_input && !has_samples() {
-                ffi::init_high_res_buffer_segment(hbs);
+                ffi::init_high_res_buffer_segment(&mut *hbs.cast());
                 mix();
-                ffi::limiter_audio_filter_step(limiter, hbs);
+                ffi::limiter_audio_filter_step(&mut *limiter.cast(), &mut *hbs.cast());
             }
         }
         if has_samples() {
             let bs_storage = std::pin::pin!(Storage::<16416>::new(None));
             let bs = bs_storage.create(|dst| {
-                ffi::init_buffer_segment(dst);
+                ffi::init_buffer_segment(&mut *dst.cast());
             });
             ffi::to_buffer_segment(bs, hbs);
-            if ffi::buffer_segment_full_sample_count(bs) == (0i32 as u64) {
+            if ffi::buffer_segment_full_sample_count(&*bs.cast()) == 0 {
                 {
                     crate::logging::Line::new(INFO, b"__", b"soundtrack.cpp", 1037)
                         .bytes(b"Feeding a null buffer to soundtrack")

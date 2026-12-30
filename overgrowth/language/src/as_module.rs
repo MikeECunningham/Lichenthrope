@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -120,17 +119,9 @@ const AS_INVALID_INTERFACE: i32 = -18i32;
 const AS_CANT_BIND_ALL_FUNCTIONS: i32 = -19i32;
 const AS_COMP_ADD_TO_MODULE: u32 = 1u32;
 const AS_FUNC_FUNCDEF: i32 = 4i32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvi"]
-        pub(super) fn as_c_script_engine_call_object_method(object: Ptr, a0: Ptr, a1: i32);
-        #[link_name = "_ZN17asCScriptFunctionC1EP15asCScriptEngineP9asCModule11asEFuncType"]
-        pub(super) fn init_as_c_script_function(object: Ptr, a0: Ptr, a1: Ptr, a2: i32);
-        #[link_name = "_ZN14asCFuncdefTypeC1EP15asCScriptEngineP17asCScriptFunction"]
-        pub(super) fn init_as_c_funcdef_type(object: Ptr, a0: Ptr, a1: Ptr);
-    }
-}
+use crate::behavior::invoke as as_c_script_engine_call_object_method;
+use crate::as_scriptfunction::lifetime::new as init_as_c_script_function;
+use crate::as_typeinfo::lifetime::function::new as init_as_c_funcdef_type;
 // asCModule::asCModule
 
 // internal
@@ -255,7 +246,6 @@ unsafe fn destroy_as_c_module_as_c_module(this: Ptr) {
 // asCModule::Discard
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule7DiscardEv")]
 unsafe extern "C" fn as_c_module_discard(this: Ptr) {
     unsafe {
         // Reset the global variables already so that no object in the global variables keep the module alive forever.
@@ -311,7 +301,6 @@ unsafe extern "C" fn as_c_module_discard(this: Ptr) {
 // asCModule::SetUserData
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule11SetUserDataEPvm")]
 unsafe extern "C" fn as_c_module_set_user_data(
     this: Ptr,
     mut data: Ptr,
@@ -370,7 +359,6 @@ unsafe extern "C" fn as_c_module_set_user_data(
 // asCModule::GetUserData
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule11GetUserDataEm")]
 unsafe extern "C" fn as_c_module_get_user_data(this: Ptr, mut type_value: u64) -> Ptr {
     unsafe {
         super::as_thread::shared(
@@ -409,7 +397,6 @@ unsafe extern "C" fn as_c_module_get_user_data(this: Ptr, mut type_value: u64) -
 // asCModule::GetEngine
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule9GetEngineEv")]
 unsafe extern "C" fn as_c_module_get_engine(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>() }
 }
@@ -417,7 +404,6 @@ unsafe extern "C" fn as_c_module_get_engine(this: Ptr) -> Ptr {
 // asCModule::SetName
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule7SetNameEPKc")]
 unsafe extern "C" fn as_c_module_set_name(this: Ptr, mut in_name: Ptr) {
     unsafe {
         super::as_string::assign_c(this.add(AS_C_MODULE_NAME), in_name);
@@ -427,7 +413,6 @@ unsafe extern "C" fn as_c_module_set_name(this: Ptr, mut in_name: Ptr) {
 // asCModule::GetName
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule7GetNameEv")]
 unsafe extern "C" fn as_c_module_get_name(this: Ptr) -> Ptr {
     unsafe { super::as_string::address_const(this.add(AS_C_MODULE_NAME)) }
 }
@@ -435,7 +420,6 @@ unsafe extern "C" fn as_c_module_get_name(this: Ptr) -> Ptr {
 // asCModule::GetDefaultNamespace
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule19GetDefaultNamespaceEv")]
 unsafe extern "C" fn as_c_module_get_default_namespace(this: Ptr) -> Ptr {
     unsafe {
         super::as_string::address(
@@ -447,7 +431,6 @@ unsafe extern "C" fn as_c_module_get_default_namespace(this: Ptr) -> Ptr {
 // asCModule::SetDefaultNamespace
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule19SetDefaultNamespaceEPKc")]
 unsafe extern "C" fn as_c_module_set_default_namespace(this: Ptr, mut name_space: Ptr) -> i32 {
     unsafe {
         // TODO: cleanup: This function is similar to asCScriptEngine::SetDefaultNamespace. Can we reuse the code?
@@ -501,7 +484,6 @@ unsafe extern "C" fn as_c_module_set_default_namespace(this: Ptr, mut name_space
 // asCModule::AddScriptSection
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule16AddScriptSectionEPKcS1_mi")]
 unsafe extern "C" fn as_c_module_add_script_section(
     this: Ptr,
     mut in_name: Ptr,
@@ -548,8 +530,7 @@ unsafe extern "C" fn as_c_module_add_script_section(
 // asCModule::JITCompile
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule10JITCompileEv")]
-pub(crate) unsafe extern "C" fn as_c_module_jit_compile(this: Ptr) {
+pub(crate) unsafe fn as_c_module_jit_compile(this: Ptr) {
     unsafe {
         let mut jit: Ptr = super::dispatch::c_script_engine_get_jit_compiler(
             *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
@@ -575,7 +556,6 @@ pub(crate) unsafe extern "C" fn as_c_module_jit_compile(this: Ptr) {
 // asCModule::Build
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule5BuildEv")]
 unsafe extern "C" fn as_c_module_build(this: Ptr) -> i32 {
     unsafe {
         // Don't allow the module to be rebuilt if there are still
@@ -664,7 +644,6 @@ unsafe extern "C" fn as_c_module_build(this: Ptr) -> i32 {
 // asCModule::ResetGlobalVars
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule15ResetGlobalVarsEP16asIScriptContext")]
 unsafe extern "C" fn as_c_module_reset_global_vars(this: Ptr, mut ctx: Ptr) -> i32 {
     unsafe {
         if (*this
@@ -680,7 +659,6 @@ unsafe extern "C" fn as_c_module_reset_global_vars(this: Ptr, mut ctx: Ptr) -> i
 // asCModule::GetFunctionByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule18GetFunctionByIndexEj")]
 unsafe extern "C" fn as_c_module_get_function_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe { super::symbols::get(this.add(AS_C_MODULE_GLOBAL_FUNCTIONS), index) }
 }
@@ -688,8 +666,7 @@ unsafe extern "C" fn as_c_module_get_function_by_index(this: Ptr, mut index: u32
 // asCModule::CallInit
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule8CallInitEP16asIScriptContext")]
-pub(crate) unsafe extern "C" fn as_c_module_call_init(this: Ptr, mut my_ctx: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_module_call_init(this: Ptr, mut my_ctx: Ptr) -> i32 {
     unsafe {
         if (*this
             .add(AS_C_MODULE_IS_GLOBAL_VAR_INITIALIZED)
@@ -843,8 +820,7 @@ pub(crate) unsafe extern "C" fn as_c_module_call_init(this: Ptr, mut my_ctx: Ptr
 // asCModule::UninitializeGlobalProp
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule22UninitializeGlobalPropEP17asCGlobalProperty")]
-pub(crate) unsafe extern "C" fn as_c_module_uninitialize_global_prop(this: Ptr, mut prop: Ptr) {
+pub(crate) unsafe fn as_c_module_uninitialize_global_prop(this: Ptr, mut prop: Ptr) {
     unsafe {
         if prop.is_null() {
             return;
@@ -863,7 +839,7 @@ pub(crate) unsafe extern "C" fn as_c_module_uninitialize_global_prop(this: Ptr, 
                         .cast::<i32>()
                         != 0i32)
                     {
-                        ffi::as_c_script_engine_call_object_method(
+                        as_c_script_engine_call_object_method(
                             *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                             *obj.cast::<Ptr>(),
                             *ot.add(AS_C_OBJECT_TYPE_BEH)
@@ -878,7 +854,7 @@ pub(crate) unsafe extern "C" fn as_c_module_uninitialize_global_prop(this: Ptr, 
                         .cast::<i32>()
                         != 0i32)
                     {
-                        ffi::as_c_script_engine_call_object_method(
+                        as_c_script_engine_call_object_method(
                             *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                             *obj.cast::<Ptr>(),
                             *ot.add(AS_C_OBJECT_TYPE_BEH)
@@ -911,8 +887,7 @@ pub(crate) unsafe extern "C" fn as_c_module_uninitialize_global_prop(this: Ptr, 
 // asCModule::CallExit
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule8CallExitEv")]
-pub(crate) unsafe extern "C" fn as_c_module_call_exit(this: Ptr) {
+pub(crate) unsafe fn as_c_module_call_exit(this: Ptr) {
     unsafe {
         if (!(*this
             .add(AS_C_MODULE_IS_GLOBAL_VAR_INITIALIZED)
@@ -937,8 +912,7 @@ pub(crate) unsafe extern "C" fn as_c_module_call_exit(this: Ptr) {
 // asCModule::HasExternalReferences
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule21HasExternalReferencesEb")]
-pub(crate) unsafe extern "C" fn as_c_module_has_external_references(
+pub(crate) unsafe fn as_c_module_has_external_references(
     this: Ptr,
     mut shutting_down: bool,
 ) -> bool {
@@ -1249,8 +1223,7 @@ pub(crate) unsafe extern "C" fn as_c_module_has_external_references(
 // asCModule::InternalReset
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule13InternalResetEv")]
-pub(crate) unsafe extern "C" fn as_c_module_internal_reset(this: Ptr) {
+pub(crate) unsafe fn as_c_module_internal_reset(this: Ptr) {
     unsafe {
         self::as_c_module_call_exit(this);
         let mut n: u32 = 0u32;
@@ -1528,7 +1501,6 @@ pub(crate) unsafe extern "C" fn as_c_module_internal_reset(this: Ptr) {
 // asCModule::GetFunctionByName
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule17GetFunctionByNameEPKc")]
 unsafe extern "C" fn as_c_module_get_function_by_name(this: Ptr, mut in_name: Ptr) -> Ptr {
     unsafe {
         let mut ns: Ptr = *this.add(AS_C_MODULE_DEFAULT_NAMESPACE).cast::<Ptr>();
@@ -1564,7 +1536,6 @@ unsafe extern "C" fn as_c_module_get_function_by_name(this: Ptr, mut in_name: Pt
 // asCModule::GetImportedFunctionCount
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule24GetImportedFunctionCountEv")]
 unsafe extern "C" fn as_c_module_get_imported_function_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_MODULE_BIND_INFORMATIONS)) }
 }
@@ -1572,7 +1543,6 @@ unsafe extern "C" fn as_c_module_get_imported_function_count(this: Ptr) -> u32 {
 // asCModule::GetImportedFunctionIndexByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule30GetImportedFunctionIndexByDeclEPKc")]
 unsafe extern "C" fn as_c_module_get_imported_function_index_by_decl(
     this: Ptr,
     mut decl: Ptr,
@@ -1593,7 +1563,7 @@ unsafe extern "C" fn as_c_module_get_imported_function_index_by_decl(
         let mut func_storage =
             std::pin::pin!(Storage::<344>::new(Some(super::dynamic::release_function)));
         let func = func_storage.create(|dst| {
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 dst,
                 *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                 this,
@@ -1704,7 +1674,6 @@ unsafe extern "C" fn as_c_module_get_imported_function_index_by_decl(
 // asCModule::GetFunctionCount
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule16GetFunctionCountEv")]
 unsafe extern "C" fn as_c_module_get_function_count(this: Ptr) -> u32 {
     unsafe { super::symbols::size(this.add(AS_C_MODULE_GLOBAL_FUNCTIONS)) }
 }
@@ -1712,7 +1681,6 @@ unsafe extern "C" fn as_c_module_get_function_count(this: Ptr) -> u32 {
 // asCModule::GetFunctionByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule17GetFunctionByDeclEPKc")]
 unsafe extern "C" fn as_c_module_get_function_by_decl(this: Ptr, mut decl: Ptr) -> Ptr {
     unsafe {
         let mut bld_storage = std::pin::pin!(Storage::<496>::new(Some(
@@ -1730,7 +1698,7 @@ unsafe extern "C" fn as_c_module_get_function_by_decl(this: Ptr, mut decl: Ptr) 
         let mut func_storage =
             std::pin::pin!(Storage::<344>::new(Some(super::dynamic::release_function)));
         let func = func_storage.create(|dst| {
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 dst,
                 *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                 this,
@@ -1846,7 +1814,6 @@ unsafe extern "C" fn as_c_module_get_function_by_decl(this: Ptr, mut decl: Ptr) 
 // asCModule::GetGlobalVarCount
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule17GetGlobalVarCountEv")]
 unsafe extern "C" fn as_c_module_get_global_var_count(this: Ptr) -> u32 {
     unsafe { super::symbols::size(this.add(AS_C_MODULE_SCRIPT_GLOBALS)) }
 }
@@ -1854,7 +1821,6 @@ unsafe extern "C" fn as_c_module_get_global_var_count(this: Ptr) -> u32 {
 // asCModule::GetGlobalVarIndexByName
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule23GetGlobalVarIndexByNameEPKc")]
 unsafe extern "C" fn as_c_module_get_global_var_index_by_name(this: Ptr, mut in_name: Ptr) -> i32 {
     unsafe {
         let mut ns: Ptr = *this.add(AS_C_MODULE_DEFAULT_NAMESPACE).cast::<Ptr>();
@@ -1886,7 +1852,6 @@ unsafe extern "C" fn as_c_module_get_global_var_index_by_name(this: Ptr, mut in_
 // asCModule::RemoveGlobalVar
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule15RemoveGlobalVarEj")]
 unsafe extern "C" fn as_c_module_remove_global_var(this: Ptr, mut index: u32) -> i32 {
     unsafe {
         let mut prop: Ptr = super::symbols::get(this.add(AS_C_MODULE_SCRIPT_GLOBALS), index);
@@ -1921,7 +1886,6 @@ unsafe extern "C" fn as_c_module_remove_global_var(this: Ptr, mut index: u32) ->
 // asCModule::GetGlobalVarIndexByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule23GetGlobalVarIndexByDeclEPKc")]
 unsafe extern "C" fn as_c_module_get_global_var_index_by_decl(this: Ptr, mut decl: Ptr) -> i32 {
     unsafe {
         let mut bld_storage = std::pin::pin!(Storage::<496>::new(Some(
@@ -1982,7 +1946,6 @@ unsafe extern "C" fn as_c_module_get_global_var_index_by_decl(this: Ptr, mut dec
 // asCModule::GetAddressOfGlobalVar
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule21GetAddressOfGlobalVarEj")]
 unsafe extern "C" fn as_c_module_get_address_of_global_var(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         let mut prop: Ptr = super::symbols::get(this.add(AS_C_MODULE_SCRIPT_GLOBALS), index);
@@ -2003,7 +1966,6 @@ unsafe extern "C" fn as_c_module_get_address_of_global_var(this: Ptr, mut index:
 // asCModule::GetGlobalVarDeclaration
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule23GetGlobalVarDeclarationEjb")]
 unsafe extern "C" fn as_c_module_get_global_var_declaration(
     this: Ptr,
     mut index: u32,
@@ -2059,7 +2021,6 @@ unsafe extern "C" fn as_c_module_get_global_var_declaration(
 // asCModule::GetGlobalVar
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule12GetGlobalVarEjPPKcS2_PiPb")]
 unsafe extern "C" fn as_c_module_get_global_var(
     this: Ptr,
     mut index: u32,
@@ -2102,7 +2063,6 @@ unsafe extern "C" fn as_c_module_get_global_var(
 // asCModule::GetObjectTypeCount
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule18GetObjectTypeCountEv")]
 unsafe extern "C" fn as_c_module_get_object_type_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_MODULE_CLASS_TYPES)) }
 }
@@ -2110,7 +2070,6 @@ unsafe extern "C" fn as_c_module_get_object_type_count(this: Ptr) -> u32 {
 // asCModule::GetObjectTypeByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule20GetObjectTypeByIndexEj")]
 unsafe extern "C" fn as_c_module_get_object_type_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_MODULE_CLASS_TYPES))) {
@@ -2123,7 +2082,6 @@ unsafe extern "C" fn as_c_module_get_object_type_by_index(this: Ptr, mut index: 
 // asCModule::GetTypeInfoByName
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule17GetTypeInfoByNameEPKc")]
 unsafe extern "C" fn as_c_module_get_type_info_by_name(this: Ptr, mut in_name: Ptr) -> Ptr {
     unsafe {
         let mut ns: Ptr = *this.add(AS_C_MODULE_DEFAULT_NAMESPACE).cast::<Ptr>();
@@ -2237,7 +2195,6 @@ unsafe extern "C" fn as_c_module_get_type_info_by_name(this: Ptr, mut in_name: P
 // asCModule::GetTypeIdByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule15GetTypeIdByDeclEPKc")]
 unsafe extern "C" fn as_c_module_get_type_id_by_decl(this: Ptr, mut decl: Ptr) -> i32 {
     unsafe {
         let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -2277,7 +2234,6 @@ unsafe extern "C" fn as_c_module_get_type_id_by_decl(this: Ptr, mut decl: Ptr) -
 // asCModule::GetTypeInfoByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule17GetTypeInfoByDeclEPKc")]
 unsafe extern "C" fn as_c_module_get_type_info_by_decl(this: Ptr, mut decl: Ptr) -> Ptr {
     unsafe {
         let mut dt_storage = std::pin::pin!(Storage::<24>::new(Some(super::as_datatype::destroy)));
@@ -2314,7 +2270,6 @@ unsafe extern "C" fn as_c_module_get_type_info_by_decl(this: Ptr, mut decl: Ptr)
 // asCModule::GetEnumCount
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule12GetEnumCountEv")]
 unsafe extern "C" fn as_c_module_get_enum_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_MODULE_ENUM_TYPES)) }
 }
@@ -2322,7 +2277,6 @@ unsafe extern "C" fn as_c_module_get_enum_count(this: Ptr) -> u32 {
 // asCModule::GetEnumByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule14GetEnumByIndexEj")]
 unsafe extern "C" fn as_c_module_get_enum_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_MODULE_ENUM_TYPES))) {
@@ -2335,7 +2289,6 @@ unsafe extern "C" fn as_c_module_get_enum_by_index(this: Ptr, mut index: u32) ->
 // asCModule::GetTypedefCount
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule15GetTypedefCountEv")]
 unsafe extern "C" fn as_c_module_get_typedef_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_MODULE_TYPE_DEFS)) }
 }
@@ -2343,7 +2296,6 @@ unsafe extern "C" fn as_c_module_get_typedef_count(this: Ptr) -> u32 {
 // asCModule::GetTypedefByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule17GetTypedefByIndexEj")]
 unsafe extern "C" fn as_c_module_get_typedef_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_MODULE_TYPE_DEFS))) {
@@ -2356,8 +2308,7 @@ unsafe extern "C" fn as_c_module_get_typedef_by_index(this: Ptr, mut index: u32)
 // asCModule::GetNextImportedFunctionId
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule25GetNextImportedFunctionIdEv")]
-pub(crate) unsafe extern "C" fn as_c_module_get_next_imported_function_id(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_module_get_next_imported_function_id(this: Ptr) -> i32 {
     unsafe {
         // TODO: multithread: This will break if one thread if freeing a module, while another is being compiled
         if (array::get_length(
@@ -2388,8 +2339,7 @@ pub(crate) unsafe extern "C" fn as_c_module_get_next_imported_function_id(this: 
 // asCModule::AddScriptFunction
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule17AddScriptFunctionEiiiRK9asCStringRK11asCDataTypeRK8asCArrayIS3_ERKS6_IS0_ERKS6_I16asETypeModifiersERKS6_IPS0_EbP13asCObjectTypeb17asSFunctionTraitsP12asSNameSpace")]
-pub(super) unsafe extern "C" fn as_c_module_add_script_function(
+pub(super) unsafe fn as_c_module_add_script_function(
     this: Ptr,
     mut section_idx: i32,
     mut declared_at: i32,
@@ -2410,7 +2360,7 @@ pub(super) unsafe extern "C" fn as_c_module_add_script_function(
         // Store the function information
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                 this,
@@ -2508,8 +2458,7 @@ pub(super) unsafe extern "C" fn as_c_module_add_script_function(
 // asCModule::AddScriptFunction
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule17AddScriptFunctionEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_module_add_script_function_2(this: Ptr, mut func: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_module_add_script_function_2(this: Ptr, mut func: Ptr) -> i32 {
     unsafe {
         array::Array::<Ptr>::push_last(
             this.add(AS_C_MODULE_SCRIPT_FUNCTIONS),
@@ -2572,8 +2521,7 @@ pub(crate) unsafe extern "C" fn as_c_module_add_script_function_2(this: Ptr, mut
 // asCModule::AddImportedFunction
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule19AddImportedFunctionEiRK9asCStringRK11asCDataTypeRK8asCArrayIS3_ERKS6_I16asETypeModifiersERKS6_IPS0_EP12asSNameSpaceS2_")]
-pub(crate) unsafe extern "C" fn as_c_module_add_imported_function(
+pub(crate) unsafe fn as_c_module_add_imported_function(
     this: Ptr,
     mut id: i32,
     mut func_name: Ptr,
@@ -2588,7 +2536,7 @@ pub(crate) unsafe extern "C" fn as_c_module_add_imported_function(
         // Store the function information
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                 this,
@@ -2681,8 +2629,7 @@ pub(crate) unsafe extern "C" fn as_c_module_add_imported_function(
 // asCModule::GetImportedFunction
 
 // internal
-#[unsafe(export_name = "_ZNK9asCModule19GetImportedFunctionEi")]
-pub(crate) unsafe extern "C" fn as_c_module_get_imported_function(
+pub(crate) unsafe fn as_c_module_get_imported_function(
     this: Ptr,
     mut index: i32,
 ) -> Ptr {
@@ -2697,7 +2644,6 @@ pub(crate) unsafe extern "C" fn as_c_module_get_imported_function(
 // asCModule::BindImportedFunction
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule20BindImportedFunctionEjP17asIScriptFunction")]
 unsafe extern "C" fn as_c_module_bind_imported_function(
     this: Ptr,
     mut index: u32,
@@ -2768,7 +2714,6 @@ unsafe extern "C" fn as_c_module_bind_imported_function(
 // asCModule::UnbindImportedFunction
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule22UnbindImportedFunctionEj")]
 unsafe extern "C" fn as_c_module_unbind_imported_function(this: Ptr, mut index: u32) -> i32 {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_MODULE_BIND_INFORMATIONS))) {
@@ -2806,7 +2751,6 @@ unsafe extern "C" fn as_c_module_unbind_imported_function(this: Ptr, mut index: 
 // asCModule::GetImportedFunctionDeclaration
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule30GetImportedFunctionDeclarationEj")]
 unsafe extern "C" fn as_c_module_get_imported_function_declaration(
     this: Ptr,
     mut index: u32,
@@ -2835,7 +2779,6 @@ unsafe extern "C" fn as_c_module_get_imported_function_declaration(
 // asCModule::GetImportedFunctionSourceModule
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule31GetImportedFunctionSourceModuleEj")]
 unsafe extern "C" fn as_c_module_get_imported_function_source_module(
     this: Ptr,
     mut index: u32,
@@ -2855,7 +2798,6 @@ unsafe extern "C" fn as_c_module_get_imported_function_source_module(
 // asCModule::BindAllImportedFunctions
 
 // inteface
-#[unsafe(export_name = "_ZN9asCModule24BindAllImportedFunctionsEv")]
 unsafe extern "C" fn as_c_module_bind_all_imported_functions(this: Ptr) -> i32 {
     unsafe {
         let mut not_all_functions_were_bound: bool = false;
@@ -2927,7 +2869,6 @@ unsafe extern "C" fn as_c_module_bind_all_imported_functions(this: Ptr) -> i32 {
 // asCModule::UnbindAllImportedFunctions
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule26UnbindAllImportedFunctionsEv")]
 unsafe extern "C" fn as_c_module_unbind_all_imported_functions(this: Ptr) -> i32 {
     unsafe {
         let mut c: u32 = super::dispatch::c_module_get_imported_function_count(this);
@@ -2947,8 +2888,7 @@ unsafe extern "C" fn as_c_module_unbind_all_imported_functions(this: Ptr) -> i32
 // asCModule::GetType
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule7GetTypeEPKcP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_module_get_type(
+pub(crate) unsafe fn as_c_module_get_type(
     this: Ptr,
     mut type_value: Ptr,
     mut ns: Ptr,
@@ -3053,50 +2993,10 @@ pub(crate) unsafe extern "C" fn as_c_module_get_type(
 
 // asCModule::GetObjectType
 
-// internal
-#[unsafe(export_name = "_ZN9asCModule13GetObjectTypeEPKcP12asSNameSpace")]
-unsafe extern "C" fn as_c_module_get_object_type(
-    this: Ptr,
-    mut type_value: Ptr,
-    mut ns: Ptr,
-) -> Ptr {
-    unsafe {
-        let mut n: u32 = 0u32;
-        // TODO: optimize: Improve linear search
-        {
-            n = (0i32 as u32);
-            while (n < array::get_length(this.add(AS_C_MODULE_CLASS_TYPES))) {
-                {
-                    if (super::as_string::eq_c(
-                        (*(array::Array::<Ptr>::at(this.add(AS_C_MODULE_CLASS_TYPES), n))
-                            .cast::<Ptr>())
-                        .add(AS_C_TYPE_INFO_NAME),
-                        type_value,
-                    ) && (*((*(array::Array::<Ptr>::at(
-                        this.add(AS_C_MODULE_CLASS_TYPES),
-                        n,
-                    ))
-                    .cast::<Ptr>())
-                    .add(AS_C_TYPE_INFO_NAME_SPACE))
-                    .cast::<Ptr>()
-                        == ns))
-                    {
-                        return *(array::Array::<Ptr>::at(this.add(AS_C_MODULE_CLASS_TYPES), n))
-                            .cast::<Ptr>();
-                    }
-                }
-                n = n.wrapping_add(1u32);
-            }
-        }
-        null_mut::<u8>()
-    }
-}
-
 // asCModule::AllocateGlobalProperty
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule22AllocateGlobalPropertyEPKcRK11asCDataTypeP12asSNameSpace")]
-pub(crate) unsafe extern "C" fn as_c_module_allocate_global_property(
+pub(crate) unsafe fn as_c_module_allocate_global_property(
     this: Ptr,
     mut prop_name: Ptr,
     mut dt: Ptr,
@@ -3131,8 +3031,7 @@ pub(crate) unsafe extern "C" fn as_c_module_allocate_global_property(
 // asCModule::IsEmpty
 
 // internal
-#[unsafe(export_name = "_ZNK9asCModule7IsEmptyEv")]
-pub(crate) unsafe extern "C" fn as_c_module_is_empty(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_module_is_empty(this: Ptr) -> bool {
     unsafe {
         if (array::get_length(this.add(AS_C_MODULE_SCRIPT_FUNCTIONS)) != 0u32) {
             return false;
@@ -3165,7 +3064,6 @@ pub(crate) unsafe extern "C" fn as_c_module_is_empty(this: Ptr) -> bool {
 // asCModule::SaveByteCode
 
 // interface
-#[unsafe(export_name = "_ZNK9asCModule12SaveByteCodeEP15asIBinaryStreamb")]
 unsafe extern "C" fn as_c_module_save_byte_code(
     this: Ptr,
     mut out_value: Ptr,
@@ -3198,7 +3096,6 @@ unsafe extern "C" fn as_c_module_save_byte_code(
 // asCModule::LoadByteCode
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule12LoadByteCodeEP15asIBinaryStreamPb")]
 unsafe extern "C" fn as_c_module_load_byte_code(
     this: Ptr,
     mut in_value: Ptr,
@@ -3258,7 +3155,6 @@ unsafe extern "C" fn as_c_module_load_byte_code(
 // asCModule::CompileGlobalVar
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule16CompileGlobalVarEPKcS1_i")]
 unsafe extern "C" fn as_c_module_compile_global_var(
     this: Ptr,
     mut section_name: Ptr,
@@ -3369,7 +3265,6 @@ unsafe extern "C" fn as_c_module_compile_global_var(
 // asCModule::CompileFunction
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule15CompileFunctionEPKcS1_ijPP17asIScriptFunction")]
 unsafe extern "C" fn as_c_module_compile_function(
     this: Ptr,
     mut section_name: Ptr,
@@ -3461,7 +3356,6 @@ unsafe extern "C" fn as_c_module_compile_function(
 // asCModule::RemoveFunction
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule14RemoveFunctionEP17asIScriptFunction")]
 unsafe extern "C" fn as_c_module_remove_function(this: Ptr, mut func: Ptr) -> i32 {
     unsafe {
         // Find the global function
@@ -3483,8 +3377,7 @@ unsafe extern "C" fn as_c_module_remove_function(this: Ptr, mut func: Ptr) -> i3
 // asCModule::AddFuncDef
 
 // internal
-#[unsafe(export_name = "_ZN9asCModule10AddFuncDefERK9asCStringP12asSNameSpaceP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_module_add_func_def(
+pub(crate) unsafe fn as_c_module_add_func_def(
     this: Ptr,
     mut func_name: Ptr,
     mut ns: Ptr,
@@ -3493,7 +3386,7 @@ pub(crate) unsafe extern "C" fn as_c_module_add_func_def(
     unsafe {
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                 null_mut::<u8>(),
@@ -3509,7 +3402,7 @@ pub(crate) unsafe extern "C" fn as_c_module_add_func_def(
         *func.add(AS_C_SCRIPT_FUNCTION_MODULE).cast::<Ptr>() = this;
         let mut fdt: Ptr = {
             let placement = as_memory::allocate(136u64);
-            ffi::init_as_c_funcdef_type(
+            init_as_c_funcdef_type(
                 placement,
                 *this.add(AS_C_MODULE_ENGINE).cast::<Ptr>(),
                 func,
@@ -3546,7 +3439,6 @@ pub(crate) unsafe extern "C" fn as_c_module_add_func_def(
 // asCModule::SetAccessMask
 
 // interface
-#[unsafe(export_name = "_ZN9asCModule13SetAccessMaskEj")]
 unsafe extern "C" fn as_c_module_set_access_mask(this: Ptr, mut mask: u32) -> u32 {
     unsafe {
         let mut old: u32 = *this.add(AS_C_MODULE_ACCESS_MASK).cast::<u32>();

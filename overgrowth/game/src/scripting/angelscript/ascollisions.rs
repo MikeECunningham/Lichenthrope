@@ -1594,7 +1594,6 @@ fn script_contact_read_preserves_fields_and_rejects_stale_indices() {
     }
 }
 
-#[unsafe(export_name = "_ZN12ASCollisionsD1Ev")]
 pub(crate) unsafe extern "C" fn release(this: Ptr) {
     unsafe { view::owners::free(this.add(AS_COLLISIONS_AS_COL + SPHERE_COLLISION_CONTACTS)) }
 }

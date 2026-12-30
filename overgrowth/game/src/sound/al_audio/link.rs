@@ -7,11 +7,7 @@ use crate::{
     view::{allocations, counted, handles},
 };
 
-unsafe extern "C" {
-
-    #[link_name = "_ZN13SoundPlayInfoC1Ev"]
-    fn default_play_info(p: Ptr);
-}
+use crate::playback::sound as default_play_info;
 crate::class::root_class!("N7alAudio9basicLinkE";std::ptr::null::<()>(),std::ptr::null::<()>(),
     lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,transient,lichenthrope_storage::abstract_method);
 const BYTES: usize = 200;
@@ -42,7 +38,7 @@ unsafe fn with_source(source: Ptr, invoke: impl FnOnce(Ptr) -> Ptr) -> Ptr {
 }
 pub(crate) mod stream {
     use super::*;
-    crate::class::derived_class!("N7alAudio12streamerLinkE","N7alAudio9basicLinkE";
+    crate::class::derived_class!("N7alAudio12streamerLinkE", crate::sound::al_audio::link::INFO;
         complete,delete,streamer_link_update_2,streamer_link_update_position,streamer_link_stop,transient,get);
     pub(crate) unsafe fn create(src: Ptr, emitter: Ptr) -> Ptr {
         unsafe {
@@ -74,7 +70,7 @@ pub(crate) mod stream {
 
 pub(crate) mod effect {
     use super::*;
-    crate::class::derived_class!("N7alAudio10staticLinkE","N7alAudio9basicLinkE";
+    crate::class::derived_class!("N7alAudio10staticLinkE", crate::sound::al_audio::link::INFO;
         complete,delete,static_link_update,static_link_update_position,static_link_stop,transient,get);
     pub(crate) unsafe fn create(src: Ptr, emitter: Ptr, buf: Ptr, info: Ptr) -> Ptr {
         unsafe {

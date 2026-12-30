@@ -7,9 +7,52 @@ const NULL: Ptr = std::ptr::null_mut();
 mod member;
 use member::Member;
 #[path = "../../game/src/dispatch/xml.rs"]
-mod xml;
+mod dispatch_xml;
+use dispatch_xml::*;
 use std::ffi::CStr;
-use xml::*;
+
+// This fixture deliberately passes nodes owned by libtinyxml. The client
+// imports the Rust document operations directly.
+mod xml {
+    pub(crate) mod document {
+        use crate::Ptr;
+        unsafe extern "C" {
+            #[link_name = "_ZN13TiXmlDocument8LoadFileE13TiXmlEncoding"]
+            pub(crate) fn load(doc: Ptr, encoding: u32) -> bool;
+            #[link_name = "_ZN13TiXmlDocument8LoadFileEPKc13TiXmlEncoding"]
+            pub(crate) fn load_named(doc: Ptr, path: Ptr, encoding: u32) -> bool;
+            #[link_name = "_ZNK13TiXmlDocument8SaveFileEPKc"]
+            pub(crate) fn save(doc: Ptr, path: Ptr) -> bool;
+            #[link_name = "_ZNK12TiXmlElement20QueryDoubleAttributeEPKcPd"]
+            pub(crate) fn query_double(element: Ptr, key: Ptr, value: Ptr) -> i32;
+            #[link_name = "_ZNK12TiXmlElement9AttributeEPKc"]
+            pub(crate) fn attribute(element: Ptr, key: Ptr) -> Ptr;
+            #[link_name = "_ZNK9TiXmlNode10FirstChildEPKc"]
+            pub(crate) fn child(node: Ptr, key: Ptr) -> Ptr;
+            #[link_name = "_ZNK9TiXmlNode17FirstChildElementEPKc"]
+            pub(crate) fn first_named(node: Ptr, key: Ptr) -> Ptr;
+            #[link_name = "_ZNK9TiXmlNode17FirstChildElementEv"]
+            pub(crate) fn first_element(node: Ptr) -> Ptr;
+            #[link_name = "_ZN9TiXmlNodeC2ENS_8NodeTypeE"]
+            pub(crate) fn base_node(dst: Ptr, kind: i32);
+            #[link_name = "_ZTV9TiXmlText"]
+            static TABLE: [usize; 3];
+        }
+        pub(crate) unsafe fn place_text(dst: Ptr, value: &[u8]) {
+            // This document is allocated and virtually deleted by libtinyxml.
+            unsafe {
+                base_node(dst, 4);
+                dst.cast::<*const usize>()
+                    .write((&raw const TABLE).cast::<usize>().add(2));
+                crate::text::assign_n(dst.add(56), value.as_ptr().cast_mut(), value.len() as u64);
+                dst.add(104).cast::<bool>().write(false);
+            }
+        }
+        pub(crate) mod file {
+            pub(crate) use super::{load, load_named, save};
+        }
+    }
+}
 
 unsafe extern "C" {
     fn verify_declaration(node: Ptr);
@@ -18,9 +61,9 @@ unsafe extern "C" {
 unsafe extern "C" fn init_xml_text(node: Ptr, value: Ptr, counted: bool) {
     unsafe {
         if counted {
-            xml::init_text::<true>(node, value)
+            dispatch_xml::init_text::<true>(node, value)
         } else {
-            xml::init_text::<false>(node, value)
+            dispatch_xml::init_text::<false>(node, value)
         }
     }
 }

@@ -9,7 +9,7 @@
 //! Collection is non-reentrant. A finalizer can allocate, query statistics,
 //! call back into the collector and even resurrect an object. A short lock
 //! protects the tables, but is never held during a VM or application call.
-mod cycles;
+pub(crate) mod cycles;
 mod methods;
 pub(super) mod order;
 use super::{NULL, Ptr, sdk::*};
@@ -59,8 +59,7 @@ pub(super) struct Collector {
 // The SDK reserves 360 bytes for this member. The Rust collector owns
 // both mutexes, lists, map and sweep cursors. No SDK container or lock
 // lives in the reserved tail. The engine writes GC_ENGINE after creation.
-#[unsafe(export_name = "_ZN19asCGarbageCollectorC1Ev")]
-unsafe extern "C" fn init(gc: Ptr) {
+pub(crate) unsafe extern "C" fn init(gc: Ptr) {
     unsafe {
         gc.add(GC_ENGINE).cast::<Ptr>().write(NULL);
         gc.add(GC_STATE)
@@ -69,22 +68,11 @@ unsafe extern "C" fn init(gc: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN19asCGarbageCollectorC2Ev")]
-unsafe extern "C" fn init_base(gc: Ptr) {
-    unsafe { init(gc) }
-}
-
-#[unsafe(export_name = "_ZN19asCGarbageCollectorD1Ev")]
-unsafe extern "C" fn dispose(gc: Ptr) {
+pub(crate) unsafe extern "C" fn dispose(gc: Ptr) {
     unsafe {
         let heap = gc.add(GC_STATE).cast::<*mut Collector>().read();
         drop(Box::from_raw(heap));
     }
-}
-
-#[unsafe(export_name = "_ZN19asCGarbageCollectorD2Ev")]
-unsafe extern "C" fn dispose_base(gc: Ptr) {
-    unsafe { dispose(gc) }
 }
 
 impl Collector {
@@ -242,8 +230,7 @@ impl Collector {
     }
 }
 
-#[unsafe(export_name = "_ZN19asCGarbageCollector19AddScriptObjectToGCEPvP13asCObjectType")]
-pub(super) unsafe extern "C-unwind" fn add(gc: Ptr, object: Ptr, ty: Ptr) -> i32 {
+pub(crate) unsafe extern "C-unwind" fn add(gc: Ptr, object: Ptr, ty: Ptr) -> i32 {
     let engine = unsafe { field(gc, GC_ENGINE) };
     if object.is_null() || ty.is_null() {
         unsafe { methods::invalid(engine) };
@@ -268,8 +255,7 @@ pub(super) unsafe extern "C-unwind" fn add(gc: Ptr, object: Ptr, ty: Ptr) -> i32
     entry.sequence as i32
 }
 
-#[unsafe(export_name = "_ZN19asCGarbageCollector14GarbageCollectEjj")]
-pub(super) unsafe extern "C-unwind" fn collect(gc: Ptr, flags: u32, iterations: u32) -> i32 {
+pub(crate) unsafe extern "C-unwind" fn collect(gc: Ptr, flags: u32, iterations: u32) -> i32 {
     let engine = unsafe { field(gc, GC_ENGINE) };
     let collector = unsafe { Collector::from_owner(gc) };
     let Ok(_active) = collector.running.try_lock() else {
@@ -298,8 +284,7 @@ pub(super) unsafe fn object_count(gc: Ptr) -> u32 {
     (heap.young.entries.len() + heap.old.entries.len()) as u32
 }
 
-#[unsafe(export_name = "_ZNK19asCGarbageCollector13GetStatisticsEPjS0_S0_S0_S0_")]
-unsafe extern "C" fn statistics(
+pub(crate) unsafe extern "C" fn statistics(
     gc: Ptr,
     count: *mut u32,
     destroyed: *mut u32,
@@ -322,8 +307,7 @@ unsafe extern "C" fn statistics(
     }
 }
 
-#[unsafe(export_name = "_ZN19asCGarbageCollector13GetObjectInGCEjPjPPvPP11asITypeInfo")]
-unsafe extern "C" fn get(
+pub(crate) unsafe extern "C" fn get(
     gc: Ptr,
     index: u32,
     sequence: *mut u32,
@@ -353,8 +337,7 @@ unsafe extern "C" fn get(
 
 // As in the SDK this is the final shutdown pass, called after all modules
 // and application references should have gone away.
-#[unsafe(export_name = "_ZN19asCGarbageCollector34ReportAndReleaseUndestroyedObjectsEv")]
-unsafe extern "C-unwind" fn report(gc: Ptr) -> i32 {
+pub(crate) unsafe extern "C-unwind" fn report(gc: Ptr) -> i32 {
     let engine = unsafe { field(gc, GC_ENGINE) };
     let collector = unsafe { Collector::from_owner(gc) };
     let Ok(_active) = collector.running.try_lock() else {

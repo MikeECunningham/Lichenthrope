@@ -20,6 +20,8 @@ bind!(objects_movementobject_stack_top, crate::view::records::WIDE, (table:Ptr) 
 bind!(online_lobby_queue_pop, crate::view::records::online::UPDATES, (table:Ptr), deque_pop(table,true));
 bind!(compat_processpool_init_queue, crate::view::records::TEXT, (table:Ptr), deque_init(table));
 bind!(compat_processpool_drop_queue, crate::view::records::TEXT, (table:Ptr), deque_release(table));
+bind!(text_push, crate::view::records::TEXT, (table:Ptr,value:Ptr), deque_push(table,value,false,false));
+bind!(text_pop, crate::view::records::TEXT, (table:Ptr), deque_pop(table,true));
 bind!(graphics_animationclient_init_queue_2, crate::view::records::geometry::EVENTS, (table:Ptr,other:Ptr), deque_move(table,other));
 bind!(graphics_animationreader_queue_assign, crate::view::records::geometry::EVENTS, (table:Ptr,source:Ptr) -> Ptr, deque_replace(table,source,false));
 bind!(graphics_graphics_stack_push, crate::graphics::graphics::targets::VIEWPORTS, (table:Ptr,value:Ptr), deque_push(table,value,false,false));
@@ -105,18 +107,7 @@ bind!(sound_soundtrack_deque_pop_back_2, crate::view::records::sound::SONGS, (ta
 bind!(sound_soundtrack_deque_push_back_2, crate::view::records::sound::SONGS, (table:Ptr,value:Ptr), deque_push(table,value,true,false));
 bind!(sound_soundtrack_deque_at, crate::view::records::sound::SONGS, (table:Ptr,n:u64) -> Ptr, deque_at(table,n));
 bind!(sound_soundtrack_deque_iterator_next, crate::view::records::sound::SONGS, (out:Ptr,it:Ptr,_unused:i32), deque_post(out,it));
-bind!(sound_threaded_sound_wrapper_queue_push, crate::sound::threaded_sound_wrapper::bridge::MESSAGES, (table:Ptr,value:Ptr), deque_push(table,value,false,false));
-bind!(sound_threaded_sound_wrapper_queue_pop, crate::sound::threaded_sound_wrapper::bridge::MESSAGES, (table:Ptr), deque_pop(table,true));
-bind!(sound_threaded_sound_wrapper_queue_size, crate::sound::threaded_sound_wrapper::bridge::MESSAGES, (table:Ptr) -> u64, deque_size(table));
-bind!(sound_threaded_sound_wrapper_drop_queue, crate::sound::threaded_sound_wrapper::bridge::MESSAGES, (table:Ptr), deque_release(table));
-bind!(sound_threaded_sound_wrapper_init_queue, crate::sound::threaded_sound_wrapper::bridge::MESSAGES, (table:Ptr), deque_init(table));
-bind!(testing_test_bridge_deque_push_back, crate::view::records::TEXT, (table:Ptr,value:Ptr), deque_push(table,value,true,false));
-bind!(testing_test_bridge_deque_iterator_next, crate::view::records::TEXT, (it:Ptr) -> Ptr, deque_step(it,false));
-bind!(testing_test_bridge_deque_push_back_2, crate::view::records::TEXT, (table:Ptr,value:Ptr), deque_push(table,value,false,false));
-bind!(testing_test_bridge_deque_size, crate::view::records::TEXT, (table:Ptr) -> u64, deque_size(table));
-bind!(testing_test_bridge_deque_pop_front, crate::view::records::TEXT, (table:Ptr), deque_pop(table,true));
 bind!(testing_test_bridge_queue_size, crate::view::records::geometry::LIGHT_PROBE_UPDATE_ENTRY, (table:Ptr) -> u64, deque_size(table));
-bind!(testing_test_bridge_deque_clear, crate::view::records::TEXT, (table:Ptr), deque_clear(table));
 bind!(sdk_deque_back, crate::view::records::TEXT, (table:Ptr) -> Ptr, deque_back(table));
 bind!(sdk_deque_pop_front, crate::graphics::graphics::targets::TIMINGS, (table:Ptr), deque_pop(table,true));
 bind!(sdk_deque_push_back, crate::graphics::graphics::targets::TIMINGS, (table:Ptr,value:Ptr), deque_push(table,value,false,false));

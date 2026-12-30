@@ -2314,4 +2314,5 @@ pub(crate) unsafe fn is_nan(value: Ptr) -> bool {
 }
 
 pub(in crate::objects) mod lifetime;
+pub(crate) use lifetime::INFO as CLASS;
 pub(crate) mod messages;

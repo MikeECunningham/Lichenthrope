@@ -1060,3 +1060,4 @@ pub(crate) unsafe extern "C" fn placeholder_object_remap_references(this: Ptr, i
 }
 
 pub(in crate::objects) mod lifetime;
+pub(crate) use lifetime::INFO as CLASS;

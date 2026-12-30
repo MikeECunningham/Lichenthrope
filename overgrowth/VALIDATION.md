@@ -4,15 +4,54 @@ The original port checks used Linux x86-64 and Overdone based on `b7892bb1e8f8`.
 
 ## What was built
 
-The inventory classifies 477 original source entries. Rust implements 416 active entries. Five Rust implementations are test fixtures, 25 entries are inactive and 31 belong to the original reference tests. The normal executable excludes 258 game and 20 script SDK layout checks. No C++ game wrapper definitions remain. The stage tool measured 98.52% Rust by source bytes in the exported workspace and 89.85% with the runtime overrides, including AngelScript and shaders. These percentages exclude dependencies.
+The inventory classifies 477 original source entries. Rust implements 416 active entries. Five Rust implementations are test fixtures, 25 entries are inactive and 31 belong to the original reference tests. The normal executable excludes 258 game and 20 script SDK layout checks. No C++ game wrapper definitions remain. The stage tool measured 98.52% Rust by source bytes in the exported workspace and 89.03% with the runtime overrides, including AngelScript and shaders. These percentages exclude dependencies.
 
-The release client directly imports ALSA, udev, libgcc, libm, libc and the Linux loader. This list excludes code compiled into dependencies and libraries loaded at runtime. Some dependencies use C or assembly. Graphics drivers, glslang and optional vendor runtimes are separate. Many translated scene and scripting routines still rely on unsafe Rust and fixed layouts. See the [build boundary](PORT.md#build-boundary) and [physics inventory](BULLET-STATUS.md).
+The Linux release client imports ALSA, udev, libgcc, libm, libc and the Linux loader. The unstripped ELF contains no C++-mangled definitions. The Windows build uses SPIRV-Cross for Direct3D shader translation. This list excludes code compiled into dependencies and libraries loaded at runtime. Some dependencies use C or assembly. Graphics drivers, glslang and optional vendor runtimes are separate. Many translated scene and scripting routines still rely on unsafe Rust and fixed layouts. See the [build boundary](PORT.md#build-boundary) and [physics inventory](BULLET-STATUS.md).
 
-Compared with 0.1.1, the Rust sources under `overgrowth/` went from 155 mutable static declarations to zero and from 21 explicit unsafe trait implementations to eight. This count excludes the `native` and `tests` directories. It measures two kinds of unsafe state and sharing. Raw pointers and unsafe functions still need review individually.
+Compared with 0.1.1, the Rust sources under `overgrowth/` went from 155 mutable static declarations to zero and from 21 explicit unsafe trait implementations to six. This count excludes the `native` and `tests` directories. It measures two kinds of unsafe state and sharing. Raw pointers and unsafe functions still need review individually.
 
-## Test results
+## Ownership and scheduling checks
 
-| Area | Current checks |
+The checkout passed 1,947 standard tests. All 26 optional tests passed separately, including the installed assets, audio sink, director, terrain and navigation checks. The separate physics build without default features passed 237. An offline run of the standalone workspace passed 1,769 tests with the Overdone source and build paths unset. These suites overlap. Standard test counts exclude nested test processes and optional tests.
+
+In a shader compatibility check, Naga 30.0.1 produced HLSL for 40 of 214 distinct cached SPIR-V modules with its default reader and shader model 5.0. Sampled buffers, point size and matrix inversion were among the failures. This measures translation on one installation. It does not establish rendering equivalence.
+
+The Linux release recorded a 48 versus 48 fight on Red Hills. Linux replayed it with workers disabled and with four workers. The Windows release under Wine matched the Linux recording through all 1,440 ticks and 181 world checks. This exercises the simulation and script VM. It does not measure Windows graphics performance.
+
+In a separate Survival run, a host-only autosave used to leave spawn metadata on live enemies. The regression test exercises a save hook that writes actor and level parameters. The host and guest agreed on all 2,700 observed ticks under jitter and prediction, including the save and 140 guest corrections. A separate mid-battery save restored a dead ally, four raiders and nine floor items on two successive loads.
+
+A guest joined a saved scripted match at tick 492, recovered all four mod commands and submitted a new one. The resulting replay verified through tick 850. The navigation check matched 372 archive rewrites. The live loader accepted 371 and requested a rebuild for Sky Ark because that archive has overlapping polygon IDs.
+
+The standalone source export also passed an offline check for the Windows GNU target. Use `port_inventory.py --client` on an unstripped Linux binary to check both imported libraries and local symbols. Stripped binaries can only be checked for imports. The [message comparison](tests/messages_check.py) builds its reference bindings separately from the client.
+
+### Release simulation costs
+
+The same two recordings ran on the Linux client before and after the ownership and scheduling changes. Each build ran four times in alternating order on a Ryzen 9 9950X3D with six logical CPUs available and four Bevy workers. Both builds verified every tick. Samples exclude rendering, local checkpoint writes and the first 200 ticks. Values are the means of the four per-run measurements in milliseconds.
+
+| Recording | Mean before | Mean after | 95th percentile before | 95th percentile after |
+| --- | ---: | ---: | ---: | ---: |
+| Red Hills, 48 vs 48, 1,440 ticks | 6.952 | 6.541 | 11.469 | 10.950 |
+| Survival, two humans and two bots, 2,700 ticks | 0.471 | 0.462 | 0.901 | 0.876 |
+
+At 120 ticks per second a tick has 8.33 ms. The crowded scene still exceeds that budget on slow ticks. A separate Survival run with checkpoints every 1,200 ticks reopened the second checkpoint, advanced to tick 2,513 and verified the rest of the recording.
+
+Checkpoint costs varied with cadence. In Survival, the mean of the per-run median capture times after the first checkpoint rose from 0.450 to 0.500 ms at 120-tick intervals. A stress run with 360 captures per build at 30-tick intervals measured 0.379 and 0.375 ms. Average time per tick including checkpoints decreased in both tests. In the 96-fighter recording, the two captures at 600-tick intervals still took 13.0 and 12.3 ms each.
+
+### Release frame times
+
+On a GeForce RTX 4070 running Linux Vulkan at 1920 × 1080, active Slaver Landing frames averaged 1.289 ms before and 1.286 ms after. A generated Survival map with two allies averaged 2.322 and 2.319 ms. Paused averages changed from 0.981 to 0.995 ms and from 2.072 to 2.073 ms respectively. These small differences are within run-to-run variation. Measurements used elapsed time per frame with VSync and ray tracing off.
+
+For generated Survival comparisons, fix the terrain recipe, gameplay seed and director seed independently. Without those controls, different fights can affect the result more than the change under test. In the isolated test environment with only loopback available, set `LICH_TEST_CLIENT` to the new executable and run
+
+```sh
+python3 -B overgrowth/frame_comparison.py --baseline /path/to/old-client \
+  --generated Data/Levels/_gen/v1_l2_912c03d7b45154dc_cf4aa4a7b7c4317c.xml \
+  --survival 2 --seed 1823364623 --survival-seed 275334952 --windows 4
+```
+
+## Previous test results
+
+| Area | Reference run |
 | --- | --- |
 | Rust | The workspace passed 1,713 standard tests and 23 optional checks with installed assets and an isolated audio sink. Nested subprocesses count only once. The physics configuration without default features passed 233 tests. These suites overlap. |
 | Source package | The exported workspace passed 1,538 standard tests and all five installed-content and audio checks with the external checkout unset. It includes the runtime overrides and omits the native comparison tools. |
@@ -68,7 +107,7 @@ The local opt-in test used [DLSS SDK 310.9.16](https://github.com/NVIDIA/DLSS/re
 
 On the same machine, a paused 960 × 540 Slaver Landing scene with the Vulkan shader cache warm measured about 0.184 ms of CPU time preparing lights and decals before the new view tables and 0.049 ms afterwards. Reported frame time fell from about 1.17 ms to 1.01 ms. This compares two Lichenthrope revisions in one scene. It does not predict the gain in an active match.
 
-To compare an earlier Lichenthrope client, supply its executable to the frame comparison tool with `--baseline`. The tool alternates which build runs first and writes per-run measurements to `timing.json`. Keep the GPU idle and use the same display, map, scripts and renderer for both builds.
+To compare an earlier Lichenthrope client, supply its executable to the frame comparison tool with `--baseline`. The tool alternates which build runs first and writes per-run measurements to `timing.json`. Keep the GPU idle and use the same display, map, scripts and renderer for both builds. Check that both clients have the [shader compiler libraries](../DEVELOPMENT.md). The benchmark rejects missing shader programs even if the swap chain is still presenting frames.
 
 ### Generated maps and simulation costs
 
@@ -83,6 +122,8 @@ python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --checkp
 python3 -B overgrowth/match_replay.py --scenery
 python3 -B overgrowth/match_replay.py --script-tiers --pvp-sites
 python3 -B overgrowth/match_replay.py --script-tiers --crowd "/path/to/Overgrowth/Data/Levels/Project60/4_red_hills.xml"
+# Set RUN to the test directory printed by the crowd recording.
+python3 -B overgrowth/tick_comparison.py --baseline /path/to/old-client --mod "$RUN/crowd" --workers 4 --passes 4 --warmup 200 --no-checkpoints "$RUN/crowd.lct"
 python3 -B overgrowth/match_replay.py wave-queue
 python3 -B overgrowth/spawn_comparison.py --render --passes 2
 python3 -B overgrowth/spawn_comparison.py --passes 2
@@ -209,7 +250,7 @@ The live drop test starts the original game and port independently through the e
 
 Across 687 animation clips and 709,676 transforms, the pinned math path differed from native math on 200 fields. The largest absolute difference was 1.19209 × 10⁻⁷. The native math control matched exactly.
 
-A Survival shop automation once timed out waiting for equipment. Repeated runs passed, including a fresh restore. Its cause is unconfirmed. The old Arena save fixture needs explicit shared XP to represent a version-one shared wallet. The guest-operated Arena shop fixture needs individual XP. The old scaling fixture assumes a previous curve. Use the current test arguments in [the test table](PORT.md#verification-on-linux).
+A Survival shop automation once timed out waiting for equipment. Repeated runs passed, including a fresh restore. Its cause is unconfirmed. The Arena save fixture uses explicit shared XP to represent a version-one shared wallet. It checks the occupied human IDs in the disk manifest separately from the structural slots available to a cold lobby. The guest-operated Arena shop fixture needs individual XP. The old scaling fixture assumes a previous curve. Use the current test arguments in [the test table](PORT.md#verification-on-linux).
 
 ## Repeating the checks
 
@@ -227,6 +268,11 @@ unshare -Urn -- bash -ec '
   python3 -B overgrowth/tests/messages_check.py
   python3 -B overgrowth/tests/particle_check.py
   python3 -B overgrowth/tests/debug_draw.py
+  python3 -B overgrowth/multiplayer.py --suite survival-checkpoint
+  python3 -B overgrowth/multiplayer.py --suite versus-inventory
+  python3 -B overgrowth/multiplayer.py --suite arena-saves --legacy-shared
+  python3 -B overgrowth/match_replay.py --scenery
+  python3 -B overgrowth/match_replay.py --script-tiers wave-queue
   python3 -B overgrowth/command_link.py --match survival --bots 2 --ticks 2000 --delay 4 --jitter --prediction 6 6 --rollback-check 161:5:311 --save
   python3 -B overgrowth/frame_comparison.py
   python3 -B overgrowth/frame_comparison.py --scene raider_camp

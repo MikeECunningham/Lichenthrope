@@ -3,7 +3,10 @@ from hashlib import sha256
 from pathlib import Path
 
 SOURCE = "Source/Graphics/model.cpp"
-_DIGEST = "dd3c583dcd81367f3d9e9006c351bd76c8c40b4481b050a45f2043621abb2107"
+_DIGESTS = {
+    "dd3c583dcd81367f3d9e9006c351bd76c8c40b4481b050a45f2043621abb2107",
+    "24ef8dcdb3ed8277f45857e88d8d16f4088b31c59c9c861a82d97b9a3fd33d71",
+}
 # Boundaries used for the independent original-source differential test too.
 BLOCKS = [
     ("float StaticCalcTexelDensity(", "void Model::CalcTexelDensity()"),
@@ -17,7 +20,7 @@ BLOCKS = [
 
 
 def patch(source):
-    if sha256(source.encode()).hexdigest() != _DIGEST:
+    if sha256(source.encode()).hexdigest() not in _DIGESTS:
         raise ValueError("Review geometry operations against mesh.rs")
     for start, end in reversed(BLOCKS):
         i = source.index(start)

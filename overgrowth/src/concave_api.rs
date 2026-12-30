@@ -63,15 +63,13 @@ extern "C" fn bounds(shape: Object, t: &Transform, b: *mut Bounds<Vector>) {
 }
 mod triangles {
     use super::*;
-    bt_class!("24btConvexTriangleCallback","18btTriangleCallback";3,[];0=>destroy,1=>dispose,2=>process);
-    #[unsafe(export_name = "_ZN24btConvexTriangleCallback10clearCacheEv")]
+    bt_class!("24btConvexTriangleCallback", crate::physics::bullet_callbacks::triangle::INFO;3,[];0=>destroy,1=>dispose,2=>process);
     pub(super) unsafe extern "C" fn clear(p: *mut Callback) {
         unsafe {
             let d = (*p).dispatcher;
             method::<extern "C" fn(Raw, Cache)>(d, 5)(d, (*p).manifold)
         }
     }
-    #[unsafe(export_name = "_ZN24btConvexTriangleCallback15processTriangleEP9btVector3ii")]
     unsafe extern "C" fn process(p: *mut Callback, vertices: &[Vector; 3], part: i32, index: i32) {
         unsafe {
             let out = (*p).out;
@@ -128,7 +126,6 @@ mod triangles {
             method::<extern "C" fn(Raw)>(tri.as_ptr().cast(), 0)(tri.as_mut_ptr().cast())
         }
     }
-    #[unsafe(export_name = "_ZN24btConvexTriangleCallback22setTimeStepAndCountersEfRK16btDispatcherInfoPK24btCollisionObjectWrapperS5_P16btManifoldResult")]
     pub(super) unsafe extern "C" fn prepare(
         p: *mut Callback,
         margin: f32,
@@ -154,7 +151,6 @@ mod triangles {
             )
         }
     }
-    #[unsafe(export_name = "_ZN24btConvexTriangleCallbackC1EP12btDispatcherPK24btCollisionObjectWrapperS4_b")]
     pub(super) unsafe extern "C" fn init(p: *mut Callback, d: Raw, a: Body, b: Body, swap: bool) {
         unsafe {
             p.write_bytes(0, 1);
@@ -171,18 +167,17 @@ mod triangles {
             clear(p)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN24btConvexTriangleCallbackC2EP12btDispatcherPK24btCollisionObjectWrapperS4_b")]
     unsafe extern "C" fn base(p: *mut Callback, d: Raw, a: Body, b: Body, s: bool) {
         unsafe { init(p, d, a, b, s) }
     }
-    #[unsafe(export_name = "_ZN24btConvexTriangleCallbackD0Ev")]
     unsafe extern "C" fn dispose(p: *mut Callback) {
         unsafe {
             destroy(p);
             bt_abi::delete(p.cast(), 96)
         }
     }
-    #[unsafe(export_name = "_ZN24btConvexTriangleCallbackD1Ev")]
     pub(super) unsafe extern "C" fn destroy(p: *mut Callback) {
         unsafe {
             clear(p);
@@ -190,6 +185,7 @@ mod triangles {
             method::<extern "C" fn(Raw, Cache)>(d, 4)(d, (*p).manifold)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN24btConvexTriangleCallbackD2Ev")]
     unsafe extern "C" fn destroy_base(p: *mut Callback) {
         unsafe { destroy(p) }
@@ -256,11 +252,12 @@ static API: PairApi = PairApi {
     submit,
 };
 
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithm10clearCacheEv")]
 unsafe extern "C" fn clear(p: *mut Algorithm) {
     unsafe { triangles::clear(&raw mut (*p).callback) }
 }
-#[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+
 unsafe extern "C" fn process(p: *mut Algorithm, a: Body, b: Body, info: Object, out: Query) {
     unsafe {
         let [a, b] = if (*p).swapped { [b, a] } else { [a, b] };
@@ -341,7 +338,7 @@ unsafe extern "C" fn sweep(cb: &Sweep, v: *const Vector, _: i32, _: i32) {
     }
 }
 static SWEEP: Pointers<3> = Pointers([noop as *const (), noop as *const (), sweep as *const ()]);
-#[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
+
 unsafe extern "C" fn impact(
     p: &Algorithm,
     a: *mut State,
@@ -382,13 +379,13 @@ unsafe extern "C" fn impact(
     }
     1.
 }
-#[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithm22getAllContactManifoldsER20btAlignedObjectArrayIP20btPersistentManifoldE")]
+
 unsafe extern "C" fn list(p: &Algorithm, dst: &mut Array<Cache>) {
     if !p.callback.manifold.is_null() {
         unsafe { dst.push(p.callback.manifold) }
     }
 }
-#[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithmC1ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_b")]
+
 unsafe extern "C" fn init(p: *mut Algorithm, ci: &Info, a: Body, b: Body, swap: bool) {
     unsafe {
         (*p).table = VIRTUALS;
@@ -397,26 +394,28 @@ unsafe extern "C" fn init(p: *mut Algorithm, ci: &Info, a: Body, b: Body, swap: 
         (*p).swapped = swap
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithmC2ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_b")]
 unsafe extern "C" fn base(p: *mut Algorithm, ci: &Info, a: Body, b: Body, swap: bool) {
     unsafe { init(p, ci, a, b, swap) }
 }
-#[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithmD0Ev")]
+
 unsafe extern "C" fn dispose(p: *mut Algorithm) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), 120)
     }
 }
-#[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithmD1Ev")]
+
 unsafe extern "C" fn destroy(p: *mut Algorithm) {
     unsafe { triangles::destroy(&raw mut (*p).callback) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN33btConvexConcaveCollisionAlgorithmD2Ev")]
 unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
     unsafe { destroy(p) }
 }
-bt_class!("33btConvexConcaveCollisionAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
+bt_class!("33btConvexConcaveCollisionAlgorithm", super::super::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
 
 pub(in super::super) unsafe fn create(mem: Raw, ci: &Info, a: Body, b: Body, swap: bool) {
     unsafe { init(mem.cast(), ci, a, b, swap) }

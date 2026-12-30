@@ -5,6 +5,8 @@ extern crate self as lichenthrope_game;
 extern crate self as lichenthrope_physics;
 
 include!("random.rs");
+#[path = "../../game/src/asset/kinds.rs"]
+mod asset_kinds;
 #[path = "../../src"]
 mod physics {
     pub mod scalar;

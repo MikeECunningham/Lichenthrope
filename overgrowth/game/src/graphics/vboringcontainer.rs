@@ -352,7 +352,6 @@ pub(crate) unsafe extern "C" fn vbo_ring_container_offset(this: Ptr) -> u64 {
         0
     }
 }
-#[unsafe(export_name = "_ZN16VBORingContainerD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_vbo_ring_container_vbo_ring_container(this: Ptr) {
     unsafe { vbo_ring_container_dispose(this) }
 }

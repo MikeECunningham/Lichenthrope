@@ -89,7 +89,7 @@ pub(crate) unsafe extern "C" fn file_hash_asset_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "13FileHashAsset", "5Asset", 80;
+    "13FileHashAsset", crate::asset::assetbase::INFO, 80;
     crate::asset::assetbase::loaded, super::file_hash_asset_new_loader;
     members {
         }

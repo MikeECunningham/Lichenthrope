@@ -43,9 +43,7 @@ pub(super) use crate::math::values::matrix_element as mat4_at;
 pub(super) use crate::objects::object::id as object_get_id;
 pub(super) use crate::services::online_instance;
 pub(super) use crate::objects::movementobject::movement_object_as_detach_item as movement_object_network_detach_item;
-unsafe extern "C" {
-    #[link_name = "lich_material"] pub(super) fn armor_protection_lich_material(a0: Ptr, a1: u64, a2: i32) -> i32;
-}
+pub(super) use crate::shop::lich_material as armor_protection_lich_material;
 pub(super) use crate::asset::assetref::valid as asset_ref_valid;
 pub(super) use crate::asset::assetref::get as asset_ref_get;
 pub(super) use crate::view::iter::list_begin as list_begin;

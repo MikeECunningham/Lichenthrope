@@ -12,7 +12,7 @@ use super::{
     collision::cross,
     dynamics::{
         Basis, Quaternion, Transform, Vector, add,
-        bodies::{INITIAL, Info, Meta, Rigid, State, rigid},
+        bodies::{INITIAL, Info, Meta, Rigid, State, object, rigid},
         inverse, orientation, rotation, rows,
     },
     manifold::api::Wrapper,
@@ -41,6 +41,42 @@ macro_rules! read {
             unsafe { (*p.cast::<$owner>()).$field as $ty }
         }
     )+};
+}
+
+/// # Safety
+/// Supply uninitialized, aligned storage for a complete collision object.
+pub unsafe fn init_collision_object(dst: Ptr) {
+    unsafe { object::init(dst.cast()) }
+}
+
+/// # Safety
+/// Pass an exclusively accessible, initialized collision object.
+pub unsafe fn set_activation(body: Ptr, state: i32) {
+    unsafe { object::state(&mut *body.cast(), state) }
+}
+
+/// # Safety
+/// Pass an exclusively accessible, initialized collision object.
+pub unsafe fn force_activation(body: Ptr, state: i32) {
+    unsafe { object::force(&mut *body.cast(), state) }
+}
+
+/// # Safety
+/// Pass an exclusively accessible, initialized rigid body.
+pub unsafe fn set_damping(body: Ptr, linear: f32, angular: f32) {
+    unsafe { rigid::damping(&mut *body.cast(), linear, angular) }
+}
+
+/// # Safety
+/// Supply a live rigid body and a readable gravity vector.
+pub unsafe fn set_body_gravity(body: Ptr, acceleration: Ptr) {
+    unsafe { rigid::set_gravity(body.cast(), acceleration.cast()) }
+}
+
+/// # Safety
+/// Supply a live rigid body and a readable inertia vector.
+pub unsafe fn set_mass(body: Ptr, mass: f32, inertia: Ptr) {
+    unsafe { rigid::mass(body.cast(), mass, inertia.cast()) }
 }
 
 address!(State; world = world);
@@ -368,20 +404,16 @@ pub use super::{gimpact_shape::api::game::*, mesh_bvh::striding::indexed_mesh};
 mod motion_state;
 pub use motion_state::new_motion;
 
-pub use super::edges::api::game::new_info_map;
+pub use super::edges::api::game::{new_info_map, generate_edge_info};
 #[path = "game_soft.rs"]
 mod soft;
 pub use soft::{drop_soft_info, init_soft_info, init_sparse_grid};
 
-/// # Safety
-/// If size is non-null, supply three dimensions and writable vector storage
-/// for half extents. Both pointers can be null for a mass-only query.
-pub unsafe fn primitive(flags: u8, size: Ptr, out: Ptr) -> f32 {
-    unsafe {
-        super::contacts_joints::game_bodies::lich_game_primitive(
-            flags,
-            size.cast::<[f32; 3]>().as_ref(),
-            out.cast(),
-        )
-    }
+/// Value-based body and constraint construction. Only the object methods
+/// that consume these values need access to the original engine handles.
+pub mod setup {
+    pub use super::super::{
+        contacts_joints::{*, game_bodies::*},
+        dynamics::{Transform, Vector, angular_difference},
+    };
 }

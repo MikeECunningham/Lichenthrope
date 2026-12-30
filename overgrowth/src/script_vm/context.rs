@@ -70,7 +70,6 @@ unsafe fn enter(ctx: Ptr, s: &Slots) {
 /// # Safety
 /// This is the engine's asIScriptContext::Execute entry point. The SDK
 /// owns this context and the thread-local list until control returns.
-#[unsafe(export_name = "_ZN10asCContext7ExecuteEv")]
 pub(super) unsafe extern "C-unwind" fn lich_as_execute(ctx: Ptr) -> i32 {
     unsafe {
         let s = lich_as_slots(ctx);

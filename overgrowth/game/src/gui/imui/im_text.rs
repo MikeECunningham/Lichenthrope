@@ -623,7 +623,7 @@ unsafe extern "C" fn delete_widget(this: Ptr) {
     }
 }
 
-crate::class::derived_class!("6IMText","9IMElement"; @table 95, {
+crate::class::derived_class!("6IMText", crate::gui::imui::im_element::INFO; @table 95, {
     let mut entries=super::im_element::methods();
     entries[2]=im_text_get_element_type_name as *const ();
     entries[48]=im_text_render as *const ();

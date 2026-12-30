@@ -136,34 +136,25 @@ pub(super) use crate::json::jsoncpp::api::{
     destroy as drop_value,
 };
 pub(super) use crate::internal::path::valid as path_is_valid;
+pub(super) use crate::json::jsoncpp::api::exists_c as value_is_member;
+pub(super) use crate::json::jsoncpp::api::lookup_c as value_at;
+pub(super) use crate::json::jsoncpp::api::as_int as value_as_int;
+pub(super) use crate::json::jsoncpp::api::as_bool as value_as_bool;
+pub(super) use crate::json::jsoncpp::api::as_double as value_as_double;
+pub(super) use crate::json::jsoncpp::api::as_uint as value_as_u_int;
+pub(super) use crate::json::jsoncpp::api::size as value_size;
+pub(super) use crate::json::jsoncpp::api::from_c as init_value;
+pub(super) use crate::json::jsoncpp::api::from_text as init_value_2;
+pub(super) use crate::json::jsoncpp::api::member_c as value_at_3;
+pub(super) use crate::json::jsoncpp::api::new_kind as init_value_3;
+pub(super) use crate::json::jsoncpp::api::member_text as value_at_5;
+pub(super) use crate::json::jsoncpp::api::from_double as init_value_4;
+pub(super) use crate::json::jsoncpp::api::from_uint as init_value_5;
+pub(super) use crate::json::jsoncpp::api::from_bool as init_value_6;
+pub(super) use crate::json::jsoncpp::api::from_int as init_value_8;
+pub(super) use crate::shop::lich_material_name as armor_protection_lich_material_name;
 unsafe extern "C" {
-    #[link_name = "lich_material_name"] pub(super) fn armor_protection_lich_material_name(a0: i32) -> Ptr;
-    #[link_name = "_ZNK4Json5Value8isMemberEPKc"] pub(super) fn value_is_member(object: Ptr, a0: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5ValueixEPKc"] pub(super) fn value_at(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZNK4Json5Value5asIntEv"] pub(super) fn value_as_int(object: Ptr) -> i32;
-    #[link_name = "_ZNK4Json5Value6asBoolEv"] pub(super) fn value_as_bool(object: Ptr) -> bool;
-
-    #[link_name = "_ZNK4Json5Value8asDoubleEv"] pub(super) fn value_as_double(object: Ptr) -> f64;
-    #[link_name = "_ZNK4Json5Value6asUIntEv"] pub(super) fn value_as_u_int(object: Ptr) -> u32;
-
-
     #[link_name = "llround"] pub(super) fn llround(a0: f64) -> i64;
-
-    #[link_name = "_ZNK4Json5Value4sizeEv"] pub(super) fn value_size(object: Ptr) -> u32;
-    #[link_name = "_ZN4Json5ValueC1EPKc"] pub(super) fn init_value(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN4Json5ValueC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn init_value_2(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN4Json5ValueixEPKc"] pub(super) fn value_at_3(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZN4Json5ValueC1ENS_9ValueTypeE"] pub(super) fn init_value_3(object: Ptr, a0: u32);
-
-
-    #[link_name = "_ZN4Json5ValueixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn value_at_5(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZN4Json5ValueC1Ed"] pub(super) fn init_value_4(object: Ptr, a0: f64);
-
-    #[link_name = "_ZN4Json5ValueC1Ej"] pub(super) fn init_value_5(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueC1Eb"] pub(super) fn init_value_6(object: Ptr, a0: bool);
-
-
-    #[link_name = "_ZN4Json5ValueC1Ei"] pub(super) fn init_value_8(object: Ptr, a0: i32);
 }
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::equal as std_equal_2;

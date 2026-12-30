@@ -1,5 +1,4 @@
 // Imports for Asset/assetmanager. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::asset::assetmanager::asset_manager_dump_load_warning_data as asset_manager_dump_load_warning_data;
 pub(super) use crate::asset::assetmanager::asset_manager_release_asset_hold_load as asset_manager_release_asset_hold_load;
@@ -15,9 +14,7 @@ pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
 pub(super) use crate::internal::filesystem::assemble_path_3 as assemble_path;
 pub(super) use crate::globals::global_core_game_mod_id;
 pub(super) use crate::xml::parsers::assetloadwarningparser::interface::create as init_asset_load_warning_parser;
-unsafe extern "C" {
-    #[link_name = "_Z18GetLoadErrorStringRi"] pub(super) fn get_load_error_string(a0: Ptr) -> Ptr;
-}
+pub(super) use crate::registry::load_error as get_load_error_string;
 pub(super) use crate::view::tree::size as set_size;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::release as drop_asset_ref_2;

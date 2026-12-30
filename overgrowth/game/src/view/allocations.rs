@@ -5,18 +5,11 @@ use crate::{Ptr, text};
 use lichenthrope_storage::array as allocate_array;
 use lichenthrope_storage::free as deallocate_array;
 
-unsafe extern "C" {
-    #[link_name = "_ZN12ASCollisionsD1Ev"]
-    fn destroy_collisions(value: Ptr);
-    #[link_name = "_ZN11BulletWorldD1Ev"]
-    fn destroy_world(value: Ptr);
-    #[link_name = "_ZN16LocalPlayerMenusD1Ev"]
-    fn destroy_menus(value: Ptr);
-    #[link_name = "_ZN9ASContextD1Ev"]
-    fn destroy_context(value: Ptr);
-    #[link_name = "_ZN17ShapeDisposalDataD1Ev"]
-    fn destroy_shape(value: Ptr);
-}
+use crate::scripting::angelscript::ascollisions::release as destroy_collisions;
+use crate::physics::bulletworld::destroy_bullet_world_bullet_world as destroy_world;
+use crate::gui::local_player_menus::destroy_local_player_menus_local_player_menus as destroy_menus;
+use crate::scripting::angelscript::ascontext::destroy_as_context_as_context as destroy_context;
+use crate::physics::bulletobject::destroy_shape_disposal_data_shape_disposal_data as destroy_shape;
 
 // The Recast input mesh owns two independent new[] ranges. Both may be
 // empty after a failed bake. Their element types are trivially destructible.

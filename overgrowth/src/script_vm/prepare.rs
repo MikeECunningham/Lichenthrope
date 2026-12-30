@@ -79,7 +79,6 @@ unsafe fn bind_entry(c: Ptr, s: &Slots, f: Ptr) -> bool {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext7PrepareEP17asIScriptFunction")]
 pub(super) unsafe extern "C-unwind" fn prepare(c: Ptr, f: Ptr) -> i32 {
     unsafe {
         let s = lich_as_slots(c);
@@ -133,7 +132,6 @@ pub(super) unsafe extern "C-unwind" fn prepare(c: Ptr, f: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext9UnprepareEv")]
 pub(super) unsafe extern "C-unwind" fn unprepare(c: Ptr) -> i32 {
     unsafe {
         let s = lich_as_slots(c);
@@ -161,8 +159,7 @@ pub(super) unsafe extern "C-unwind" fn unprepare(c: Ptr) -> i32 {
 /// Unwind one invocation, leaving the outer call's re-entry marker intact.
 /// Destructors can execute scripts and grow the stack. Re-read its end
 /// after every callback instead of keeping an iterator into the array.
-#[unsafe(export_name = "_ZN10asCContext10CleanStackEv")]
-unsafe extern "C-unwind" fn clean_stack(c: Ptr) {
+unsafe fn clean_stack(c: Ptr) {
     unsafe {
         c.add(IN_EXCEPTION).cast::<bool>().write(true);
         unwind::frame(c);

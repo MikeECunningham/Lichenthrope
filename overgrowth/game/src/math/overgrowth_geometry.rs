@@ -26,7 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/overgrowth_geometry.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, view};
+use crate::{Ptr, Storage, view};
 
 const VEC3_ENTRIES: usize = 0;
 const BOX_CENTER: usize = 0;
@@ -47,7 +47,7 @@ pub(crate) unsafe fn face_axis(index: i32, axis: i32) -> crate::view::Components
         let out_value = out_value_storage.create(|dst| {
             (view::Components::<3>::splat(0.0)).store(dst);
         });
-        ffi::lich_geometry_axis(index, axis, out_value.add(VEC3_ENTRIES));
+        ffi::lich_geometry_axis(index, axis, &mut *out_value.add(VEC3_ENTRIES).cast());
         crate::view::Components::<3>::load(out_value)
     }
 }
@@ -85,11 +85,11 @@ pub(crate) unsafe extern "C" fn box_get_plane_point(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_geometry_point(
-            this.add(BOX_CENTER).add(VEC3_ENTRIES),
-            this.add(BOX_DIMS).add(VEC3_ENTRIES),
+            &*this.add(BOX_CENTER).add(VEC3_ENTRIES).cast(),
+            &*this.add(BOX_DIMS).add(VEC3_ENTRIES).cast(),
             index,
             true,
-            out_value.add(VEC3_ENTRIES),
+            &mut *out_value.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(out_value)
     }
@@ -110,11 +110,11 @@ pub(crate) unsafe extern "C" fn box_get_point(this: Ptr, index: i32) -> crate::v
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_geometry_point(
-            this.add(BOX_CENTER).add(VEC3_ENTRIES),
-            this.add(BOX_DIMS).add(VEC3_ENTRIES),
+            &*this.add(BOX_CENTER).add(VEC3_ENTRIES).cast(),
+            &*this.add(BOX_DIMS).add(VEC3_ENTRIES).cast(),
             index,
             false,
-            out_value.add(VEC3_ENTRIES),
+            &mut *out_value.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(out_value)
     }
@@ -138,12 +138,12 @@ pub(crate) unsafe extern "C" fn box_line_check(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         let hit: i32 = ffi::lich_geometry_box_line(
-            this.add(BOX_CENTER).add(VEC3_ENTRIES),
-            this.add(BOX_DIMS).add(VEC3_ENTRIES),
-            start.add(VEC3_ENTRIES),
-            end.add(VEC3_ENTRIES),
-            p.add(VEC3_ENTRIES),
-            n.add(VEC3_ENTRIES),
+            &*this.add(BOX_CENTER).add(VEC3_ENTRIES).cast(),
+            &*this.add(BOX_DIMS).add(VEC3_ENTRIES).cast(),
+            &*start.add(VEC3_ENTRIES).cast(),
+            &*end.add(VEC3_ENTRIES).cast(),
+            &mut *p.add(VEC3_ENTRIES).cast(),
+            &mut *n.add(VEC3_ENTRIES).cast(),
         );
         if hit == 1i32 {
             if !point.is_null() {
@@ -166,10 +166,10 @@ pub(crate) unsafe extern "C" fn box_get_nearest_point_index(
     unsafe {
         let mut d: f32 = 0.0f32;
         let index: i32 = ffi::lich_geometry_nearest(
-            this.add(BOX_CENTER).add(VEC3_ENTRIES),
-            this.add(BOX_DIMS).add(VEC3_ENTRIES),
-            point.add(VEC3_ENTRIES),
-            (&raw mut d).cast::<u8>(),
+            &*this.add(BOX_CENTER).add(VEC3_ENTRIES).cast(),
+            &*this.add(BOX_DIMS).add(VEC3_ENTRIES).cast(),
+            &*point.add(VEC3_ENTRIES).cast(),
+            &mut d,
         );
         *dist.cast::<f32>() = d;
         index
@@ -178,7 +178,7 @@ pub(crate) unsafe extern "C" fn box_get_nearest_point_index(
 
 // Box::GetHitFaceIndex
 pub(crate) unsafe extern "C" fn box_get_hit_face_index(_this: Ptr, normal: Ptr, _n: Ptr) -> i32 {
-    unsafe { ffi::lich_geometry_hit_face(normal.add(VEC3_ENTRIES)) }
+    unsafe { ffi::lich_geometry_hit_face(&*normal.add(VEC3_ENTRIES).cast()) }
 }
 
 // Box::IsInFace
@@ -197,9 +197,9 @@ pub(crate) unsafe extern "C" fn box_is_in_face(
             }
         }
         ffi::lich_geometry_in_face(
-            this.add(BOX_CENTER).add(VEC3_ENTRIES),
-            this.add(BOX_DIMS).add(VEC3_ENTRIES),
-            point.add(VEC3_ENTRIES),
+            &*this.add(BOX_CENTER).add(VEC3_ENTRIES).cast(),
+            &*this.add(BOX_DIMS).add(VEC3_ENTRIES).cast(),
+            &*point.add(VEC3_ENTRIES).cast(),
             face,
             shrink,
         ) != 0i32
@@ -217,10 +217,10 @@ pub(crate) unsafe extern "C" fn ray_plane_intersection(
 ) -> f32 {
     unsafe {
         ffi::lich_geometry_ray_plane(
-            start.add(VEC3_ENTRIES),
-            dir.add(VEC3_ENTRIES),
-            point.add(VEC3_ENTRIES),
-            normal.add(VEC3_ENTRIES),
+            &*start.add(VEC3_ENTRIES).cast(),
+            &*dir.add(VEC3_ENTRIES).cast(),
+            &*point.add(VEC3_ENTRIES).cast(),
+            &*normal.add(VEC3_ENTRIES).cast(),
         )
     }
 }
@@ -243,14 +243,14 @@ pub(crate) unsafe extern "C" fn ray_line_closest_point(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         if !(ffi::lich_geometry_ray_line(
-            start.add(VEC3_ENTRIES),
-            dir.add(VEC3_ENTRIES),
-            point.add(VEC3_ENTRIES),
-            normal.add(VEC3_ENTRIES),
+            &*start.add(VEC3_ENTRIES).cast(),
+            &*dir.add(VEC3_ENTRIES).cast(),
+            &*point.add(VEC3_ENTRIES).cast(),
+            &*normal.add(VEC3_ENTRIES).cast(),
             if !closest.is_null() {
-                p.add(VEC3_ENTRIES)
+                Some(&mut *p.add(VEC3_ENTRIES).cast())
             } else {
-                NULL
+                None
             },
         ) != 0i32)
         {
@@ -265,5 +265,5 @@ pub(crate) unsafe extern "C" fn ray_line_closest_point(
 
 // GetAngleBetween
 pub(crate) unsafe extern "C" fn get_angle_between(a: Ptr, b: Ptr) -> f32 {
-    unsafe { ffi::lich_geometry_angle(a.add(VEC3_ENTRIES), b.add(VEC3_ENTRIES)) }
+    unsafe { ffi::lich_geometry_angle(&*a.add(VEC3_ENTRIES).cast(), &*b.add(VEC3_ENTRIES).cast()) }
 }

@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -20,10 +19,6 @@ const AS_C_GLOBAL_PROPERTY_INIT_FUNC: usize = 96;
 const AS_C_GLOBAL_PROPERTY_ACCESS_MASK: usize = 104;
 const AS_C_GLOBAL_PROPERTY_REF_COUNT: usize = 108;
 const AS_C_GLOBAL_PROPERTY_TYPE: usize = 24;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {}
-}
 // asCGlobalProperty::asCGlobalProperty
 unsafe extern "C" fn initialize_as_c_global_property_as_c_global_property(this: Ptr) {
     unsafe {
@@ -57,16 +52,14 @@ unsafe extern "C" fn destroy_as_c_global_property_as_c_global_property(this: Ptr
 }
 
 // asCGlobalProperty::AddRef
-#[unsafe(export_name = "_ZN17asCGlobalProperty6AddRefEv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_add_ref(this: Ptr) {
+pub(crate) unsafe fn as_c_global_property_add_ref(this: Ptr) {
     unsafe {
         super::as_atomic::increment(this.add(AS_C_GLOBAL_PROPERTY_REF_COUNT));
     }
 }
 
 // asCGlobalProperty::Release
-#[unsafe(export_name = "_ZN17asCGlobalProperty7ReleaseEv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_release(this: Ptr) {
+pub(crate) unsafe fn as_c_global_property_release(this: Ptr) {
     unsafe {
         if (super::as_atomic::decrement(this.add(AS_C_GLOBAL_PROPERTY_REF_COUNT)) == (0i32 as u32))
         {
@@ -78,8 +71,7 @@ pub(crate) unsafe extern "C" fn as_c_global_property_release(this: Ptr) {
 }
 
 // asCGlobalProperty::DestroyInternal
-#[unsafe(export_name = "_ZN17asCGlobalProperty15DestroyInternalEv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_destroy_internal(this: Ptr) {
+pub(crate) unsafe fn as_c_global_property_destroy_internal(this: Ptr) {
     unsafe {
         if (!(*this.add(AS_C_GLOBAL_PROPERTY_INIT_FUNC).cast::<Ptr>()).is_null()) {
             super::as_scriptfunction::as_c_script_function_release_internal(
@@ -91,8 +83,7 @@ pub(crate) unsafe extern "C" fn as_c_global_property_destroy_internal(this: Ptr)
 }
 
 // asCGlobalProperty::GetAddressOfValue
-#[unsafe(export_name = "_ZN17asCGlobalProperty17GetAddressOfValueEv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_get_address_of_value(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_global_property_get_address_of_value(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_GLOBAL_PROPERTY_MEMORY).cast::<Ptr>() }
 }
 
@@ -102,8 +93,7 @@ pub(crate) unsafe extern "C" fn as_c_global_property_get_address_of_value(this: 
 // method for script declared variables. Each allocation is independent of
 // other global properties, so that variables can be added and removed at
 // any time.
-#[unsafe(export_name = "_ZN17asCGlobalProperty14AllocateMemoryEv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_allocate_memory(this: Ptr) {
+pub(crate) unsafe fn as_c_global_property_allocate_memory(this: Ptr) {
     unsafe {
         if (super::as_datatype::as_c_data_type_get_size_on_stack_d_words(
             this.add(AS_C_GLOBAL_PROPERTY_TYPE),
@@ -123,8 +113,7 @@ pub(crate) unsafe extern "C" fn as_c_global_property_allocate_memory(this: Ptr) 
 }
 
 // asCGlobalProperty::SetRegisteredAddress
-#[unsafe(export_name = "_ZN17asCGlobalProperty20SetRegisteredAddressEPv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_set_registered_address(this: Ptr, mut p: Ptr) {
+pub(crate) unsafe fn as_c_global_property_set_registered_address(this: Ptr, mut p: Ptr) {
     unsafe {
         *this.add(AS_C_GLOBAL_PROPERTY_REAL_ADDRESS).cast::<Ptr>() = p;
         if ((super::as_datatype::as_c_data_type_is_object(this.add(AS_C_GLOBAL_PROPERTY_TYPE))
@@ -141,14 +130,12 @@ pub(crate) unsafe extern "C" fn as_c_global_property_set_registered_address(this
 }
 
 // asCGlobalProperty::GetRegisteredAddress
-#[unsafe(export_name = "_ZNK17asCGlobalProperty20GetRegisteredAddressEv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_get_registered_address(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_global_property_get_registered_address(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_GLOBAL_PROPERTY_REAL_ADDRESS).cast::<Ptr>() }
 }
 
 // asCGlobalProperty::SetInitFunc
-#[unsafe(export_name = "_ZN17asCGlobalProperty11SetInitFuncEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_global_property_set_init_func(
+pub(crate) unsafe fn as_c_global_property_set_init_func(
     this: Ptr,
     mut in_init_func: Ptr,
 ) {
@@ -161,14 +148,12 @@ pub(crate) unsafe extern "C" fn as_c_global_property_set_init_func(
 }
 
 // asCGlobalProperty::GetInitFunc
-#[unsafe(export_name = "_ZN17asCGlobalProperty11GetInitFuncEv")]
-pub(crate) unsafe extern "C" fn as_c_global_property_get_init_func(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_global_property_get_init_func(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_GLOBAL_PROPERTY_INIT_FUNC).cast::<Ptr>() }
 }
 
 // asCGlobalProperty member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN17asCGlobalPropertyC1Ev")]
-pub(super) unsafe extern "C" fn construct_as_c_global_property(this: Ptr) {
+pub(super) unsafe fn construct_as_c_global_property(this: Ptr) {
     unsafe {
         super::as_string::init(this);
         super::as_datatype::init(this.add(24));
@@ -176,21 +161,11 @@ pub(super) unsafe extern "C" fn construct_as_c_global_property(this: Ptr) {
         initialize_as_c_global_property_as_c_global_property(this);
     }
 }
-#[unsafe(export_name = "_ZN17asCGlobalPropertyC2Ev")]
-unsafe extern "C" fn base_construct_as_c_global_property(this: Ptr) {
-    unsafe { construct_as_c_global_property(this) }
-}
-
 // asCGlobalProperty member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN17asCGlobalPropertyD1Ev")]
-pub(super) unsafe extern "C" fn dispose_as_c_global_property(this: Ptr) {
+pub(super) unsafe fn dispose_as_c_global_property(this: Ptr) {
     unsafe {
         destroy_as_c_global_property_as_c_global_property(this);
         super::as_datatype::destroy(this.add(24));
         super::as_string::destroy(this);
     }
-}
-#[unsafe(export_name = "_ZN17asCGlobalPropertyD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_global_property(this: Ptr) {
-    unsafe { dispose_as_c_global_property(this) }
 }

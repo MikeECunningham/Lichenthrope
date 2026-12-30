@@ -37,7 +37,7 @@ const _: () = assert!(
         && std::mem::offset_of!(Six, linear) == 704
         && std::mem::offset_of!(Six, angles) == 1216
 );
-bt_class!("23btGeneric6DofConstraint","17btTypedConstraint";13,joint::BASE;0=>ignore,1=>dispose,2=>build,
+bt_class!("23btGeneric6DofConstraint", super::super::api::INFO;13,joint::BASE;0=>ignore,1=>dispose,2=>build,
     4=>count,5=>fill,7=>set,8=>get,9=>bytes::<264>,10=>save,11=>anchor,12=>flags);
 impl Six {
     fn projected(
@@ -76,7 +76,7 @@ impl Six {
         lich_bt_six_active(&self.linear, &mut self.angular, &self.angles.xyz)
     }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraintC1ER11btRigidBodyS1_RK11btTransformS4_b")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btGeneric6DofConstraintC1ER11btRigidBodyS1_RK11btTransformS4_b"))]
 unsafe extern "C" fn new(
     p: *mut Six,
     a: *mut Rigid,
@@ -109,14 +109,16 @@ unsafe extern "C" fn new(
         transforms(t);
     }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraintC1ER11btRigidBodyRK11btTransformb")]
+
 unsafe extern "C" fn one(p: *mut Six, b: *mut Rigid, y: &Transform, ref_a: bool) {
     unsafe { new(p, joint::fixed(), b, &frame(&(*b).co.world, y), y, ref_a) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraintC2ER11btRigidBodyRK11btTransformb")]
 unsafe extern "C" fn one_base(p: *mut Six, b: *mut Rigid, y: &Transform, ref_a: bool) {
     unsafe { one(p, b, y, ref_a) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraintC2ER11btRigidBodyS1_RK11btTransformS4_b")]
 unsafe extern "C" fn new_base(
     p: *mut Six,
@@ -128,18 +130,20 @@ unsafe extern "C" fn new_base(
 ) {
     unsafe { new(p, a, b, x, y, ref_a) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z15btGetMatrixElemRK11btMatrix3x3i")]
 extern "C" fn element(m: &Basis, i: i32) -> f32 {
     let i = i as usize;
     m[i % 3].xyz[i / 3]
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z16matrixToEulerXYZRK11btMatrix3x3R9btVector3")]
 unsafe extern "C" fn to_angles(m: &Basis, out: *mut Vector) -> bool {
     let (v, ok) = euler(rows(m));
     unsafe { (*out).xyz = v };
     ok
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint18calculateAngleInfoEv")]
+
 extern "C" fn angle_info(t: &mut Six) {
     let mut diff = MaybeUninit::uninit();
     let mut axes = MaybeUninit::uninit();
@@ -149,14 +153,14 @@ extern "C" fn angle_info(t: &mut Six) {
         t.axes = axes.assume_init()
     }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint19calculateLinearInfoEv")]
+
 extern "C" fn linear_info(t: &mut Six) {
     let mut delta = MaybeUninit::uninit();
     lich_bt_six_linear(&t.a, &t.b, &mut delta);
     t.delta = unsafe { delta.assume_init() };
     lich_bt_six_translate(&mut t.linear, &t.delta)
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint19calculateTransformsERK11btTransformS2_")]
+
 unsafe extern "C" fn update(t: &mut Six, x: &Transform, y: &Transform) {
     t.a = frame(x, &t.local_a);
     t.b = frame(y, &t.local_b);
@@ -167,11 +171,11 @@ unsafe extern "C" fn update(t: &mut Six, x: &Transform, y: &Transform) {
         (t.fa, t.fb, t.has_static) = weights(a.inv_mass, b.inv_mass);
     }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint19calculateTransformsEv")]
+
 unsafe extern "C" fn transforms(t: &mut Six) {
     unsafe { update(t, &(*t.joint.a).co.world, &(*t.joint.b).co.world) }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint13calcAnchorPosEv")]
+
 unsafe extern "C" fn anchor(t: &mut Six) {
     let (a, b) = unsafe { t.joint.pair() };
     let mut x = MaybeUninit::uninit();
@@ -184,10 +188,11 @@ unsafe extern "C" fn anchor(t: &mut Six) {
     );
     t.anchor = unsafe { x.assume_init() }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint21testAngularLimitMotorEi")]
+
 extern "C" fn test_axis(t: &mut Six, i: i32) -> bool {
     lich_bt_six_angular(&mut t.angular[i as usize], t.angles.xyz[i as usize])
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint7setAxisERK9btVector3S2_")]
 unsafe extern "C" fn axes(p: *mut Six, u: *const Vector, v: *const Vector) {
     unsafe {
@@ -205,7 +210,7 @@ unsafe extern "C" fn axes(p: *mut Six, u: *const Vector, v: *const Vector) {
         transforms(t)
     }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint13buildJacobianEv")]
+
 unsafe extern "C" fn build(t: &mut Six) {
     if !t.old {
         return;
@@ -236,6 +241,7 @@ unsafe extern "C" fn build(t: &mut Six) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint19buildLinearJacobianER15btJacobianEntryRK9btVector3S4_S4_")]
 unsafe extern "C" fn linear_jacobian(p: *const Six, out: *mut Jacobian, normal: &V, x: &V, y: &V) {
     unsafe {
@@ -251,6 +257,7 @@ unsafe extern "C" fn linear_jacobian(p: *const Six, out: *mut Jacobian, normal: 
         ))
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint20buildAngularJacobianER15btJacobianEntryRK9btVector3")]
 unsafe extern "C" fn angular_jacobian(p: *const Six, out: *mut Jacobian, normal: &V) {
     unsafe {
@@ -258,6 +265,7 @@ unsafe extern "C" fn angular_jacobian(p: *const Six, out: *mut Jacobian, normal:
         out.write(jacobian(a, b, *normal, None))
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint15setLinearLimitsEPN17btTypedConstraint17btConstraintInfo2EiRK11btTransformS5_RK9btVector3S8_S8_S8_")]
 extern "C" fn linear_limits(
     t: &mut Six,
@@ -272,6 +280,7 @@ extern "C" fn linear_limits(
 ) -> i32 {
     t.projected(r, i, 1, [a, b], [v, w, u, z])
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint16setAngularLimitsEPN17btTypedConstraint17btConstraintInfo2EiRK11btTransformS5_RK9btVector3S8_S8_S8_")]
 extern "C" fn angular_limits(
     t: &mut Six,
@@ -286,10 +295,12 @@ extern "C" fn angular_limits(
 ) -> i32 {
     t.projected(r, i, 2, [a, b], [v, w, u, z])
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint18getInfo1NonVirtualEPN17btTypedConstraint17btConstraintInfo1E")]
 unsafe extern "C" fn count_all(t: &Six, out: *mut [i32; 2]) {
     unsafe { out.write(if t.old { [0; 2] } else { [6, 0] }) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint18getInfo2NonVirtualEPN17btTypedConstraint17btConstraintInfo2ERK11btTransformS5_RK9btVector3S8_S8_S8_")]
 unsafe extern "C" fn direct(
     t: &mut Six,
@@ -305,6 +316,7 @@ unsafe extern "C" fn direct(
     t.active();
     t.projected(r, 0, 3, [a, b], [v, w, u, z]);
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint21get_limit_motor_info2EP22btRotationalLimitMotorRK11btTransformS4_RK9btVector3S7_S7_S7_PN17btTypedConstraint17btConstraintInfo2EiRS5_ii")]
 extern "C" fn limit_row(
     t: &Six,
@@ -358,7 +370,7 @@ extern "C" fn limit_row(
         if t.offset { t.fb } else { 0. },
     )
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint8getInfo1EPN17btTypedConstraint17btConstraintInfo1E")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btGeneric6DofConstraint8getInfo1EPN17btTypedConstraint17btConstraintInfo1E"))]
 unsafe extern "C" fn count(t: &mut Six, out: *mut [i32; 2]) {
     unsafe {
         if t.old {
@@ -369,7 +381,7 @@ unsafe extern "C" fn count(t: &mut Six, out: *mut [i32; 2]) {
         out.write([active, 6 - active])
     }
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint8getInfo2EPN17btTypedConstraint17btConstraintInfo2E")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btGeneric6DofConstraint8getInfo2EPN17btTypedConstraint17btConstraintInfo2E"))]
 unsafe extern "C" fn fill(t: &mut Six, r: &mut Rows) {
     let (a, b) = unsafe { (&*t.joint.a, &*t.joint.b) };
     t.projected(
@@ -380,10 +392,11 @@ unsafe extern "C" fn fill(t: &mut Six, r: &mut Rows) {
         [&a.linear.xyz, &b.linear.xyz, &a.angular.xyz, &b.angular.xyz],
     );
 }
-#[unsafe(export_name = "_ZN23btGeneric6DofConstraint8setParamEifi")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btGeneric6DofConstraint8setParamEifi"))]
 extern "C" fn set(t: &mut Six, n: i32, v: f32, axis: i32) {
     lich_bt_six_set(&mut t.linear, &mut t.angular, &mut t.flags, n, axis, v)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint9setFramesERK11btTransformS2_")]
 unsafe extern "C" fn frames(t: *mut Six, x: *const Transform, y: *const Transform) {
     unsafe {
@@ -393,21 +406,24 @@ unsafe extern "C" fn frames(t: *mut Six, x: *const Transform, y: *const Transfor
         transforms(&mut *t)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btGeneric6DofConstraint9updateRHSEf")]
 extern "C" fn rhs(_p: Raw, _dt: f32) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK23btGeneric6DofConstraint24getRelativePivotPositionEi")]
 extern "C" fn position(t: &Six, i: i32) -> f32 {
     t.delta.xyz[i as usize]
 }
-#[unsafe(export_name = "_ZNK23btGeneric6DofConstraint7getAxisEi")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK23btGeneric6DofConstraint7getAxisEi"))]
 extern "C" fn direction(t: &Six, i: i32) -> Vector {
     t.axes[i as usize]
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK23btGeneric6DofConstraint8getAngleEi")]
 extern "C" fn angle(t: &Six, i: i32) -> f32 {
     t.angles.xyz[i as usize]
 }
-#[unsafe(export_name = "_ZNK23btGeneric6DofConstraint8getParamEii")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK23btGeneric6DofConstraint8getParamEii"))]
 extern "C" fn get(t: &Six, n: i32, axis: i32) -> f32 {
     lich_bt_six_get(&t.linear, &t.angular, n, axis)
 }
@@ -425,6 +441,7 @@ unsafe extern "C" fn save(t: &Six, out: Raw, s: Raw) -> *const c_char {
     }
     c"btGeneric6DofConstraintData".as_ptr()
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN22btRotationalLimitMotor14testLimitValueEf")]
 extern "C" fn angular_test(m: &mut Angular, v: f32) -> i32 {
     let mut error = MaybeUninit::new(m.error);
@@ -432,6 +449,7 @@ extern "C" fn angular_test(m: &mut Angular, v: f32) -> i32 {
     m.error = unsafe { error.assume_init() };
     m.limit
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btTranslationalLimitMotor14testLimitValueEif")]
 extern "C" fn linear_test(m: &mut Linear, i: i32, v: f32) -> i32 {
     let i = i as usize;
@@ -443,10 +461,12 @@ extern "C" fn linear_test(m: &mut Linear, i: i32, v: f32) -> i32 {
     }
     k
 }
+#[cfg(not(feature = "game"))]
 fn torque(b: &mut Rigid, push: V) {
     let v = apply(rows(&b.tensor), push);
     b.angular.xyz = from_fn(|i| b.angular.xyz[i] + v[i] * b.ang_factor.xyz[i])
 }
+#[cfg(not(feature = "game"))]
 fn impulse(b: &mut Rigid, push: V, delta: V) {
     if b.inv_mass != 0. {
         let v = from_fn(|i| push[i] * b.factor.xyz[i]);
@@ -454,6 +474,7 @@ fn impulse(b: &mut Rigid, push: V, delta: V) {
         torque(b, cross(delta, v));
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN22btRotationalLimitMotor18solveAngularLimitsEfR9btVector3fP11btRigidBodyS3_")]
 unsafe extern "C" fn solve_rotation(
     m: &mut Angular,
@@ -476,6 +497,7 @@ unsafe extern "C" fn solve_rotation(
         value
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btTranslationalLimitMotor15solveLinearAxisEffR11btRigidBodyRK9btVector3S1_S4_iS4_S4_")]
 unsafe extern "C" fn solve_linear(
     m: &mut Linear,

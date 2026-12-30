@@ -3,9 +3,11 @@
 use super::{AS_CONTEXT_MODULE, DECISIONS, Ptr, intent};
 use crate::script_state::{lich_ck_id, lich_ck_type};
 pub(super) use crate::scripting::angelscript::asmodule::variables::Symbol;
+// Lookup only. Script order comes from declaration indices, never the
+// storage addresses used as local cache keys here.
+use bevy_platform::collections::HashMap;
 use std::{
     cell::{OnceCell, RefCell},
-    collections::BTreeMap,
     rc::Rc,
 };
 
@@ -38,7 +40,7 @@ pub(super) struct Symbols {
 }
 
 thread_local! {
-    static TABLES: RefCell<BTreeMap<usize, Rc<Symbols>>> = const { RefCell::new(BTreeMap::new()) };
+    static TABLES: RefCell<HashMap<usize, Rc<Symbols>>> = const { RefCell::new(HashMap::new()) };
 }
 
 pub(crate) fn forget_observers(owner: Ptr) {

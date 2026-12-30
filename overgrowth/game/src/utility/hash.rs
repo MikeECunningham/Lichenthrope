@@ -25,7 +25,7 @@
 #[rustfmt::skip]
 #[path = "bindings/hash.rs"]
 mod ffi;
-use crate::{Ptr, Storage, zero_bytes};
+use crate::Ptr;
 
 const MURMUR_HASH_HASH: usize = 0;
 
@@ -34,19 +34,16 @@ pub(crate) struct FileHash([u64; 2]);
 
 pub(crate) unsafe extern "C" fn get_file_hash(path: Ptr) -> FileHash {
     let mut result = FileHash([0; 2]);
-    unsafe { ffi::lich_file_hash(path, result.0.as_mut_ptr().cast()) };
+    unsafe { ffi::lich_file_hash(path.cast(), &mut result.0) };
     result
 }
 
 // MurmurHash::ToString
 pub(crate) unsafe extern "C" fn murmur_hash_to_string(output: Ptr, this: Ptr) -> Ptr {
     unsafe {
-        let text_storage = std::pin::pin!(Storage::<32>::new(None));
-        let text = text_storage.create(|dst| {
-            zero_bytes(dst, 32);
-        });
-        let n: u64 = ffi::lich_hash_text(this.add(MURMUR_HASH_HASH), text);
-        ffi::init_basic_string(output, text, n);
+        let mut text = [0;32];
+        let n = ffi::lich_hash_text(&*this.add(MURMUR_HASH_HASH).cast(), &mut text);
+        ffi::init_basic_string(output, text.as_mut_ptr(), n as u64);
         output
     }
 }

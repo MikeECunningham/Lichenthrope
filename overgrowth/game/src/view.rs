@@ -151,11 +151,7 @@ pub(crate) struct LineSegment {
     pub end: Components<3>,
 }
 
-#[repr(C)]
-pub(crate) struct AtlasNodeRef {
-    pub tree_id: i32,
-    pub node: crate::Ptr,
-}
+pub(crate) use crate::presentation::NodeRef as AtlasNodeRef;
 
 const _: () = {
     assert!(size_of::<LineSegment>() == 24);

@@ -23,9 +23,7 @@ pub(super) use crate::xml::nodes::{
     save as ti_xml_document_save_file,
     set_text as ti_xml_element_set_attribute,
 };
-unsafe extern "C" {
-    #[link_name = "_Z8saysTruePKc"] pub(super) fn says_true(a0: Ptr) -> i32;
-}
+pub(super) use crate::byte_text::checkbox as says_true;
 pub(super) use crate::view::owners::clear as vector_clear;
 
 crate::view::vector::bind!(crate::view::records::assets::ACTIVE_MODS, vector_push_back, push(object: Ptr, a0: Ptr));

@@ -148,7 +148,7 @@ OWNED = (
 
 
 def script_exports():
-    """Collect direct and macro-generated SDK entry points from both crates."""
+    """Collect direct and macro-generated SDK entry points from the compiler and VM."""
     names = set()
     for root in (LANGUAGE / 'src', HERE / 'src/script_vm'):
         for path in root.rglob('*.rs'):
@@ -323,7 +323,14 @@ def inspect_client(client):
     symbols = subprocess.check_output(["nm", "-D", "--undefined-only", client], text=True, env=env)
     cpp = [s.strip() for s in symbols.splitlines() if re.search(r"GLIBCXX|CXXABI|\s_Z", s)]
     require(not cpp, f"Unresolved C++ symbols: {cpp[:5]}")
-    return dict(binary=str(client), verified=True, dynamic_libraries=needed)
+    # The dynamic table alone misses both statically linked objects and
+    # Rust code that accidentally kept a reference-only C++ export.
+    defined = subprocess.check_output(["nm", "--defined-only", "--format=posix", client],
+                                      text=True, errors="replace", env=env)
+    cpp = [s.split()[0] for s in defined.splitlines() if s.startswith("_Z")]
+    require(not cpp, f"C++ definitions in the game binary: {cpp[:5]}")
+    return dict(binary=str(client), verified=True, dynamic_libraries=needed,
+                checked_local_symbols=bool(defined.strip()))
 
 
 def main():
@@ -364,7 +371,12 @@ def main():
     print(f"{report['game_cpp_c_wrappers']} game binding C++ wrapper definitions")
     if "elf" in report:
         print("Direct dynamic dependencies", ", ".join(report["elf"]["dynamic_libraries"]))
-        print("No dynamic C++ runtime imports. This does not inspect static code or driver loading.")
+        print("No dynamic C++ runtime imports.")
+        if report["elf"]["checked_local_symbols"]:
+            print("No C++-mangled definitions in the ELF symbol table.")
+        else:
+            print("Local symbol table unavailable (stripped binary).")
+        print("Runtime-loaded drivers and SDKs are outside this check.")
     if 'link' in report:
         print('Verified the source of each object linked by overgrowth-port and '
               'checked for native Bullet, Recast, Detour, TRex, Triangle, MurmurHash3, Binn, TinyXML, Minizip, game and AngelScript archives.')

@@ -27,7 +27,7 @@ type Arc = extern "C" fn(Raw, &Vector, &Vector, &Vector, f32, f32, f32, f32, &Ve
 type Line = extern "C" fn(Raw, &Vector, &Vector, &Vector);
 type Patch =
     extern "C" fn(Raw, &Vector, &Vector, &Vector, f32, f32, f32, f32, f32, &Vector, f32, bool);
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld14debugDrawWorldEv")]
+
 pub(super) unsafe extern "C" fn draw(w: W) {
     unsafe {
         collision::draw(w.cast());
@@ -52,7 +52,7 @@ pub(super) unsafe extern "C" fn draw(w: W) {
         method::<extern "C" fn(Raw)>(d, 26)(d)
     }
 }
-#[unsafe(export_name = "_ZN23btDiscreteDynamicsWorld19debugDrawConstraintEP17btTypedConstraint")]
+
 pub(super) unsafe extern "C" fn draw_joint(w: W, j: C) {
     unsafe {
         let d = drawer(w);

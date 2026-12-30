@@ -21,6 +21,9 @@
 //! part of the save, checkpoint and multiplayer content contracts.
 use super::*;
 
+#[cfg(lich_client)]
+use crate::ai::tilemesh::descriptor;
+#[cfg(not(lich_client))]
 #[path = "../game/src/ai/tilemesh/descriptor.rs"]
 mod descriptor;
 use descriptor::Source;
@@ -416,8 +419,8 @@ impl Draft {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_tiles_build(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(super) unsafe extern "C" fn lich_tiles_build(
     source: &Source,
     output: &mut *mut u8,
     length: &mut i32,

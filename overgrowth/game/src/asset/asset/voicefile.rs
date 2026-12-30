@@ -212,7 +212,7 @@ pub(crate) unsafe extern "C" fn voice_file_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "9VoiceFile", "9AssetInfo", 136;
+    "9VoiceFile", crate::asset::assetinfobase::INFO, 136;
     super::voice_file_report_load, super::voice_file_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::voice_file_return_paths;
     members {
         56 => crate::view::nodes::Ordered<crate::view::nodes::Text,crate::view::nodes::Text>,

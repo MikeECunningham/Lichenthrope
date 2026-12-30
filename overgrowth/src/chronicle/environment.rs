@@ -4,15 +4,14 @@
 //! from a peer. Only the small typed rules below can be applied.
 mod geometry;
 use super::{Session, Writer};
-use crate::host_abi::Text;
+use lichenthrope_game::timeline::{self, Provider, Sources};
 use lichenthrope_storage::OsStrExt;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    ffi::{CStr, CString, OsStr, c_char},
+    ffi::{CString, OsStr},
     fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU8, Ordering},
 };
 
 use lichenthrope_game::insane;
@@ -55,7 +54,6 @@ const GROUPS: [&str; 10] = [
     "PvP",
 ];
 const SOLO: u32 = u32::MAX;
-static ASSIST: [AtomicU8; 64] = [const { AtomicU8::new(0) }; 64];
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub(super) struct Rules {
@@ -87,10 +85,9 @@ impl Rules {
         Ok(())
     }
     fn local() -> Result<Self, String> {
-        let get = |key: &str| {
-            let name = CString::new(key).unwrap();
-            unsafe { lich_rule_number(name.as_ptr()) }
-        };
+        // SAFETY: the simulation owner samples a mounted environment before
+        // the background content scan. No live config reference leaves here.
+        let get = |key: &str| unsafe { timeline::rule_number(key) };
         let mut flags = 0;
         for (bit, name) in FLAGS.iter().enumerate() {
             let value = get(name);
@@ -157,16 +154,7 @@ impl Rules {
     fn apply(&self) {
         let data = self.overlay();
         unsafe { lichenthrope_game::load_config(&data) };
-        for (i, assist) in ASSIST.iter().enumerate() {
-            assist.store(
-                if self.ledges == SOLO || i < 32 && self.ledges & (1 << i) != 0 {
-                    2
-                } else {
-                    1
-                },
-                Ordering::Relaxed,
-            );
-        }
+        timeline::views::set_ledge_assist(Some(self.ledges));
     }
     fn combine(&mut self, other: Self, host: bool, locally: u32, remotely: u32) {
         let (first, last) = if host {
@@ -185,21 +173,6 @@ impl Rules {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_ledge_assist(seat: i32, local: bool) -> bool {
-    match ASSIST.get(seat as usize).map(|v| v.load(Ordering::Relaxed)) {
-        Some(1) => false,
-        Some(2) => true,
-        _ => local,
-    }
-}
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-struct Provider {
-    id: String,
-    release: String,
-    network: String,
-    save: String,
-}
 fn provider_mismatch(installed: &[Provider], recorded: &[Provider]) -> String {
     // Identify the first incompatible mount, even if the public versions
     // match and only a mod's network or save contract has changed.
@@ -373,52 +346,6 @@ impl Environment {
     }
 }
 
-unsafe extern "C" {
-    fn lich_rule_number(name: *const c_char) -> f32;
-    fn lich_rule_sources(ctx: *mut std::ffi::c_void);
-    fn lich_rule_level(ctx: *mut std::ffi::c_void, name: *const c_char);
-}
-
-#[derive(Default)]
-struct Sources {
-    mods: Vec<Provider>,
-    paths: Vec<PathBuf>,
-    level: PathBuf,
-}
-fn resolve(text: &Text) -> PathBuf {
-    PathBuf::from(OsStr::from_bytes(text.bytes()))
-}
-#[unsafe(no_mangle)]
-extern "C" fn lich_active_mod(
-    out: &mut Sources,
-    path: &Text,
-    id: &Text,
-    release: &Text,
-    network: &Text,
-    save: &Text,
-) {
-    let read = |t: &Text| String::from_utf8_lossy(t.bytes()).into_owned();
-    out.mods.push(Provider {
-        id: read(id),
-        release: read(release),
-        network: read(network),
-        save: read(save),
-    });
-    if !path.bytes().is_empty() {
-        out.paths.push(resolve(path));
-    }
-}
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_data_path(out: &mut Sources, root: *const c_char) {
-    out.paths.push(PathBuf::from(OsStr::from_bytes(
-        unsafe { CStr::from_ptr(root) }.to_bytes(),
-    )));
-}
-#[unsafe(no_mangle)]
-extern "C" fn lich_level_path(out: &mut Sources, path: &Text) {
-    out.level = resolve(path);
-}
-
 fn files(
     base: &Path,
     relative: &Path,
@@ -541,7 +468,7 @@ fn content(roots: &[PathBuf]) -> io::Result<([u8; 32], usize)> {
 }
 
 pub(super) fn no_dialogues() -> bool {
-    unsafe { lich_rule_number(c"no_dialogues".as_ptr()) != 0.0 }
+    unsafe { timeline::rule_number("no_dialogues") != 0.0 }
 }
 
 /// Copy mount names and local preferences at the engine barrier, then
@@ -553,16 +480,9 @@ pub(super) struct Scan {
 }
 impl Scan {
     pub fn collect(name: &str) -> Result<Self, String> {
-        let mut sources = Sources::default();
-        let path = CString::new(name).map_err(|e| e.to_string())?;
-        let ctx = std::ptr::from_mut(&mut sources).cast();
-        unsafe {
-            if !lichenthrope_game::session_saves::available_map(name.as_bytes()) {
-                return Err(format!("No active mod declares the map {name}"));
-            }
-            lich_rule_sources(ctx);
-            lich_rule_level(ctx, path.as_ptr())
-        }
+        // SAFETY: called on the simulation thread before sending the
+        // snapshot to a worker. Mounts and game settings are stable here.
+        let sources = unsafe { Sources::collect(name)? };
         Ok(Self {
             sources,
             rules: Rules::local()?,
@@ -669,9 +589,7 @@ impl Session {
 }
 pub(super) fn clear() {
     lichenthrope_game::timeline::cancel();
-    for assist in &ASSIST {
-        assist.store(0, Ordering::Relaxed)
-    }
+    timeline::views::set_ledge_assist(None);
 }
 #[unsafe(no_mangle)]
 extern "C" fn lich_rules_ready() {

@@ -251,7 +251,7 @@ const GREY: u32 = 4u32;
 
 // ArmorProtection::NextShopMaterial
 pub(crate) unsafe extern "C" fn armor_protection_next_shop_material(i: u32, m: i32) -> i32 {
-    unsafe { ffi::armor_protection_lich_material_next(i, m) }
+    ffi::armor_protection_lich_material_next(i, m)
 }
 
 // ArmorProtection::RestoredShopMaterial
@@ -260,17 +260,17 @@ pub(crate) unsafe extern "C" fn armor_protection_restored_shop_material(
     m: i32,
     legacy: bool,
 ) -> i32 {
-    unsafe { ffi::armor_protection_lich_material_restore(i, m, legacy) }
+    ffi::armor_protection_lich_material_restore(i, m, legacy)
 }
 
 // ArmorProtection::MaterialName
 pub(crate) unsafe extern "C" fn armor_protection_material_name(m: i32) -> Ptr {
-    unsafe { ffi::armor_protection_lich_material_name(m) }
+    ffi::armor_protection_lich_material_name(m).cast_mut().cast()
 }
 
 // ArmorProtection::Rating
 pub(crate) unsafe extern "C" fn armor_protection_rating(row: Ptr) -> f32 {
-    unsafe { ffi::armor_protection_lich_armor_rating(row) }
+    unsafe { ffi::armor_protection_lich_armor_rating(&*row.cast()) }
 }
 
 // FriendlyProgression::Wallet::Earn
@@ -2504,7 +2504,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_apply_h
 // FriendlyProgression::(anonymous namespace)::TeamTier::Add
 pub(crate) unsafe extern "C" fn team_tier_add(this: Ptr, id: u32, next_tier: i32) {
     unsafe {
-        ffi::friendly_progression_anonymous_namespace_lich_team_tier(this, id, next_tier);
+        ffi::friendly_progression_anonymous_namespace_lich_team_tier(&mut *this.cast(), id, next_tier);
     }
 }
 
@@ -2758,11 +2758,11 @@ unsafe fn drop_carried(subject: Ptr, key: &[u8]) -> bool {
         }
         let mut inventory = [NULL; 4];
         let ptr = inventory.as_mut_ptr().cast();
-        ffi::init_weapon_inventory(
-            ptr,
-            ffi::engine_get_scene_graph(ffi::engine_instance()),
-            actor,
-        );
+        let scene = ffi::engine_get_scene_graph(ffi::engine_instance());
+        if scene.is_null() {
+            return false;
+        }
+        ffi::init_weapon_inventory(ptr, scene, actor);
         let mut item = inventory[slot];
         if item.is_null() {
             item = ffi::weapon_inventory_supporting_grip(ptr, slot as i32);
@@ -2775,8 +2775,7 @@ unsafe fn drop_carried(subject: Ptr, key: &[u8]) -> bool {
         if id.to_string().as_bytes() != common {
             return false;
         }
-        super::weapon_inventory::detach(net, actor, item);
-        true
+        super::weapon_inventory::detach(scene, net, actor, item)
     }
 }
 
@@ -3464,7 +3463,7 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_sell_fl
                 {
                     let share: f64 = ffi::friendly_progression_anonymous_namespace_lich_floor_share(
                         remaining,
-                        (view::elements::<4>(recipients).len()).wrapping_sub(i),
+                        (view::elements::<4>(recipients).len()).wrapping_sub(i) as usize,
                     );
                     ffi::wallet_earn(
                         (ffi::map_at_2(
@@ -3559,8 +3558,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_rotatio
             }
         }
         ffi::friendly_progression_anonymous_namespace_lich_team_rotate(
-            view::elements::<8>(members).first,
-            view::elements::<8>(members).len(),
+            view::elements::<8>(members).first.cast(),
+            (view::elements::<8>(members).len()) as usize,
             *((ffi::map_at_6(
                 ffi::global_run().add(RUN_TEAMS),
                 (&raw mut team).cast::<u8>(),
@@ -4390,8 +4389,8 @@ pub(crate) unsafe extern "C" fn friendly_progression_anonymous_namespace_catalog
                                             owned = owned.wrapping_add(1i32);
                                         } else {
                                             if next_2.is_null() || (ffi::friendly_progression_anonymous_namespace_lich_team_prefer(
-                                                recipient_2,
-                                                 next_2,
+                                                &*recipient_2.cast(),
+                                                 &*next_2.cast(),
                                                  *weapon.add(CATEGORY_GRIP_HANDS).cast::<i32>(),
                                                  *weapon.add(CATEGORY_CAN_SHEATHE).cast::<bool>(),
                                                  *weapon.add(CATEGORY_OFFHAND).cast::<bool>()
@@ -7836,8 +7835,8 @@ pub(crate) unsafe extern "C" fn recycle_survival_weapon(
         if holder >= 0 {
             team = ffi::friendly_progression_anonymous_namespace_shop_team(owner);
             let actor = ffi::friendly_progression_anonymous_namespace_actor(holder);
-            if !actor.is_null() {
-                super::weapon_inventory::detach(net, actor, item);
+            if !actor.is_null() && !super::weapon_inventory::detach(scene, net, actor, item) {
+                return false;
             }
         }
         if !friendly_progression_enabled() || !levels::enabled() {

@@ -47,7 +47,7 @@ const COLLISION_HIT_NORMAL: usize = 20;
 const COLLISION_HIT_WHERE: usize = 32;
 
 // DistancePointLine
-#[unsafe(export_name = "_Z17DistancePointLineRK4vec3S1_S1_PfPS_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z17DistancePointLineRK4vec3S1_S1_PfPS_"))]
 pub(crate) unsafe extern "C" fn distance_point_line(
     point: Ptr,
     start: Ptr,
@@ -67,7 +67,7 @@ pub(crate) unsafe extern "C" fn distance_point_line(
 }
 
 // sphere_line_intersection
-#[unsafe(export_name = "_Z24sphere_line_intersectionRK4vec3S1_S1_RKfPS_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z24sphere_line_intersectionRK4vec3S1_S1_RKfPS_"))]
 pub(crate) unsafe extern "C" fn sphere_line_intersection(
     a: Ptr,
     b: Ptr,
@@ -92,13 +92,13 @@ pub(crate) unsafe extern "C" fn sphere_line_intersection(
 }
 
 // inTriangle
-#[unsafe(export_name = "_Z10inTriangleRK4vec3S1_S1_S1_S1_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z10inTriangleRK4vec3S1_S1_S1_S1_"))]
 pub(crate) unsafe extern "C" fn in_triangle(p: Ptr, n: Ptr, a: Ptr, b: Ptr, c: Ptr) -> bool {
     unsafe { collision::lich_in_triangle(&v(p), &v(n), &v(a), &v(b), &v(c)) != 0 }
 }
 
 // vec3 returns in the two floating-point registers of the SysV ABI.
-#[unsafe(export_name = "_Z11barycentricRK4vec3S1_S1_S1_S1_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z11barycentricRK4vec3S1_S1_S1_S1_"))]
 pub(crate) unsafe extern "C" fn barycentric(
     p: Ptr,
     n: Ptr,
@@ -143,7 +143,7 @@ unsafe fn facet(
 }
 
 // LineFacet
-#[unsafe(export_name = "_Z9LineFacetRK4vec3S1_S1_S1_S1_PS_S1_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z9LineFacetRK4vec3S1_S1_S1_S1_PS_S1_"))]
 pub(crate) unsafe extern "C" fn line_facet(
     s: Ptr,
     e: Ptr,
@@ -157,7 +157,7 @@ pub(crate) unsafe extern "C" fn line_facet(
 }
 
 // LineFacetNoBackface
-#[unsafe(export_name = "_Z19LineFacetNoBackfaceRK4vec3S1_S1_S1_S1_PS_S1_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z19LineFacetNoBackfaceRK4vec3S1_S1_S1_S1_PS_S1_"))]
 pub(crate) unsafe extern "C" fn line_facet_no_backface(
     s: Ptr,
     e: Ptr,
@@ -171,7 +171,7 @@ pub(crate) unsafe extern "C" fn line_facet_no_backface(
 }
 
 // LineFacet
-#[unsafe(export_name = "_Z9LineFacetRK4vec3S1_S1_S1_S1_PS_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z9LineFacetRK4vec3S1_S1_S1_S1_PS_"))]
 pub(crate) unsafe extern "C" fn line_facet_2(
     s: Ptr,
     e: Ptr,
@@ -184,7 +184,7 @@ pub(crate) unsafe extern "C" fn line_facet_2(
 }
 
 // lineBox
-#[unsafe(export_name = "_Z7lineBoxRK4vec3S1_S1_S1_Pf")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z7lineBoxRK4vec3S1_S1_S1_Pf"))]
 pub(crate) unsafe extern "C" fn line_box(
     start: Ptr,
     end: Ptr,
@@ -203,13 +203,13 @@ pub(crate) unsafe extern "C" fn line_box(
 }
 
 // planeBoxOverlap
-#[unsafe(export_name = "_Z15planeBoxOverlapPffS_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z15planeBoxOverlapPffS_"))]
 pub(crate) unsafe extern "C" fn plane_box_overlap(normal: Ptr, d: f32, half: Ptr) -> i32 {
     unsafe { collision::lich_plane_box(&v(normal), d, &v(half)) }
 }
 
 // triBoxOverlap
-#[unsafe(export_name = "_Z13triBoxOverlapRK4vec3S1_S1_S1_S1_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z13triBoxOverlapRK4vec3S1_S1_S1_S1_"))]
 pub(crate) unsafe extern "C" fn tri_box_overlap(
     low: Ptr,
     high: Ptr,
@@ -221,7 +221,7 @@ pub(crate) unsafe extern "C" fn tri_box_overlap(
 }
 
 // coplanar_tri_tri_OG
-#[unsafe(export_name = "_Z19coplanar_tri_tri_OGPfS_S_S_S_S_S_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z19coplanar_tri_tri_OGPfS_S_S_S_S_S_"))]
 pub(crate) unsafe extern "C" fn coplanar_tri_tri_og(
     n: Ptr,
     a: Ptr,
@@ -235,7 +235,7 @@ pub(crate) unsafe extern "C" fn coplanar_tri_tri_og(
 }
 
 // tri_tri_intersect
-#[unsafe(export_name = "_Z17tri_tri_intersectPfS_S_S_S_S_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z17tri_tri_intersectPfS_S_S_S_S_"))]
 pub(crate) unsafe extern "C" fn tri_tri_intersect(
     a: Ptr,
     b: Ptr,
@@ -248,7 +248,7 @@ pub(crate) unsafe extern "C" fn tri_tri_intersect(
 }
 
 // NoDivTriTriIsect
-#[unsafe(export_name = "_Z16NoDivTriTriIsectPfS_S_S_S_S_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z16NoDivTriTriIsectPfS_S_S_S_S_"))]
 pub(crate) unsafe extern "C" fn no_div_tri_tri_isect(
     a: Ptr,
     b: Ptr,
@@ -261,7 +261,7 @@ pub(crate) unsafe extern "C" fn no_div_tri_tri_isect(
 }
 
 // tri_tri_intersect_with_isectline
-#[unsafe(export_name = "_Z32tri_tri_intersect_with_isectlinePfS_S_S_S_S_PiS_S_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z32tri_tri_intersect_with_isectlinePfS_S_S_S_S_PiS_S_"))]
 pub(crate) unsafe extern "C" fn tri_tri_intersect_with_isectline(
     a: Ptr,
     b: Ptr,
@@ -300,7 +300,7 @@ pub(crate) unsafe extern "C" fn tri_tri_intersect_with_isectline(
 }
 
 // PointInTriangle
-#[unsafe(export_name = "_Z15PointInTriangleR4vec3PPS_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z15PointInTriangleR4vec3PPS_"))]
 pub(crate) unsafe extern "C" fn point_in_triangle(point: Ptr, tri: Ptr) -> bool {
     unsafe {
         let [a, b, c] = triangle(tri);
@@ -309,13 +309,13 @@ pub(crate) unsafe extern "C" fn point_in_triangle(point: Ptr, tri: Ptr) -> bool 
 }
 
 // LineIntersection2D
-#[unsafe(export_name = "_Z18LineIntersection2DRK4vec3S1_S1_S1_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z18LineIntersection2DRK4vec3S1_S1_S1_"))]
 pub(crate) unsafe extern "C" fn line_intersection2_d(a: Ptr, b: Ptr, c: Ptr, d: Ptr) -> bool {
     unsafe { collision::lich_lines_xz(&v(a), &v(b), &v(c), &v(d)) != 0 }
 }
 
 // LineSquareIntersection2D
-#[unsafe(export_name = "_Z24LineSquareIntersection2DR4vec3S0_S0_S0_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z24LineSquareIntersection2DR4vec3S0_S0_S0_"))]
 pub(crate) unsafe extern "C" fn line_square_intersection2_d(
     low: Ptr,
     high: Ptr,
@@ -326,7 +326,7 @@ pub(crate) unsafe extern "C" fn line_square_intersection2_d(
 }
 
 // TriangleSquareIntersection2D
-#[unsafe(export_name = "_Z28TriangleSquareIntersection2DR4vec3S0_PPS_")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_Z28TriangleSquareIntersection2DR4vec3S0_PPS_"))]
 pub(crate) unsafe extern "C" fn triangle_square_intersection2_d(
     low: Ptr,
     high: Ptr,
@@ -339,7 +339,7 @@ pub(crate) unsafe extern "C" fn triangle_square_intersection2_d(
 }
 
 // Collision::Collision
-#[unsafe(export_name = "_ZN9CollisionC1Ev")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_ZN9CollisionC1Ev"))]
 pub(crate) unsafe extern "C" fn initialize_collision_collision(this: Ptr) {
     unsafe {
         *this.add(COLLISION_HIT).cast::<bool>() = false;
@@ -349,7 +349,7 @@ pub(crate) unsafe extern "C" fn initialize_collision_collision(this: Ptr) {
         (view::Components::<3>::splat(0.0)).store(this.add(COLLISION_HIT_WHERE));
     }
 }
-#[unsafe(export_name = "_ZN9CollisionC2Ev")]
+#[cfg_attr(lich_reference, unsafe(export_name = "_ZN9CollisionC2Ev"))]
 pub(crate) unsafe extern "C" fn base_initialize_collision_collision(this: Ptr) {
     unsafe { initialize_collision_collision(this) }
 }

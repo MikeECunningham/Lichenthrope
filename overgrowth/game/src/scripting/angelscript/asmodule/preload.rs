@@ -9,9 +9,7 @@ use std::thread::{Builder, JoinHandle};
 
 const INIT_GLOBALS_AFTER_BUILD: u32 = 9;
 
-unsafe extern "C" {
-    fn asThreadCleanup() -> i32;
-}
+use lichenthrope_language::host::as_thread_cleanup as asThreadCleanup;
 
 #[derive(Clone)]
 pub(crate) struct Blueprint(Arc<Image>);

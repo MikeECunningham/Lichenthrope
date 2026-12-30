@@ -6,7 +6,10 @@
 //! itself. Always follow the declaration index for these types.
 use super::*;
 use crate::scripting::angelscript::ascontext::AS_CONTEXT_MODULE;
-use std::{cell::RefCell, collections::BTreeMap};
+// Lookup only. Script order comes from declaration indices, never the
+// storage addresses used as local cache keys here.
+use bevy_platform::collections::HashMap;
+use std::cell::RefCell;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Format {
@@ -26,11 +29,11 @@ struct Slot {
 #[derive(Default)]
 struct Cache {
     script: usize,
-    slots: BTreeMap<Vec<u8>, Slot>,
+    slots: HashMap<Vec<u8>, Slot>,
 }
 
 thread_local! {
-    static SLOTS:RefCell<BTreeMap<usize,Cache>>=const {RefCell::new(BTreeMap::new())};
+    static SLOTS:RefCell<HashMap<usize,Cache>>=const {RefCell::new(HashMap::new())};
 }
 
 pub(crate) fn forget(module: Ptr) {
@@ -146,7 +149,7 @@ impl Symbol {
 
 unsafe fn resolve(script: Ptr, name: Ptr) -> Option<Slot> {
     unsafe {
-        let (symbol, constant) = Symbol::lookup(script, view::characters(name).first)?;
+        let (symbol, constant) = Symbol::lookup(script, name)?;
         Some(Slot {
             symbol,
             format: Format::of(script, symbol.ty as i32)?,
@@ -163,13 +166,29 @@ pub(crate) unsafe fn variable(context: Ptr, name: Ptr) -> Variable {
         return Variable::default();
     }
     unsafe {
+        let bytes = crate::text::bytes(name);
+        if bytes.contains(&0) {
+            return Variable::default();
+        }
+        cached(context, bytes, view::characters(name).first)
+    }
+}
+
+/// Engine-owned names already have a terminator. Keep them in the same
+/// per-module symbol cache as lookups from script without building an SDK string.
+pub(crate) unsafe fn named(context: Ptr, name: &std::ffi::CStr) -> Variable {
+    if context.is_null() {
+        return Variable::default();
+    }
+    unsafe { cached(context, name.to_bytes(), name.as_ptr().cast_mut().cast()) }
+}
+
+#[inline]
+unsafe fn cached(context: Ptr, bytes: &[u8], name: Ptr) -> Variable {
+    unsafe {
         let module = context.add(AS_CONTEXT_MODULE);
         let script = *module.add(AS_MODULE_MODULE).cast::<Ptr>();
         if script.is_null() {
-            return Variable::default();
-        }
-        let bytes = crate::text::bytes(name);
-        if bytes.contains(&0) {
             return Variable::default();
         }
         let cached = SLOTS.with_borrow(|m| {
@@ -204,6 +223,10 @@ pub(crate) unsafe fn variable(context: Ptr, name: Ptr) -> Variable {
 }
 
 impl Variable {
+    pub(crate) fn present(self) -> bool {
+        self.0.is_some()
+    }
+
     fn pointer(self, expected: Format, write: bool) -> Option<Ptr> {
         self.0.and_then(|(slot, p)| {
             (slot.format == expected && !(write && slot.constant)).then_some(p)

@@ -613,7 +613,6 @@ pub(crate) unsafe extern "C" fn imui_context_get_left_mouse_state(this: Ptr) -> 
 }
 
 // IMUIContext::~IMUIContext
-#[unsafe(export_name = "_ZN11IMUIContextD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_imui_context_imui_context(this: Ptr) {
     unsafe {
         // Free up our resources

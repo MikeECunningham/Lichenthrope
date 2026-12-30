@@ -193,9 +193,9 @@ pub(super) use crate::objects::object::{
     object_receive_object_message_va_list,
     object_set_from_desc,
 };
+pub(super) use crate::engine_math::spatial_length as length;
 unsafe extern "C" {
     #[link_name = "strcpy"] pub(super) fn strcpy(a0: Ptr, a1: Ptr) -> Ptr;
-    #[link_name = "_Z6lengthRK4vec3"] pub(super) fn length(a0: Ptr) -> f32;
     #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
     #[link_name = "fwrite"] pub(super) fn fwrite(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;

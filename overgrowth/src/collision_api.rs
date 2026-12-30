@@ -96,22 +96,24 @@ extern "C" fn empty(_: Raw) {}
 unsafe extern "C" fn delete<const N: usize>(p: Raw) {
     unsafe { bt_abi::delete(p.cast(), N) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z18SegmentSqrDistanceRK9btVector3S1_S1_RS_")]
 unsafe extern "C" fn segment_dist(a: &V, b: &V, c: &V, p: *mut V) -> f32 {
     unsafe { lich_manifold_segment(a, b, c, p) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN22SphereTriangleDetector12facecontainsERK9btVector3PS1_RS0_")]
 extern "C" fn contains(_: Raw, p: &V, v: &[V; 3], n: &V) -> bool {
     lich_manifold_contains(v, n, p)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN22SphereTriangleDetector15pointInTriangleEPK9btVector3RS1_PS0_")]
 extern "C" fn point_in(_: Raw, v: &[V; 3], n: &V, p: &V) -> bool {
     lich_manifold_contains(v, n, p)
 }
 mod sphere_face {
     use super::*;
-    bt_class!("22SphereTriangleDetector","36btDiscreteCollisionDetectorInterface";3,[];0=>empty,1=>delete::<32>,2=>closest);
-    #[unsafe(export_name = "_ZN22SphereTriangleDetector16getClosestPointsERKN36btDiscreteCollisionDetectorInterface17ClosestPointInputERNS0_6ResultEP12btIDebugDrawb")]
+    bt_class!("22SphereTriangleDetector", crate::physics::bullet_callbacks::closest_points::INFO;3,[];0=>empty,1=>delete::<32>,2=>closest);
     unsafe extern "C" fn closest(
         p: &TrianglePair,
         transforms: &[Transform; 2],
@@ -153,6 +155,7 @@ mod sphere_face {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN22SphereTriangleDetector7collideERK9btVector3RS0_S3_RfS4_f")]
     unsafe extern "C" fn collide(
         p: &TrianglePair,
@@ -180,6 +183,7 @@ mod sphere_face {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN22SphereTriangleDetectorC1EP13btSphereShapeP15btTriangleShapef")]
     unsafe extern "C" fn init(p: *mut TrianglePair, a: Object, b: Object, threshold: f32) {
         unsafe {
@@ -192,6 +196,7 @@ mod sphere_face {
             })
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN22SphereTriangleDetectorC2EP13btSphereShapeP15btTriangleShapef")]
     unsafe extern "C" fn base(p: *mut TrianglePair, a: Object, b: Object, t: f32) {
         unsafe { init(p, a, b, t) }
@@ -199,16 +204,17 @@ mod sphere_face {
 }
 mod box_face {
     use super::*;
-    bt_class!("16btBoxBoxDetector","36btDiscreteCollisionDetectorInterface";3,[];0=>empty,1=>delete::<24>,2=>closest);
+    bt_class!("16btBoxBoxDetector", crate::physics::bullet_callbacks::closest_points::INFO;3,[];0=>empty,1=>delete::<24>,2=>closest);
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_Z11cullPoints2iPfiiPi")]
     unsafe extern "C" fn cull(n: i32, xy: *const [f32; 2], m: i32, i: i32, out: *mut i32) {
         unsafe { boxes::lich_box_cull(n, xy, m, i, out) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_Z20dLineClosestApproachRK9btVector3S1_S1_S1_PfS2_")]
     unsafe extern "C" fn lines(a: &V, u: &V, b: &V, v: &V, x: *mut f32, y: *mut f32) {
         unsafe { boxes::lich_box_lines(a, u, b, v, x, y) }
     }
-    #[unsafe(export_name = "_Z8dBoxBox2RK9btVector3PKfS1_S1_S3_S1_RS_PfPiiP12dContactGeomiRN36btDiscreteCollisionDetectorInterface6ResultE")]
     unsafe extern "C" fn contacts(
         a: &V,
         ra: &[V; 3],
@@ -265,10 +271,10 @@ mod box_face {
             );
         }
     }
-    #[unsafe(export_name = "_ZN16btBoxBoxDetector16getClosestPointsERKN36btDiscreteCollisionDetectorInterface17ClosestPointInputERNS0_6ResultEP12btIDebugDrawb")]
     unsafe extern "C" fn closest(p: &Detector, t: &[Transform; 2], out: Raw, _: Raw, _: bool) {
         unsafe { detect(p.shapes, &t[0], &t[1], out) }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBoxBoxDetectorC1EPK10btBoxShapeS2_")]
     unsafe extern "C" fn init(p: *mut Detector, a: Object, b: Object) {
         unsafe {
@@ -278,6 +284,7 @@ mod box_face {
             })
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN16btBoxBoxDetectorC2EPK10btBoxShapeS2_")]
     unsafe extern "C" fn base(p: *mut Detector, a: Object, b: Object) {
         unsafe { init(p, a, b) }
@@ -336,8 +343,7 @@ unsafe fn discrete<const TRI: bool>(
 }
 mod spheres_algo {
     use super::*;
-    bt_class!("32btSphereSphereCollisionAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
-    #[unsafe(export_name = "_ZN32btSphereSphereCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+    bt_class!("32btSphereSphereCollisionAlgorithm", crate::physics::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
     unsafe extern "C" fn process(p: *const Algorithm, a: Body, b: Body, _: Object, out: ResultPtr) {
         unsafe {
             let m = (*p).manifold;
@@ -357,11 +363,9 @@ mod spheres_algo {
             }
         }
     }
-    #[unsafe(export_name = "_ZN32btSphereSphereCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
     extern "C" fn impact(p: Raw, a: Raw, b: Raw, info: Object, r: ResultPtr) -> f32 {
         toi(p, a, b, info, r)
     }
-    #[unsafe(export_name = "_ZN32btSphereSphereCollisionAlgorithmC1EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_")]
     pub(in super::super) unsafe extern "C" fn init(
         p: *mut Algorithm,
         m: CachePtr,
@@ -373,21 +377,21 @@ mod spheres_algo {
             p.write(Algorithm::new(VIRTUALS, m, ci, a, b, false));
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN32btSphereSphereCollisionAlgorithmC2EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_")]
     unsafe extern "C" fn base(p: *mut Algorithm, m: CachePtr, ci: &Info, a: Body, b: Body) {
         unsafe { init(p, m, ci, a, b) }
     }
-    #[unsafe(export_name = "_ZN32btSphereSphereCollisionAlgorithmD0Ev")]
     unsafe extern "C" fn dispose(p: *mut Algorithm) {
         unsafe {
             destroy(p);
             delete::<32>(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN32btSphereSphereCollisionAlgorithmD1Ev")]
     unsafe extern "C" fn destroy(p: *mut Algorithm) {
         unsafe { (*p).clear() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN32btSphereSphereCollisionAlgorithmD2Ev")]
     unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
         unsafe { destroy(p) }
@@ -395,8 +399,7 @@ mod spheres_algo {
 }
 mod sphere_tri {
     use super::*;
-    bt_class!("34btSphereTriangleCollisionAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
-    #[unsafe(export_name = "_ZN34btSphereTriangleCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+    bt_class!("34btSphereTriangleCollisionAlgorithm", crate::physics::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
     unsafe extern "C" fn process(
         p: *const Algorithm,
         a: Body,
@@ -406,11 +409,9 @@ mod sphere_tri {
     ) {
         unsafe { discrete::<true>(&*p, a, b, *p.byte_add(32).cast::<bool>(), info, out) }
     }
-    #[unsafe(export_name = "_ZN34btSphereTriangleCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
     extern "C" fn impact(p: Raw, a: Raw, b: Raw, info: Object, r: ResultPtr) -> f32 {
         toi(p, a, b, info, r)
     }
-    #[unsafe(export_name = "_ZN34btSphereTriangleCollisionAlgorithmC1EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_b")]
     pub(in super::super) unsafe extern "C" fn init(
         p: *mut Algorithm,
         m: CachePtr,
@@ -424,6 +425,7 @@ mod sphere_tri {
             p.byte_add(32).cast::<bool>().write(swap);
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN34btSphereTriangleCollisionAlgorithmC2EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_b")]
     unsafe extern "C" fn base(
         p: *mut Algorithm,
@@ -435,17 +437,16 @@ mod sphere_tri {
     ) {
         unsafe { init(p, m, ci, a, b, swap) }
     }
-    #[unsafe(export_name = "_ZN34btSphereTriangleCollisionAlgorithmD0Ev")]
     unsafe extern "C" fn dispose(p: *mut Algorithm) {
         unsafe {
             destroy(p);
             delete::<40>(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN34btSphereTriangleCollisionAlgorithmD1Ev")]
     unsafe extern "C" fn destroy(p: *mut Algorithm) {
         unsafe { (*p).clear() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN34btSphereTriangleCollisionAlgorithmD2Ev")]
     unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
         unsafe { destroy(p) }
@@ -453,8 +454,7 @@ mod sphere_tri {
 }
 mod boxes_algo {
     use super::*;
-    bt_class!("26btBoxBoxCollisionAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
-    #[unsafe(export_name = "_ZN26btBoxBoxCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+    bt_class!("26btBoxBoxCollisionAlgorithm", crate::physics::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
     unsafe extern "C" fn process(
         p: *const Algorithm,
         a: Body,
@@ -464,11 +464,9 @@ mod boxes_algo {
     ) {
         unsafe { discrete::<false>(&*p, a, b, false, info, out) }
     }
-    #[unsafe(export_name = "_ZN26btBoxBoxCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
     extern "C" fn impact(p: Raw, a: Raw, b: Raw, info: Object, r: ResultPtr) -> f32 {
         toi(p, a, b, info, r)
     }
-    #[unsafe(export_name = "_ZN26btBoxBoxCollisionAlgorithmC1EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_")]
     pub(in super::super) unsafe extern "C" fn init(
         p: *mut Algorithm,
         m: CachePtr,
@@ -480,21 +478,21 @@ mod boxes_algo {
             p.write(Algorithm::new(VIRTUALS, m, ci, a, b, true));
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN26btBoxBoxCollisionAlgorithmC2EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_")]
     unsafe extern "C" fn base(p: *mut Algorithm, m: CachePtr, ci: &Info, a: Body, b: Body) {
         unsafe { init(p, m, ci, a, b) }
     }
-    #[unsafe(export_name = "_ZN26btBoxBoxCollisionAlgorithmD0Ev")]
     unsafe extern "C" fn dispose(p: *mut Algorithm) {
         unsafe {
             destroy(p);
             delete::<32>(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN26btBoxBoxCollisionAlgorithmD1Ev")]
     unsafe extern "C" fn destroy(p: *mut Algorithm) {
         unsafe { (*p).clear() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN26btBoxBoxCollisionAlgorithmD2Ev")]
     unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
         unsafe { destroy(p) }
@@ -502,8 +500,7 @@ mod boxes_algo {
 }
 mod planes {
     use super::*;
-    bt_class!("31btConvexPlaneCollisionAlgorithm","20btCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
-    #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+    bt_class!("31btConvexPlaneCollisionAlgorithm", crate::physics::bullet_callbacks::base::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
     unsafe extern "C" fn process(p: *const Algorithm, a: Body, b: Body, _: Object, out: ResultPtr) {
         unsafe {
             let m = (*p).manifold;
@@ -512,6 +509,7 @@ mod planes {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithm20collideSingleContactERK12btQuaternionPK24btCollisionObjectWrapperS5_RK16btDispatcherInfoP16btManifoldResult")]
     unsafe extern "C" fn single(
         p: *const Algorithm,
@@ -523,11 +521,9 @@ mod planes {
     ) {
         unsafe { plane_contact(p, q, a, b, out) }
     }
-    #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
     extern "C" fn impact(p: Raw, a: Raw, b: Raw, info: Object, r: ResultPtr) -> f32 {
         toi(p, a, b, info, r)
     }
-    #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithmC1EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_bii")]
     pub(in super::super) unsafe extern "C" fn init(
         p: *mut Algorithm,
         m: CachePtr,
@@ -545,6 +541,7 @@ mod planes {
             p.byte_add(36).cast::<[i32; 2]>().write([count, minimum]);
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithmC2EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_bii")]
     unsafe extern "C" fn base(
         p: *mut Algorithm,
@@ -558,17 +555,16 @@ mod planes {
     ) {
         unsafe { init(p, m, ci, a, b, swap, count, minimum) }
     }
-    #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithmD0Ev")]
     unsafe extern "C" fn dispose(p: *mut Algorithm) {
         unsafe {
             destroy(p);
             delete::<48>(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithmD1Ev")]
     unsafe extern "C" fn destroy(p: *mut Algorithm) {
         unsafe { (*p).clear() }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN31btConvexPlaneCollisionAlgorithmD2Ev")]
     unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
         unsafe { destroy(p) }
@@ -680,8 +676,7 @@ pub(in super::super) unsafe fn create<const ID: i32>(
 // contacts through GJK, but explicit caller registration must still work.
 mod sphere_box_pair {
     use super::*;
-    bt_class!("29btSphereBoxCollisionAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
-    #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+    bt_class!("29btSphereBoxCollisionAlgorithm", crate::physics::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
     unsafe extern "C" fn process(p: *const Algorithm, a: Body, b: Body, _: Object, out: ResultPtr) {
         unsafe {
             let m = (*p).manifold;
@@ -710,6 +705,7 @@ mod sphere_box_pair {
             }
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithm17getSphereDistanceEPK24btCollisionObjectWrapperR9btVector3S4_RfRKS3_ff")]
     unsafe extern "C" fn distance(
         _: Raw,
@@ -736,14 +732,15 @@ mod sphere_box_pair {
             )
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithm20getSpherePenetrationERK9btVector3S2_RS0_S3_")]
     unsafe extern "C" fn penetration(_: Raw, h: &V, r: &V, p: *mut V, n: *mut V) -> f32 {
         unsafe { lich_manifold_interior(h, r, p, n) }
     }
-    #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
     extern "C" fn impact(p: Raw, a: Raw, b: Raw, i: Object, r: ResultPtr) -> f32 {
         toi(p, a, b, i, r)
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithmC1EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_b")]
     unsafe extern "C" fn init(
         p: *mut Algorithm,
@@ -759,6 +756,7 @@ mod sphere_box_pair {
             p.byte_add(32).cast::<bool>().write(swap)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithmC2EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_b")]
     unsafe extern "C" fn base(
         p: *mut Algorithm,
@@ -770,17 +768,16 @@ mod sphere_box_pair {
     ) {
         unsafe { init(p, m, ci, a, b, s) }
     }
-    #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithmD0Ev")]
     unsafe extern "C" fn dispose(p: *mut Algorithm) {
         unsafe {
             destroy(&*p);
             delete::<40>(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithmD1Ev")]
     unsafe extern "C" fn destroy(p: &Algorithm) {
         p.clear()
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN29btSphereBoxCollisionAlgorithmD2Ev")]
     unsafe extern "C" fn destroy_base(p: &Algorithm) {
         p.clear()

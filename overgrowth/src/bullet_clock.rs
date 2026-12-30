@@ -12,11 +12,6 @@ struct Stamp {
     micros: i64,
 }
 
-unsafe extern "C" {
-    #[link_name = "_Z23btGetCurrentThreadIndexv"]
-    fn thread_number() -> u32;
-}
-
 fn now() -> Stamp {
     let t = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -103,7 +98,7 @@ extern "C" fn seconds(clock: &Clock) -> f32 {
 
 #[unsafe(export_name = "_Z33btQuickprofGetCurrentThreadIndex2v")]
 extern "C" fn index() -> u32 {
-    unsafe { thread_number() }
+    super::bullet_threads::index()
 }
 
 type Enter = unsafe extern "C" fn(*const c_char);

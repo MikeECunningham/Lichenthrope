@@ -42,8 +42,7 @@ pub(super) unsafe fn refresh(scene: Ptr, input: &mut MeshInput) {
                 slots.len(),
                 input.objects.iter().map(|r| slots[r.slot as usize].addr()),
             );
-            input.dirty.resize(input.pages(), true);
-            input.dirty.fill(true);
+            input.dirty.rebuild(input.pages());
         }
         // Opt-in differential check covers script callbacks, preview meshes,
         // split viewports, rewinds and item attachment lifetimes.

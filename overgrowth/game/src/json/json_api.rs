@@ -87,8 +87,7 @@ fn pointer(v: &Value) -> Ptr {
 }
 
 macro_rules! init {
-    ($name:ident,$mangled:literal,$n:ident:$ty:ty,$data:expr) => {
-        #[unsafe(export_name=$mangled)]
+    ($name:ident,$n:ident:$ty:ty,$data:expr) => {
         pub(crate) unsafe extern "C" fn $name(p: Ptr, $n: $ty) {
             unsafe {
                 construct(p, Value::new($data));
@@ -96,15 +95,15 @@ macro_rules! init {
         }
     };
 }
-init!(new_kind,"_ZN4Json5ValueC1ENS_9ValueTypeE",k:u32,Data::for_kind(k));
-init!(from_int,"_ZN4Json5ValueC1Ei",n:i32,Int(n as i64));
-init!(from_uint,"_ZN4Json5ValueC1Ej",n:u32,UInt(n as u64));
-init!(from_long,"_ZN4Json5ValueC1Ex",n:i64,Int(n));
-init!(from_ulong,"_ZN4Json5ValueC1Ey",n:u64,UInt(n));
-init!(from_double,"_ZN4Json5ValueC1Ed",n:f64,Real(n));
-init!(from_bool,"_ZN4Json5ValueC1Eb",n:bool,Bool(n));
-init!(from_c,"_ZN4Json5ValueC1EPKc",n:Ptr,Data::string(c_string(n).to_vec()));
-init!(from_text,"_ZN4Json5ValueC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",n:Ptr,Data::string(text::bytes(n).to_vec()));
+init!(new_kind,k:u32,Data::for_kind(k));
+init!(from_int,n:i32,Int(n as i64));
+init!(from_uint,n:u32,UInt(n as u64));
+init!(from_long,n:i64,Int(n));
+init!(from_ulong,n:u64,UInt(n));
+init!(from_double,n:f64,Real(n));
+init!(from_bool,n:bool,Bool(n));
+init!(from_c,n:Ptr,Data::string(c_string(n).to_vec()));
+init!(from_text,n:Ptr,Data::string(text::bytes(n).to_vec()));
 
 pub(crate) unsafe extern "C" fn initialize(p: Ptr) {
     unsafe {
@@ -112,13 +111,11 @@ pub(crate) unsafe extern "C" fn initialize(p: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN4Json5ValueC1ERKS0_")]
 pub(crate) unsafe extern "C" fn copy(p: Ptr, src: Ptr) {
     unsafe {
         construct(p, val(src).clone());
     }
 }
-#[unsafe(export_name = "_ZN4Json5ValueD1Ev")]
 pub(crate) unsafe extern "C" fn destroy(p: Ptr) {
     unsafe {
         let value = storage(p);
@@ -138,83 +135,80 @@ pub(crate) unsafe extern "C" fn assign(p: Ptr, src: Ptr) -> Ptr {
 }
 
 macro_rules! query {
-    ($name:ident,$mangled:literal,$ty:ty,|$v:ident|$expr:expr) => {
-        #[unsafe(export_name=$mangled)]
+    ($name:ident,$ty:ty,|$v:ident|$expr:expr) => {
         pub(crate) unsafe extern "C" fn $name(p: Ptr) -> $ty {
             let $v = unsafe { val(p) };
             $expr
         }
     };
 }
-query!(kind, "_ZNK4Json5Value4typeEv", u32, |v| v.data.kind());
-query!(size, "_ZNK4Json5Value4sizeEv", u32, |v| v.size());
-query!(empty, "_ZNK4Json5Value5emptyEv", bool, |v| matches!(
+query!(kind, u32, |v| v.data.kind());
+query!(size, u32, |v| v.size());
+query!(empty, bool, |v| matches!(
     v.data,
     Null | Array(_) | Object(_)
 ) && v.size()
     == 0);
-query!(is_null, "_ZNK4Json5Value6isNullEv", bool, |v| matches!(
+query!(is_null, bool, |v| matches!(
     v.data, Null
 ));
-query!(is_bool, "_ZNK4Json5Value6isBoolEv", bool, |v| matches!(
+query!(is_bool, bool, |v| matches!(
     v.data,
     Bool(_)
 ));
-query!(is_string, "_ZNK4Json5Value8isStringEv", bool, |v| matches!(
+query!(is_string, bool, |v| matches!(
     v.data,
     Text(_)
 ));
-query!(is_array, "_ZNK4Json5Value7isArrayEv", bool, |v| matches!(
+query!(is_array, bool, |v| matches!(
     v.data,
     Array(_)
 ));
-query!(is_object, "_ZNK4Json5Value8isObjectEv", bool, |v| matches!(
+query!(is_object, bool, |v| matches!(
     v.data,
     Object(_)
 ));
-query!(is_int, "_ZNK4Json5Value5isIntEv", bool, |v| v.data.i32());
-query!(is_uint, "_ZNK4Json5Value6isUIntEv", bool, |v| v.data.u32());
-query!(is_long, "_ZNK4Json5Value7isInt64Ev", bool, |v| v.data.i64());
-query!(is_ulong, "_ZNK4Json5Value8isUInt64Ev", bool, |v| v
+query!(is_int, bool, |v| v.data.i32());
+query!(is_uint, bool, |v| v.data.u32());
+query!(is_long, bool, |v| v.data.i64());
+query!(is_ulong, bool, |v| v
     .data
     .u64());
-query!(is_integral, "_ZNK4Json5Value10isIntegralEv", bool, |v| v
+query!(is_integral, bool, |v| v
     .data
     .i64()
     || v.data.u64());
-query!(is_double, "_ZNK4Json5Value8isDoubleEv", bool, |v| v
+query!(is_double, bool, |v| v
     .data
     .numeric());
-query!(is_numeric, "_ZNK4Json5Value9isNumericEv", bool, |v| v
+query!(is_numeric, bool, |v| v
     .data
     .numeric());
-query!(as_bool, "_ZNK4Json5Value6asBoolEv", bool, |v| v
+query!(as_bool, bool, |v| v
     .data
     .double()
     != 0.0);
-query!(as_int, "_ZNK4Json5Value5asIntEv", i32, |v| v.data.signed()
+query!(as_int, i32, |v| v.data.signed()
     as i32);
 query!(
     as_uint,
-    "_ZNK4Json5Value6asUIntEv",
     u32,
     |v| v.data.unsigned() as u32
 );
-query!(as_long, "_ZNK4Json5Value7asInt64Ev", i64, |v| v
+query!(as_long, i64, |v| v
     .data
     .signed());
-query!(as_ulong, "_ZNK4Json5Value8asUInt64Ev", u64, |v| v
+query!(as_ulong, u64, |v| v
     .data
     .unsigned());
-query!(as_float, "_ZNK4Json5Value7asFloatEv", f32, |v| v
+query!(as_float, f32, |v| v
     .data
     .float());
-query!(as_double, "_ZNK4Json5Value8asDoubleEv", f64, |v| v
+query!(as_double, f64, |v| v
     .data
     .double());
 query!(
     as_c,
-    "_ZNK4Json5Value9asCStringEv",
     Ptr,
     |v| match &v.data {
         Text(Some(b)) => b.0.as_ptr().cast_mut(),
@@ -289,21 +283,17 @@ pub(crate) unsafe extern "C" fn at(p: Ptr, i: i32) -> Ptr {
 }
 
 macro_rules! member {
-    ($bytes:path, $mut:ident,$mut_symbol:literal, $read:ident,$read_symbol:literal,
-    $exists:ident,$exists_symbol:literal, $get:ident,$get_symbol:literal) => {
-        #[unsafe(export_name=$mut_symbol)]
-        unsafe extern "C" fn $mut(p: Ptr, key: Ptr) -> Ptr {
+    ($bytes:path, $mut:ident, $read:ident,
+    $exists:ident, $get:ident) => {
+        pub(crate) unsafe extern "C" fn $mut(p: Ptr, key: Ptr) -> Ptr {
             unsafe { ptr::from_mut(cell(p).member($bytes(key))).cast() }
         }
-        #[unsafe(export_name=$read_symbol)]
-        unsafe extern "C" fn $read(p: Ptr, key: Ptr) -> Ptr {
+        pub(crate) unsafe extern "C" fn $read(p: Ptr, key: Ptr) -> Ptr {
             unsafe { pointer(val(p).lookup($bytes(key)).unwrap_or(&MISSING)) }
         }
-        #[unsafe(export_name=$exists_symbol)]
-        unsafe extern "C" fn $exists(p: Ptr, key: Ptr) -> bool {
+        pub(crate) unsafe extern "C" fn $exists(p: Ptr, key: Ptr) -> bool {
             unsafe { val(p).lookup($bytes(key)).is_some() }
         }
-        #[unsafe(export_name=$get_symbol)]
         pub(crate) unsafe extern "C" fn $get(dst: Ptr, p: Ptr, key: Ptr, fallback: Ptr) {
             unsafe {
                 construct(
@@ -320,24 +310,16 @@ macro_rules! member {
 member!(
     c_string,
     member_c,
-    "_ZN4Json5ValueixEPKc",
     lookup_c,
-    "_ZNK4Json5ValueixEPKc",
     exists_c,
-    "_ZNK4Json5Value8isMemberEPKc",
-    get_c,
-    "_ZNK4Json5Value3getEPKcRKS0_"
+    get_c
 );
 member!(
     text::bytes,
     member_text,
-    "_ZN4Json5ValueixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",
     lookup_text,
-    "_ZNK4Json5ValueixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",
     exists_text,
-    "_ZNK4Json5Value8isMemberERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",
-    get_text,
-    "_ZNK4Json5Value3getERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEERKS0_"
+    get_text
 );
 
 pub(crate) unsafe extern "C" fn remove_c(dst: Ptr, p: Ptr, key: Ptr) {

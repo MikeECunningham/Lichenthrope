@@ -40,13 +40,19 @@ unsafe extern "C" fn reset() -> i32 {
     unsafe { set(Some(malloc), Some(free)) }
 }
 
+/// # Safety
+/// A script allocator must be installed. Release any successful allocation with
+/// the matching deallocator.
 #[unsafe(export_name = "asAllocMem")]
-pub(super) unsafe extern "C" fn allocate(bytes: u64) -> Ptr {
+pub unsafe extern "C" fn allocate(bytes: u64) -> Ptr {
     unsafe { ALLOC.load().expect("missing script allocator")(bytes as usize).cast() }
 }
 
+/// # Safety
+/// The pointer must be an outstanding allocation of the current script allocator
+/// or null.
 #[unsafe(export_name = "asFreeMem")]
-pub(super) unsafe extern "C" fn release(block: Ptr) {
+pub unsafe extern "C" fn release(block: Ptr) {
     unsafe { FREE.load().expect("missing script deallocator")(block.cast()) }
 }
 
@@ -92,7 +98,7 @@ unsafe fn recycle(pool: Ptr, mut block: Ptr) {
 // Only the syntax node pool needs a lock. Bytecode construction is serialized
 // by the engine. Do not call the user's allocation hook while holding the
 // node lock on a cache miss: it is allowed to re-enter script code.
-#[unsafe(export_name = "_ZN12asCMemoryMgr16FreeUnusedMemoryEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN12asCMemoryMgr16FreeUnusedMemoryEv"))]
 pub(crate) unsafe extern "C" fn free_unused(owner: Ptr) {
     unsafe {
         enter(owner.add(LOCK));
@@ -102,7 +108,7 @@ pub(crate) unsafe extern "C" fn free_unused(owner: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN12asCMemoryMgr15AllocScriptNodeEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN12asCMemoryMgr15AllocScriptNodeEv"))]
 pub(crate) unsafe extern "C" fn alloc_node(owner: Ptr) -> Ptr {
     unsafe {
         enter(owner.add(LOCK));
@@ -116,7 +122,7 @@ pub(crate) unsafe extern "C" fn alloc_node(owner: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN12asCMemoryMgr14FreeScriptNodeEPv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN12asCMemoryMgr14FreeScriptNodeEPv"))]
 pub(crate) unsafe extern "C" fn free_node(owner: Ptr, node: Ptr) {
     unsafe {
         enter(owner.add(LOCK));
@@ -125,7 +131,7 @@ pub(crate) unsafe extern "C" fn free_node(owner: Ptr, node: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN12asCMemoryMgr20AllocByteInstructionEv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN12asCMemoryMgr20AllocByteInstructionEv"))]
 pub(crate) unsafe extern "C" fn alloc_instruction(owner: Ptr) -> Ptr {
     unsafe {
         let instruction = take(owner.add(INSTRUCTIONS));
@@ -137,14 +143,14 @@ pub(crate) unsafe extern "C" fn alloc_instruction(owner: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN12asCMemoryMgr19FreeByteInstructionEPv")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN12asCMemoryMgr19FreeByteInstructionEPv"))]
 pub(crate) unsafe extern "C" fn free_instruction(owner: Ptr, instruction: Ptr) {
     unsafe { recycle(owner.add(INSTRUCTIONS), instruction) }
 }
 
 // The two pointer pools start empty and are constructed after the lock.
 // On teardown, return their blocks via the active allocation hooks first.
-#[unsafe(export_name = "_ZN12asCMemoryMgrC1Ev")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN12asCMemoryMgrC1Ev"))]
 pub(crate) unsafe extern "C" fn init(owner: Ptr) {
     unsafe {
         super::as_thread::init(owner.add(LOCK));
@@ -153,12 +159,7 @@ pub(crate) unsafe extern "C" fn init(owner: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN12asCMemoryMgrC2Ev")]
-unsafe extern "C" fn init_base(owner: Ptr) {
-    unsafe { init(owner) }
-}
-
-#[unsafe(export_name = "_ZN12asCMemoryMgrD1Ev")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZN12asCMemoryMgrD1Ev"))]
 pub(crate) unsafe extern "C" fn destroy(owner: Ptr) {
     unsafe {
         free_unused(owner);
@@ -166,9 +167,4 @@ pub(crate) unsafe extern "C" fn destroy(owner: Ptr) {
         Pool::destroy(owner.add(NODES));
         super::as_thread::destroy(owner.add(LOCK));
     }
-}
-
-#[unsafe(export_name = "_ZN12asCMemoryMgrD2Ev")]
-unsafe extern "C" fn destroy_base(owner: Ptr) {
-    unsafe { destroy(owner) }
 }

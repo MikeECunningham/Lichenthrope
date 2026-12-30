@@ -2030,24 +2030,14 @@ pub(crate) unsafe extern "C" fn skeleton_update_collision_world_aabb(this: Ptr) 
     }
 }
 
-// Skeleton::CheckRayCollision
-pub(crate) unsafe extern "C" fn skeleton_check_ray_collision(
-    this: Ptr,
-    start: Ptr,
-    end: Ptr,
-    point: Ptr,
-    normal: Ptr,
-) -> Ptr {
-    unsafe {
-        ffi::bullet_world_check_ray_collision(
-            ffi::unique_ptr_get(this.add(SKELETON_COL_BULLET_WORLD)),
-            start,
-            end,
-            point,
-            normal,
-            false,
-        )
-    }
+/// The caller keeps the skeleton and its bone world alive during the cast.
+pub(crate) unsafe fn cast_ray(
+    skeleton: Ptr,
+    start: [f32; 3],
+    end: [f32; 3],
+) -> Option<crate::physics::bulletworld::RayContact> {
+    let world = unsafe { ffi::unique_ptr_get(skeleton.add(SKELETON_COL_BULLET_WORLD)) };
+    unsafe { crate::physics::bulletworld::cast_ray(world, start, end, false) }
 }
 
 // Skeleton::CheckRayCollisionBone

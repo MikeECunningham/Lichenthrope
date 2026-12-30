@@ -100,7 +100,6 @@ pub(super) use crate::internal::filesystem::find_shortest_path as find_shortest_
 pub(super) use crate::internal::filesystem::split_path_file_name_2 as split_path_file_name;
 pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
 pub(super) use crate::online::lobby_variants::pv_p_rules_map_parent as pv_p_rules_map_parent;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_ambient_triangles as threaded_sound_get_ambient_triangles;
 pub(super) use crate::game::level::level_get_level_specific_script as level_get_level_specific_script;
 pub(super) use crate::game::level::level_get_pc_script as level_get_pc_script;
 pub(super) use crate::game::level::level_get_npc_script as level_get_npc_script;

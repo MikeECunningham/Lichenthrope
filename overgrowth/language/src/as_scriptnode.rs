@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -24,13 +23,7 @@ const AS_C_SCRIPT_NODE_LAST_CHILD: usize = 56;
 const AS_C_SCRIPT_ENGINE_MEMORY_MGR: usize = 16;
 const S_TOKEN_TYPE: usize = 0;
 const TT_UNRECOGNIZED_TOKEN: u32 = 0u32;
-#[unsafe(export_name = "_ZN13asCScriptNodeC2E11eScriptNode")]
-unsafe extern "C" fn init_base(this: Ptr, kind: u32) {
-    unsafe { init(this, kind) }
-}
-
-#[unsafe(export_name = "_ZN13asCScriptNodeC1E11eScriptNode")]
-unsafe extern "C" fn init(this: Ptr, type_value: u32) {
+pub(crate) unsafe extern "C" fn init(this: Ptr, type_value: u32) {
     unsafe {
         *this.add(AS_C_SCRIPT_NODE_NODE_TYPE).cast::<u32>() = type_value;
         *this.add(AS_C_SCRIPT_NODE_TOKEN_TYPE).cast::<u32>() = TT_UNRECOGNIZED_TOKEN;
@@ -45,8 +38,7 @@ unsafe extern "C" fn init(this: Ptr, type_value: u32) {
 }
 
 // asCScriptNode::Destroy
-#[unsafe(export_name = "_ZN13asCScriptNode7DestroyEP15asCScriptEngine")]
-pub(crate) unsafe extern "C" fn as_c_script_node_destroy(this: Ptr, mut engine: Ptr) {
+pub(crate) unsafe fn as_c_script_node_destroy(this: Ptr, mut engine: Ptr) {
     unsafe {
         // Destroy all children
         let mut node: Ptr = *this.add(AS_C_SCRIPT_NODE_FIRST_CHILD).cast::<Ptr>();
@@ -62,8 +54,7 @@ pub(crate) unsafe extern "C" fn as_c_script_node_destroy(this: Ptr, mut engine: 
 }
 
 // asCScriptNode::CreateCopy
-#[unsafe(export_name = "_ZN13asCScriptNode10CreateCopyEP15asCScriptEngine")]
-pub(crate) unsafe extern "C" fn as_c_script_node_create_copy(this: Ptr, mut engine: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_script_node_create_copy(this: Ptr, mut engine: Ptr) -> Ptr {
     unsafe {
         let mut ptr_2: Ptr =
             super::as_memory::alloc_node(engine.add(AS_C_SCRIPT_ENGINE_MEMORY_MGR));
@@ -99,8 +90,7 @@ pub(crate) unsafe extern "C" fn as_c_script_node_create_copy(this: Ptr, mut engi
 }
 
 // asCScriptNode::SetToken
-#[unsafe(export_name = "_ZN13asCScriptNode8SetTokenEP6sToken")]
-pub(crate) unsafe extern "C" fn as_c_script_node_set_token(this: Ptr, mut token: Ptr) {
+pub(crate) unsafe fn as_c_script_node_set_token(this: Ptr, mut token: Ptr) {
     unsafe {
         *this.add(AS_C_SCRIPT_NODE_TOKEN_TYPE).cast::<u32>() =
             *token.add(S_TOKEN_TYPE).cast::<u32>();
@@ -108,8 +98,7 @@ pub(crate) unsafe extern "C" fn as_c_script_node_set_token(this: Ptr, mut token:
 }
 
 // asCScriptNode::UpdateSourcePos
-#[unsafe(export_name = "_ZN13asCScriptNode15UpdateSourcePosEmm")]
-pub(crate) unsafe extern "C" fn as_c_script_node_update_source_pos(
+pub(crate) unsafe fn as_c_script_node_update_source_pos(
     this: Ptr,
     mut pos: u64,
     mut length: u64,
@@ -144,8 +133,7 @@ pub(crate) unsafe extern "C" fn as_c_script_node_update_source_pos(
 }
 
 // asCScriptNode::AddChildLast
-#[unsafe(export_name = "_ZN13asCScriptNode12AddChildLastEPS_")]
-pub(crate) unsafe extern "C" fn as_c_script_node_add_child_last(this: Ptr, mut node: Ptr) {
+pub(crate) unsafe fn as_c_script_node_add_child_last(this: Ptr, mut node: Ptr) {
     unsafe {
         // We might get a null pointer if the parser encounter an out-of-memory situation
         if node.is_null() {
@@ -175,8 +163,7 @@ pub(crate) unsafe extern "C" fn as_c_script_node_add_child_last(this: Ptr, mut n
 }
 
 // asCScriptNode::DisconnectParent
-#[unsafe(export_name = "_ZN13asCScriptNode16DisconnectParentEv")]
-pub(crate) unsafe extern "C" fn as_c_script_node_disconnect_parent(this: Ptr) {
+pub(crate) unsafe fn as_c_script_node_disconnect_parent(this: Ptr) {
     unsafe {
         if (!(*this.add(AS_C_SCRIPT_NODE_PARENT).cast::<Ptr>()).is_null()) {
             if (*((*this.add(AS_C_SCRIPT_NODE_PARENT).cast::<Ptr>())

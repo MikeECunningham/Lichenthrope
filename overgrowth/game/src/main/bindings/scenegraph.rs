@@ -106,7 +106,6 @@ pub(super) use crate::asset::asset::material::material_get_friction as material_
 pub(super) use crate::asset::asset::material::material_get_sharp_penetration as material_get_sharp_penetration;
 pub(super) use crate::objects::riggedobject::rigged_object_skeleton as rigged_object_skeleton;
 pub(super) use crate::graphics::skeleton::skeleton_get_swept_sphere_collision_character as skeleton_get_swept_sphere_collision_character;
-pub(super) use crate::graphics::skeleton::skeleton_check_ray_collision as skeleton_check_ray_collision;
 pub(super) use crate::graphics::raytrace::raytrace_grass_in_prepass as raytrace_grass_in_prepass;
 pub(super) use crate::physics::bulletworld::bullet_world_dispose as bullet_world_dispose;
 pub(super) use crate::graphics::lightprobecollection::light_probe_collection_dispose as light_probe_collection_dispose;
@@ -216,11 +215,8 @@ pub(super) use crate::xml::nodes::{
     first_element as ti_xml_node_first_child_element,
     next_element as ti_xml_node_next_sibling_element,
 };
+pub(super) use crate::registry::entity as c_string_from_entity_type;
 unsafe extern "C" {
-    #[link_name = "_Z21CStringFromEntityType10EntityType"] pub(super) fn c_string_from_entity_type(a0: u32) -> Ptr;
-    #[link_name = "_ZN18PrecisionStopwatch5StartEv"] pub(super) fn init_precision_stopwatch(object: Ptr);
-    #[link_name = "_ZN18PrecisionStopwatch5StartEv"] pub(super) fn precision_stopwatch_start(object: Ptr);
-    #[link_name = "_ZN18PrecisionStopwatch24StopAndReportNanosecondsEv"] pub(super) fn precision_stopwatch_stop_and_report_nanoseconds(object: Ptr) -> u64;
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
 }
 pub(super) use crate::view::tree::begin as map_begin;

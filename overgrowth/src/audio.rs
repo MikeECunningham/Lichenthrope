@@ -1,7 +1,7 @@
 //! PCM buffers and filters for Overgrowth's music streamer.
 //! Original implementation © Wolfire Games LLC, Apache-2.0.
 use crate::physics::scalar;
-use std::{mem::MaybeUninit, ptr, slice};
+use std::{mem::MaybeUninit, slice};
 
 pub(super) const SAMPLES: usize = 8192;
 // The C++ buffers contain uninitialized storage after the last sample.
@@ -10,14 +10,14 @@ pub(super) const SAMPLES: usize = 8192;
 pub(super) struct Block<T> {
     pub rate: usize,
     pub channels: usize,
-    pub bytes: usize,
+    bytes: usize,
     error: i32,
     buf: [MaybeUninit<T>; SAMPLES],
 }
 pub(super) type Pcm = Block<i16>;
 pub(super) type Wide = Block<i32>;
 
-impl<T> Block<T> {
+impl<T: Copy> Block<T> {
     pub fn empty() -> Self {
         Self {
             rate: 0,
@@ -33,97 +33,116 @@ impl<T> Block<T> {
     fn frames(&self) -> usize {
         self.len().checked_div(self.channels).unwrap_or(0)
     }
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    // Rust writers publish the length only after initializing the prefix.
+    // Native probe callers have the same obligation. No slice includes the
+    // uninitialized tail, even on a short final packet or a decode error.
     pub fn data(&self) -> &[T] {
         unsafe { slice::from_raw_parts(self.buf.as_ptr().cast(), self.len().min(SAMPLES)) }
     }
     pub fn data_mut(&mut self) -> &mut [T] {
         unsafe { slice::from_raw_parts_mut(self.buf.as_mut_ptr().cast(), self.len().min(SAMPLES)) }
     }
-    pub fn write(&mut self, i: usize, value: T) {
-        self.buf[i].write(value);
+
+    #[inline]
+    pub fn replace(&mut self, samples: impl IntoIterator<Item = T>) {
+        let mut written = 0;
+        for (slot, value) in self.buf.iter_mut().zip(samples) {
+            slot.write(value);
+            written += 1;
+        }
+        self.bytes = written * size_of::<T>();
     }
+
+    #[inline]
+    pub fn append(&mut self, samples: &[T]) {
+        let start = self.len();
+        self.buf[start..start + samples.len()].write_copy_of_slice(samples);
+        self.bytes += size_of_val(samples);
+    }
+
     fn clear(&mut self) {
         self.channels = 0;
         self.bytes = 0;
-        unsafe {
-            self.buf.as_mut_ptr().write_bytes(0, SAMPLES);
-        }
     }
 }
 
-#[unsafe(export_name = "_ZN13BufferSegmentC1Ev")]
-extern "C" fn pcm(dst: &mut MaybeUninit<Pcm>) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13BufferSegmentC1Ev"))]
+pub(crate) extern "C" fn pcm(dst: &mut MaybeUninit<Pcm>) {
     dst.write(Block::empty());
 }
-#[unsafe(export_name = "_ZN13BufferSegmentC2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN13BufferSegmentC2Ev"))]
 extern "C" fn pcm_base(dst: &mut MaybeUninit<Pcm>) {
     pcm(dst);
 }
-#[unsafe(export_name = "_ZNK13BufferSegment10SampleSizeEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK13BufferSegment10SampleSizeEv"))]
 extern "C" fn pcm_width(_b: &Pcm) -> usize {
     2
 }
-#[unsafe(export_name = "_ZNK13BufferSegment15FullSampleCountEv")]
-extern "C" fn pcm_count(b: &Pcm) -> usize {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK13BufferSegment15FullSampleCountEv"))]
+pub(crate) extern "C" fn pcm_count(b: &Pcm) -> usize {
     b.frames()
 }
-#[unsafe(export_name = "_ZNK13BufferSegment15FlatSampleCountEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK13BufferSegment15FlatSampleCountEv"))]
 extern "C" fn pcm_flat(b: &Pcm) -> usize {
     b.len()
 }
-#[unsafe(export_name = "_ZN20HighResBufferSegmentC1Ev")]
-extern "C" fn wide(dst: &mut MaybeUninit<Wide>) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN20HighResBufferSegmentC1Ev"))]
+pub(crate) extern "C" fn wide(dst: &mut MaybeUninit<Wide>) {
     dst.write(Block::empty());
 }
-#[unsafe(export_name = "_ZN20HighResBufferSegmentC2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN20HighResBufferSegmentC2Ev"))]
 extern "C" fn wide_base(dst: &mut MaybeUninit<Wide>) {
     wide(dst);
 }
-#[unsafe(export_name = "_ZNK20HighResBufferSegment10SampleSizeEv")]
-extern "C" fn wide_width(_b: &Wide) -> usize {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK20HighResBufferSegment10SampleSizeEv"))]
+pub(crate) extern "C" fn wide_width(_b: &Wide) -> usize {
     4
 }
-#[unsafe(export_name = "_ZNK20HighResBufferSegment15FullSampleCountEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK20HighResBufferSegment15FullSampleCountEv"))]
 extern "C" fn wide_count(b: &Wide) -> usize {
     b.frames()
 }
-#[unsafe(export_name = "_ZNK20HighResBufferSegment15FlatSampleCountEv")]
-extern "C" fn wide_flat(b: &Wide) -> usize {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZNK20HighResBufferSegment15FlatSampleCountEv"))]
+pub(crate) extern "C" fn wide_flat(b: &Wide) -> usize {
     b.len()
 }
 
 #[repr(C)]
-struct Mixer {
+pub(crate) struct Mixer {
     mode: i32,
     seconds: f32,
     position: usize,
 }
 
-#[unsafe(export_name = "_ZN15TransitionMixerC1ENS_14TransitionTypeEf")]
-extern "C" fn mixer(dst: &mut MaybeUninit<Mixer>, mode: i32, seconds: f32) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN15TransitionMixerC1ENS_14TransitionTypeEf"))]
+pub(crate) extern "C" fn mixer(dst: &mut MaybeUninit<Mixer>, mode: i32, seconds: f32) {
     dst.write(Mixer {
         mode,
         seconds,
         position: 0,
     });
 }
-#[unsafe(export_name = "_ZN15TransitionMixerC2ENS_14TransitionTypeEf")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN15TransitionMixerC2ENS_14TransitionTypeEf"))]
 extern "C" fn mixer_base(dst: &mut MaybeUninit<Mixer>, mode: i32, seconds: f32) {
     mixer(dst, mode, seconds);
 }
-#[unsafe(export_name = "_ZN15TransitionMixer5ResetEv")]
-extern "C" fn rewind(state: &mut Mixer) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN15TransitionMixer5ResetEv"))]
+pub(crate) extern "C" fn rewind(state: &mut Mixer) {
     state.position = 0;
 }
-#[unsafe(export_name = "_ZN15TransitionMixer4StepEP20HighResBufferSegmentPKS0_S3_")]
-extern "C" fn mix(state: &mut Mixer, out: &mut Wide, first: &Wide, second: &Wide) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN15TransitionMixer4StepEP20HighResBufferSegmentPKS0_S3_"))]
+pub(crate) extern "C" fn mix(state: &mut Mixer, out: &mut Wide, first: &Wide, second: &Wide) -> bool {
     let left = first.data();
     let right = second.data();
     let end = (state.seconds * first.rate as f32 * first.channels as f32) as usize;
     let n = left.len().max(right.len());
     out.rate = first.rate;
     out.channels = first.channels;
-    for i in 0..n {
+    out.replace((0..n).map(|i| {
         let f = if end == 0 {
             1.
         } else {
@@ -139,23 +158,24 @@ extern "C" fn mix(state: &mut Mixer, out: &mut Wide, first: &Wide, second: &Wide
         };
         let x = left.get(i).copied().unwrap_or(0) as f32;
         let y = right.get(i).copied().unwrap_or(0) as f32;
-        out.write(i, (x * a + y * b) as i32);
-    }
-    out.bytes = n * 4;
+        (x * a + y * b) as i32
+    }));
     state.position = state.position.saturating_add(n).min(end);
     state.position == end
 }
 
 #[repr(C)]
-struct Limiter {
+pub(crate) struct Limiter {
     gain: f32,
     target: f32,
     hold: i32,
+    // Occupies the original alignment gap before the two sample blocks.
+    read_first: bool,
     next: Wide,
     delayed: Wide,
 }
-#[unsafe(export_name = "_ZN18LimiterAudioFilterC1Ev")]
-unsafe extern "C" fn limiter(dst: *mut Limiter) {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN18LimiterAudioFilterC1Ev"))]
+pub(crate) unsafe extern "C" fn limiter(dst: *mut Limiter) {
     // The old constructor left the hold counter uninitialized until the
     // first peak. A fresh filter always starts with no pending hold.
     unsafe {
@@ -163,21 +183,22 @@ unsafe extern "C" fn limiter(dst: *mut Limiter) {
         reset(&mut *dst);
     }
 }
-#[unsafe(export_name = "_ZN18LimiterAudioFilterC2Ev")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN18LimiterAudioFilterC2Ev"))]
 unsafe extern "C" fn limiter_base(dst: *mut Limiter) {
     unsafe {
         limiter(dst);
     }
 }
-#[unsafe(export_name = "_ZN18LimiterAudioFilter5ResetEv")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN18LimiterAudioFilter5ResetEv"))]
 extern "C" fn reset(filter: &mut Limiter) {
     filter.gain = 0.5;
     filter.target = 1.;
+    filter.read_first = false;
     filter.next.clear();
     filter.delayed.clear();
 }
-#[unsafe(export_name = "_ZN18LimiterAudioFilter4StepEP20HighResBufferSegment")]
-extern "C" fn limit(filter: &mut Limiter, block: &mut Wide) -> bool {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_ZN18LimiterAudioFilter4StepEP20HighResBufferSegment"))]
+pub(crate) extern "C" fn limit(filter: &mut Limiter, block: &mut Wide) -> bool {
     let peak = block
         .data()
         .iter()
@@ -192,14 +213,23 @@ extern "C" fn limit(filter: &mut Limiter, block: &mut Wide) -> bool {
     }
     // The peaking decision uses the incoming block, but the audible
     // samples are from the previous block.
-    unsafe {
-        ptr::copy_nonoverlapping(block, &mut filter.next, 1);
-    }
-    block.rate = filter.delayed.rate;
-    block.channels = filter.delayed.channels;
-    block.bytes = filter.delayed.bytes;
-    for (i, &sample) in filter.delayed.data().iter().enumerate() {
-        if i % block.channels.max(1) == 0 {
+    // Alternate the two existing blocks. Only the live samples are copied,
+    // once. The next call will read from the block being written here.
+    let (previous, incoming) = if filter.read_first {
+        (&filter.next, &mut filter.delayed)
+    } else {
+        (&filter.delayed, &mut filter.next)
+    };
+    filter.read_first = !filter.read_first;
+    incoming.rate = block.rate;
+    incoming.channels = block.channels;
+    incoming.bytes = 0;
+    incoming.append(block.data());
+    block.rate = previous.rate;
+    block.channels = previous.channels;
+    let channels = previous.channels.max(1);
+    block.replace(previous.data().iter().enumerate().map(|(i, &sample)| {
+        if i % channels == 0 {
             if filter.target < filter.gain {
                 filter.gain = (filter.gain - 0.01).max(filter.target);
             } else if filter.target > filter.gain && filter.hold <= 0 {
@@ -207,11 +237,8 @@ extern "C" fn limit(filter: &mut Limiter, block: &mut Wide) -> bool {
             }
         }
         // The original filter casts the gain *before* multiplying.
-        block.write(i, sample.wrapping_mul(filter.gain as i32));
-    }
-    unsafe {
-        ptr::copy_nonoverlapping(&filter.next, &mut filter.delayed, 1);
-    }
+        sample.wrapping_mul(filter.gain as i32)
+    }));
     if filter.hold > 0 {
         filter.hold -= 1;
     }
@@ -227,16 +254,15 @@ mod tests {
         assert_eq!(size_of::<Pcm>(), 16416);
         assert_eq!(size_of::<Wide>(), 32800);
         assert_eq!(size_of::<Limiter>(), 65616);
+        assert_eq!(std::mem::offset_of!(Limiter, next), 16);
+        assert_eq!(std::mem::offset_of!(Limiter, delayed), 32816);
         assert_eq!(size_of::<Mixer>(), 16);
     }
     fn samples(data: &[i32]) -> Wide {
         let mut b = Wide::empty();
         b.channels = 2;
         b.rate = 2;
-        for (i, &x) in data.iter().enumerate() {
-            b.write(i, x);
-        }
-        b.bytes = data.len() * 4;
+        b.append(data);
         b
     }
     #[test]
@@ -286,4 +312,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "audio/verify.rs"]
 mod verify;

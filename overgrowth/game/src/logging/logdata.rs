@@ -248,8 +248,7 @@ pub(crate) fn record(severity: u32, channel: &[u8], filename: &[u8], line: i32, 
 }
 
 // Stopwatch output uses the shared information channel and its filters.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_host_timer(elapsed: u64, label: Ptr) {
+pub(crate) unsafe fn lich_host_timer(elapsed: u64, label: Ptr) {
     unsafe {
         Line::new(INFO, b"__", b"logdata.rs", line!() as i32)
             .number(elapsed)

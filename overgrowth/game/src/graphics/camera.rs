@@ -306,10 +306,10 @@ pub(crate) unsafe extern "C" fn camera_look_at(this: Ptr, new_val: Ptr) {
         let mut yaw: f32 = 0i32 as f32;
         let mut pitch: f32 = 0i32 as f32;
         ffi::lich_camera_angles(
-            this.add(CAMERA_POS).add(VEC3_ENTRIES),
-            new_val.add(VEC3_ENTRIES),
-            (&raw mut yaw).cast::<u8>(),
-            (&raw mut pitch).cast::<u8>(),
+            &*this.add(CAMERA_POS).add(VEC3_ENTRIES).cast(),
+            &*new_val.add(VEC3_ENTRIES).cast(),
+            &mut yaw,
+            &mut pitch,
         );
         ffi::camera_set_y_rotation(this, yaw);
         ffi::camera_set_x_rotation(this, pitch);
@@ -368,10 +368,10 @@ pub(crate) unsafe extern "C" fn camera_get_pos(this: Ptr) -> crate::view::Compon
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_camera_position(
-            this.add(CAMERA_INTERP_POS).add(VEC3_ENTRIES),
-            this.add(CAMERA_FACING).add(VEC3_ENTRIES),
+            &*this.add(CAMERA_INTERP_POS).add(VEC3_ENTRIES).cast(),
+            &*this.add(CAMERA_FACING).add(VEC3_ENTRIES).cast(),
             *this.add(CAMERA_INTERP_CHASE_DISTANCE).cast::<f32>(),
-            eye.add(VEC3_ENTRIES),
+            &mut *eye.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(eye)
     }
@@ -422,13 +422,13 @@ pub(crate) unsafe extern "C" fn camera_apply_shadow_viewpoint(
             view_matrix = this.add(CAMERA_LIGHT_VIEW_MATRIX);
         }
         ffi::lich_camera_shadow(
-            direction.add(VEC3_ENTRIES),
-            center.add(VEC3_ENTRIES),
+            &*direction.add(VEC3_ENTRIES).cast(),
+            &*center.add(VEC3_ENTRIES).cast(),
             scale,
             far_back,
-            this.add(CAMERA_FACING).add(VEC3_ENTRIES),
-            proj_matrix.add(MAT4_ENTRIES),
-            view_matrix.add(MAT4_ENTRIES),
+            &mut *this.add(CAMERA_FACING).add(VEC3_ENTRIES).cast(),
+            &mut *proj_matrix.add(MAT4_ENTRIES).cast(),
+            &mut *view_matrix.add(MAT4_ENTRIES).cast(),
         );
         ffi::camera_calc_frustum_planes(this, proj_matrix, view_matrix);
         {
@@ -540,16 +540,16 @@ pub(crate) unsafe extern "C" fn camera_apply_viewpoint(this: Ptr) {
             };
         });
         ffi::lich_camera_frame(
-            samples,
+            &*samples.cast(),
             ffi::camera_get_interp_weight(this),
-            this.add(CAMERA_FACING).add(VEC3_ENTRIES),
-            this.add(CAMERA_FLAT_FACING).add(VEC3_ENTRIES),
-            this.add(CAMERA_UP).add(VEC3_ENTRIES),
-            this.add(CAMERA_INTERP_POS).add(VEC3_ENTRIES),
-            this.add(CAMERA_INTERP_CHASE_DISTANCE),
-            this.add(CAMERA_CAMERA_VIEW_MATRIX).add(MAT4_ENTRIES),
-            this.add(CAMERA_INVERSE_CAMERA_VIEW_MATRIX)
-                .add(MAT4_ENTRIES),
+            &mut *this.add(CAMERA_FACING).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(CAMERA_FLAT_FACING).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(CAMERA_UP).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(CAMERA_INTERP_POS).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(CAMERA_INTERP_CHASE_DISTANCE).cast(),
+            &mut *this.add(CAMERA_CAMERA_VIEW_MATRIX).add(MAT4_ENTRIES).cast(),
+            &mut *this.add(CAMERA_INVERSE_CAMERA_VIEW_MATRIX)
+                .add(MAT4_ENTRIES).cast(),
         );
         ffi::camera_calc_frustum_planes(this, projection, this.add(CAMERA_CAMERA_VIEW_MATRIX));
         let input: Ptr = ffi::input_instance();
@@ -575,9 +575,9 @@ pub(crate) unsafe extern "C" fn camera_apply_viewpoint(this: Ptr) {
         {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             ffi::lich_camera_mouse(
-                this.add(CAMERA_MODELVIEW_MATRIX),
-                this.add(CAMERA_PROJECTION_MATRIX),
-                this.add(CAMERA_VIEWPORT),
+                &*this.add(CAMERA_MODELVIEW_MATRIX).cast(),
+                &*this.add(CAMERA_PROJECTION_MATRIX).cast(),
+                &*this.add(CAMERA_VIEWPORT).cast(),
                 *ffi::input_get_mouse(input).add(MOUSE_POS).cast::<i32>() as f32,
                 ((*ffi::input_get_mouse(input)
                     .add(MOUSE_POS)
@@ -586,12 +586,12 @@ pub(crate) unsafe extern "C" fn camera_apply_viewpoint(this: Ptr) {
                 .wrapping_mul(1i32.wrapping_neg()))
                 .wrapping_add(*gi.add(GRAPHICS_WINDOW_DIMS).wrapping_add(4).cast::<i32>())
                     as f32,
-                this.add(CAMERA_INTERP_POS).add(VEC3_ENTRIES),
-                (tmp.create(|dst| {
+                &*this.add(CAMERA_INTERP_POS).add(VEC3_ENTRIES).cast(),
+                &*(tmp.create(|dst| {
                     ffi::camera_get_pos(this).store(dst);
                 }))
-                .add(VEC3_ENTRIES),
-                this.add(CAMERA_MOUSERAY).add(VEC3_ENTRIES),
+                .add(VEC3_ENTRIES).cast(),
+                &mut *this.add(CAMERA_MOUSERAY).add(VEC3_ENTRIES).cast(),
             );
         }
     }
@@ -612,15 +612,15 @@ pub(crate) unsafe extern "C" fn camera_get_ray_through_pixel(
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
             ffi::lich_camera_ray(
-                (tmp.create(|dst| {
+                &*(tmp.create(|dst| {
                     ffi::camera_un_project_pixel(this, x, y).store(dst);
                 }))
-                .add(VEC3_ENTRIES),
-                (tmp_2.create(|dst| {
+                .add(VEC3_ENTRIES).cast(),
+                &*(tmp_2.create(|dst| {
                     ffi::camera_get_pos(this).store(dst);
                 }))
-                .add(VEC3_ENTRIES),
-                ray.add(VEC3_ENTRIES),
+                .add(VEC3_ENTRIES).cast(),
+                &mut *ray.add(VEC3_ENTRIES).cast(),
             );
         }
         crate::view::Components::<3>::load(ray)
@@ -639,12 +639,12 @@ pub(crate) unsafe extern "C" fn camera_un_project_pixel(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_camera_unproject(
-            this.add(CAMERA_MODELVIEW_MATRIX),
-            this.add(CAMERA_PROJECTION_MATRIX),
-            this.add(CAMERA_VIEWPORT),
+            &*this.add(CAMERA_MODELVIEW_MATRIX).cast(),
+            &*this.add(CAMERA_PROJECTION_MATRIX).cast(),
+            &*this.add(CAMERA_VIEWPORT).cast(),
             x as f32,
             y as f32,
-            point.add(VEC3_ENTRIES),
+            &mut *point.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(point)
     }
@@ -661,11 +661,11 @@ pub(crate) unsafe extern "C" fn camera_project_point(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_camera_project(
-            this.add(CAMERA_MODELVIEW_MATRIX),
-            this.add(CAMERA_PROJECTION_MATRIX),
-            this.add(CAMERA_VIEWPORT),
-            point.add(VEC3_ENTRIES),
-            result_2.add(VEC3_ENTRIES),
+            &*this.add(CAMERA_MODELVIEW_MATRIX).cast(),
+            &*this.add(CAMERA_PROJECTION_MATRIX).cast(),
+            &*this.add(CAMERA_VIEWPORT).cast(),
+            &*point.add(VEC3_ENTRIES).cast(),
+            &mut *result_2.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(result_2)
     }
@@ -706,11 +706,11 @@ pub(crate) unsafe extern "C" fn camera_world_to_screen(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_camera_project(
-            this.add(CAMERA_MODELVIEW_MATRIX),
-            this.add(CAMERA_PROJECTION_MATRIX),
-            this.add(CAMERA_VIEWPORT),
-            point.add(VEC3_ENTRIES),
-            result_2.add(VEC3_ENTRIES),
+            &*this.add(CAMERA_MODELVIEW_MATRIX).cast(),
+            &*this.add(CAMERA_PROJECTION_MATRIX).cast(),
+            &*this.add(CAMERA_VIEWPORT).cast(),
+            &*point.add(VEC3_ENTRIES).cast(),
+            &mut *result_2.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(result_2)
     }
@@ -737,7 +737,7 @@ pub(crate) unsafe extern "C" fn camera_get_perspective_matrix(output: Ptr, this:
             ffi::get_aspect_ratio(),
             *this.add(CAMERA_NEAR_PLANE).cast::<f32>(),
             *this.add(CAMERA_FLEXIBLE_FOV).cast::<bool>(),
-            result_2.add(MAT4_ENTRIES),
+            &mut *result_2.add(MAT4_ENTRIES).cast(),
         );
         ffi::init_mat4_2(output, result_2);
         output
@@ -821,7 +821,7 @@ pub(crate) unsafe extern "C" fn camera_draw_safe_zone(this: Ptr) {
             *this.add(CAMERA_TARGET_HORZ_FOV).cast::<f32>(),
             ffi::get_aspect_ratio(),
             *this.add(CAMERA_NEAR_PLANE).cast::<f32>(),
-            data,
+            &mut *data.cast(),
         );
         static ONCE_SAFE_ZONE_VBO: OnceValue<20> = OnceValue::new(Some(ffi::drop_vbo_container));
         let safe_zone_vbo = ONCE_SAFE_ZONE_VBO.get(|dst| {
@@ -858,8 +858,8 @@ pub(crate) unsafe extern "C" fn camera_calc_facing(this: Ptr) {
         ffi::lich_camera_facing(
             ffi::camera_get_x_rotation(this),
             ffi::camera_get_y_rotation(this),
-            this.add(CAMERA_FACING).add(VEC3_ENTRIES),
-            this.add(CAMERA_FLAT_FACING).add(VEC3_ENTRIES),
+            &mut *this.add(CAMERA_FACING).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(CAMERA_FLAT_FACING).add(VEC3_ENTRIES).cast(),
         );
     }
 }
@@ -873,7 +873,7 @@ pub(crate) unsafe extern "C" fn camera_calc_up(this: Ptr) {
             ffi::camera_get_x_rotation(this),
             ffi::camera_get_y_rotation(this),
             ffi::camera_get_z_rotation(this),
-            this.add(CAMERA_UP).add(VEC3_ENTRIES),
+            &mut *this.add(CAMERA_UP).add(VEC3_ENTRIES).cast(),
         );
     }
 }
@@ -887,7 +887,7 @@ pub(crate) unsafe extern "C" fn camera_calc_frustum_planes(this: Ptr, p: Ptr, mv
         let planes = planes_storage.create(|dst| {
             zero_bytes(dst, 96);
         });
-        ffi::lich_camera_frustum(p.add(MAT4_ENTRIES), mv.add(MAT4_ENTRIES), planes);
+        ffi::lich_camera_frustum(&*p.add(MAT4_ENTRIES).cast(), &*mv.add(MAT4_ENTRIES).cast(), &mut *planes.cast());
         ffi::memcpy(this.add(CAMERA_FRUSTUM_PLANES), planes, 96u64);
         // Keep Camera's public replicated planes valid for native consumers.
         {
@@ -937,8 +937,8 @@ pub(crate) unsafe extern "C" fn camera_check_sphere_in_frustum(
     let where_value = (&raw mut where_value).cast::<u8>();
     unsafe {
         ffi::lich_camera_sphere(
-            this.add(CAMERA_FRUSTUM_PLANES),
-            where_value.add(VEC3_ENTRIES),
+            &*this.add(CAMERA_FRUSTUM_PLANES).cast(),
+            &*where_value.add(VEC3_ENTRIES).cast(),
             radius,
         )
     }
@@ -959,18 +959,18 @@ pub(crate) unsafe extern "C" fn camera_check_spheres_in_frustum(
         {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
             ffi::lich_camera_spheres(
-                this.add(CAMERA_FRUSTUM_PLANES),
-                (tmp.create(|dst| {
+                &*this.add(CAMERA_FRUSTUM_PLANES).cast(),
+                &*(tmp.create(|dst| {
                     ffi::camera_get_pos(this).store(dst);
                 }))
-                .add(VEC3_ENTRIES),
+                .add(VEC3_ENTRIES).cast(),
                 count,
-                where_x,
-                where_y,
-                where_z,
+                where_x.cast(),
+                where_y.cast(),
+                where_z.cast(),
                 radius,
                 cull_distance_squared,
-                is_visible_result,
+                is_visible_result.cast(),
             );
         }
     }
@@ -988,9 +988,9 @@ pub(crate) unsafe extern "C" fn camera_check_box_in_frustum(
     let end = (&raw mut end).cast::<u8>();
     unsafe {
         ffi::lich_camera_box(
-            this.add(CAMERA_FRUSTUM_PLANES),
-            start.add(VEC3_ENTRIES),
-            end.add(VEC3_ENTRIES),
+            &*this.add(CAMERA_FRUSTUM_PLANES).cast(),
+            &*start.add(VEC3_ENTRIES).cast(),
+            &*end.add(VEC3_ENTRIES).cast(),
         )
     }
 }
@@ -1080,7 +1080,7 @@ pub(crate) unsafe extern "C" fn camera_get_proj_matrix(output: Ptr, this: Ptr) -
             ffi::camera_get_unjittered_proj_matrix(dst, this);
         });
         ffi::lich_camera_jitter(
-            projection.add(MAT4_ENTRIES),
+            &mut *projection.add(MAT4_ENTRIES).cast(),
             *this.add(CAMERA_JITTER).cast::<f32>(),
             *this.add(CAMERA_JITTER).wrapping_add(4).cast::<f32>(),
         );
@@ -1149,11 +1149,11 @@ pub(crate) unsafe extern "C" fn camera_get_center_vel(this: Ptr) -> crate::view:
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::lich_camera_velocity(
-            this.add(CAMERA_OLD_POS).add(VEC3_ENTRIES),
-            this.add(CAMERA_POS).add(VEC3_ENTRIES),
+            &*this.add(CAMERA_OLD_POS).add(VEC3_ENTRIES).cast(),
+            &*this.add(CAMERA_POS).add(VEC3_ENTRIES).cast(),
             crate::internal::timer::GAME.frequency() as f32,
             *this.add(CAMERA_INTERP_STEPS).cast::<i32>() as f32,
-            velocity.add(VEC3_ENTRIES),
+            &mut *velocity.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(velocity)
     }

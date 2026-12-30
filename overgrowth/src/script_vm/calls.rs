@@ -105,7 +105,7 @@ impl Machine {
                     // SDK ownership holds scriptData alive across the leaf call.
                     // Native spans never call back into the VM or the game.
                     let data = field(field(self.ctx, CURRENT), SCRIPT);
-                    if let Some(next) = lichenthrope_language::native::enter(
+                    if let Some(next) = crate::native::enter(
                         data,
                         self.pc,
                         self.fp,
@@ -123,7 +123,9 @@ impl Machine {
         }
     }
 
-    #[inline]
+    // Keep the register cursor in the interpreter loop across the frequent
+    // push/call and call/store pairs. The cold ABI decoder stays out of line.
+    #[inline(always)]
     pub(super) unsafe fn system(&mut self, thiscall: bool) -> Step {
         let id = self.constant::<i32>();
         self.sync();

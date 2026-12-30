@@ -104,7 +104,7 @@ pub(crate) unsafe extern "C" fn texture_asset_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "12TextureAsset", "5Asset", 64;
+    "12TextureAsset", crate::asset::assetbase::INFO, 64;
     crate::asset::assetbase::loaded, super::texture_asset_new_loader;
     members {
         }

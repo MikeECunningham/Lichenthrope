@@ -27,7 +27,7 @@ type Contacts = *mut *mut Manifold;
 const _: () = assert!(size_of::<Manager>() == 112);
 bt_class!("25btSimulationIslandManager";4,[];0=>destroy,1=>dispose,2=>update,3=>store);
 
-#[unsafe(export_name = "_ZN25btSimulationIslandManagerC1Ev")]
+
 pub(in super::super) unsafe extern "C" fn init(p: M) {
     unsafe {
         p.write(Manager {
@@ -39,18 +39,19 @@ pub(in super::super) unsafe extern "C" fn init(p: M) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btSimulationIslandManagerC2Ev")]
 unsafe extern "C" fn base(p: M) {
     unsafe { init(p) }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManagerD0Ev")]
+
 unsafe extern "C" fn dispose(p: M) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), size_of::<Manager>())
     }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManagerD1Ev")]
+
 pub(in super::super) unsafe extern "C" fn destroy(p: M) {
     unsafe {
         (*p).table = VIRTUALS;
@@ -59,19 +60,20 @@ pub(in super::super) unsafe extern "C" fn destroy(p: M) {
         (*p).tree.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN25btSimulationIslandManagerD2Ev")]
 unsafe extern "C" fn destroy_base(p: M) {
     unsafe { destroy(p) }
 }
 
-#[unsafe(export_name = "_ZN25btSimulationIslandManager13initUnionFindEi")]
+
 unsafe extern "C" fn reset(p: M, n: i32) {
     unsafe {
         let a = (*p).tree.resize_raw(n);
         lich_bt_union_reset(a, n as usize)
     }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManager10findUnionsEP12btDispatcherP16btCollisionWorld")]
+
 unsafe extern "C" fn find(p: M, _dispatcher: Raw, w: W) {
     unsafe {
         let cache = World::pair_cache(w);
@@ -95,7 +97,7 @@ unsafe extern "C" fn find(p: M, _dispatcher: Raw, w: W) {
         }
     }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManager21updateActivationStateEP16btCollisionWorldP12btDispatcher")]
+
 unsafe extern "C" fn update(p: M, w: W, d: Raw) {
     unsafe {
         let mut n = 0;
@@ -114,7 +116,7 @@ unsafe extern "C" fn update(p: M, w: W, d: Raw) {
         find(p, d, w)
     }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManager26storeIslandActivationStateEP16btCollisionWorld")]
+
 unsafe extern "C" fn store(p: M, w: W) {
     unsafe {
         let mut n = 0;
@@ -193,7 +195,7 @@ unsafe fn settle_world(p: M, w: W) {
         );
     }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManager12buildIslandsEP12btDispatcherP16btCollisionWorld")]
+
 unsafe extern "C" fn build(p: M, d: Raw, w: W) {
     unsafe {
         (*p).contacts.len = 0;
@@ -258,7 +260,7 @@ extern "C" fn end_group(s: Ptr, awake: i32, tag: i32, first: i32, n: i32) {
         (*p).bodies.len = 0;
     }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManager14processIslandsEP12btDispatcherP16btCollisionWorldPNS_14IslandCallbackE")]
+
 unsafe extern "C" fn process(p: M, d: Raw, w: W, callback: Raw) {
     unsafe {
         let n = (*w).objects.len;
@@ -292,7 +294,7 @@ unsafe extern "C" fn process(p: M, d: Raw, w: W, callback: Raw) {
         );
     }
 }
-#[unsafe(export_name = "_ZN25btSimulationIslandManager22buildAndProcessIslandsEP12btDispatcherP16btCollisionWorldPNS_14IslandCallbackE")]
+
 pub(in super::super) unsafe extern "C" fn build_and_process(p: M, d: Raw, w: W, callback: Raw) {
     unsafe {
         build(p, d, w);

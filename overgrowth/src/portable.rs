@@ -57,10 +57,6 @@ mod tests {
             );
             return;
         }
-        unsafe extern "C" {
-            #[link_name = "_Z18asStringScanDoublePKcPm"]
-            fn read_literal(text: *const i8, end: *mut usize) -> f64;
-        }
         #[cfg(target_arch = "x86_64")]
         // SAFETY: model a library leaving both denormal flags enabled.
         unsafe {
@@ -72,11 +68,9 @@ mod tests {
             1 << 22
         );
         let parse = |e: i32| {
-            let token = std::ffi::CString::new(format!("1e{e}")).unwrap();
-            let mut used = 0;
-            // SAFETY: the SDK reads a null-terminated token and writes the byte count.
-            let value = unsafe { read_literal(token.as_ptr(), &mut used) };
-            assert_eq!(used, token.as_bytes().len());
+            let token = format!("1e{e}");
+            let (value, used) = lichenthrope_language::scan_decimal(token.as_bytes());
+            assert_eq!(used, token.len());
             value.to_bits()
         };
         for e in -330..=315 {

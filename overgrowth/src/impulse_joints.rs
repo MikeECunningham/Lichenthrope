@@ -18,157 +18,10 @@ subject to the following restrictions:
 use super::*;
 
 type Object = *mut c_void;
-type Job = unsafe extern "C" fn(*const c_void, i32, i32);
-type Schedule = extern "C" fn(i32, i32, i32, *const c_void, Job);
-
 #[repr(C)]
 pub(super) struct Size {
     pub(super) rows: i32,
     pub(super) free: MaybeUninit<i32>,
-}
-
-#[repr(C)]
-pub(super) struct Access {
-    pub(super) enabled: extern "C" fn(Object) -> bool,
-    pub(super) build: extern "C" fn(Object),
-    pub(super) feedback: extern "C" fn(Object) -> *mut [Velocity; 2],
-    pub(super) measure: extern "C" fn(Object, *mut Size),
-}
-
-#[repr(C)]
-pub(super) struct Joints<'a> {
-    pub(super) objects: *const Object,
-    pub(super) sizes: *mut Size,
-    pub(super) api: &'a Access,
-}
-
-impl Joints<'_> {
-    unsafe fn measure(&self, begin: i32, end: i32, parallel: bool) {
-        // Serial Bullet builds *all* Jacobians before enumerating rows.
-        // The parallel path prepares only enabled constraints, individually.
-        if !parallel {
-            for i in begin..end {
-                (self.api.build)(unsafe { *self.objects.add(i as usize) });
-            }
-        }
-        for i in begin..end {
-            let object = unsafe { *self.objects.add(i as usize) };
-            let size = unsafe { self.sizes.add(i as usize) };
-            let enabled = (self.api.enabled)(object);
-            if !parallel || enabled {
-                if parallel {
-                    (self.api.build)(object);
-                }
-                let feedback = (self.api.feedback)(object);
-                if !feedback.is_null() {
-                    unsafe { feedback.write([Velocity::default(); 2]) };
-                }
-            }
-            if enabled {
-                (self.api.measure)(object, size);
-            } else {
-                unsafe { size.write_bytes(0, 1) };
-            }
-        }
-    }
-}
-
-unsafe extern "C" fn measure_range(ctx: *const c_void, first: i32, end: i32) {
-    let joints = unsafe { &*ctx.cast::<Joints>() };
-    unsafe { joints.measure(first, end, true) };
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Plan {
-    first: i32,
-    a: i32,
-    b: i32,
-}
-
-#[repr(C)]
-pub(super) struct Convert {
-    pub(super) ctx: Object,
-    pub(super) reserve: extern "C" fn(Object, i32),
-    pub(super) body: extern "C" fn(Object, Object, bool) -> i32,
-    pub(super) emit: extern "C" fn(Object, i32, i32, i32, i32),
-}
-
-struct Emit<'a> {
-    convert: &'a Convert,
-    plan: &'a [Plan],
-}
-
-unsafe extern "C" fn emit_range(ctx: *const c_void, first: i32, end: i32) {
-    let task = unsafe { &*ctx.cast::<Emit>() };
-    for i in first..end {
-        let plan = task.plan[i as usize];
-        if plan.first >= 0 {
-            (task.convert.emit)(task.convert.ctx, i, plan.first, plan.a, plan.b);
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_solver_joints(
-    joints: &Joints<'_>,
-    count: i32,
-    convert: &Convert,
-    schedule: Option<Schedule>,
-) {
-    if let Some(run) = schedule {
-        run(0, count, 40, ptr::from_ref(joints).cast(), measure_range);
-    } else {
-        unsafe { joints.measure(0, count, false) };
-    }
-    let rows = |i: i32| unsafe { (*joints.sizes.add(i as usize)).rows };
-    let get = |i: i32, first: i32| {
-        let joint = unsafe { *joints.objects.add(i as usize) };
-        Plan {
-            first,
-            a: (convert.body)(convert.ctx, joint, false),
-            b: (convert.body)(convert.ctx, joint, true),
-        }
-    };
-    // Body IDs are assigned by first use. Allocation must occur before
-    // launching conversion jobs and must never depend on their dispatch order.
-    let mut total = 0;
-    if let Some(run) = schedule {
-        let mut plan = Vec::with_capacity(count as usize);
-        for i in 0..count {
-            let n = rows(i);
-            plan.push(if n > 0 {
-                get(i, total)
-            } else {
-                Plan {
-                    first: -1,
-                    a: 0,
-                    b: 0,
-                }
-            });
-            total += n;
-        }
-        (convert.reserve)(convert.ctx, total);
-        let task = Emit {
-            convert,
-            plan: &plan,
-        };
-        run(0, count, 20, (&raw const task).cast(), emit_range);
-    } else {
-        for i in 0..count {
-            total += rows(i);
-        }
-        (convert.reserve)(convert.ctx, total);
-        let mut first = 0;
-        for i in 0..count {
-            let n = rows(i);
-            if n > 0 {
-                let p = get(i, first);
-                (convert.emit)(convert.ctx, i, first, p.a, p.b);
-            }
-            first += n;
-        }
-    }
 }
 
 #[repr(C)]
@@ -193,8 +46,7 @@ const _: () = {
     assert!(size_of::<RowInfo>() == 88);
 };
 
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_solver_joint_rows(
+pub(super) unsafe fn joint_rows(
     rows: *mut Row,
     n: i32,
     a: i32,
@@ -247,8 +99,7 @@ pub(super) struct Feedback {
     pub(super) threshold: f32,
 }
 
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_solver_write_joints(
+pub(super) unsafe fn write_joints(
     rows: *const Row,
     begin: i32,
     end: i32,
@@ -278,8 +129,7 @@ pub(super) unsafe extern "C" fn lich_solver_write_joints(
     }
 }
 
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_solver_write_bodies(
+pub(super) unsafe fn write_bodies(
     bodies: *mut Body,
     begin: i32,
     end: i32,

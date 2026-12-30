@@ -12,6 +12,18 @@ use crate::physics::{
 };
 
 /// # Safety
+/// Supply writable box storage and a live half-extents vector.
+pub unsafe fn init_box(dst: Ptr, dimensions: Ptr) {
+    unsafe { primitives::obb::init(dst.cast(), &*dimensions.cast()) }
+}
+
+/// # Safety
+/// Supply writable cylinder storage and a live half-extents vector.
+pub unsafe fn init_cylinder(dst: Ptr, dimensions: Ptr) {
+    unsafe { primitives::cylinder::init(dst.cast(), &*dimensions.cast()) }
+}
+
+/// # Safety
 /// Pass a completed ray callback. Its hit body is a non-owning reference.
 pub unsafe fn ray_hit(callback: Ptr) -> bool {
     unsafe { !read::<Ptr>(callback.cast(), 16).is_null() }

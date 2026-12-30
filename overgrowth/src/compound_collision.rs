@@ -263,7 +263,7 @@ impl Context {
         }
     }
 }
-#[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+
 unsafe extern "C" fn process(p: *mut Algorithm, a: Body, b: Body, info: Object, output: ResultPtr) {
     unsafe {
         let bodies = if (*p).swapped { [b, a] } else { [a, b] };
@@ -286,7 +286,7 @@ unsafe extern "C" fn process(p: *mut Algorithm, a: Body, b: Body, info: Object, 
         }
     }
 }
-#[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
+
 unsafe extern "C" fn impact(
     p: &Algorithm,
     a: *mut State,
@@ -321,7 +321,7 @@ unsafe extern "C" fn impact(
         t
     }
 }
-#[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithm21removeChildAlgorithmsEv")]
+
 unsafe extern "C" fn remove(p: *mut Algorithm) {
     unsafe {
         for i in 0..(*p).children.len as usize {
@@ -332,7 +332,7 @@ unsafe extern "C" fn remove(p: *mut Algorithm) {
         }
     }
 }
-#[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithm26preallocateChildAlgorithmsEPK24btCollisionObjectWrapperS2_")]
+
 unsafe extern "C" fn allocate(p: *mut Algorithm, a: Body, b: Body) {
     unsafe {
         let [x, y] = if (*p).swapped { [b, a] } else { [a, b] };
@@ -349,7 +349,7 @@ unsafe extern "C" fn allocate(p: *mut Algorithm, a: Body, b: Body) {
         }
     }
 }
-#[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithmC1ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_b")]
+
 unsafe extern "C" fn init(p: *mut Algorithm, ci: &Info, a: Body, b: Body, swapped: bool) {
     unsafe {
         let x = if swapped { b } else { a };
@@ -368,18 +368,19 @@ unsafe extern "C" fn init(p: *mut Algorithm, ci: &Info, a: Body, b: Body, swappe
         allocate(p, a, b)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithmC2ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_b")]
 unsafe extern "C" fn base(p: *mut Algorithm, ci: &Info, a: Body, b: Body, s: bool) {
     unsafe { init(p, ci, a, b, s) }
 }
-#[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithmD0Ev")]
+
 unsafe extern "C" fn dispose(p: *mut Algorithm) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), 136)
     }
 }
-#[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithmD1Ev")]
+
 unsafe extern "C" fn destroy(p: *mut Algorithm) {
     unsafe {
         remove(p);
@@ -388,6 +389,7 @@ unsafe extern "C" fn destroy(p: *mut Algorithm) {
         (*p).stack.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN28btCompoundCollisionAlgorithmD2Ev")]
 unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
     unsafe { destroy(p) }
@@ -402,11 +404,10 @@ unsafe extern "C" fn list(p: &Algorithm, dst: &mut List) {
         }
     }
 }
-bt_class!("28btCompoundCollisionAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
+bt_class!("28btCompoundCollisionAlgorithm", super::super::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
 
 mod double {
     use super::*;
-    #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
     unsafe extern "C" fn process(
         p: *mut Double,
         a: Body,
@@ -438,11 +439,9 @@ mod double {
             local.clear()
         }
     }
-    #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
     extern "C" fn impact(_: Raw, _: Raw, _: Raw, _: Object, _: ResultPtr) -> f32 {
         0.
     }
-    #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithm21removeChildAlgorithmsEv")]
     unsafe extern "C" fn remove(p: *mut Double) {
         unsafe {
             let pairs = &mut *(*p).pairs;
@@ -455,7 +454,6 @@ mod double {
             cache::clear(pairs)
         }
     }
-    #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithm22getAllContactManifoldsER20btAlignedObjectArrayIP20btPersistentManifoldE")]
     unsafe extern "C" fn list(p: &Double, dst: &mut List) {
         unsafe {
             super::list(&p.base, dst);
@@ -465,7 +463,6 @@ mod double {
             }
         }
     }
-    #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithmC1ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_b")]
     pub(super) unsafe extern "C" fn init(p: *mut Double, ci: &Info, a: Body, b: Body, swap: bool) {
         unsafe {
             super::init(p.cast(), ci, a, b, swap);
@@ -477,18 +474,17 @@ mod double {
             (*p).revision = [a, b].map(|x| (*(*x).shape.cast::<Compound>()).revision)
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithmC2ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_b")]
     unsafe extern "C" fn base(p: *mut Double, ci: &Info, a: Body, b: Body, s: bool) {
         unsafe { init(p, ci, a, b, s) }
     }
-    #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithmD0Ev")]
     unsafe extern "C" fn dispose(p: *mut Double) {
         unsafe {
             destroy(p);
             bt_abi::delete(p.cast(), 184)
         }
     }
-    #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithmD1Ev")]
     unsafe extern "C" fn destroy(p: *mut Double) {
         unsafe {
             remove(p);
@@ -498,6 +494,7 @@ mod double {
             super::destroy(p.cast())
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN36btCompoundCompoundCollisionAlgorithmD2Ev")]
     unsafe extern "C" fn destroy_base(p: *mut Double) {
         unsafe { destroy(p) }
@@ -505,7 +502,7 @@ mod double {
     #[unsafe(export_name = "gCompoundCompoundChildShapePairCallback")]
     // SAFETY: the SDK slot contains a nullable C shape filter.
     static FILTER: Callback<Filter> = unsafe { Callback::new(None) };
-    bt_class!("36btCompoundCompoundCollisionAlgorithm","28btCompoundCollisionAlgorithm";5,super::SLOTS;0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
+    bt_class!("36btCompoundCompoundCollisionAlgorithm", super::INFO;5,super::SLOTS;0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
 }
 
 pub(in super::super) unsafe fn create(

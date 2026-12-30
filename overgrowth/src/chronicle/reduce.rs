@@ -99,7 +99,8 @@ impl Observation {
 #[derive(Default)]
 pub(super) struct Sample {
     rules: Rules,
-    scenery: SceneryWorkers,
+    #[cfg(target_endian = "little")]
+    scenery: super::scenery::Cache,
     frame: u64,
     rows: Measurements,
     trace: bool,
@@ -156,8 +157,7 @@ impl Sample {
             {
                 eprintln!("World placements {} {:?}", self.frame, self.rows.placements);
             }
-            if !reports.checksum_bytes().is_empty() {
-                self.game.extend_from_slice(reports.checksum_bytes());
+            if reports.append_checksum(&mut self.game) {
                 if self.trace {
                     {
                         self.rows
@@ -231,44 +231,6 @@ impl Rules {
     }
 }
 
-#[derive(Default)]
-struct SceneryWorkers {
-    #[cfg(target_endian = "little")]
-    cache: super::scenery::Cache,
-    workers: Option<rayon_core::ThreadPool>,
-    requested: usize,
-}
-
-impl SceneryWorkers {
-    // Avoid Rayon's machine-wide default pool and leave small maps serial.
-    fn prepare(&mut self, rows: &Measurements) -> Option<super::PlacementPass<'_>> {
-        if cfg!(target_endian = "big") || size_of_val(rows.placements.as_slice()) < 1024 * 1024 {
-            return None;
-        }
-        let count = lichenthrope_game::job::workers().clamp(0, 3) as usize;
-        if self.requested != count {
-            self.requested = count;
-            self.workers = if count >= 2 {
-                rayon_core::ThreadPoolBuilder::new()
-                    .num_threads(count)
-                    .thread_name(|i| format!("Scenery checksum {i}"))
-                    .build()
-                    .ok()
-            } else {
-                None
-            };
-        }
-        #[cfg(target_endian = "little")]
-        if rows.placement_versions().is_some() {
-            return Some(super::PlacementPass::Cached(
-                &mut self.cache,
-                self.workers.as_ref(),
-            ));
-        }
-        self.workers.as_ref().map(super::PlacementPass::Parallel)
-    }
-}
-
 impl Sample {
     fn sort(&mut self) {
         self.rows
@@ -317,13 +279,13 @@ impl Sample {
                 None,
             )
         });
-        let sum = finish_digest(
-            &mut prefix,
-            &self.rows,
-            &self.game,
-            &self.rules.0,
-            self.scenery.prepare(&self.rows),
-        );
+        // No extra pool per map or per recording. An in-flight recording
+        // owns its cache and borrows workers only while computing a sample.
+        #[cfg(target_endian = "little")]
+        let pass = self.scenery.prepare(&self.rows);
+        #[cfg(target_endian = "big")]
+        let pass = None;
+        let sum = finish_digest(&mut prefix, &self.rows, &self.game, &self.rules.0, pass);
         if let Some(reference) = reference {
             assert_eq!(
                 sum, reference,
@@ -418,14 +380,13 @@ mod tests {
         digest_actors(rows, &mut hash);
         finish_digest(&mut hash, rows, &[], game, None)
     }
+    #[cfg(target_endian = "little")]
     #[test]
     fn parallel_placement_checksum_matches_serial_with_actor_and_rule_data() {
         let mut rows = Measurements::default();
         rows.placements.extend(0..1_100_013);
-        let workers = rayon_core::ThreadPoolBuilder::new()
-            .num_threads(3)
-            .build()
-            .unwrap();
+        let workers = bevy_tasks::TaskPoolBuilder::new().num_threads(3).build();
+        let mut cache = super::super::scenery::Cache::default();
         let mut hash = blake3::Hasher::new();
         hash.update(b"recorded inputs");
         let reference = finish_digest(&mut hash.clone(), &rows, b"state", b"rules", None);
@@ -435,7 +396,10 @@ mod tests {
                 &rows,
                 b"state",
                 b"rules",
-                Some(super::super::PlacementPass::Parallel(&workers))
+                Some(super::super::PlacementPass {
+                    cache: &mut cache,
+                    pool: Some(&workers)
+                })
             ),
             reference
         );

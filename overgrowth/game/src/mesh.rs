@@ -7,7 +7,7 @@ type V = [f32; 3];
 type Face = [u32; 3];
 
 #[repr(C)]
-struct RawMesh {
+pub(crate) struct RawMesh {
     positions: *const V,
     count: usize,
     indices: *const Face,
@@ -192,8 +192,8 @@ fn bounds(positions: &[V]) -> [V; 3] {
     }
     [low, high, from_fn(|k| (low[k] + high[k]) / 2.)]
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_mesh_bounds(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_mesh_bounds(
     p: *mut V,
     count: usize,
     center: bool,
@@ -209,20 +209,20 @@ unsafe extern "C" fn lich_mesh_bounds(
     }
     [*low, *high, *mid] = bounds(positions);
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_mesh_radius(p: *const V, count: usize, origin: &V) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_mesh_radius(p: *const V, count: usize, origin: &V) -> f32 {
     unsafe { input(p, count) }
         .iter()
         .map(|&v| squared(sub(*origin, v)))
         .fold(0., f32::max)
         .sqrt()
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_mesh_measure(m: &RawMesh, density: bool) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_mesh_measure(m: &RawMesh, density: bool) -> f32 {
     unsafe { m.borrow() }.measure(density)
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_mesh_normals(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_mesh_normals(
     m: &RawMesh,
     faces: *mut V,
     vertices: *mut V,
@@ -234,8 +234,8 @@ unsafe extern "C" fn lich_mesh_normals(
         normalize_faces.then(|| unsafe { output(vertices, m.count) }),
     )
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_mesh_tangents(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_mesh_tangents(
     m: &RawMesh,
     n: *const V,
     len: usize,
@@ -247,8 +247,8 @@ unsafe extern "C" fn lich_mesh_tangents(
             .tangents(input(n, len), output(s, m.count), output(t, m.count))
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_mesh_hit(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_mesh_hit(
     m: &RawMesh,
     n: *const V,
     len: usize,
@@ -270,8 +270,8 @@ unsafe extern "C" fn lich_mesh_hit(
         -1
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_mesh_compact(p: *mut Face, len: usize) -> usize {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_mesh_compact(p: *mut Face, len: usize) -> usize {
     let indices = unsafe { output(p, len) };
     let mut count = 0;
     for i in 0..len {
@@ -283,7 +283,7 @@ unsafe extern "C" fn lich_mesh_compact(p: *mut Face, len: usize) -> usize {
     }
     count
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 unsafe extern "C" fn lich_mesh_back_to_front(
     p: *mut Face,
     len: usize,

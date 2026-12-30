@@ -5,7 +5,6 @@ use crate::Ptr;
 
 pub(super) use crate::graphics::camera::camera_get_facing as camera_get_facing;
 pub(super) use crate::graphics::camera::camera_get_up_vector as camera_get_up_vector;
-pub(super) use crate::main::scenegraph::scene_graph_check_ray_collision_characters as scene_graph_check_ray_collision_characters;
 pub(super) use crate::main::engine::engine_instance as engine_instance;
 pub(super) use crate::main::engine::engine_get_asset_manager as engine_get_asset_manager;
 pub(super) use crate::graphics::graphics::graphics_set_gl_state as graphics_set_gl_state;
@@ -74,9 +73,7 @@ pub(super) use crate::services::shaders_instance;
 pub(super) use crate::services::textures_instance;
 pub(super) use crate::graphics::vbocontainer::destroy_vbo_container_vbo_container as drop_vbo_container;
 pub(super) use crate::internal::path::new as init_path;
-unsafe extern "C" {
-    #[link_name = "_ZN18SoundGroupPlayInfoC1ERK10SoundGroupRK4vec3"] pub(super) fn init_sound_group_play_info(object: Ptr, a0: Ptr, a1: Ptr);
-}
+pub(super) use crate::playback::group as init_sound_group_play_info;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::assign as asset_ref_assign;
 pub(super) use crate::asset::assetref::get as asset_ref_get;
@@ -109,7 +106,6 @@ crate::view::vector::bind!(crate::view::records::MATRIX, drop_vector, free(objec
 pub(super) use crate::internal::printing::format_ss as format_string;
 pub(super) use crate::internal::printing::format_ss as format_string_2;
 pub(super) use crate::graphics::config::blood_color as graphics_config_blood_color;
-pub(super) use crate::calls::bullet_world_check_ray_collision_with_point_normal as bullet_world_check_ray_collision;
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
 pub(super) use crate::calls::textures_bind_texture_2 as textures_bind_texture;
 pub(super) use crate::calls::graphics_set_blend_func as graphics_set_blend_func;

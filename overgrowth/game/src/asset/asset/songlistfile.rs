@@ -118,7 +118,7 @@ pub(crate) unsafe extern "C" fn song_list_file_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "12SongListFile", "5Asset", 136;
+    "12SongListFile", crate::asset::assetbase::INFO, 136;
     crate::asset::assetbase::loaded, super::song_list_file_new_loader;
     members {
         56 => crate::view::nodes::Ordered<crate::view::nodes::Text,crate::view::nodes::Text>,

@@ -2,7 +2,7 @@
 //! Operands are read before writing the result. Output slots can alias inputs.
 use super::*;
 use Op::*;
-use lichenthrope_language::scalar::{self, double, single};
+use crate::scalar::{self, double, single};
 
 #[inline(always)]
 fn compare<T: PartialOrd>(left: T, right: T) -> i32 {
@@ -541,7 +541,7 @@ impl Machine {
                     }
                     AllocMem => {
                         let n = self.constant::<u32>();
-                        let p = lich_as_array(n as usize);
+                        let p = lich_as_array(u64::from(n));
                         if n != 0 {
                             if p.is_null() {
                                 return Err(Fault::Allocation);
@@ -566,7 +566,7 @@ impl Machine {
                     POWi64 => power!(i64_power),
                     POWu64 => power!(u64_power),
                     POWf => {
-                        let r = lichenthrope_language::power_single(self.get(1), self.get(2));
+                        let r = crate::power_single(self.get(1), self.get(2));
                         self.set(r);
                         if r == f32::INFINITY {
                             return Err(Fault::PowerOverflow);
@@ -579,7 +579,7 @@ impl Machine {
                         } else {
                             self.get(2)
                         };
-                        let r = lichenthrope_language::power(self.get(1), exp);
+                        let r = crate::power(self.get(1), exp);
                         self.set(r);
                         if r == f64::INFINITY {
                             return Err(Fault::PowerOverflow);

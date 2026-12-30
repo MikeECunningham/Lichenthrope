@@ -7,7 +7,7 @@ use crate::Ptr;
 mod base {
     crate::class::root_class!("7IMTween"; lichenthrope_storage::abstract_method);
 }
-crate::class::derived_class!("11ScriptTween", "7IMTween"; compute);
+crate::class::derived_class!("11ScriptTween", base::INFO; compute);
 
 #[repr(C)]
 struct Tween {

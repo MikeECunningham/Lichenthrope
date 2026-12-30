@@ -34,7 +34,7 @@ struct Algorithm {
 }
 const _: () = assert!(size_of::<Algorithm>() == 120);
 
-mod creator_base {
+pub(in crate::physics) mod creator_base {
     use super::*;
     bt_meta!("30btCollisionAlgorithmCreateFunc");
 }
@@ -48,8 +48,7 @@ pub(in super::super) mod factory {
         pub iterations: i32,
         pub min: i32,
     }
-    bt_class!("N23btConvexConvexAlgorithm10CreateFuncE","30btCollisionAlgorithmCreateFunc";3,[];0=>destroy,1=>dispose,2=>create);
-    #[unsafe(export_name = "_ZN23btConvexConvexAlgorithm10CreateFuncC1EP30btConvexPenetrationDepthSolver")]
+    bt_class!("N23btConvexConvexAlgorithm10CreateFuncE", super::creator_base::INFO;3,[];0=>destroy,1=>dispose,2=>create);
     pub(in super::super::super) unsafe extern "C" fn init(p: *mut Factory, depth: Raw) {
         unsafe {
             p.write(Factory {
@@ -61,16 +60,16 @@ pub(in super::super) mod factory {
             })
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btConvexConvexAlgorithm10CreateFuncC2EP30btConvexPenetrationDepthSolver")]
     unsafe extern "C" fn base(p: *mut Factory, depth: Raw) {
         unsafe { init(p, depth) }
     }
-    #[unsafe(export_name = "_ZN23btConvexConvexAlgorithm10CreateFuncD0Ev")]
     unsafe extern "C" fn dispose(p: Raw) {
         unsafe { bt_abi::delete(p.cast(), 32) }
     }
-    #[unsafe(export_name = "_ZN23btConvexConvexAlgorithm10CreateFuncD1Ev")]
     extern "C" fn destroy(_: Raw) {}
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btConvexConvexAlgorithm10CreateFuncD2Ev")]
     extern "C" fn destroy_base(_: Raw) {}
     unsafe extern "C" fn create(f: &Factory, ci: &Info, a: Body, b: Body) -> Raw {
@@ -262,7 +261,7 @@ unsafe fn fast_pair(
         (*out).refresh()
     }
 }
-#[unsafe(export_name = "_ZN23btConvexConvexAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+
 unsafe extern "C" fn process(p: *mut Algorithm, a: Body, b: Body, info: Object, out: ResultPtr) {
     unsafe {
         if (*p).manifold.is_null() {
@@ -321,6 +320,7 @@ unsafe extern "C" fn process(p: *mut Algorithm, a: Body, b: Body, info: Object, 
         job.triangle.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btConvexConvexAlgorithm19setLowLevelOfDetailEb")]
 unsafe extern "C" fn detail(p: *mut Algorithm, v: bool) {
     unsafe { (*p).low_detail = v }
@@ -362,7 +362,7 @@ static CAST: CastApi = CastApi {
     fraction,
     update,
 };
-#[unsafe(export_name = "_ZN23btConvexConvexAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
+
 unsafe extern "C" fn impact(
     _p: *const Algorithm,
     a: *mut State,
@@ -386,7 +386,7 @@ unsafe extern "C" fn impact(
         )
     }
 }
-#[unsafe(export_name = "_ZN23btConvexConvexAlgorithmC1EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_P30btConvexPenetrationDepthSolverii")]
+
 unsafe extern "C" fn init(
     p: *mut Algorithm,
     m: Cache,
@@ -411,6 +411,7 @@ unsafe extern "C" fn init(
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btConvexConvexAlgorithmC2EP20btPersistentManifoldRK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS7_P30btConvexPenetrationDepthSolverii")]
 unsafe extern "C" fn base(
     p: *mut Algorithm,
@@ -424,14 +425,14 @@ unsafe extern "C" fn base(
 ) {
     unsafe { init(p, m, ci, a, b, d, n, mn) }
 }
-#[unsafe(export_name = "_ZN23btConvexConvexAlgorithmD0Ev")]
+
 unsafe extern "C" fn dispose(p: *mut Algorithm) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), 120)
     }
 }
-#[unsafe(export_name = "_ZN23btConvexConvexAlgorithmD1Ev")]
+
 unsafe extern "C" fn destroy(p: *mut Algorithm) {
     unsafe {
         if (*p).own && !(*p).manifold.is_null() {
@@ -442,6 +443,7 @@ unsafe extern "C" fn destroy(p: *mut Algorithm) {
         (*p).vertices[0].clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN23btConvexConvexAlgorithmD2Ev")]
 unsafe extern "C" fn destroy_base(p: *mut Algorithm) {
     unsafe { destroy(p) }
@@ -454,7 +456,7 @@ unsafe extern "C" fn list(p: &Algorithm, dst: &mut Array<Cache>) {
         unsafe { dst.push(p.manifold) }
     }
 }
-bt_class!("23btConvexConvexAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
+bt_class!("23btConvexConvexAlgorithm", super::super::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
 
 #[cfg(feature = "game")]
 pub(in super::super) unsafe fn contact_slot(

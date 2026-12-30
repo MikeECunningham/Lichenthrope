@@ -32,6 +32,7 @@ pub(crate) mod player_state;
 pub(crate) mod pvp_rules;
 pub(crate) mod pvp_settings;
 mod races;
+mod regroup;
 mod roster;
 pub(crate) mod session_mods;
 pub(crate) mod session_saves;

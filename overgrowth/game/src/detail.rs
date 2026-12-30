@@ -60,15 +60,15 @@ fn triangle<T: Copy>(data: &[T], [a, b, c]: Face) -> Option<[T; 3]> {
     ])
 }
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_detail_tile(pos: &Vec3, out: &mut Tile) {
     *out = tile(*pos);
 }
 
 /// # Safety
 /// The caller reserves one area per source triangle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_detail_areas(mesh: &Geometry, m: &Matrix, areas: *mut f32) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_detail_areas(mesh: &Geometry, m: &Matrix, areas: *mut f32) {
     let faces = mesh.faces.get();
     let areas = unsafe { output(areas, faces.len()) };
     for (&face, a) in faces.iter().zip(areas) {
@@ -81,14 +81,16 @@ pub unsafe extern "C" fn lich_detail_areas(mesh: &Geometry, m: &Matrix, areas: *
     }
 }
 
-type Append = extern "C" fn(*mut c_void, &Tile, i32, &Triangle);
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_detail_patches(
+#[cfg(not(lich_client))]
+#[unsafe(export_name = "lich_detail_patches")]
+extern "C" fn fixture_patches(mesh:&Geometry,m:&Matrix,bounds:&mut Bounds,ctx:*mut c_void,append:extern "C" fn(*mut c_void,&Tile,i32,&Triangle)){
+    lich_detail_patches(mesh,m,bounds,|tile,i,tri| append(ctx,tile,i,tri))
+}
+pub(crate) fn lich_detail_patches(
     mesh: &Geometry,
     m: &Matrix,
     bounds: &mut Bounds,
-    ctx: *mut c_void,
-    append: Append,
+    mut append: impl FnMut(&Tile, i32, &Triangle),
 ) {
     *bounds = [i32::MAX, i32::MIN, i32::MAX, i32::MIN, i32::MAX, i32::MIN];
     for (i, &f) in mesh.faces.get().iter().enumerate() {
@@ -117,7 +119,7 @@ pub extern "C" fn lich_detail_patches(
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {
                 for z in lo[2]..=hi[2] {
-                    append(ctx, &[x, y, z], i as i32, &t);
+                    append(&[x, y, z], i as i32, &t);
                 }
             }
         }
@@ -212,7 +214,7 @@ fn center(m: &Matrix, Vec3(x, y, z): Vec3) -> Vec3 {
 }
 type Weight = extern "C" fn(*mut c_void, f32, f32) -> f32;
 type Emit = extern "C" fn(*mut c_void, &Instance, &Matrix, &Vec3);
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub extern "C" fn lich_detail_instances(
     s: &Settings,
     p: &Patch,
@@ -310,7 +312,7 @@ fn generate(
 
 /// # Safety
 /// Transforms refer to the completed output patch, after all appends.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 pub unsafe extern "C" fn lich_detail_sphere(
     m: *const Matrix,
     n: usize,
@@ -341,8 +343,8 @@ pub struct View {
     distance: f32,
     cull: f32,
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_detail_view(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_detail_view(
     camera: &Vec3,
     fov: f32,
     view_dist: f32,
@@ -369,16 +371,16 @@ pub extern "C" fn lich_detail_view(
         cull: cull * cull,
     };
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_detail_expire(v: &View, cell: &Tile, last: f32, now: f32) -> bool {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_detail_expire(v: &View, cell: &Tile, last: f32, now: f32) -> bool {
     (last < now - 0.2 || last > now)
         && (0..3).any(|k| {
             cell[k] < v.cell[k].saturating_sub(v.radius)
                 || cell[k] > v.cell[k].saturating_add(v.radius)
         })
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_detail_range(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_detail_range(
     view: &View,
     camera: &Vec3,
     position: &Vec3,
@@ -398,8 +400,8 @@ pub extern "C" fn lich_detail_range(
 
 /// # Safety
 /// The asset holds the pixel array until the result has been copied.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_detail_sample(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_detail_sample(
     data: *const [u8; 4],
     n: usize,
     width: i32,
@@ -513,8 +515,8 @@ pub struct BatchVertex {
 /// # Safety
 /// The tangent and bitangent arrays live for this call. The caller allocates a
 /// separate output buffer containing one BatchVertex per model position.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn lich_detail_batch(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_detail_batch(
     mesh: &Geometry,
     tangents: *const Vec3,
     n_tangent: usize,

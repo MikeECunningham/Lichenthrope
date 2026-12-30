@@ -9,14 +9,9 @@ use super::{
     *,
 };
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZNK17asCScriptFunction10GetVarDeclEjb"]
-    fn declaration(f: Ptr, index: u32, namespace: bool) -> Ptr;
-    #[link_name = "_ZNK15asCScriptEngine21GetTypeIdFromDataTypeERK11asCDataType"]
-    pub(super) fn type_id(engine: Ptr, ty: Ptr) -> i32;
-    #[link_name = "_ZNK11asCTypeInfo9GetTypeIdEv"]
-    pub(super) fn object_id(info: Ptr) -> i32;
-}
+use crate::as_scriptfunction::as_c_script_function_get_var_decl as declaration;
+pub(super) use crate::as_scriptengine::as_c_script_engine_get_type_id_from_data_type as type_id;
+pub(super) use crate::as_typeinfo::as_c_type_info_get_type_id as object_id;
 
 unsafe fn script(f: Ptr) -> Ptr {
     if f.is_null() {
@@ -39,7 +34,6 @@ unsafe fn variable(script: Ptr, index: u32) -> Option<Ptr> {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext11GetVarCountEj")]
 pub(super) unsafe extern "C-unwind" fn count(c: Ptr, level: u32) -> i32 {
     unsafe {
         let f = function(c, level);
@@ -55,7 +49,6 @@ pub(super) unsafe extern "C-unwind" fn count(c: Ptr, level: u32) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext10GetVarNameEjj")]
 pub(super) unsafe extern "C-unwind" fn name(c: Ptr, index: u32, level: u32) -> Ptr {
     unsafe {
         variable(script(function(c, level)), index)
@@ -63,7 +56,6 @@ pub(super) unsafe extern "C-unwind" fn name(c: Ptr, index: u32, level: u32) -> P
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext17GetVarDeclarationEjjb")]
 pub(super) unsafe extern "C-unwind" fn declaration_at(
     c: Ptr,
     index: u32,
@@ -80,7 +72,6 @@ pub(super) unsafe extern "C-unwind" fn declaration_at(
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext12GetVarTypeIdEjj")]
 pub(super) unsafe extern "C-unwind" fn type_at(c: Ptr, index: u32, level: u32) -> i32 {
     unsafe {
         let f = function(c, level);
@@ -95,7 +86,6 @@ pub(super) unsafe extern "C-unwind" fn type_at(c: Ptr, index: u32, level: u32) -
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext13GetThisTypeIdEj")]
 pub(super) unsafe extern "C-unwind" fn receiver_type(c: Ptr, level: u32) -> i32 {
     unsafe {
         let f = function(c, level);
@@ -107,7 +97,6 @@ pub(super) unsafe extern "C-unwind" fn receiver_type(c: Ptr, level: u32) -> i32 
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext14GetThisPointerEj")]
 pub(super) unsafe extern "C-unwind" fn receiver(c: Ptr, level: u32) -> Ptr {
     unsafe {
         let Some((f, _, frame)) = stack_entry(c, level) else {
@@ -144,7 +133,6 @@ unsafe fn pc_offset(script: Ptr, pc: Word) -> u32 {
     unsafe { (pc.addr().wrapping_sub(array(script, CODE).0.addr()) / 4) as u32 }
 }
 
-#[unsafe(export_name = "_ZN10asCContext12IsVarInScopeEjj")]
 pub(super) unsafe extern "C-unwind" fn visible(c: Ptr, index: u32, level: u32) -> bool {
     unsafe {
         if (*c.add(REGS).cast::<Registers>()).program.is_null() {
@@ -239,7 +227,6 @@ unsafe fn indirect_parameter(f: Ptr, offset: i32) -> bool {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext15GetAddressOfVarEjj")]
 pub(super) unsafe extern "C-unwind" fn address(c: Ptr, index: u32, level: u32) -> Ptr {
     unsafe {
         if (*c.add(REGS).cast::<Registers>()).program.is_null() {

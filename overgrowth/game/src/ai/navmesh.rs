@@ -316,10 +316,11 @@ pub(crate) unsafe fn save(this: Ptr, level_name: Ptr, level_path: Ptr, store: St
 unsafe fn accept(this: Ptr, bytes: &[u8]) -> bool {
     unsafe {
         let tile = this.add(NAV_MESH_SAMPLE_TILE_MESH);
-        ffi::tile_mesh_handle_mesh_changed(tile, this.add(NAV_MESH_GEOM));
-        let ok = super::tilemesh::install(tile, bytes);
-        this.add(NAV_MESH_LOADED).write(ok as u8);
-        ok
+        if !super::tilemesh::install(tile, this.add(NAV_MESH_GEOM), bytes) {
+            return false;
+        }
+        this.add(NAV_MESH_LOADED).write(1);
+        true
     }
 }
 
@@ -334,30 +335,15 @@ pub(crate) unsafe fn load(this: Ptr, path: Ptr, store: Store) -> bool {
 // The query is synchronous. Keep this view local to the call so terrain
 // rebuilds cannot leave a cached pointer to retired tile storage. The game
 // uses Detour's default unit cost in each area.
-#[repr(C)]
-struct Graph {
-    mesh: Ptr,
-    budget: i32,
-    include: u16,
-    exclude: u16,
-    costs: [f32; 64],
-}
-
-const _: () = assert!(size_of::<Graph>() == 272);
+use crate::navigation::Graph;
 
 unsafe fn live_graph(this: Ptr, include: u16, exclude: u16) -> Graph {
     unsafe {
         let tiles = this.add(NAV_MESH_SAMPLE_TILE_MESH);
         let mesh = ffi::tile_mesh_get_nav_mesh(tiles);
         let query = ffi::tile_mesh_get_nav_mesh_query(tiles);
-        let budget = ffi::lich_query_capacity(query);
-        Graph {
-            mesh,
-            budget,
-            include,
-            exclude,
-            costs: [1.; 64],
-        }
+        let budget = crate::navigation::query_capacity(query);
+        Graph::live(mesh, budget, include, exclude)
     }
 }
 
@@ -382,8 +368,7 @@ pub(crate) unsafe extern "C" fn nav_mesh_find_path(
     exclude_filter: u16,
 ) -> Ptr {
     unsafe {
-        let mut graph = live_graph(this, include_filter, exclude_filter);
-        let api = (&raw mut graph).cast::<u8>();
+        let graph = live_graph(this, include_filter, exclude_filter);
         let result_2_storage = std::pin::pin!(Storage::<3336>::new(None));
         let result_2 = result_2_storage.create(|dst| {
             zero_bytes(dst, 3336);
@@ -394,13 +379,13 @@ pub(crate) unsafe extern "C" fn nav_mesh_find_path(
         });
         *path.add(NAV_PATH_SUCCESS).cast::<bool>() = ffi::anonymous_namespace_lich_nav_path(
             if *this.add(NAV_MESH_LOADED).cast::<bool>() {
-                api
+                Some(&graph)
             } else {
-                NULL
+                None
             },
-            start.add(VEC3_ENTRIES),
-            end.add(VEC3_ENTRIES),
-            result_2,
+            &*start.add(VEC3_ENTRIES).cast(),
+            &*end.add(VEC3_ENTRIES).cast(),
+            &mut *result_2.cast(),
         ) != 0i32;
         ffi::vector_reserve_3(
             path.add(NAV_PATH_WAYPOINTS),
@@ -456,22 +441,21 @@ pub(crate) unsafe extern "C" fn nav_mesh_ray_cast_slide(
     depth: i32,
 ) -> crate::view::Components<3> {
     unsafe {
-        let mut graph = live_graph(this, SAMPLE_POLYFLAGS_ALL as u16, 0);
-        let api = (&raw mut graph).cast::<u8>();
+        let graph = live_graph(this, SAMPLE_POLYFLAGS_ALL as u16, 0);
         let result_2_storage = std::pin::pin!(Storage::<12>::new(None));
         let result_2 = result_2_storage.create(|dst| {
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         ffi::anonymous_namespace_lich_nav_cast(
             if *this.add(NAV_MESH_LOADED).cast::<bool>() {
-                api
+                Some(&graph)
             } else {
-                NULL
+                None
             },
-            start.add(VEC3_ENTRIES),
-            end.add(VEC3_ENTRIES),
+            &*start.add(VEC3_ENTRIES).cast(),
+            &*end.add(VEC3_ENTRIES).cast(),
             depth,
-            result_2.add(VEC3_ENTRIES),
+            &mut *result_2.add(VEC3_ENTRIES).cast(),
         );
         crate::view::Components::<3>::load(result_2)
     }
@@ -480,20 +464,19 @@ pub(crate) unsafe extern "C" fn nav_mesh_ray_cast_slide(
 // NavMesh::GetNavPoint
 pub(crate) unsafe extern "C" fn nav_mesh_get_nav_point(output: Ptr, this: Ptr, point: Ptr) -> Ptr {
     unsafe {
-        let mut graph = live_graph(this, SAMPLE_POLYFLAGS_ALL as u16, 0);
-        let api = (&raw mut graph).cast::<u8>();
+        let graph = live_graph(this, SAMPLE_POLYFLAGS_ALL as u16, 0);
         let result_2_storage = std::pin::pin!(Storage::<12>::new(None));
         let result_2 = result_2_storage.create(|dst| {
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         let valid: bool = ffi::anonymous_namespace_lich_nav_point(
             if *this.add(NAV_MESH_LOADED).cast::<bool>() {
-                api
+                Some(&graph)
             } else {
-                NULL
+                None
             },
-            point.add(VEC3_ENTRIES),
-            result_2.add(VEC3_ENTRIES),
+            &*point.add(VEC3_ENTRIES).cast(),
+            &mut *result_2.add(VEC3_ENTRIES).cast(),
         ) != 0i32;
         {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
@@ -540,22 +523,21 @@ pub(crate) unsafe extern "C" fn nav_mesh_reachable_perimeter(
     half_extent: Ptr,
 ) -> Ptr {
     unsafe {
-        let mut graph = live_graph(this, u16::MAX, 0);
-        let api = (&raw mut graph).cast::<u8>();
+        let graph = live_graph(this, u16::MAX, 0);
         let result_2_storage = std::pin::pin!(Storage::<796>::new(None));
         let result_2 = result_2_storage.create(|dst| {
             zero_bytes(dst, 796);
         });
         ffi::anonymous_namespace_lich_nav_perimeter(
-            if *this.add(NAV_MESH_LOADED).cast::<bool>() && !graph.mesh.is_null() {
-                api
+            if *this.add(NAV_MESH_LOADED).cast::<bool>() && graph.has_mesh() {
+                Some(&graph)
             } else {
-                NULL
+                None
             },
-            origin.add(VEC3_ENTRIES),
-            area_min.add(VEC3_ENTRIES),
-            area_max.add(VEC3_ENTRIES),
-            result_2,
+            &*origin.add(VEC3_ENTRIES).cast(),
+            &*area_min.add(VEC3_ENTRIES).cast(),
+            &*area_max.add(VEC3_ENTRIES).cast(),
+            &mut *result_2.cast(),
         );
         {
             let tmp = std::pin::pin!(Storage::<12>::new(None));
@@ -712,3 +694,6 @@ pub(crate) unsafe extern "C" fn delete_nav_mesh(data: Ptr) {
         view::allocations::delete_scalar::<NAV_MESH_BYTES>(data);
     }
 }
+
+#[cfg(test)]
+mod restore;

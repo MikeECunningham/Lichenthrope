@@ -1,116 +1,166 @@
-//! The sound thread owns the live OpenAL sources. The game sees a
-//! separately allocated snapshot and communicates through a FIFO.
-//! A queued message must copy its payload, including when the payload
-//! lives in the message's inline array.
-use super::{
-    destroy_threaded_sound_message_threaded_sound_message as drop_message,
-    initialize_threaded_sound_data_bridge_threaded_sound_data_bridge as init_bridge,
-    initialize_threaded_sound_message_threaded_sound_message as init_message,
-    initialize_threaded_sound_message_threaded_sound_message_3 as copy_message,
-};
-use crate::{
-    OnceValue, Ptr, text,
-    view::{
-        element::Ops,
-        nodes::{
-            Array, Entries, Field, Int, Ordered, Pair, Plain, Strings, Text, Word, elements, record,
-        },
-        records::TEXT,
-        sync,
-    },
+//! Read-only observations. The mixer builds the next snapshot off-lock and
+//! hands back the previous buffers for reuse. Querying a song or gain never
+//! has to copy active emitters, device lists, or a script-compatible tree.
+#![forbid(unsafe_code)]
+use smallvec::SmallVec;
+use std::{
+    ffi::CString,
+    sync::{Arc, LazyLock, Mutex},
 };
 
-pub(crate) type Instance = Plain<[u32; 15]>;
-pub(crate) type Instances = Pair<Word, Instance>;
-record!(Ambient,104,{path:Text,handles:Plain<[u64;3]>,directions:Plain<[u32;9]>,volume:Plain<[u32;3]>});
-record!(Snapshot,280,{
-    segment:Text,current_title:Text,current_type:Text,next_title:Text,next_type:Text,
-    ambient:Entries<Ambient>,gains:Ordered<Text,Int>,layers:Strings,sources:Array<140>,
-});
-pub(crate) const TRIANGLES: Ops = elements::<Ambient>();
-pub(crate) const SOURCES: Ops = Ops::plain(140);
-pub(crate) const MESSAGES: Ops = Ops::copying(112, init_message, drop_message, copy_message);
+pub(crate) type Name = SmallVec<[u8; 32]>;
 
-pub(crate) unsafe extern "C" fn drop_snapshot(p: Ptr) {
-    unsafe { Snapshot::release(p) }
+#[derive(Clone, Default)]
+pub(crate) struct Track {
+    pub name: Name,
+    pub kind: Name,
 }
 
-pub(crate) unsafe extern "C" fn assign_snapshot(dst: Ptr, src: Ptr) -> Ptr {
-    if dst != src {
-        unsafe {
-            // Reuse previously allocated storage on each audio callback.
-            for i in 0..5 {
-                text::assign(dst.add(32 * i), src.add(32 * i));
-            }
-            TRIANGLES.assign(dst.add(160), src.add(160));
-            Pair::<Text, Int>::COPY.copy_assign(dst.add(184), src.add(184));
-            TEXT.assign(dst.add(232), src.add(232));
-            SOURCES.assign(dst.add(256), src.add(256));
+#[derive(Clone, Default)]
+pub(crate) struct Music {
+    pub current: Track,
+    pub next: Track,
+    pub segment: Name,
+    // The UI displays the order in the song. The script API enumerates
+    // unique names in byte order and reads the last gain per name.
+    pub layers: Vec<Name>,
+    gains: Vec<(Name, f32)>,
+}
+impl Music {
+    pub(in crate::sound) fn clear_layers(&mut self) {
+        self.layers.clear();
+        self.gains.clear();
+    }
+    pub(in crate::sound) fn set_gain(&mut self, name: &[u8], gain: f32) {
+        match self.gains.binary_search_by(|x| x.0.as_slice().cmp(name)) {
+            Ok(i) => self.gains[i].1 = gain,
+            Err(i) => self.gains.insert(i, (Name::from_slice(name), gain)),
         }
     }
-    dst
-}
-unsafe extern "C" fn release_bridge(p: Ptr) {
-    unsafe {
-        text::destroy(p.add(480));
-        text::destroy(p.add(448));
-        TEXT.free(p.add(424));
-        drop_snapshot(p.add(144));
-        Instances::COPY.free(p.add(96));
-        Pair::<Word, Word>::COPY.free(p.add(48));
-        sync::destroy_mutex(p);
+    pub(crate) fn gain(&self, name: &[u8]) -> f32 {
+        self.gains
+            .binary_search_by(|x| x.0.as_slice().cmp(name))
+            .map_or(0., |i| self.gains[i].1)
     }
 }
 
-pub(crate) unsafe extern "C" fn bridge() -> Ptr {
-    static STATE: OnceValue<512> = OnceValue::new(Some(release_bridge));
-    unsafe { STATE.get(|p| init_bridge(p)) }
-}
-unsafe extern "C" fn release_queue(p: Ptr) {
-    unsafe {
-        sync::destroy_mutex(p.add(80));
-        MESSAGES.deque_release(p);
-    }
+#[derive(Clone)]
+pub(crate) struct Source {
+    pub position: [f32; 3],
+    pub name: SmallVec<[u8; 128]>,
 }
 
-pub(crate) unsafe extern "C" fn queue() -> Ptr {
-    static QUEUE: OnceValue<120> = OnceValue::new(Some(release_queue));
-    unsafe {
-        QUEUE.get(|p| {
-            MESSAGES.deque_init(p);
-            sync::init_mutex(p.add(80))
-        })
-    }
+#[derive(Default)]
+pub(crate) struct Snapshot {
+    pub music: Music,
+    pub sources: Vec<Source>,
+    // Only paths are exported to the level writer. Handles, gain curves,
+    // and directions remain on the audio thread.
+    pub ambient: Vec<Name>,
+}
+
+#[derive(Default)]
+pub(crate) struct Devices {
+    pub available: Vec<CString>,
+    pub used: CString,
+}
+
+static DEVICES: LazyLock<Mutex<Arc<Devices>>> = LazyLock::new(Default::default);
+static LIVE: LazyLock<Mutex<Snapshot>> = LazyLock::new(Default::default);
+
+pub(super) fn set_devices(devices: Devices) {
+    let next = Arc::new(devices);
+    // The last reader can drop several device strings. Keep that work out
+    // of the critical section too when the mixer itself was the last owner.
+    let _previous = std::mem::replace(&mut *DEVICES.lock().unwrap(), next);
+}
+
+pub(crate) fn devices() -> Arc<Devices> {
+    DEVICES.lock().unwrap().clone()
+}
+
+pub(super) fn publish(next: &mut Snapshot) {
+    exchange(&LIVE, next);
+}
+
+fn exchange(live: &Mutex<Snapshot>, next: &mut Snapshot) {
+    std::mem::swap(next, &mut *live.lock().unwrap());
+}
+
+pub(crate) fn ambient_paths() -> Vec<Name> {
+    LIVE.lock().unwrap().ambient.clone()
+}
+
+pub(crate) fn debug() -> (Music, Vec<Source>) {
+    let snapshot = LIVE.lock().unwrap();
+    (snapshot.music.clone(), snapshot.sources.clone())
+}
+
+pub(crate) fn song() -> Name {
+    LIVE.lock().unwrap().music.current.name.clone()
+}
+
+pub(crate) fn segment() -> Name {
+    LIVE.lock().unwrap().music.segment.clone()
+}
+
+pub(crate) fn layer_names() -> Vec<Name> {
+    LIVE.lock()
+        .unwrap()
+        .music
+        .gains
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+pub(crate) fn gain(name: &[u8]) -> f32 {
+    LIVE.lock().unwrap().music.gain(name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::{
-        initial,
-        tree::lookup::{Key, bytes},
-    };
 
     #[test]
-    fn the_mixer_retains_its_own_layer_names_and_volumes() {
-        let mut snapshots = [[0u64; 35]; 2];
-        let [live, front] = snapshots.each_mut().map(|x| x.as_mut_ptr().cast());
-        unsafe {
-            initial::sound_data_copy(live);
-            initial::sound_data_copy(front);
-            text::assign_c(live, c"tension and percussion".as_ptr().cast_mut().cast());
-            TEXT.push(live.add(232), live);
-            let level = Pair::<Text, Int>::ACCESS.access(Key::Text, live.add(184), live);
-            level.cast::<f32>().write(0.75);
-            for _ in 0..3 {
-                assign_snapshot(front, live);
-            }
-            drop_snapshot(live);
-            assert_eq!(bytes(front), b"tension and percussion");
-            assert_eq!(bytes(front.add(232).cast::<Ptr>().read()), bytes(front));
-            let data = Pair::<Text, Int>::ACCESS.at(Key::Text, front.add(184), front);
-            assert_eq!(data.cast::<f32>().read(), 0.75);
-            drop_snapshot(front);
+    fn mixer_keeps_display_layers_and_script_order_distinct() {
+        let mut song = Music::default();
+        for (key, value) in [(b"wind".as_slice(), 0.1), (b"drums", 0.8), (b"wind", 0.4)] {
+            song.layers.push(Name::from_slice(key));
+            song.set_gain(key, value);
         }
+        let snapshot = song.clone();
+        song.clear_layers();
+        assert_eq!(song.gain(b"drums"), 0.);
+        assert_eq!(snapshot.gain(b"wind"), 0.4);
+        assert_eq!(snapshot.gain(b"missing"), 0.);
+        assert_eq!(snapshot.gains.len(), 2);
+        assert_eq!(snapshot.layers[0].as_slice(), b"wind");
+        assert_eq!(snapshot.gains[0].0.as_slice(), b"drums");
+        assert_eq!(snapshot.gains[1].0.as_slice(), b"wind");
+    }
+
+    #[test]
+    fn snapshot_buffers_are_reused_without_mixing_ticks() {
+        let mut next = Snapshot::default();
+        let public = Mutex::new(Snapshot::default());
+        next.music.current.name.extend_from_slice(b"first");
+        next.sources.push(Source {
+            position: [2., 3., 4.],
+            name: SmallVec::from_slice(b"rain"),
+        });
+        let ptr = next.sources.as_ptr();
+        exchange(&public, &mut next);
+        next.music.current.name.extend_from_slice(b"second");
+        {
+            let live = public.lock().unwrap();
+            assert_eq!(live.sources.len(), 1);
+            assert_eq!(live.music.current.name.as_slice(), b"first");
+        }
+        exchange(&public, &mut next);
+        let live = public.lock().unwrap();
+        assert!(live.sources.is_empty());
+        assert_eq!(live.music.current.name.as_slice(), b"second");
+        assert_eq!(next.sources.as_ptr(), ptr);
     }
 }

@@ -321,8 +321,8 @@ impl Batch {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_item_due(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_item_due(
     transform: &[f32; 16],
     previous: Option<&[f32; 16]>,
     elapsed: f64,
@@ -339,8 +339,8 @@ pub extern "C" fn lich_item_due(
 // An owner's clock is independent of our wall clock. A hit may arrive
 // before the pose is visible locally. Hold it briefly, then query the
 // immutable owner history rather than the smoothed position on screen.
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_hit_wait(proxy: bool, source: u32, rendered: f64) -> f64 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_hit_wait(proxy: bool, source: u32, rendered: f64) -> f64 {
     let delta = source as f64 - rendered;
     if proxy && source != 0 && delta > 1.0 {
         delta.min(250.)
@@ -353,8 +353,8 @@ fn finite(p: Vec3) -> bool {
     p.0.is_finite() && p.1.is_finite() && p.2.is_finite()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_hit_validate(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_hit_validate(
     direction: &Vec3,
     position: &Vec3,
     damage: &mut f32,
@@ -376,8 +376,8 @@ pub enum Impact {
     BlockOnly,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_hit_resolve(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_hit_resolve(
     attacker: &Vec3,
     target: &Vec3,
     range: f32,
@@ -407,8 +407,8 @@ pub extern "C" fn lich_hit_resolve(
     Impact::Miss
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_hit_answer(pending: u32, echoed: u32, now: u32) -> bool {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_hit_answer(pending: u32, echoed: u32, now: u32) -> bool {
     (echoed == 0 || echoed == pending) && now.wrapping_sub(pending) <= HIT_LIFETIME
 }
 
@@ -422,8 +422,8 @@ pub enum Grab {
     CheckSight,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_remote_grab(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_remote_grab(
     delta: &Vec3,
     rear: bool,
     seconds: f32,
@@ -443,8 +443,8 @@ pub extern "C" fn lich_remote_grab(
     Grab::CheckSight
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_handoff_due(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_handoff_due(
     settled_ms: &mut f64,
     now: f64,
     held_ms: f64,

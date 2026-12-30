@@ -137,22 +137,12 @@ impl Scanner {
         }
     };
 }
-#[unsafe(export_name = "_ZN12asCTokenizerC1Ev")]
 pub(crate) unsafe extern "C" fn init(this: Ptr) {
     // SAFETY: the script engine provides the final, aligned scanner slot.
     unsafe { this.cast::<Scanner>().write(Scanner::NEW) }
 }
-#[unsafe(export_name = "_ZN12asCTokenizerC2Ev")]
-unsafe extern "C" fn base(this: Ptr) {
-    unsafe { init(this) }
-}
-#[unsafe(export_name = "_ZN12asCTokenizerD1Ev")]
 pub(crate) extern "C" fn destroy(_: Ptr) {}
-#[unsafe(export_name = "_ZN12asCTokenizerD2Ev")]
-extern "C" fn drop_base(_: Ptr) {}
-
-#[unsafe(export_name = "_ZN12asCTokenizer13GetDefinitionEi")]
-extern "C" fn definition(token: i32) -> Ptr {
+pub(crate) extern "C" fn definition(token: i32) -> Ptr {
     const NAMES: [&CStr; 14] = [
         c"<unrecognized token>",
         c"<end of file>",
@@ -186,11 +176,6 @@ fn digit(byte: u8, base: i32) -> bool {
     };
     i32::from(value) < base
 }
-#[unsafe(export_name = "_ZNK12asCTokenizer14IsDigitInRadixEci")]
-extern "C" fn is_digit(_: Ptr, ch: i8, radix: i32) -> bool {
-    digit(ch as u8, radix)
-}
-
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 struct Token(u32, usize);
 impl Token {
@@ -351,22 +336,10 @@ unsafe fn source<'a>(bytes: Ptr, n: u64) -> &'a [u8] {
         unsafe { slice::from_raw_parts(bytes, n as usize) }
     }
 }
-unsafe fn output(token: Option<Token>, n: Ptr, kind: Ptr) -> bool {
-    if let Some(Token(t, len)) = token {
-        unsafe {
-            n.cast::<usize>().write(len);
-            kind.cast::<u32>().write(t);
-        }
-        true
-    } else {
-        false
-    }
-}
-
 pub(super) unsafe fn read(this: Ptr, bytes: Ptr, len: u64, used: Ptr) -> u32 {
     unsafe { get(this, bytes, len, used, NULL) }
 }
-#[unsafe(export_name = "_ZNK12asCTokenizer8GetTokenEPKcmPmP13asETokenClass")]
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK12asCTokenizer8GetTokenEPKcmPmP13asETokenClass"))]
 pub(crate) unsafe extern "C" fn get(this: Ptr, bytes: Ptr, len: u64, used: Ptr, class: Ptr) -> u32 {
     unsafe {
         let token = (*this.cast::<Scanner>()).parse(source(bytes, len));
@@ -379,38 +352,6 @@ pub(crate) unsafe extern "C" fn get(this: Ptr, bytes: Ptr, len: u64, used: Ptr, 
         token.0
     }
 }
-#[unsafe(export_name = "_ZNK12asCTokenizer10ParseTokenEPKcmRmR10eTokenType")]
-unsafe extern "C" fn parse(this: Ptr, bytes: Ptr, len: u64, used: Ptr, kind: Ptr) -> u32 {
-    unsafe {
-        let token = (*this.cast::<Scanner>()).parse(source(bytes, len));
-        output(Some(token), used, kind);
-        token.class()
-    }
-}
-#[unsafe(export_name = "_ZNK12asCTokenizer12IsWhiteSpaceEPKcmRmR10eTokenType")]
-unsafe extern "C" fn is_space(_: Ptr, bytes: Ptr, len: u64, n: Ptr, t: Ptr) -> bool {
-    unsafe { output(whitespace(source(bytes, len)), n, t) }
-}
-#[unsafe(export_name = "_ZNK12asCTokenizer9IsCommentEPKcmRmR10eTokenType")]
-unsafe extern "C" fn is_comment(_: Ptr, bytes: Ptr, len: u64, n: Ptr, t: Ptr) -> bool {
-    unsafe { output(comment(source(bytes, len)), n, t) }
-}
-#[unsafe(export_name = "_ZNK12asCTokenizer10IsConstantEPKcmRmR10eTokenType")]
-unsafe extern "C" fn is_constant(_: Ptr, bytes: Ptr, len: u64, n: Ptr, t: Ptr) -> bool {
-    unsafe { output(constant(source(bytes, len)), n, t) }
-}
-#[unsafe(export_name = "_ZNK12asCTokenizer12IsIdentifierEPKcmRmR10eTokenType")]
-unsafe extern "C" fn is_name(this: Ptr, bytes: Ptr, len: u64, n: Ptr, t: Ptr) -> bool {
-    unsafe {
-        let token = (*this.cast::<Scanner>()).name(source(bytes, len));
-        output(token, n, t) && matches!(token, Some(Token(5, _)))
-    }
-}
-#[unsafe(export_name = "_ZNK12asCTokenizer9IsKeyWordEPKcmRmR10eTokenType")]
-unsafe extern "C" fn is_keyword(this: Ptr, bytes: Ptr, len: u64, n: Ptr, t: Ptr) -> bool {
-    unsafe { output((*this.cast::<Scanner>()).keyword(source(bytes, len)), n, t) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

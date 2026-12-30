@@ -32,8 +32,9 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 serde = { version="1", features=["derive","rc"] }
 rmp-serde = "1"
 ash = { version = "0.38.0", default-features = false, features = ["std","loaded"] }
-smallvec = "1.16"
+smallvec = { version = "1.16", features = ["const_generics"] }
 memchr = "2"
+radsort = "0.1.1"
 half = {version = "2.7.1", default-features = false}
 gpu-allocator = {version = "0.28.0", default-features = false, features = ["std", "vulkan"]}
 rspirv = "0.13"
@@ -57,7 +58,7 @@ lichenthrope-transport = { path = "../transport" }
 gl_generator = "0.14.0"
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_dispatch_fixture)', 'cfg(lich_addon_fixture)', 'cfg(lich_value_fixture)', 'cfg(lich_snapshot_fixture)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(lich_reference_abi)', 'cfg(lich_dispatch_fixture)', 'cfg(lich_addon_fixture)', 'cfg(lich_value_fixture)', 'cfg(lich_snapshot_fixture)'] }
 
 [target.'cfg(windows)'.dependencies]
 overdone-direct3d = { path = "../direct3d" }

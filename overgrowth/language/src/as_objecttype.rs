@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -114,7 +113,6 @@ unsafe fn initialize_as_c_object_type_as_c_object_type_2(this: Ptr, mut in_engin
 // asCObjectType::GetChildFuncdefCount
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType20GetChildFuncdefCountEv")]
 unsafe extern "C" fn as_c_object_type_get_child_funcdef_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_OBJECT_TYPE_CHILD_FUNC_DEFS)) }
 }
@@ -122,7 +120,6 @@ unsafe extern "C" fn as_c_object_type_get_child_funcdef_count(this: Ptr) -> u32 
 // asCObjectType::GetChildFuncdef
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType15GetChildFuncdefEj")]
 unsafe extern "C" fn as_c_object_type_get_child_funcdef(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index >= array::get_length(this.add(AS_C_OBJECT_TYPE_CHILD_FUNC_DEFS))) {
@@ -135,7 +132,6 @@ unsafe extern "C" fn as_c_object_type_get_child_funcdef(this: Ptr, mut index: u3
 // asCObjectType::DestroyInternal
 
 // internal
-#[unsafe(export_name = "_ZN13asCObjectType15DestroyInternalEv")]
 unsafe extern "C" fn as_c_object_type_destroy_internal(this: Ptr) {
     unsafe {
         if (*this.add(AS_C_TYPE_INFO_ENGINE).cast::<Ptr>()).is_null() {
@@ -239,7 +235,6 @@ unsafe fn destroy_as_c_object_type_as_c_object_type(this: Ptr) {
 // asCObjectType::Implements
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType10ImplementsEPK11asITypeInfo")]
 unsafe extern "C" fn as_c_object_type_implements(this: Ptr, mut obj_type: Ptr) -> bool {
     unsafe {
         if (this == obj_type) {
@@ -266,8 +261,7 @@ unsafe extern "C" fn as_c_object_type_implements(this: Ptr, mut obj_type: Ptr) -
 // asCObjectType::DerivesFrom
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType11DerivesFromEPK11asITypeInfo")]
-unsafe extern "C" fn as_c_object_type_derives_from(this: Ptr, mut obj_type: Ptr) -> bool {
+pub(crate) unsafe extern "C" fn as_c_object_type_derives_from(this: Ptr, mut obj_type: Ptr) -> bool {
     unsafe {
         if (this == obj_type) {
             return true;
@@ -286,7 +280,6 @@ unsafe extern "C" fn as_c_object_type_derives_from(this: Ptr, mut obj_type: Ptr)
 // asCObjectType::GetSubTypeId
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType12GetSubTypeIdEj")]
 unsafe extern "C" fn as_c_object_type_get_sub_type_id(this: Ptr, mut subtype_index: u32) -> i32 {
     unsafe {
         // This method is only supported for templates and template specializations
@@ -309,7 +302,6 @@ unsafe extern "C" fn as_c_object_type_get_sub_type_id(this: Ptr, mut subtype_ind
 // asCObjectType::GetSubType
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType10GetSubTypeEj")]
 unsafe extern "C" fn as_c_object_type_get_sub_type(this: Ptr, mut subtype_index: u32) -> Ptr {
     unsafe {
         if (subtype_index >= array::get_length(this.add(AS_C_OBJECT_TYPE_TEMPLATE_SUB_TYPES))) {
@@ -323,19 +315,16 @@ unsafe extern "C" fn as_c_object_type_get_sub_type(this: Ptr, mut subtype_index:
 }
 
 // asCObjectType::GetSubTypeCount
-#[unsafe(export_name = "_ZNK13asCObjectType15GetSubTypeCountEv")]
 unsafe extern "C" fn as_c_object_type_get_sub_type_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_OBJECT_TYPE_TEMPLATE_SUB_TYPES)) }
 }
 
 // asCObjectType::GetInterfaceCount
-#[unsafe(export_name = "_ZNK13asCObjectType17GetInterfaceCountEv")]
 unsafe extern "C" fn as_c_object_type_get_interface_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_OBJECT_TYPE_INTERFACES)) }
 }
 
 // asCObjectType::GetInterface
-#[unsafe(export_name = "_ZNK13asCObjectType12GetInterfaceEj")]
 unsafe extern "C" fn as_c_object_type_get_interface(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         *(array::Array::<Ptr>::at(this.add(AS_C_OBJECT_TYPE_INTERFACES), index)).cast::<Ptr>()
@@ -345,8 +334,7 @@ unsafe extern "C" fn as_c_object_type_get_interface(this: Ptr, mut index: u32) -
 // asCObjectType::IsInterface
 
 // internal
-#[unsafe(export_name = "_ZNK13asCObjectType11IsInterfaceEv")]
-pub(crate) unsafe extern "C" fn as_c_object_type_is_interface(this: Ptr) -> bool {
+pub(crate) unsafe fn as_c_object_type_is_interface(this: Ptr) -> bool {
     unsafe {
         if (((*this.add(AS_C_TYPE_INFO_FLAGS).cast::<u32>() & AS_OBJ_SCRIPT_OBJECT) != 0u32)
             && (*this.add(AS_C_TYPE_INFO_SIZE).cast::<i32>() == 0i32))
@@ -360,7 +348,6 @@ pub(crate) unsafe extern "C" fn as_c_object_type_is_interface(this: Ptr) -> bool
 // asCObjectType::GetFactoryCount
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType15GetFactoryCountEv")]
 unsafe extern "C" fn as_c_object_type_get_factory_count(this: Ptr) -> u32 {
     unsafe {
         array::get_length(
@@ -373,7 +360,6 @@ unsafe extern "C" fn as_c_object_type_get_factory_count(this: Ptr) -> u32 {
 // asCObjectType::GetFactoryByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType17GetFactoryByIndexEj")]
 unsafe extern "C" fn as_c_object_type_get_factory_by_index(this: Ptr, mut index: u32) -> Ptr {
     unsafe {
         if (index
@@ -399,7 +385,6 @@ unsafe extern "C" fn as_c_object_type_get_factory_by_index(this: Ptr, mut index:
 // asCObjectType::GetFactoryByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType16GetFactoryByDeclEPKc")]
 unsafe extern "C" fn as_c_object_type_get_factory_by_decl(this: Ptr, mut decl: Ptr) -> Ptr {
     unsafe {
         if (array::get_length(
@@ -424,7 +409,6 @@ unsafe extern "C" fn as_c_object_type_get_factory_by_decl(this: Ptr, mut decl: P
 // asCObjectType::GetMethodCount
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType14GetMethodCountEv")]
 unsafe extern "C" fn as_c_object_type_get_method_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_OBJECT_TYPE_METHODS)) }
 }
@@ -432,7 +416,6 @@ unsafe extern "C" fn as_c_object_type_get_method_count(this: Ptr) -> u32 {
 // asCObjectType::GetMethodByIndex
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType16GetMethodByIndexEjb")]
 unsafe extern "C" fn as_c_object_type_get_method_by_index(
     this: Ptr,
     mut index: u32,
@@ -467,7 +450,6 @@ unsafe extern "C" fn as_c_object_type_get_method_by_index(
 // asCObjectType::GetMethodByName
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType15GetMethodByNameEPKcb")]
 unsafe extern "C" fn as_c_object_type_get_method_by_name(
     this: Ptr,
     mut in_name: Ptr,
@@ -528,7 +510,6 @@ unsafe extern "C" fn as_c_object_type_get_method_by_name(
 // asCObjectType::GetMethodByDecl
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType15GetMethodByDeclEPKcb")]
 unsafe extern "C" fn as_c_object_type_get_method_by_decl(
     this: Ptr,
     mut decl: Ptr,
@@ -591,7 +572,6 @@ unsafe extern "C" fn as_c_object_type_get_method_by_decl(
 // asCObjectType::GetPropertyCount
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType16GetPropertyCountEv")]
 unsafe extern "C" fn as_c_object_type_get_property_count(this: Ptr) -> u32 {
     unsafe { array::get_length(this.add(AS_C_OBJECT_TYPE_PROPERTIES)) }
 }
@@ -599,7 +579,6 @@ unsafe extern "C" fn as_c_object_type_get_property_count(this: Ptr) -> u32 {
 // asCObjectType::GetProperty
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType11GetPropertyEjPPKcPiPbS4_S3_S4_PjS3_S4_")]
 unsafe extern "C" fn as_c_object_type_get_property(
     this: Ptr,
     mut index: u32,
@@ -666,7 +645,6 @@ unsafe extern "C" fn as_c_object_type_get_property(
 // asCObjectType::GetPropertyDeclaration
 
 // interface
-#[unsafe(export_name = "_ZNK13asCObjectType22GetPropertyDeclarationEjb")]
 unsafe extern "C" fn as_c_object_type_get_property_declaration(
     this: Ptr,
     mut index: u32,
@@ -722,13 +700,11 @@ unsafe extern "C" fn as_c_object_type_get_property_declaration(
 }
 
 // asCObjectType::GetBaseType
-#[unsafe(export_name = "_ZNK13asCObjectType11GetBaseTypeEv")]
 unsafe extern "C" fn as_c_object_type_get_base_type(this: Ptr) -> Ptr {
     unsafe { *this.add(AS_C_OBJECT_TYPE_DERIVED_FROM).cast::<Ptr>() }
 }
 
 // asCObjectType::GetBehaviourCount
-#[unsafe(export_name = "_ZNK13asCObjectType17GetBehaviourCountEv")]
 unsafe extern "C" fn as_c_object_type_get_behaviour_count(this: Ptr) -> u32 {
     unsafe {
         // Count the number of behaviours (except factory functions)
@@ -832,7 +808,6 @@ unsafe extern "C" fn as_c_object_type_get_behaviour_count(this: Ptr) -> u32 {
 }
 
 // asCObjectType::GetBehaviourByIndex
-#[unsafe(export_name = "_ZNK13asCObjectType19GetBehaviourByIndexEjP13asEBehaviours")]
 unsafe extern "C" fn as_c_object_type_get_behaviour_by_index(
     this: Ptr,
     mut index: u32,
@@ -1144,8 +1119,7 @@ unsafe extern "C" fn as_c_object_type_get_behaviour_by_index(
 // asCObjectType::AddPropertyToClass
 
 // internal
-#[unsafe(export_name = "_ZN13asCObjectType18AddPropertyToClassERK9asCStringRK11asCDataTypebbb")]
-pub(crate) unsafe extern "C" fn as_c_object_type_add_property_to_class(
+pub(crate) unsafe fn as_c_object_type_add_property_to_class(
     this: Ptr,
     mut prop_name: Ptr,
     mut dt: Ptr,
@@ -1245,8 +1219,7 @@ pub(crate) unsafe extern "C" fn as_c_object_type_add_property_to_class(
 // asCObjectType::ReleaseAllProperties
 
 // internal
-#[unsafe(export_name = "_ZN13asCObjectType20ReleaseAllPropertiesEv")]
-pub(crate) unsafe extern "C" fn as_c_object_type_release_all_properties(this: Ptr) {
+pub(crate) unsafe fn as_c_object_type_release_all_properties(this: Ptr) {
     unsafe {
         {
             let mut n: u32 = (0i32 as u32);
@@ -1328,8 +1301,7 @@ pub(crate) unsafe extern "C" fn as_c_object_type_release_all_properties(this: Pt
 // asCObjectType::ReleaseAllFunctions
 
 // internal
-#[unsafe(export_name = "_ZN13asCObjectType19ReleaseAllFunctionsEv")]
-pub(crate) unsafe extern "C" fn as_c_object_type_release_all_functions(this: Ptr) {
+pub(crate) unsafe fn as_c_object_type_release_all_functions(this: Ptr) {
     unsafe {
         *this
             .add(AS_C_OBJECT_TYPE_BEH)

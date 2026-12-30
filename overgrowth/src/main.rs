@@ -5,62 +5,27 @@ use lichenthrope_game::{Launch, Mode};
 // snapshot playback clock, so neither legacy ABI is linked into releases.
 #[cfg(test)]
 mod arena_memory;
-mod assets;
-mod audio;
-mod awareness;
-mod body;
-mod byte_text;
-mod camera;
 mod chronicle;
-mod combat;
-mod commands;
-mod connection;
-mod defense;
-mod dictionary;
 mod engine;
-mod engine_math;
-mod file_hash;
-mod flags;
 mod frame;
-mod geometry_queries;
 mod host_abi;
-mod host_time;
 mod installation;
-mod inventory;
-mod keymap;
-mod ledge;
-use lichenthrope_game::movement;
 use lichenthrope_game::roster as lobby;
-mod nav_chunks;
-mod nav_input;
-mod navigation;
-mod pcg;
 use lichenthrope_physics::physics;
-mod player;
 mod portable;
-mod presentation;
 use lichenthrope_game::profiles;
 use lichenthrope_game::{precision, random};
-mod registry;
-mod regroup;
 
-#[allow(unused_imports, unused_macros, dead_code)]
-#[path = "../game/src/class.rs"]
-mod class;
-mod script_vm;
+use lichenthrope_language::script_vm;
 // Export the compiler and engine entry points required by the plugin ABI.
 use lichenthrope_language as _;
 mod scripts;
 mod self_test;
 mod session_mods;
 pub(crate) use lichenthrope_game::session_saves;
-mod shop;
-mod skeleton_tree;
-mod soundtrack;
 #[cfg(test)]
 mod time_interpolator;
 
-use physics::collision;
 use std::{
     env,
     ffi::{CString, OsString},

@@ -208,10 +208,10 @@ pub(super) use crate::xml::nodes::{
     next_element as ti_xml_node_next_sibling_element_3,
     sibling as ti_xml_node_next_sibling_element,
 };
+pub(super) use crate::byte_text::contains as strcont;
+pub(super) use crate::byte_text::checkbox as says_true;
 unsafe extern "C" {
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
-    #[link_name = "_Z7strcontPKcS0_"] pub(super) fn strcont(a0: Ptr, a1: Ptr) -> bool;
-    #[link_name = "_Z8saysTruePKc"] pub(super) fn says_true(a0: Ptr) -> i32;
 }
 pub(super) use crate::view::tree::begin as set_begin;
 pub(super) use crate::view::tree::end as set_end;

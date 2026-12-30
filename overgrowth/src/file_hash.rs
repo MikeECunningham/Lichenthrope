@@ -12,11 +12,11 @@ use std::{
 #[path = "../game/src/internal/name_hash.rs"]
 mod name_hash;
 pub(super) use name_hash::djb2;
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 unsafe extern "C" fn lich_name_hash(s: *const c_char) -> u64 {
     djb2(unsafe { CStr::from_ptr(s) }.to_bytes())
 }
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 unsafe extern "C" fn lich_buffer_hash(s: *const u8, n: usize) -> i32 {
     if n == 0 {
         return 5381;
@@ -25,8 +25,8 @@ unsafe extern "C" fn lich_buffer_hash(s: *const u8, n: usize) -> i32 {
         .iter()
         .fold(5381u32, |h, &c| h.wrapping_mul(33).wrapping_add(c as u32)) as i32
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_move_towards(value: f32, target: f32, amount: f32) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_move_towards(value: f32, target: f32, amount: f32) -> f32 {
     if (value - target).abs() < amount {
         target
     } else if value > target {
@@ -123,8 +123,8 @@ unsafe fn open(path: *const c_char) -> io::Result<File> {
     let bytes = unsafe { CStr::from_ptr(path) }.to_bytes();
     File::open(OsStr::from_bytes(bytes))
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_file_sum(path: *const c_char, out: &mut u16) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_file_sum(path: *const c_char, out: &mut u16) -> i32 {
     let Ok(file) = (unsafe { open(path) }) else {
         return 1;
     };
@@ -136,19 +136,19 @@ unsafe extern "C" fn lich_file_sum(path: *const c_char, out: &mut u16) -> i32 {
         Err(_) => 2,
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_file_hash(path: *const c_char, out: &mut [u64; 2]) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_file_hash(path: *const c_char, out: &mut [u64; 2]) {
     *out = unsafe { open(path) }.and_then(murmur).unwrap_or_default();
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_hash_text(words: &[u64; 2], out: &mut [u8; 32]) -> usize {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_hash_text(words: &[u64; 2], out: &mut [u8; 32]) -> usize {
     let text = format!("{:x}{:x}", words[0], words[1]);
     out[..text.len()].copy_from_slice(text.as_bytes());
     text.len()
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_latest_cache(ptr: *const i64, len: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_latest_cache(ptr: *const i64, len: i32) -> i32 {
     if len <= 0 {
         return -1;
     }

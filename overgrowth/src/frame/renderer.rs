@@ -158,6 +158,7 @@ impl Plugin for GameRenderer {
                         |mut frame: NonSendMut<RenderFrame>| frame.dynamic_probes(),
                         |mut frame: NonSendMut<RenderFrame>| frame.world_debug(),
                         scene,
+                        |mut frame: NonSendMut<RenderFrame>| frame.capture_saves(),
                         |mut frame: NonSendMut<RenderFrame>| frame.overlays(),
                         |mut frame: NonSendMut<RenderFrame>| frame.fade(),
                         |mut frame: NonSendMut<RenderFrame>| frame.menu(),

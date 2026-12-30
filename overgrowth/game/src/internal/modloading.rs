@@ -34,6 +34,7 @@ pub(crate) mod lifetime;
 mod priority;
 #[path = "modloading/providers.rs"]
 mod providers;
+pub use providers::{Provider, Sources};
 #[path = "modloading/session.rs"]
 mod session;
 pub(crate) mod sources;
@@ -3164,7 +3165,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                         while !p_elem.is_null() {
                             let tag: Ptr = ffi::ti_xml_element_get_text(p_elem);
                             if !tag.is_null() {
-                                if (false as i32) == (ffi::strcont(tag, c_text(c",")) as i32) {
+                                if (false as i32) == (ffi::strcont(tag.cast(), c_text(c",").cast()) as i32) {
                                     {
                                         let tmp_111 = std::pin::pin!(Storage::<32>::new(Some(
                                             ffi::drop_basic_string
@@ -4491,7 +4492,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                         if !p_elem.is_null() {
                             if !ffi::ti_xml_element_get_text(p_elem).is_null() {
                                 let v_52: i32 =
-                                    ffi::says_true(ffi::ti_xml_element_get_text(p_elem));
+                                    ffi::says_true(ffi::ti_xml_element_get_text(p_elem).cast());
                                 if v_52 != 1i32.wrapping_neg() {
                                     *this.add(MOD_INSTANCE_NEEDS_RESTART).cast::<bool>() =
                                         v_52 == 1i32;
@@ -4569,7 +4570,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                         }
                         if !p_elem.is_null() {
                             if ffi::ti_xml_element_get_text(p_elem).is_null()
-                                || (ffi::says_true(ffi::ti_xml_element_get_text(p_elem))
+                                || (ffi::says_true(ffi::ti_xml_element_get_text(p_elem).cast())
                                     == 1i32.wrapping_neg())
                             {
                                 loop {
@@ -4621,7 +4622,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                                 }
                             } else {
                                 enabled_by_default =
-                                    ffi::says_true(ffi::ti_xml_element_get_text(p_elem)) == 1i32;
+                                    ffi::says_true(ffi::ti_xml_element_get_text(p_elem).cast()) == 1i32;
                             }
                         }
                         if {
@@ -4773,7 +4774,7 @@ pub(crate) unsafe extern "C" fn mod_instance_reload(this: Ptr) {
                         if !p_elem.is_null() {
                             if !ffi::ti_xml_element_get_text(p_elem).is_null() {
                                 let v_57: i32 =
-                                    ffi::says_true(ffi::ti_xml_element_get_text(p_elem));
+                                    ffi::says_true(ffi::ti_xml_element_get_text(p_elem).cast());
                                 if v_57 != 1i32.wrapping_neg() {
                                     *this.add(MOD_INSTANCE_SUPPORTS_ONLINE).cast::<bool>() =
                                         v_57 == 1i32;

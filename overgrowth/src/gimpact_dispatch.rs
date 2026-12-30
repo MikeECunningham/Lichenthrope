@@ -106,7 +106,7 @@ unsafe fn with_child(out: ResultPtr, child: &Wrapper, f: impl FnOnce()) {
 unsafe fn frame<'a>(body: Body) -> &'a Frame {
     unsafe { &*(*body).world.cast() }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm15addContactPointEPK24btCollisionObjectWrapperS2_RK9btVector3S5_f")]
+
 unsafe extern "C" fn point(p: Owner, a: Body, b: Body, x: &Vector, n: &Vector, d: f32) {
     unsafe {
         ids(p);
@@ -115,7 +115,7 @@ unsafe extern "C" fn point(p: Owner, a: Body, b: Body, x: &Vector, n: &Vector, d
         method::<extern "C" fn(ResultPtr, &Vector, &Vector, f32)>(out.cast(), 4)(out, n, x, d)
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm24shape_vs_shape_collisionEPK24btCollisionObjectWrapperS2_PK16btCollisionShapeS5_")]
+
 unsafe extern "C" fn shape_pair(p: Owner, a: Body, b: Body, _: Object, _: Object) {
     unsafe {
         let algo = find(p, a, b);
@@ -130,7 +130,7 @@ unsafe extern "C" fn shape_pair(p: Owner, a: Body, b: Body, _: Object, _: Object
         drop_algo((*p).dispatcher, algo)
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm26convex_vs_convex_collisionEPK24btCollisionObjectWrapperS2_PK16btCollisionShapeS5_")]
+
 unsafe extern "C" fn convex_pair(p: Owner, a: Body, b: Body, x: Object, y: Object) {
     unsafe {
         ids(p);
@@ -284,11 +284,11 @@ unsafe fn search(a: &Frame, b: &Frame, x: Object, y: Object, output: Raw, both: 
         })
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm27gimpact_vs_shape_find_pairsERK11btTransformS2_PK23btGImpactShapeInterfacePK16btCollisionShapeR20btAlignedObjectArrayIiE")]
+
 unsafe extern "C" fn shape_find(_: Owner, a: &Frame, b: &Frame, x: Object, y: Object, out: Raw) {
     unsafe { search(a, b, x, y, out, false) }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm29gimpact_vs_gimpact_find_pairsERK11btTransformS2_PK23btGImpactShapeInterfaceS5_R9btPairSet")]
+
 unsafe extern "C" fn mesh_find(_: Owner, a: &Frame, b: &Frame, x: Object, y: Object, out: Raw) {
     unsafe { search(a, b, x, y, out, true) }
 }
@@ -358,7 +358,7 @@ extern "C" fn submit(ctx: Raw, x: &Vector, n: &Vector, d: f32) {
         point(job.p, job.w[0], job.w[1], x, n, d)
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm21collide_sat_trianglesEPK24btCollisionObjectWrapperS2_PK22btGImpactMeshShapePartS5_PKii")]
+
 unsafe extern "C" fn sat(
     p: Owner,
     a: Body,
@@ -517,6 +517,7 @@ unsafe fn general(job: Job, pairs: *const [i32; 2], n: i32, gjk: bool) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm21collide_gjk_trianglesEPK24btCollisionObjectWrapperS2_PK22btGImpactMeshShapePartS5_PKii")]
 unsafe extern "C" fn gjk(
     p: Owner,
@@ -559,7 +560,7 @@ extern "C" fn mesh_part(ctx: Raw, a: i32, b: i32) {
         pairs.clear()
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm18gimpact_vs_gimpactEPK24btCollisionObjectWrapperS2_PK23btGImpactShapeInterfaceS5_")]
+
 unsafe extern "C" fn meshes(p: Owner, a: Body, b: Body, x: Object, y: Object) {
     unsafe {
         let mut j = Job {
@@ -637,7 +638,7 @@ extern "C" fn shape_part(ctx: Raw, index: i32, _: i32) {
         list.clear()
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm16gimpact_vs_shapeEPK24btCollisionObjectWrapperS2_PK23btGImpactShapeInterfacePK16btCollisionShapeb")]
+
 unsafe extern "C" fn shape(p: Owner, a: Body, b: Body, x: Object, y: Object, swapped: bool) {
     unsafe {
         let mut j = Job {
@@ -668,7 +669,7 @@ extern "C" fn compound_child(ctx: Raw, i: i32) {
         })
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm24gimpact_vs_compoundshapeEPK24btCollisionObjectWrapperS2_PK23btGImpactShapeInterfacePK15btCompoundShapeb")]
+
 unsafe extern "C" fn compound(p: Owner, a: Body, b: Body, x: Object, y: Object, swapped: bool) {
     unsafe {
         let mut j = (
@@ -709,7 +710,7 @@ extern "C" fn get(ctx: Raw, i: i32, out: *mut Vector) {
 extern "C" fn unlock(ctx: Raw) {
     unsafe { lock((*ctx.cast::<Job>()).s[0], false) }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm37gimpacttrimeshpart_vs_plane_collisionEPK24btCollisionObjectWrapperS2_PK22btGImpactMeshShapePartPK18btStaticPlaneShapeb")]
+
 unsafe extern "C" fn plane(p: Owner, a: Body, b: Body, x: Object, y: Object, swapped: bool) {
     unsafe {
         let mut j = Job {
@@ -759,7 +760,7 @@ unsafe extern "C" fn triangle(cb: &Callback, v: *const Vector, part: i32, index:
 }
 static CALLBACK: Pointers<3> =
     Pointers([noop as *const (), noop as *const (), triangle as *const ()]);
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm18gimpact_vs_concaveEPK24btCollisionObjectWrapperS2_PK23btGImpactShapeInterfacePK14btConcaveShapeb")]
+
 unsafe extern "C" fn concave(p: Owner, a: Body, b: Body, x: Object, y: Object, swapped: bool) {
     unsafe {
         let mut cb = Callback {
@@ -796,7 +797,7 @@ extern "C" fn dispatch(ctx: Raw, both: bool, swapped: bool) -> bool {
 extern "C" fn refresh(ctx: Raw) {
     unsafe { (*(*(*ctx.cast::<Job>()).p).out).refresh() }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm16processCollisionEPK24btCollisionObjectWrapperS2_RK16btDispatcherInfoP16btManifoldResult")]
+
 unsafe extern "C" fn process(p: Owner, a: Body, b: Body, info: Object, out: ResultPtr) {
     unsafe {
         clear(p);
@@ -812,11 +813,11 @@ unsafe extern "C" fn process(p: Owner, a: Body, b: Body, info: Object, out: Resu
         lich_gimpact_process((&raw mut job).cast(), x, y, dispatch, refresh)
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm21calculateTimeOfImpactEP17btCollisionObjectS1_RK16btDispatcherInfoP16btManifoldResult")]
+
 extern "C" fn impact(_: Raw, _: Raw, _: Raw, _: Object, _: ResultPtr) -> f32 {
     1.
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithmC1ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN27btGImpactCollisionAlgorithmC1ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_"))]
 unsafe extern "C" fn init(p: Owner, ci: &Info, _: Body, _: Body) {
     unsafe {
         p.write(Algorithm {
@@ -830,21 +831,23 @@ unsafe extern "C" fn init(p: Owner, ci: &Info, _: Body, _: Body) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithmC2ERK36btCollisionAlgorithmConstructionInfoPK24btCollisionObjectWrapperS5_")]
 unsafe extern "C" fn base(p: Owner, ci: &Info, a: Body, b: Body) {
     unsafe { init(p, ci, a, b) }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithmD0Ev")]
+
 unsafe extern "C" fn dispose(p: Owner) {
     unsafe {
         clear(p);
         bt_abi::delete(p.cast(), 64)
     }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithmD1Ev")]
+
 unsafe extern "C" fn destroy(p: Owner) {
     unsafe { clear(p) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithmD2Ev")]
 unsafe extern "C" fn destroy_base(p: Owner) {
     unsafe { clear(p) }
@@ -854,10 +857,10 @@ unsafe extern "C" fn list(p: &Algorithm, dst: &mut Array<Cache>) {
         unsafe { dst.push(p.manifold) }
     }
 }
-bt_class!("27btGImpactCollisionAlgorithm","30btActivatingCollisionAlgorithm";5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
+bt_class!("27btGImpactCollisionAlgorithm", super::super::bullet_callbacks::activating::INFO;5,[];0=>destroy,1=>dispose,2=>process,3=>impact,4=>list);
 mod factory {
     use super::*;
-    bt_class!("N27btGImpactCollisionAlgorithm10CreateFuncE","30btCollisionAlgorithmCreateFunc";3,[];0=>noop,1=>dispose,2=>create);
+    bt_class!("N27btGImpactCollisionAlgorithm10CreateFuncE", crate::physics::convex_pair::api::creator_base::INFO;3,[];0=>noop,1=>dispose,2=>create);
     pub(super) static INSTANCE: Pointers<2> = Pointers([VIRTUALS, null()]);
     unsafe extern "C" fn dispose(p: Raw) {
         unsafe { bt_abi::delete(p.cast(), 16) }
@@ -874,8 +877,8 @@ use super::super::dispatcher::api::set_contact;
 extern "C" fn register(d: Raw, a: i32, b: i32, f: Raw) {
     unsafe { set_contact(d, a, b, f) }
 }
-#[unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm17registerAlgorithmEP21btCollisionDispatcher")]
-extern "C" fn install(d: Raw) {
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN27btGImpactCollisionAlgorithm17registerAlgorithmEP21btCollisionDispatcher"))]
+pub(in crate::physics) unsafe extern "C" fn install(d: Raw) {
     lich_bt_gimpact_override(
         d,
         (&raw const factory::INSTANCE).cast_mut().cast(),

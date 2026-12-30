@@ -12,7 +12,7 @@ if __name__ == "__main__":
     nested["messages"] = {name: digest for name, digest in nested["messages"].items()
                           if name not in ("Online/Message/online_message_base", "Online/online_datastructures")}
     compare("sound",dict(audio_units.UNITS,**nested), modules=["host_abi","movement","transport"],
-            nested=nested, sources=["host_abi","network_trace_abi","sound_abi","object_message_abi","param_message_abi","data_message_abi","membership_abi","edit_message_abi","session_abi"],
+            isolated=("Sound/soundplayinfo",), nested=nested, sources=["host_abi","network_trace_abi","sound_abi","object_message_abi","param_message_abi","data_message_abi","membership_abi","edit_message_abi","session_abi"],
             wrap=["_ZNK10SoundGroup14GetMaxDistanceEv","_ZNK10SoundGroup14GetNumVariantsEv",
                   "_ZNK10SoundGroup8GetDelayEv","_ZNK10SoundGroup9GetVolumeEv","_Z15SDL_TS_GetTicksv"],
             sanitize="--sanitize" in sys.argv)

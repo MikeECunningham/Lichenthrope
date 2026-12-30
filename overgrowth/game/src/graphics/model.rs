@@ -522,7 +522,7 @@ pub(crate) unsafe extern "C" fn static_calc_texel_density(
                     (view::elements::<4>(uv).len()).wrapping_div(2i32 as u64);
             };
         });
-        ffi::lich_mesh_measure(m, true)
+        ffi::lich_mesh_measure(&*m.cast(), true)
     }
 }
 
@@ -547,7 +547,7 @@ pub(crate) unsafe extern "C" fn static_calc_average_triangle_edge(
                 *dst.add(BORROWED_MESH_UV_COUNT).cast::<u64>() = 0i32 as u64;
             };
         });
-        ffi::lich_mesh_measure(m, false)
+        ffi::lich_mesh_measure(&*m.cast(), false)
     }
 }
 
@@ -555,12 +555,12 @@ pub(crate) unsafe extern "C" fn static_calc_average_triangle_edge(
 pub(crate) unsafe extern "C" fn model_calc_bounding_box(this: Ptr) {
     unsafe {
         ffi::lich_mesh_bounds(
-            view::elements::<4>(this.add(MODEL_VERTICES)).first,
-            (view::elements::<4>(this.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64),
+            view::elements::<4>(this.add(MODEL_VERTICES)).first.cast(),
+            ((view::elements::<4>(this.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64)) as usize,
             false,
-            this.add(MODEL_MIN_COORDS).add(VEC3_ENTRIES),
-            this.add(MODEL_MAX_COORDS).add(VEC3_ENTRIES),
-            this.add(MODEL_CENTER_COORDS).add(VEC3_ENTRIES),
+            &mut *this.add(MODEL_MIN_COORDS).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(MODEL_MAX_COORDS).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(MODEL_CENTER_COORDS).add(VEC3_ENTRIES).cast(),
         );
     }
 }
@@ -569,12 +569,12 @@ pub(crate) unsafe extern "C" fn model_calc_bounding_box(this: Ptr) {
 pub(crate) unsafe extern "C" fn model_center_model(this: Ptr) {
     unsafe {
         ffi::lich_mesh_bounds(
-            view::elements::<4>(this.add(MODEL_VERTICES)).first,
-            (view::elements::<4>(this.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64),
+            view::elements::<4>(this.add(MODEL_VERTICES)).first.cast(),
+            ((view::elements::<4>(this.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64)) as usize,
             true,
-            this.add(MODEL_MIN_COORDS).add(VEC3_ENTRIES),
-            this.add(MODEL_MAX_COORDS).add(VEC3_ENTRIES),
-            this.add(MODEL_CENTER_COORDS).add(VEC3_ENTRIES),
+            &mut *this.add(MODEL_MIN_COORDS).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(MODEL_MAX_COORDS).add(VEC3_ENTRIES).cast(),
+            &mut *this.add(MODEL_CENTER_COORDS).add(VEC3_ENTRIES).cast(),
         );
     }
 }
@@ -585,9 +585,9 @@ pub(crate) unsafe extern "C" fn model_calc_bounding_sphere(this: Ptr) {
         view::Components::<3>::load(this.add(MODEL_CENTER_COORDS))
             .store(this.add(MODEL_BOUNDING_SPHERE_ORIGIN));
         *this.add(MODEL_BOUNDING_SPHERE_RADIUS).cast::<f32>() = ffi::lich_mesh_radius(
-            view::elements::<4>(this.add(MODEL_VERTICES)).first,
-            (view::elements::<4>(this.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64),
-            this.add(MODEL_CENTER_COORDS).add(VEC3_ENTRIES),
+            view::elements::<4>(this.add(MODEL_VERTICES)).first.cast(),
+            ((view::elements::<4>(this.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64)) as usize,
+            &*this.add(MODEL_CENTER_COORDS).add(VEC3_ENTRIES).cast(),
         );
     }
 }
@@ -619,9 +619,9 @@ pub(crate) unsafe extern "C" fn model_calc_face_normals(this: Ptr) {
             ffi::anonymous_namespace_borrow_model(dst, this);
         });
         ffi::lich_mesh_normals(
-            m,
-            view::elements::<12>(this.add(MODEL_FACE_NORMALS)).first,
-            NULL,
+            &*m.cast(),
+            view::elements::<12>(this.add(MODEL_FACE_NORMALS)).first.cast(),
+            NULL.cast(),
             false,
         );
     }
@@ -643,9 +643,9 @@ pub(crate) unsafe extern "C" fn model_calc_normals(this: Ptr) {
             ffi::anonymous_namespace_borrow_model(dst, this);
         });
         ffi::lich_mesh_normals(
-            m,
-            view::elements::<12>(this.add(MODEL_FACE_NORMALS)).first,
-            view::elements::<4>(this.add(MODEL_NORMALS)).first,
+            &*m.cast(),
+            view::elements::<12>(this.add(MODEL_FACE_NORMALS)).first.cast(),
+            view::elements::<4>(this.add(MODEL_NORMALS)).first.cast(),
             true,
         );
     }
@@ -667,11 +667,11 @@ pub(crate) unsafe extern "C" fn model_calc_tangents(this: Ptr) {
             ffi::anonymous_namespace_borrow_model(dst, this);
         });
         ffi::lich_mesh_tangents(
-            m,
-            view::elements::<4>(this.add(MODEL_NORMALS)).first,
-            (view::elements::<4>(this.add(MODEL_NORMALS)).len()).wrapping_div(3i32 as u64),
-            view::elements::<4>(this.add(MODEL_TANGENTS)).first,
-            view::elements::<4>(this.add(MODEL_BITANGENTS)).first,
+            &*m.cast(),
+            view::elements::<4>(this.add(MODEL_NORMALS)).first.cast(),
+            ((view::elements::<4>(this.add(MODEL_NORMALS)).len()).wrapping_div(3i32 as u64)) as usize,
+            view::elements::<4>(this.add(MODEL_TANGENTS)).first.cast(),
+            view::elements::<4>(this.add(MODEL_BITANGENTS)).first.cast(),
         );
     }
 }
@@ -699,15 +699,15 @@ pub(crate) unsafe extern "C" fn model_line_check(
             (view::Components::<3>::splat(0.0)).store(dst);
         });
         let index: i32 = ffi::lich_mesh_hit(
-            m,
-            view::elements::<12>(this.add(MODEL_FACE_NORMALS)).first,
-            view::elements::<12>(this.add(MODEL_FACE_NORMALS)).len(),
-            this.add(MODEL_BOUNDING_SPHERE_ORIGIN).add(VEC3_ENTRIES),
+            &*m.cast(),
+            view::elements::<12>(this.add(MODEL_FACE_NORMALS)).first.cast(),
+            (view::elements::<12>(this.add(MODEL_FACE_NORMALS)).len()) as usize,
+            &*this.add(MODEL_BOUNDING_SPHERE_ORIGIN).add(VEC3_ENTRIES).cast(),
             *this.add(MODEL_BOUNDING_SPHERE_RADIUS).cast::<f32>(),
-            a.add(VEC3_ENTRIES),
-            b.add(VEC3_ENTRIES),
-            hit.add(VEC3_ENTRIES),
-            surface.add(VEC3_ENTRIES),
+            &*a.add(VEC3_ENTRIES).cast(),
+            &*b.add(VEC3_ENTRIES).cast(),
+            &mut *hit.add(VEC3_ENTRIES).cast(),
+            &mut *surface.add(VEC3_ENTRIES).cast(),
         );
         if index >= 0i32 {
             if !p.is_null() {
@@ -727,7 +727,7 @@ pub(crate) unsafe extern "C" fn model_remove_degenerate_triangles(this: Ptr) {
         let total: u64 =
             (view::elements::<4>(this.add(MODEL_FACES)).len()).wrapping_div(3i32 as u64);
         let kept: u64 =
-            ffi::lich_mesh_compact(view::elements::<4>(this.add(MODEL_FACES)).first, total);
+            ffi::lich_mesh_compact(view::elements::<4>(this.add(MODEL_FACES)).first.cast(), (total) as usize) as u64;
         ffi::vector_resize_4(this.add(MODEL_FACES), (3i32 as u64).wrapping_mul(kept));
         {
             crate::logging::Line::new(INFO, b"__", b"mesh.cpp", 362)

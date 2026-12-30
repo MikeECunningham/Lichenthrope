@@ -54,7 +54,6 @@ pub(crate) unsafe fn initialize_rc_mesh_loader_obj_rc_mesh_loader_obj(this: Ptr)
 }
 
 // rcMeshLoaderObj::~rcMeshLoaderObj
-#[unsafe(export_name = "_ZN15rcMeshLoaderObjD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_rc_mesh_loader_obj_rc_mesh_loader_obj(this: Ptr) {
     unsafe {
         ffi::delete_float(*this.add(RC_MESH_LOADER_OBJ_M_VERTS).cast::<Ptr>());

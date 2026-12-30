@@ -61,7 +61,7 @@ pub(crate) unsafe fn establish_default_screens(this: Ptr, peer: u8, names: Ptr) 
         )
     }
 }
-use super::message::delivery;
+use super::{message::delivery, regroup};
 #[path = "remote_input.rs"]
 mod remote_input;
 use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
@@ -93,34 +93,15 @@ const PAIR_SECOND: usize = 4;
 const ONLINE_COOP_CUTSCENE_PLAYERS: usize = 6072;
 const ONLINE_COOP_HIDDEN: usize = 6048;
 pub(super) const PLAYER_STATE_OBJECT_ID: usize = 56;
-const CHECKPOINT_PLAYER_ID: usize = 0;
-const CHECKPOINT_PLAYER_POSITION: usize = 4;
 const MOVEMENT_OBJECT_POSITION: usize = 1492;
-const CHECKPOINT_PLAYER_FACING: usize = 16;
-const CHECKPOINT_PLAYER_SCALE: usize = 28;
-const CHECKPOINT_PLAYER_MAIN_TEAM: usize = 32;
 pub(super) const PLAYER_STATE_PLAYER_ID: usize = 0;
-const CHECKPOINT_PLAYER_BOT: usize = 33;
 pub(super) const PLAYER_STATE_IS_BOT: usize = 21;
-const CHECKPOINT_PLAYER_AVATAR: usize = 34;
-const CHECKPOINT_PLAYER_AWAKE: usize = 35;
 const ONLINE_HOST_STARTED_LEVEL: usize = 2728;
 const SCENE_GRAPH_LEVEL: usize = 40;
 const SCENE_GRAPH_BULLET_WORLD: usize = 33400;
 const ONLINE_COOP_CUTSCENE: usize = 6041;
 const SCENE_GRAPH_MOVEMENT_OBJECTS: usize = 13336;
 const OBJECT_ENABLED: usize = 45;
-const CHECKPOINT_BODY_ID: usize = 0;
-const CHECKPOINT_BODY_POSITION: usize = 4;
-const CHECKPOINT_BODY_SCALE: usize = 16;
-const CHECKPOINT_SCENE_ONLINE: usize = 0;
-const CHECKPOINT_SCENE_GRAPH: usize = 8;
-const CHECKPOINT_SCENE_SAFE: usize = 16;
-const CHECKPOINT_SCENE_BLOCKED: usize = 24;
-const CHECKPOINT_PLACEMENT_MEMBER: usize = 0;
-const CHECKPOINT_PLACEMENT_POSITION: usize = 8;
-const CHECKPOINT_PLACEMENT_FACING: usize = 20;
-const CHECKPOINT_PLACEMENT_ANCHOR: usize = 4;
 const ONLINE_PROGRESSION_EQUIPMENT: usize = 5928;
 const ONLINE_COOP_RESTART_AVATAR: usize = 5960;
 const ONLINE_CAMPAIGN_MAIN_AVATAR_ID: usize = 6584;
@@ -946,293 +927,132 @@ pub(crate) unsafe extern "C" fn online_get_original_id(this: Ptr, mut clientid: 
     }
 }
 
-// CheckpointParty
-
-// Online::Instance() is the engine singleton. Keep the Rust allocation beside
-// it without changing Online's class layout in any other translation unit.
-#[unsafe(export_name = "lich_online_online_rust_checkpoint_party")]
-pub(crate) unsafe extern "C" fn checkpoint_party() -> Ptr {
+// Only copy the fields needed by the checkpoint search. Match the logical
+// player order and spectator filtering used by GetPlayerStates, with no
+// names or pointers to the session retained across game/script callbacks.
+unsafe fn checkpoint_players(online: Ptr, graph: Ptr) -> Vec<regroup::Player> {
+    use crate::movement::Vec3;
     unsafe {
-        static ONCE_PLAN: OnceValue<16> = OnceValue::new(Some(ffi::drop_unique_ptr));
-        let plan = ONCE_PLAN.get(|dst| {
-            {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                ffi::init_unique_ptr(
-                    dst,
-                    ffi::lich_regroup_new(),
-                    tmp.put(crate::host_callbacks::lich_regroup_free as *const () as Ptr),
-                )
-            };
-        });
-        ffi::unique_ptr_get(plan)
-    }
-}
-
-// CheckpointPlayers
-pub(crate) unsafe extern "C" fn checkpoint_players(output: Ptr, online: Ptr, graph: Ptr) -> Ptr {
-    unsafe {
-        let result_2_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let result_2 = result_2_storage.create(|dst| {
-            ffi::init_vector(dst);
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_2)));
-            let range1: Ptr = tmp.create(|dst| {
-                ffi::online_get_player_states(dst, online);
-            });
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<72>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<72>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let player: Ptr = view::cursor(begin1);
-                    {
-                        let id: i32 = *player.add(PLAYER_STATE_OBJECT_ID).cast::<i32>();
-                        let object: Ptr = if !graph.is_null() && (id >= 0i32) {
-                            ffi::scene_graph_get_object_from_id(graph, id)
-                        } else {
-                            NULL
-                        };
-                        let mut actor: Ptr = if !object.is_null()
-                            && ((ffi::object_get_type(object) as i32) == (MOVEMENT_OBJECT as i32))
-                        {
-                            object
-                        } else {
-                            NULL
-                        };
-                        if !actor.is_null() && ffi::movement_object_rigged_object(actor).is_null() {
-                            actor = NULL;
-                        }
-                        {
-                            let tmp_2 = std::pin::pin!(Storage::<36>::new(None));
-                            ffi::vector_push_back(
-                                result_2,
-                                tmp_2.create(|dst| {
-                                    {
-                                        zero_bytes(dst, 36);
-                                        *dst.add(CHECKPOINT_PLAYER_ID).cast::<i32>() = id;
-                                        (if !actor.is_null() {
-                                            copy_bytes(
-                                                actor.add(MOVEMENT_OBJECT_POSITION),
-                                                dst.add(CHECKPOINT_PLAYER_POSITION),
-                                                12,
-                                            )
-                                        } else {
-                                            (view::Components::<3>::splat(0.0))
-                                                .store(dst.add(CHECKPOINT_PLAYER_POSITION));
-                                        });
-                                        (if !actor.is_null() {
-                                            {
-                                                ffi::movement_object_get_facing(actor)
-                                                    .store(dst.add(CHECKPOINT_PLAYER_FACING));
-                                            }
-                                        } else {
-                                            (view::Components::<3>::splat(0.0))
-                                                .store(dst.add(CHECKPOINT_PLAYER_FACING));
-                                        });
-                                        (if !actor.is_null() {
-                                            *dst.add(CHECKPOINT_PLAYER_SCALE).cast::<f32>() =
-                                                ffi::rigged_object_get_char_scale(
-                                                    ffi::movement_object_rigged_object(actor),
-                                                )
-                                        } else {
-                                            *dst.add(CHECKPOINT_PLAYER_SCALE).cast::<f32>() = 0.0f32
-                                        });
-                                        *dst.add(CHECKPOINT_PLAYER_MAIN_TEAM).cast::<bool>() =
-                                            ffi::online_campaign_player_on_main_team(
-                                                online,
-                                                *player.add(PLAYER_STATE_PLAYER_ID).cast::<u32>(),
-                                            );
-                                        *dst.add(CHECKPOINT_PLAYER_BOT).cast::<bool>() =
-                                            *player.add(PLAYER_STATE_IS_BOT).cast::<bool>();
-                                        *dst.add(CHECKPOINT_PLAYER_AVATAR).cast::<bool>() = (!actor
-                                            .is_null()
-                                            && ffi::online_is_player_character(online, id))
-                                            && ffi::online_campaign_character_on_main_team(
-                                                online, id,
-                                            );
-                                        *dst.add(CHECKPOINT_PLAYER_AWAKE).cast::<bool>() =
-                                            !actor.is_null() && ffi::avatar_up(graph, id);
-                                    };
-                                }),
-                            );
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 72);
-            }
+        if !ffi::online_is_active(online) {
+            return Vec::new();
         }
-        ffi::init_vector_2(output, result_2);
-        output
+        let session = online.add(ONLINE_ONLINE_SESSION).cast::<Ptr>().read();
+        super::roster::seats(session)
+            .into_iter()
+            .filter(|seat| !super::lobby::party::watching(seat.id))
+            .map(|seat| {
+                let id = seat.actor;
+                let object = if id >= 0 && !graph.is_null() {
+                    ffi::scene_graph_get_object_from_id(graph, id)
+                } else {
+                    NULL
+                };
+                let rig = if !object.is_null() && ffi::object_get_type(object) == MOVEMENT_OBJECT {
+                    ffi::movement_object_rigged_object(object)
+                } else {
+                    NULL
+                };
+                let (position, facing, scale) = if rig.is_null() {
+                    (Vec3::ZERO, Vec3::ZERO, 0.)
+                } else {
+                    let [x, y, z] = ffi::movement_object_get_facing(object).0;
+                    (
+                        object.add(MOVEMENT_OBJECT_POSITION).cast::<Vec3>().read(),
+                        Vec3(x, y, z),
+                        ffi::rigged_object_get_char_scale(rig),
+                    )
+                };
+                regroup::Player {
+                    id,
+                    position,
+                    facing,
+                    scale,
+                    main_team: ffi::online_campaign_player_on_main_team(online, seat.id),
+                    bot: seat.bot,
+                    avatar: !rig.is_null()
+                        && ffi::online_is_player_character(online, id)
+                        && ffi::online_campaign_character_on_main_team(online, id),
+                    awake: !rig.is_null() && avatar_up(graph, id),
+                }
+            })
+            .collect()
     }
 }
 
 // Online::CoopResetRegroup
 pub(crate) unsafe extern "C" fn online_coop_reset_regroup(this: Ptr, sg: Ptr) {
+    use crate::movement::Vec3;
+    // SAFETY: this call runs on the simulation thread, with the active
+    // scene and its movement objects live until placement starts. The
+    // search borrows the physics world only for synchronous queries.
     unsafe {
-        let plan: Ptr = ffi::checkpoint_party();
-        if (((!ffi::lich_regroup_pending(plan) || !ffi::online_is_hosting(this))
-            || !(*this.add(ONLINE_HOST_STARTED_LEVEL).cast::<bool>()))
-            || sg.is_null())
-            || (*sg.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()).is_null()
+        if !regroup::pending()
+            || !ffi::online_is_hosting(this)
+            || !this.add(ONLINE_HOST_STARTED_LEVEL).cast::<bool>().read()
+            || sg.is_null()
         {
             return;
         }
-        if !(ffi::lich_regroup_due(
-            plan,
-            ffi::online_clock_ms(),
-            ((*sg.add(SCENE_GRAPH_BULLET_WORLD).cast::<Ptr>()).is_null()
-                || *this.add(ONLINE_COOP_CUTSCENE).cast::<bool>())
-                || ffi::level_dialogue_camera_control(*sg.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()),
-            sg,
-            crate::online::online::avatar_up as *const () as Ptr,
-        )) {
+        let level = sg.add(SCENE_GRAPH_LEVEL).cast::<Ptr>().read();
+        if level.is_null() {
             return;
         }
-        let players_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let players = players_storage.create(|dst| {
-            ffi::checkpoint_players(dst, this, sg);
-        });
-        let bodies_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_3)));
-        let bodies = bodies_storage.create(|dst| {
-            ffi::init_vector_3(dst);
-        });
-        {
-            let range1: Ptr = sg.add(SCENE_GRAPH_MOVEMENT_OBJECTS);
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let object: Ptr = *view::cursor(begin1).cast::<Ptr>();
-                    {
-                        let actor: Ptr = object;
-                        if *actor.add(OBJECT_ENABLED).cast::<bool>()
-                            && !ffi::movement_object_rigged_object(actor).is_null()
-                        {
-                            {
-                                let tmp = std::pin::pin!(Storage::<20>::new(None));
-                                ffi::vector_push_back_2(
-                                    bodies,
-                                    tmp.create(|dst| {
-                                        {
-                                            zero_bytes(dst, 20);
-                                            *dst.add(CHECKPOINT_BODY_ID).cast::<i32>() =
-                                                ffi::object_get_id(actor);
-                                            copy_bytes(
-                                                actor.add(MOVEMENT_OBJECT_POSITION),
-                                                dst.add(CHECKPOINT_BODY_POSITION),
-                                                12,
-                                            );
-                                            *dst.add(CHECKPOINT_BODY_SCALE).cast::<f32>() =
-                                                ffi::rigged_object_get_char_scale(
-                                                    ffi::movement_object_rigged_object(actor),
-                                                );
-                                        };
-                                    }),
-                                );
-                            }
-                        }
-                    }
+        let world = sg.add(SCENE_GRAPH_BULLET_WORLD).cast::<Ptr>().read();
+        let now = ffi::online_clock_ms();
+        let paused = world.is_null()
+            || this.add(ONLINE_COOP_CUTSCENE).cast::<bool>().read()
+            || ffi::level_dialogue_camera_control(level);
+        if !regroup::due(now, paused, |id| avatar_up(sg, id)) {
+            return;
+        }
+        let players = checkpoint_players(this, sg);
+        let actors = view::elements::<8>(sg.add(SCENE_GRAPH_MOVEMENT_OBJECTS));
+        let mut bodies = Vec::with_capacity(actors.len() as usize);
+        for slot in actors.iter() {
+            let actor = slot.cast::<Ptr>().read();
+            if actor.add(OBJECT_ENABLED).cast::<bool>().read() {
+                let rig = ffi::movement_object_rigged_object(actor);
+                if !rig.is_null() {
+                    bodies.push(regroup::Body {
+                        id: ffi::object_get_id(actor),
+                        position: actor.add(MOVEMENT_OBJECT_POSITION).cast::<Vec3>().read(),
+                        scale: ffi::rigged_object_get_char_scale(rig),
+                    });
                 }
-                view::advance_cursor(begin1, 8);
             }
         }
-        let scene_storage = std::pin::pin!(Storage::<32>::new(None));
-        let scene = {
-            let _tmp_2 = std::pin::pin!(Storage::<1>::new(None));
-            let _tmp_3 = std::pin::pin!(Storage::<1>::new(None));
-            scene_storage.create(|dst| {
-                {
-                    zero_bytes(dst, 32);
-                    *dst.add(CHECKPOINT_SCENE_ONLINE).cast::<Ptr>() = this;
-                    *dst.add(CHECKPOINT_SCENE_GRAPH).cast::<Ptr>() = sg;
-                    *dst.add(CHECKPOINT_SCENE_SAFE).cast::<Ptr>() =
-                        online_coop_reset_regroup_callback as *const () as Ptr;
-                    *dst.add(CHECKPOINT_SCENE_BLOCKED).cast::<Ptr>() =
-                        online_coop_reset_regroup_callback_2 as *const () as Ptr;
-                };
-            })
+        let scene = regroup::Scene {
+            safe: &|mut base, mut facing, index, anchor| {
+                let mut spot = Vec3::ZERO;
+                online_find_safe_spot(
+                    this,
+                    (&raw mut base).cast(),
+                    (&raw mut facing).cast(),
+                    index,
+                    (&raw mut spot).cast(),
+                    anchor,
+                )
+                .then_some(spot)
+            },
+            blocked: &|Vec3(x, y, z), Vec3(a, b, c)| {
+                crate::physics::bulletworld::cast_ray(world, [x, y, z], [a, b, c], true)
+                    .is_some_and(|hit| !hit.object.is_null())
+            },
         };
-        let moves_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_4)));
-        let moves = moves_storage.create(|dst| {
-            ffi::init_vector_4(dst, view::elements::<36>(players).len());
-        });
-        let count: u64 = ffi::lich_regroup_plan(
-            plan,
-            scene,
-            view::elements::<36>(players).first,
-            view::elements::<36>(players).len(),
-            view::elements::<20>(bodies).first,
-            view::elements::<20>(bodies).len(),
-            view::elements::<32>(moves).first,
-        );
-        {
-            let mut i: u64 = 0i32 as u64;
-            while i < count {
-                {
-                    let move_value: Ptr = view::elements::<32>(moves).get(i);
-                    ffi::online_place_avatar(
-                        this,
-                        *move_value.add(CHECKPOINT_PLACEMENT_MEMBER).cast::<i32>(),
-                        move_value.add(CHECKPOINT_PLACEMENT_POSITION),
-                        move_value.add(CHECKPOINT_PLACEMENT_FACING),
-                        *move_value.add(CHECKPOINT_PLACEMENT_ANCHOR).cast::<i32>(),
-                    );
-                    {
-                        crate::logging::Line::new(INFO, b"__", b"regroup.cpp", 283)
-                            .bytes(b"Overgrowth Online: checkpoint regroup, player character ")
-                            .number(
-                                (move_value.add(CHECKPOINT_PLACEMENT_MEMBER))
-                                    .cast::<i32>()
-                                    .read(),
-                            )
-                            .bytes(b" beside ")
-                            .number(
-                                (move_value.add(CHECKPOINT_PLACEMENT_ANCHOR))
-                                    .cast::<i32>()
-                                    .read(),
-                            )
-                            .newline();
-                    }
-                }
-                i = i.wrapping_add(1u64);
-            }
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn online_coop_reset_regroup_callback(
-    online: Ptr,
-    base: Ptr,
-    facing: Ptr,
-    index: i32,
-    spot: Ptr,
-    anchor: i32,
-) -> bool {
-    unsafe { ffi::online_find_safe_spot(online, base, facing, index, spot, anchor) }
-}
-pub(crate) unsafe extern "C" fn online_coop_reset_regroup_callback_2(
-    graph: Ptr,
-    from: Ptr,
-    to: Ptr,
-) -> bool {
-    unsafe {
-        {
-            ffi::bullet_world_check_ray_collision(
-                *graph.add(SCENE_GRAPH_BULLET_WORLD).cast::<Ptr>(),
-                from,
-                to,
-            ) != NULL
+        for mut placement in regroup::placements(&scene, &players, &bodies) {
+            ffi::online_place_avatar(
+                this,
+                placement.member,
+                (&raw mut placement.position).cast(),
+                (&raw mut placement.facing).cast(),
+                placement.anchor,
+            );
+            crate::logging::Line::new(INFO, b"__", b"regroup.cpp", 283)
+                .bytes(b"Overgrowth Online: checkpoint regroup, player character ")
+                .number(placement.member)
+                .bytes(b" beside ")
+                .number(placement.anchor)
+                .newline();
         }
     }
 }
@@ -1256,7 +1076,7 @@ pub(crate) unsafe extern "C" fn online_clear_id_translations(this: Ptr) {
         ffi::map_clear(this.add(ONLINE_COOP_CUTSCENE_PLAYERS));
         ffi::vector_clear(this.add(ONLINE_COOP_HIDDEN));
         *this.add(ONLINE_COOP_CUTSCENE).cast::<bool>() = false;
-        ffi::lich_regroup_reset(ffi::checkpoint_party(), false);
+        regroup::reset(false);
         *this.add(ONLINE_COOP_RESTART_AVATAR).cast::<i32>() = 1i32.wrapping_neg();
         *this.add(ONLINE_CAMPAIGN_MAIN_AVATAR_ID).cast::<i32>() = 1i32.wrapping_neg();
         ffi::vector_clear_2(this.add(ONLINE_HELD_HITS));
@@ -1421,7 +1241,7 @@ pub(crate) unsafe extern "C" fn online_change_level(this: Ptr, id: Ptr) {
         *this.add(ONLINE_COOP_CUTSCENE).cast::<bool>() = false;
         *this.add(ONLINE_REMOTE_CUTSCENE_ACTIVE).cast::<bool>() = false;
         ffi::vector_clear(this.add(ONLINE_COOP_HIDDEN));
-        ffi::lich_regroup_reset(ffi::checkpoint_party(), false);
+        regroup::reset(false);
         *this.add(ONLINE_COOP_RESTART_AVATAR).cast::<i32>() = 1i32.wrapping_neg();
         ffi::unordered_map_clear_6(this.add(ONLINE_LAST_SAFE_GROUND));
         ffi::mutex_lock(
@@ -4219,7 +4039,7 @@ pub(crate) unsafe extern "C" fn online_start_network_worker(this: Ptr) {
     unsafe {
         ffi::transport_initialize(this.add(ONLINE_NET));
         if !crate::workers::NETWORK.joinable()
-            && !crate::workers::NETWORK.start_owner(this, online_network_data_thread)
+            && !crate::workers::NETWORK.start(online_network_data_thread)
         {
             ffi::atomic_assign_2(this.add(ONLINE_MODE), AWAITING_SHUTDOWN);
         }
@@ -4278,7 +4098,7 @@ pub(crate) unsafe extern "C" fn online_start_hosting_multiplayer(this: Ptr) {
                             .write(false);
                     }
                     if start_worker
-                        && !crate::workers::NETWORK.start_owner(this, online_network_data_thread)
+                        && !crate::workers::NETWORK.start(online_network_data_thread)
                     {
                         ffi::atomic_assign_2(this.add(ONLINE_MODE), AWAITING_SHUTDOWN);
                     }
@@ -9645,10 +9465,10 @@ pub(crate) unsafe extern "C" fn online_receive_hit_request(
             || (!(view::characters(m.add(HIT_REQUEST_ATTACK_PATH)).is_empty())
                 && !(ffi::online_utility_is_safe_asset_path(m.add(HIT_REQUEST_ATTACK_PATH)))))
             || !(ffi::anonymous_namespace_lich_hit_validate(
-                m.add(HIT_REQUEST_DIR),
-                m.add(HIT_REQUEST_POS),
-                m.add(HIT_REQUEST_DAMAGE_MULT),
-                m.add(HIT_REQUEST_KNOCKBACK_MULT),
+                &*m.add(HIT_REQUEST_DIR).cast(),
+                &*m.add(HIT_REQUEST_POS).cast(),
+                &mut *m.add(HIT_REQUEST_DAMAGE_MULT).cast(),
+                &mut *m.add(HIT_REQUEST_KNOCKBACK_MULT).cast(),
             ))
         {
             return;
@@ -9884,14 +9704,14 @@ pub(crate) unsafe extern "C" fn online_resolve_hit_request(this: Ptr, m: Ptr, pe
             );
         }
         let impact: i32 = ffi::anonymous_namespace_lich_hit_resolve(
-            attacker_position,
-            target.add(MOVEMENT_OBJECT_POSITION),
+            &*attacker_position.cast(),
+            &*target.add(MOVEMENT_OBJECT_POSITION).cast(),
             *m.add(HIT_REQUEST_MAX_RANGE).cast::<f32>(),
             ffi::std_equal(m.add(HIT_REQUEST_TYPE), c_text(c"attackblocked")),
             *m.add(HIT_REQUEST_SRC_MS).cast::<u32>(),
             oldest,
             newest,
-        );
+        ) as i32;
         if impact != REACH {
             ffi::atomic_base_next(this.add(ONLINE_HITS_OUT_OF_RANGE));
         }
@@ -10616,8 +10436,8 @@ pub(crate) unsafe extern "C" fn can_start_remote_grab(
             }
         };
         let grab: i32 = ffi::anonymous_namespace_lich_remote_grab(
-            delta, rear_choke, seconds, standing, species,
-        );
+            &*delta.cast(), rear_choke, seconds, standing, species,
+        ) as i32;
         if grab != CHECK_SIGHT {
             return grab == ALLOWED;
         }
@@ -11015,7 +10835,7 @@ pub(crate) unsafe extern "C" fn online_update_take_overs(this: Ptr, sg: Ptr) {
                             let tmp_3 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::anonymous_namespace_lich_handoff_due(
-                                owner.add(OWNER_OVERRIDE_ENTRY_SETTLED_MS),
+                                &mut *owner.add(OWNER_OVERRIDE_ENTRY_SETTLED_MS).cast(),
                                 now,
                                 held,
                                 *owner.add(OWNER_OVERRIDE_ENTRY_MAX_MS).cast::<f64>(),
@@ -11041,7 +10861,7 @@ pub(crate) unsafe extern "C" fn online_update_take_overs(this: Ptr, sg: Ptr) {
                                 } else {
                                     0i32
                                 },
-                                velocity,
+                                &*velocity.cast(),
                             )
                         } {
                             ffi::vector_push_back_10(release, (&raw mut id).cast::<u8>());
@@ -13155,26 +12975,14 @@ pub(crate) unsafe extern "C" fn online_send_level_message(this: Ptr, msg: Ptr) {
                     || *this
                         .add(ONLINE_DELIVERING_NETWORK_LEVEL_MESSAGE)
                         .cast::<bool>()
-                    || !ffi::lich_regroup_pending(ffi::checkpoint_party())
+                    || !regroup::pending()
                     || !ffi::online_coop_campaign(this)
                     || !ffi::online_campaign_character_on_main_team(this, anchor)
                 {
                     return;
                 }
-                let players_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-                let players = players_storage.create(|dst| {
-                    ffi::checkpoint_players(
-                        dst,
-                        this,
-                        ffi::engine_get_scene_graph(ffi::engine_instance()),
-                    );
-                });
-                ffi::lich_regroup_begin(
-                    ffi::checkpoint_party(),
-                    anchor,
-                    view::elements::<36>(players).first,
-                    view::elements::<36>(players).len(),
-                );
+                let players = checkpoint_players(this, ffi::engine_get_scene_graph(ffi::engine_instance()));
+                regroup::begin(anchor, &players);
                 return;
             }
             Checkpoint::Invalid => return,
@@ -13186,8 +12994,7 @@ pub(crate) unsafe extern "C" fn online_send_level_message(this: Ptr, msg: Ptr) {
                 .cast::<bool>())
         {
             *this.add(ONLINE_COOP_RESTART_AVATAR).cast::<i32>() = 1i32.wrapping_neg();
-            ffi::lich_regroup_reset(
-                ffi::checkpoint_party(),
+            regroup::reset(
                 (*this.add(ONLINE_HOST_STARTED_LEVEL).cast::<bool>()
                     && ffi::online_coop_campaign(this))
                     && (ffi::online_campaign_party_size(this) > 1i32),
@@ -15360,7 +15167,7 @@ pub(crate) unsafe extern "C" fn online_coop_update(this: Ptr, sg: Ptr) {
                                                 tmp_7.create(|dst| {
                                                     ffi::init_basic_string_2(
                                                         dst,
-                                                        c_text(c"void Ragdoll(RagdollType)"),
+                                                        c_text(c"void Ragdoll(int)"),
                                                     );
                                                 }),
                                             )
@@ -18655,14 +18462,14 @@ pub(crate) unsafe extern "C" fn online_update_objects(this: Ptr, scenegraph: Ptr
                                                     )
                                                 };
                                                 if ffi::anonymous_namespace_lich_item_due(
-                                                    transform.add(MAT4_ENTRIES),
+                                                    &*transform.add(MAT4_ENTRIES).cast(),
                                                     if first {
-                                                        NULL
+                                                        None
                                                     } else {
                                                         ffi::rb_tree_iterator_get_11(previous_value)
                                                             .add(PAIR_SECOND_30)
                                                             .add(ITEM_STREAM_STATE_TRANSFORM)
-                                                            .add(MAT4_ENTRIES)
+                                                            .add(MAT4_ENTRIES).cast::<[f32; 16]>().as_ref()
                                                     },
                                                     if first {
                                                         0.0f64
@@ -19278,11 +19085,12 @@ pub(crate) unsafe extern "C" fn online_assign_bind_id(this: Ptr, binding_name: P
 }
 
 // Online::NetworkDataThread
-pub(crate) unsafe extern "C" fn online_network_data_thread(this: Ptr) {
-    unsafe {
-        screening::mark_socket();
-        remote_input::pump(this);
-    }
+fn online_network_data_thread() {
+    screening::mark_socket();
+    // SAFETY: transport belongs to the live lobby, even when a film is
+    // playing. The main thread initializes it before launch and joins the
+    // socket service before teardown. No engine pointer crosses threads.
+    unsafe { remote_input::pump(lifetime::lobby()) }
 }
 
 // Online::SendMessages

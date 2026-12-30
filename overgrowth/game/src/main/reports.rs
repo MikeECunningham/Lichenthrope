@@ -1,10 +1,12 @@
 //! Direct sight reports published at a fixed tick. Own every read. A bot
 //! deciding first cannot write the information a later bot receives.
+#![forbid(unsafe_code)]
 use std::{cell::RefCell, ops::Range};
 
-#[derive(Default)]
+#[derive(Default, bevy_ecs::prelude::Resource)]
 pub struct Reports {
     rows: Vec<Report>,
+    index: super::perception::ActorSlots,
     contacts: Vec<i32>,
     fingerprint: Vec<u8>,
     reads: u64,
@@ -53,27 +55,51 @@ impl Reports {
     /// No VM handles, game objects or global state are touched here.
     pub fn index(&mut self) {
         self.rows.sort_unstable_by_key(|r| r.id);
-        // The owner checks these bytes before emitting a heartbeat. Do not
-        // include array offsets, allocation identities or diagnostic counters.
+        self.index.build(&self.rows, |r| r.id);
         self.fingerprint.clear();
-        if self.rows.is_empty() {
+    }
+
+    // Most ticks never need a checksum. Write straight into the observation
+    // buffer on measured ticks. If a script retires an actor in the meantime
+    // we freeze the pre-step view before the first change instead.
+    fn encode(rows: &[Report], contacts: &[i32], dst: &mut Vec<u8>) {
+        if rows.is_empty() {
             return;
         }
-        self.fingerprint.extend_from_slice(b"squad1");
-        self.fingerprint
-            .extend_from_slice(&(self.rows.len() as u32).to_le_bytes());
-        for r in &self.rows {
-            for n in [r.id, r.assignment, r.escort, r.focus, r.seen.len() as i32]
-                .into_iter()
-                .chain(self.contacts[r.seen.clone()].iter().copied())
-            {
-                self.fingerprint.extend_from_slice(&n.to_le_bytes());
+        dst.reserve(10 + 20 * rows.len() + 4 * contacts.len());
+        dst.extend_from_slice(b"squad1");
+        dst.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+        for r in rows {
+            for n in [r.id, r.assignment, r.escort, r.focus, r.seen.len() as i32] {
+                dst.extend_from_slice(&n.to_le_bytes());
+            }
+            let seen = &contacts[r.seen.clone()];
+            #[cfg(target_endian = "little")]
+            dst.extend_from_slice(bytemuck::cast_slice(seen));
+            #[cfg(target_endian = "big")]
+            for n in seen {
+                dst.extend_from_slice(&n.to_le_bytes());
             }
         }
     }
 
-    pub fn checksum_bytes(&self) -> &[u8] {
-        &self.fingerprint
+    /// Append the canonical, pre-step view. Return false when no report
+    /// was present. Addresses, row offsets and diagnostics are excluded.
+    pub fn append_checksum(&self, dst: &mut Vec<u8>) -> bool {
+        let start = dst.len();
+        if self.fingerprint.is_empty() {
+            Self::encode(&self.rows, &self.contacts, dst);
+        } else {
+            dst.extend_from_slice(&self.fingerprint);
+        }
+        dst.len() != start
+    }
+
+    #[cfg(test)]
+    pub(crate) fn checksum_bytes(&self) -> Vec<u8> {
+        let mut saved = Vec::new();
+        self.append_checksum(&mut saved);
+        saved
     }
 
     pub fn activity(&self) -> [(i32, u64); 2] {
@@ -83,8 +109,7 @@ impl Reports {
         ]
     }
     fn find(&self, id: i32, generation: usize) -> Option<(&Report, &[i32])> {
-        let at = self.rows.binary_search_by_key(&id, |r| r.id).ok()?;
-        let r = &self.rows[at];
+        let r = self.index.find(&self.rows, id, |r| r.id)?;
         if r.generation != generation {
             return None;
         }
@@ -114,7 +139,12 @@ impl Drop for Published<'_> {
 // so an erased target cannot change the meaning of a neighbour's offset.
 pub(super) fn retire(id: i32) {
     ACTIVE.with_borrow_mut(|view| {
+        if view.fingerprint.is_empty() {
+            let Reports { rows, contacts, fingerprint, .. } = view;
+            Reports::encode(rows, contacts, fingerprint);
+        }
         view.rows.retain(|r| r.id != id);
+        view.index.build(&view.rows, |r| r.id);
         for r in &mut view.rows {
             if r.focus == id {
                 r.focus = -1;
@@ -189,6 +219,30 @@ mod tests {
         result.index();
         result
     }
+    #[test]
+    fn checksums_stay_lazy_until_measurement_or_the_first_retirement() {
+        let mut view = reports(&[3, 2, 7]);
+        assert!(view.fingerprint.is_empty());
+        let mut expected = b"squad1".to_vec();
+        for n in [3i32, 2,7,19,6,2,10,34, 3,7,19,9,2,15,51, 7,7,19,21,2,35,119] {
+            expected.extend_from_slice(&n.to_le_bytes());
+        }
+        let mut out = vec![7];
+        assert!(view.append_checksum(&mut out));
+        assert_eq!(&out[1..], expected);
+        assert!(view.fingerprint.is_empty());
+        view.during(|| {
+            // Remove rows and contacts, including the entire original view.
+            for id in [10, 3, 7, 2] {
+                retire(id);
+            }
+        });
+        assert_eq!(view.checksum_bytes(), expected);
+        view.clear();
+        assert!(!view.append_checksum(&mut out));
+        assert_eq!(&out[1..], expected);
+    }
+
     #[test]
     fn checksums_exclude_addresses_and_change_with_target() {
         let mut a = reports(&[7, 2]);

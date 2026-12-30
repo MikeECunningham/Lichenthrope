@@ -26,6 +26,18 @@ pub(crate) unsafe fn global_value(key: &str) -> Ptr {
     unsafe { get(globals::global_config(), key.as_bytes()) }
 }
 
+/// Consume a setting on the owning thread. The callback only borrows its
+/// bytes for the duration of the read and must not mutate the configuration.
+#[inline]
+pub(crate) unsafe fn read_setting<T>(key: &[u8], read: impl FnOnce(&[u8]) -> T) -> Option<T> {
+    // SAFETY: the caller keeps the active configuration stable. The lookup
+    // selects the same override, including empty overrides, as Config::HasKey.
+    unsafe {
+        let value = find(globals::global_config(), key)?;
+        Some(read(text::bytes(value)))
+    }
+}
+
 #[inline]
 unsafe fn scalar<T>(key: &str, parse: impl FnOnce(&[u8]) -> T) -> T {
     unsafe {
@@ -33,6 +45,21 @@ unsafe fn scalar<T>(key: &str, parse: impl FnOnce(&[u8]) -> T) -> T {
             Some(value) => parse(text::bytes(value)),
             None => parse(&[]),
         }
+    }
+}
+
+/// Read one simulation setting from the mounted config, preserving the
+/// numeric variant parser and the timeline's two boolean spellings.
+///
+/// # Safety
+/// The main thread must own the active config for this read.
+pub unsafe fn rule_number(key: &str) -> f32 {
+    unsafe {
+        scalar(key, |value| match value {
+            b"true" => 1.,
+            b"false" => 0.,
+            _ => number::float(value),
+        })
     }
 }
 

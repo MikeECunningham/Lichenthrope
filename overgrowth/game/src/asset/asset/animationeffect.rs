@@ -196,7 +196,7 @@ unsafe extern "C" fn animation_effect_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "15AnimationEffect", "5Asset", 120;
+    "15AnimationEffect", crate::asset::assetbase::INFO, 120;
     super::animation_effect_report_load, super::animation_effect_new_loader;
     members {
         56 => crate::view::nodes::Text,

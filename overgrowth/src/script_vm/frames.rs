@@ -80,7 +80,7 @@ unsafe fn allocate_block(ctx: Ptr, words: u32) -> Word {
                 return ptr::null_mut();
             }
         }
-        let block = lich_as_array(words as usize * size_of::<u32>()).cast::<u32>();
+        let block = lich_as_array(u64::from(words) * size_of::<u32>() as u64).cast::<u32>();
         if !block.is_null() {
             ptr::write_bytes(block, 0, words as usize);
             if n == 0 {
@@ -126,7 +126,6 @@ unsafe fn restore(ctx: Ptr, s: &Slots) {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext12PopCallStateEv")]
 pub(super) unsafe extern "C-unwind" fn lich_as_pop_frame(ctx: Ptr) {
     unsafe { restore(ctx, &lich_as_slots(ctx)) }
 }
@@ -134,7 +133,6 @@ pub(super) unsafe extern "C-unwind" fn lich_as_pop_frame(ctx: Ptr) {
 // A callback from a registered function can reuse this same context. The
 // extra frame is distinguished by the null FP. A RET reaching this marker
 // must stop the inner invocation and let the host explicitly pop the state.
-#[unsafe(export_name = "_ZN10asCContext9PushStateEv")]
 pub(super) unsafe extern "C-unwind" fn lich_as_push_state(ctx: Ptr) -> i32 {
     unsafe {
         let s = lich_as_slots(ctx);
@@ -170,7 +168,6 @@ pub(super) unsafe extern "C-unwind" fn lich_as_push_state(ctx: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext8PopStateEv")]
 pub(super) unsafe extern "C-unwind" fn lich_as_pop_state(ctx: Ptr) -> i32 {
     unsafe {
         if !inspect::nested(ctx, ptr::null_mut()) {
@@ -269,11 +266,6 @@ pub(super) unsafe fn reserve(ctx: Ptr, s: &Slots, needed: u32) -> bool {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext17ReserveStackSpaceEj")]
-unsafe extern "C-unwind" fn lich_as_reserve(ctx: Ptr, words: u32) -> bool {
-    unsafe { reserve(ctx, &lich_as_slots(ctx), words) }
-}
-
 pub(super) unsafe fn prepare(ctx: Ptr, s: &Slots, f: Ptr) {
     unsafe { enter(ctx, s, lich_as_code(f)) }
 }
@@ -281,7 +273,7 @@ pub(super) unsafe fn prepare(ctx: Ptr, s: &Slots, f: Ptr) {
 pub(super) unsafe fn direct(ctx: Ptr, id: i32) {
     unsafe {
         let s = lich_as_slots(ctx);
-        let code = lichenthrope_language::binding::bytecode(field(ctx, sdk::ENGINE), id, || {
+        let code = crate::binding::bytecode(field(ctx, sdk::ENGINE), id, || {
             lich_as_code(lich_as_function(ctx, id))
         });
         debug_assert_eq!(code.function, lich_as_function(ctx, id));

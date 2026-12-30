@@ -267,7 +267,7 @@ impl Session {
                         let key =
                             name.create(|dst| ffi::init_basic_string(dst, c_text(c"knocked_out")));
                         ffi::movement_object_as_get_int_var(avatar, key)
-                            == *ffi::global_awake().cast::<i32>()
+                            == crate::objects::movementobject::AWAKE
                     });
             }
             *avatar.add(MOVEMENT_OBJECT_CAMERA_ID).cast::<i32>() = binding.slot.camera;

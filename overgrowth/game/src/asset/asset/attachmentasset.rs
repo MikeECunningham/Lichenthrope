@@ -136,7 +136,7 @@ pub(crate) unsafe extern "C" fn attachment_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "10Attachment", "5Asset", 128;
+    "10Attachment", crate::asset::assetbase::INFO, 128;
     super::attachment_report_load, super::attachment_new_loader;
     members {
         56 => crate::view::nodes::Text,

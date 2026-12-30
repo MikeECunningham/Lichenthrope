@@ -24,12 +24,10 @@ pub(super) use crate::math::values::scale as star;
 pub(super) use crate::services::active_cameras_get;
 pub(super) use crate::services::input_instance;
 pub(super) use crate::ai::sample_interfaces::initialize_build_context_build_context as init_build_context;
-unsafe extern "C" {
-    #[link_name = "lich_nav_path"] pub(super) fn anonymous_namespace_lich_nav_path(a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr) -> i32;
-    #[link_name = "lich_nav_cast"] pub(super) fn anonymous_namespace_lich_nav_cast(a0: Ptr, a1: Ptr, a2: Ptr, a3: i32, a4: Ptr);
-    #[link_name = "lich_nav_point"] pub(super) fn anonymous_namespace_lich_nav_point(a0: Ptr, a1: Ptr, a2: Ptr) -> i32;
-    #[link_name = "lich_nav_perimeter"] pub(super) fn anonymous_namespace_lich_nav_perimeter(a0: Ptr, a1: Ptr, a2: Ptr, a3: Ptr, a4: Ptr);
-}
+pub(super) use crate::navigation::lich_nav_path as anonymous_namespace_lich_nav_path;
+pub(super) use crate::navigation::lich_nav_cast as anonymous_namespace_lich_nav_cast;
+pub(super) use crate::navigation::lich_nav_point as anonymous_namespace_lich_nav_point;
+pub(super) use crate::navigation::lich_nav_perimeter as anonymous_namespace_lich_nav_perimeter;
 pub(super) use crate::view::owners::free as drop_vector_6;
 pub(super) use crate::view::owners::vector as init_vector_6;
 pub(super) use crate::view::owners::take as init_vector_10;
@@ -43,7 +41,6 @@ pub(super) use crate::view::fields::input_geom_get_mesh as input_geom_get_mesh;
 pub(super) use crate::ai::tilemesh::tile_mesh_set_explicit_bounderies as tile_mesh_set_explicit_bounderies;
 pub(super) const nav_mesh_parameters_assign: unsafe fn(Ptr, Ptr) -> Ptr = crate::view::fixed::assign::<28>;
 
-unsafe extern "C" { pub(super) fn lich_query_capacity(q: Ptr) -> i32; }
 pub(super) use crate::view::release::virtual_first as drop_build_context;
 pub(super) use crate::view::release::nav_path as drop_nav_path;
 pub(super) use crate::ai::pathfind::take_path as init_nav_path_2;

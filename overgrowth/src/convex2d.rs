@@ -3,9 +3,10 @@
 //! The child is borrowed and keeps its own virtual support, margin and
 //! projection behavior. In particular the wrapper doesn't flatten inputs.
 use super::*;
-bt_class!("15btConvex2dShape","13btConvexShape";23,convex::SLOTS;
+bt_class!("15btConvex2dShape", super::convex::INFO;23,convex::SLOTS;
 0=>drop_shape,1=>free,2=>bounds,6=>scale,7=>scaling,8=>inertia,9=>name,
 11=>set_margin,12=>margin,16=>support,17=>bare,19=>batch,20=>slow,21=>count,22=>direction);
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN15btConvex2dShapeC1EP13btConvexShape")]
 unsafe extern "C" fn init(p: Raw, child: Raw) {
     unsafe {
@@ -16,16 +17,18 @@ unsafe extern "C" fn init(p: Raw, child: Raw) {
         store(p, 32, child);
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN15btConvex2dShapeC2EP13btConvexShape")]
 unsafe extern "C" fn init_base(p: Raw, child: Raw) {
     unsafe { init(p, child) }
 }
-#[unsafe(export_name = "_ZN15btConvex2dShapeD0Ev")]
+
 unsafe extern "C" fn free(p: Raw) {
     unsafe { dispose(p) }
 }
-#[unsafe(export_name = "_ZN15btConvex2dShapeD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN15btConvex2dShapeD1Ev"))]
 extern "C" fn drop_shape(_: Raw) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN15btConvex2dShapeD2Ev")]
 extern "C" fn drop_base(_: Raw) {}
 extern "C" fn name(_: Object) -> Name {

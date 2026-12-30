@@ -1,6 +1,8 @@
 //! Reuse complete BLAKE3 subtrees inside the placement stream. Actors
 //! precede those bytes and their length can change at any tick. Both
 //! edges, all actor state and all rules are always included in full.
+#![forbid(unsafe_code)]
+use bevy_tasks::TaskPool;
 use blake3::{
     Hash, Hasher,
     hazmat::{self, ChainingValue, HasherExt, Mode},
@@ -17,7 +19,9 @@ pub(super) struct Cache(Vec<(usize, Vec<Band>)>);
 struct Band {
     start: usize,
     bytes: Range<usize>,
-    version: u64,
+    // Grouped or untracked maps can use the same parallel pass. They
+    // have no revisions and must never hit the cache, even on repeat.
+    version: Option<u64>,
     digest: ChainingValue,
     dirty: bool,
 }
@@ -34,6 +38,22 @@ struct Frame<'a, V> {
 }
 
 impl Cache {
+    pub(super) fn prepare(
+        &mut self,
+        rows: &super::Measurements,
+    ) -> Option<super::PlacementPass<'_>> {
+        if rows.placement_bytes().len() < 1024 * 1024 {
+            return None;
+        }
+        let pool = if lichenthrope_game::job::workers() >= 2 {
+            bevy_tasks::ComputeTaskPool::try_get().map(|pool| &**pool)
+        } else {
+            None
+        };
+        (pool.is_some() || rows.placement_versions().is_some())
+            .then_some(super::PlacementPass { cache: self, pool })
+    }
+
     fn layout(&mut self, first: usize) -> &mut Vec<Band> {
         if let Some(i) = self.0.iter().position(|(n, _)| *n == first) {
             self.0[..=i].rotate_right(1);
@@ -55,8 +75,8 @@ impl Cache {
         bytes: &[u8],
         game: &[u8],
         rules: &[u8],
-        pool: Option<&rayon_core::ThreadPool>,
-        version: impl Fn(Range<usize>) -> u64,
+        pool: Option<&TaskPool>,
+        version: impl Fn(Range<usize>) -> Option<u64>,
     ) -> Option<Hash> {
         if bytes.len() < 1024 * 1024 {
             return None;
@@ -87,12 +107,17 @@ impl Cache {
         f.cache.truncate(f.used);
         f.used = 0;
         if dirty != 0 {
-            if let Some(pool) = pool.filter(|_| dirty >= 1024 * 1024) {
-                let block = f.cache.len().div_ceil(pool.current_num_threads());
-                pool.in_place_scope(|scope| {
-                    for group in f.cache.chunks_mut(block) {
-                        scope.spawn(move |_| fill(group, bytes));
+            if let Some(pool) = pool.filter(|p| p.thread_num() > 1 && dirty >= 512 * 1024) {
+                // The recording itself may already be running on this pool.
+                // Let the submitting thread fill one chunk. Scope joins
+                // the helpers before the serial, ordered reduction.
+                let block = f.cache.len().div_ceil(pool.thread_num().min(4));
+                let (own, rest) = f.cache.split_at_mut(block);
+                pool.scope(|scope| {
+                    for group in rest.chunks_mut(block) {
+                        scope.spawn(async move { fill(group, bytes) });
                     }
+                    fill(own, bytes);
                 });
             } else {
                 fill(f.cache, bytes);
@@ -115,7 +140,7 @@ fn fill(group: &mut [Band], bytes: &[u8]) {
     }
 }
 
-impl<V: Fn(Range<usize>) -> u64> Frame<'_, V> {
+impl<V: Fn(Range<usize>) -> Option<u64>> Frame<'_, V> {
     fn split(&self, range: &Range<usize>) -> Option<usize> {
         // Keep the two changing edges small. Split only at boundaries
         // supplied by the library for this particular input length.
@@ -140,7 +165,8 @@ impl<V: Fn(Range<usize>) -> u64> Frame<'_, V> {
         let version = (self.version)(bytes.clone());
         let i = self.used;
         self.used += 1;
-        if let Some(old) = self.cache.get(i)
+        if version.is_some()
+            && let Some(old) = self.cache.get(i)
             && old.start == start
             && old.bytes == bytes
             && old.version == version
@@ -203,7 +229,7 @@ mod tests {
             head.update(&vec![i as u8; len]);
             let expected = head.clone().update(&props).update(b"more").finalize();
             let got = cache.finish(&mut head, &props, b"mo", b"re", None, |span| {
-                u64::from(i >= 4 && span.contains(&500_811))
+                Some(u64::from(i >= 4 && span.contains(&500_811)))
             });
             assert_eq!(got, Some(expected));
         }
@@ -212,6 +238,46 @@ mod tests {
             cache.layout(n);
         }
         assert_eq!(cache.0.len(), LAYOUTS);
+    }
+
+    #[test]
+    fn unversioned_edits_never_reuse_prior_hashes() {
+        let mut data = vec![1; (1 << 20) + 1];
+        let pool = bevy_tasks::TaskPoolBuilder::new().num_threads(2).build();
+        let mut cache = Cache::default();
+        for (value, revision) in [(2, Some(0)), (3, None), (4, None), (5, Some(0))] {
+            data[350_101] = value;
+            let result = cache.finish(&mut Hasher::new(), &data, &[], &[], Some(&pool), |_| {
+                revision
+            });
+            assert_eq!(result, Some(blake3::hash(&data)));
+        }
+    }
+
+    #[test]
+    fn recording_tasks_can_share_the_pool_when_all_workers_are_busy() {
+        use std::sync::Arc;
+        let pool = Arc::new(bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
+        let jobs = (1..=4)
+            .map(|v| {
+                let helpers = Arc::clone(&pool);
+                pool.spawn(async move {
+                    let bytes = vec![v; 2 << 20];
+                    let result = Cache::default().finish(
+                        &mut Hasher::new(),
+                        &bytes,
+                        &[],
+                        &[],
+                        Some(&helpers),
+                        |_| None,
+                    );
+                    assert_eq!(result, Some(blake3::hash(&bytes)));
+                })
+            })
+            .collect::<Vec<_>>();
+        for job in jobs {
+            bevy_tasks::block_on(job);
+        }
     }
 
     #[test]
@@ -236,10 +302,7 @@ mod tests {
             (1 << 16, 1 << 20, 510233),
             (4, 1 << 20, 12503),
         ];
-        let pool = rayon_core::ThreadPoolBuilder::new()
-            .num_threads(3)
-            .build()
-            .unwrap();
+        let pool = bevy_tasks::TaskPoolBuilder::new().num_threads(3).build();
         let mut generation = 1;
         for (head, len, after) in cases {
             for edit in [None, None, Some(0), Some(len / 2), Some(len - 1)] {
@@ -259,10 +322,12 @@ mod tests {
                     .finalize();
                 let cached = cache
                     .finish(&mut h, &data[..len], game, rules, Some(&pool), |r| {
-                        *epoch[r.start / 16384..=(r.end - 1) / 16384]
-                            .iter()
-                            .max()
-                            .unwrap()
+                        Some(
+                            *epoch[r.start / 16384..=(r.end - 1) / 16384]
+                                .iter()
+                                .max()
+                                .unwrap(),
+                        )
                     })
                     .unwrap();
                 assert_eq!(cached, expected, "head {head}, map {len}, tail {after}");
@@ -273,7 +338,7 @@ mod tests {
         let original = h.finalize();
         assert!(
             cache
-                .finish(&mut h, &data[..1 << 20], &[], &[], None, |_| 0)
+                .finish(&mut h, &data[..1 << 20], &[], &[], None, |_| Some(0))
                 .is_none()
         );
         assert_eq!(h.finalize(), original);
@@ -285,7 +350,7 @@ mod tests {
                     &[],
                     &data,
                     None,
-                    |_| 0
+                    |_| Some(0)
                 )
                 .is_none()
         );

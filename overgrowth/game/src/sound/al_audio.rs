@@ -1203,52 +1203,6 @@ pub(crate) unsafe extern "C" fn al_audio_play(this: Ptr, handle: Ptr, spi: Ptr, 
     }
 }
 
-// alAudio::GetActiveSounds
-pub(crate) unsafe extern "C" fn al_audio_get_active_sounds(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        let active_sounds_storage = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
-        let active_sounds = active_sounds_storage.create(|dst| {
-            ffi::init_vector_2(dst, ffi::map_size(this.add(AL_AUDIO_M_HANDLES)));
-        });
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::init_rb_tree_iterator_2(dst);
-        });
-        let mut i: u32 = 0i32 as u32;
-        {
-            {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                ffi::rb_tree_iterator_assign_2(
-                    iter,
-                    tmp.create(|dst| {
-                        ffi::map_begin_2(dst, this.add(AL_AUDIO_M_HANDLES));
-                    }),
-                );
-            }
-            while {
-                let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-                ffi::std_different_3(
-                    iter,
-                    tmp_2.create(|dst| {
-                        ffi::map_end_3(dst, this.add(AL_AUDIO_M_HANDLES));
-                    }),
-                )
-            } {
-                {
-                    *(view::elements::<8>(active_sounds).get(i as u64)).cast::<Ptr>() =
-                        *ffi::rb_tree_iterator_get_2(iter)
-                            .add(PAIR_SECOND_2)
-                            .cast::<Ptr>();
-                    i = i.wrapping_add(1u32);
-                }
-                ffi::rb_tree_iterator_next_3(iter);
-            }
-        }
-        ffi::init_vector_3(output, active_sounds);
-        output
-    }
-}
-
 // alAudio::set_sound
 pub(crate) unsafe extern "C" fn al_audio_set_sound(
     this: Ptr,
@@ -2307,40 +2261,6 @@ pub(crate) unsafe extern "C" fn al_audio_is_handle_valid(this: Ptr, handle: Ptr)
     }
 }
 
-// alAudio::GetPosition
-pub(crate) unsafe extern "C" fn al_audio_get_position(
-    this: Ptr,
-    handle: Ptr,
-) -> crate::view::Components<3> {
-    let mut returned = crate::view::Components::<3>::splat(0.0);
-    let output = (&raw mut returned).cast::<u8>();
-
-    unsafe {
-        let it_storage = std::pin::pin!(Storage::<8>::new(None));
-        let it = it_storage.create(|dst| {
-            ffi::map_find_3(dst, this.add(AL_AUDIO_M_HANDLES), handle);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_3(
-                it,
-                tmp.create(|dst| {
-                    ffi::map_end_3(dst, this.add(AL_AUDIO_M_HANDLES));
-                }),
-            )
-        } {
-            ffi::audio_emitter_get_position_2(
-                output,
-                *ffi::rb_tree_iterator_get_2(it)
-                    .add(PAIR_SECOND_2)
-                    .cast::<Ptr>(),
-            );
-            return returned;
-        }
-        view::Components::<3>::splat(0.0f32)
-    }
-}
-
 // alAudio::SetPitch
 pub(crate) unsafe extern "C" fn al_audio_set_pitch_2(this: Ptr, handle: Ptr, pitch: f32) {
     unsafe {
@@ -2719,5 +2639,22 @@ pub(crate) unsafe fn release(p: Ptr) {
         view::records::TEXT.free(p.add(AL_AUDIO_AVAILABLE_DEVICE_LIST));
         Ordered::<Pair<Text, Text>, view::handles::Buffer>::release(p.add(AL_AUDIO_M_BUFFERS));
         view::handles::SOURCES.deque_release(p.add(AL_AUDIO_M_SOURCES));
+    }
+}
+
+/// Read each active emitter once in handle order, without copying the track
+/// map or building a temporary pointer vector on every mixer update.
+pub(super) unsafe fn observe_sources(this: Ptr, out: &mut Vec<super::threaded_sound_wrapper::bridge::Source>) {
+    out.clear();
+    unsafe {
+        view::tree::visit(this.add(AL_AUDIO_M_HANDLES), |pair| {
+            let emitter = pair.add(PAIR_SECOND_2).cast::<Ptr>().read();
+            let mut position = [0.0f32; 3];
+            crate::dispatch::values::emitter_location(position.as_mut_ptr().cast(),emitter);
+            let bytes = crate::text::bytes(emitter.add(AUDIO_EMITTER_DISPLAY_NAME));
+            let bytes = &bytes[..bytes.len().min(127)];
+            let name = smallvec::SmallVec::from_slice(bytes.split(|b| *b == 0).next().unwrap_or_default());
+            out.push(super::threaded_sound_wrapper::bridge::Source { position, name });
+        });
     }
 }

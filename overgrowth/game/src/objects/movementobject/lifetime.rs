@@ -14,8 +14,7 @@ use crate::{
 };
 
 // Actor state codes are also exposed to scripts and the snapshot reader.
-#[unsafe(export_name = "_ZN14MovementObject6_awakeE")]
-static AWAKE: i32 = 0;
+pub(crate) const AWAKE: i32 = 0;
 static UNCONSCIOUS: i32 = 1;
 static DEAD: i32 = 2;
 
@@ -28,7 +27,7 @@ type Remap = Ordered<Int, Int>;
 type Sounds = Ordered<assetref::SoundGroup>;
 type Clothing = Ordered<assetref::Material>;
 
-crate::objects::prototype::scene_class!("14MovementObject", 2592, 21, "6Object", crate::objects::object::lifetime, 76, 77;
+crate::objects::prototype::scene_class!("14MovementObject", 2592, 21, crate::objects::object::lifetime, 76, 77;
     5=>super::movement_object_get_display_name,
     11=>super::movement_object_collided,
     12=>super::movement_object_set_enabled,

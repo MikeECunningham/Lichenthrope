@@ -34,8 +34,12 @@ def run(folder):
     compiler = shlex.split((CMAKE / "link.txt").read_text())[0]
     archive = folder / "messages.a"
     wrapper = folder / "wrapper.rs"
-    wrapper.write_text(game_interfaces(packets=True) + "".join(f'#[path="{HERE / "src" / name}.rs"] mod {name};\n'
-                               for name in ["movement", "host_abi", "playback"]))
+    wrapper.write_text(
+        game_interfaces(packets=True)
+        + f'include!("{HERE}/tests/support/audio_host.rs");\n'
+        + f'#[path="{HERE}/src/movement.rs"] mod movement;\n'
+        + f'#[path="{HERE}/src/playback.rs"] mod playback;\n'
+    )
     subprocess.run(["rustc", "--edition=2024", "-O", "--crate-type=staticlib",
                     *fixture_deps("serde_json", "zstd_native", "bytemuck"),
                     "-Adead_code", wrapper, "-o", archive], check=True)

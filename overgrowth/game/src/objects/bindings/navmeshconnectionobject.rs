@@ -31,10 +31,8 @@ pub(super) use crate::objects::object::{
     object_notify_deleted,
     object_set_from_desc,
 };
-unsafe extern "C" {
-    #[link_name = "_Z6lengthRK4vec3"] pub(super) fn length(a0: Ptr) -> f32;
-    #[link_name = "_Z21CStringFromEntityType10EntityType"] pub(super) fn c_string_from_entity_type(a0: u32) -> Ptr;
-}
+pub(super) use crate::engine_math::spatial_length as length;
+pub(super) use crate::registry::entity as c_string_from_entity_type;
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::different as std_different;
 pub(super) use crate::view::tree::begin as map_begin;

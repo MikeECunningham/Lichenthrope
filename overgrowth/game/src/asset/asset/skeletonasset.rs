@@ -437,7 +437,7 @@ crate::view::nodes::record!(SkeletonData,336,{
     stage:crate::view::nodes::Int,
 });
 crate::asset::lifetime::asset!(
-    "13SkeletonAsset", "5Asset", 440;
+    "13SkeletonAsset", crate::asset::assetbase::INFO, 440;
     super::skeleton_asset_report_load, super::skeleton_asset_new_loader;
     members {
         56 => super::SkeletonData,

@@ -23,7 +23,6 @@ pub(super) use crate::game::level::level_get_npc_script as level_get_npc_script;
 pub(super) use crate::game::level::level_get_pc_script as level_get_pc_script;
 pub(super) use crate::graphics::camera::camera_get_pos as camera_get_pos;
 pub(super) use crate::online::online::online_get_player_states as online_get_player_states;
-pub(super) use crate::globals::global_awake;
 pub(super) use crate::objects::object::translation as object_get_translation;
 pub(super) use crate::services::active_cameras_instance;
 pub(super) use crate::services::input_instance;

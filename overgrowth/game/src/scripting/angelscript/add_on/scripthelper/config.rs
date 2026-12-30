@@ -6,10 +6,8 @@ use lichenthrope_storage::OsStrExt;
 #[path = "config_in.rs"]
 pub(crate) mod input;
 
-unsafe extern "C" {
-    fn asGetLibraryVersion() -> Ptr;
-    fn asGetLibraryOptions() -> Ptr;
-}
+use lichenthrope_language::host::as_get_library_version as asGetLibraryVersion;
+use lichenthrope_language::host::as_get_library_options as asGetLibraryOptions;
 
 unsafe extern "C" fn file(engine: Ptr, path: Ptr) -> i32 {
     unsafe {

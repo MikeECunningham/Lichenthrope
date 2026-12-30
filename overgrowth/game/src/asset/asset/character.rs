@@ -26,7 +26,7 @@
 #[rustfmt::skip]
 #[path = "bindings/character.rs"]
 mod ffi;
-use crate::{Ptr, Storage, array_element, c_text, view, zero_bytes};
+use crate::{Ptr, Storage, array_element, c_text, view};
 
 const ASSET_PATH: usize = 16;
 const CHARACTER_OBJ_PATH: usize = 152;
@@ -37,11 +37,7 @@ const CHARACTER_FUR_PATH: usize = 392;
 const CHARACTER_MORPH_PATH: usize = 424;
 const CHARACTER_MORPH_INFO: usize = 248;
 const CHARACTER_TEAM: usize = 456;
-const LICH_FIELD_VALUE: usize = 16;
-const LICH_FIELD_KIND: usize = 0;
 const CHARACTER_CHANNELS: usize = 568;
-const LICH_FIELD_INDEX: usize = 24;
-const LICH_FIELD_KEY: usize = 8;
 const CHARACTER_TAGS: usize = 104;
 const CHARACTER_VOICE_PATH: usize = 536;
 const CHARACTER_CLOTHING_PATH: usize = 216;
@@ -51,31 +47,13 @@ const MORPH_INFO_NUM_STEPS: usize = 32;
 const CHARACTER_MORPH_META: usize = 272;
 const MORPH_META_INFO_LABEL: usize = 0;
 const MORPH_META_INFO_START: usize = 32;
-const LICH_FIELD_START: usize = 28;
 const MORPH_META_INFO_END: usize = 44;
-const LICH_FIELD_END: usize = 40;
 const CHARACTER_VIS2MORPH: usize = 56;
 const CHARACTER_MODEL_SCALE: usize = 704;
 const CHARACTER_DEFAULT_SCALE: usize = 700;
 const CHARACTER_VOICE_PITCH: usize = 696;
 const OBJECT_FILE_MODEL_NAME: usize = 56;
 const PAIR_SECOND: usize = 32;
-const MODEL: i32 = 0i32;
-const SKELETON: i32 = 1i32;
-const FUR: i32 = 2i32;
-const MORPH: i32 = 3i32;
-const CHANNEL: i32 = 4i32;
-const ANIMATION: i32 = 5i32;
-const ATTACK: i32 = 6i32;
-const TAG: i32 = 7i32;
-const VOICE: i32 = 8i32;
-const TEAM: i32 = 9i32;
-const CLOTHING: i32 = 10i32;
-const SOUND: i32 = 11i32;
-const SHAPE: i32 = 12i32;
-const ANCHOR: i32 = 13i32;
-const VISEME: i32 = 14i32;
-
 // Character::Reload
 pub(crate) unsafe extern "C" fn character_reload(this: Ptr) {
     unsafe {
@@ -91,203 +69,83 @@ pub(crate) unsafe extern "C" fn character_report_load(_this: Ptr) {
 // Character::Load
 pub(crate) unsafe extern "C" fn character_load(this: Ptr, path: Ptr, _load_flags: u32) -> i32 {
     unsafe {
-        let doc_storage = std::pin::pin!(Storage::<160>::new(Some(ffi::drop_ti_xml_document)));
-        let doc = doc_storage.create(|dst| {
-            ffi::init_ti_xml_document(dst);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            !(ffi::load_xml_retryable(
-                doc,
-                path,
-                tmp.create(|dst| {
-                    ffi::init_basic_string(dst, c_text(c"Character"));
-                }),
-            )) || ffi::ti_xml_document_root_element(doc).is_null()
-        } {
-            return 2i32;
-        }
-        ffi::basic_string_clear(this.add(CHARACTER_OBJ_PATH));
-        ffi::basic_string_clear(this.add(CHARACTER_SKELETON_PATH));
-        ffi::map_clear(this.add(CHARACTER_ANIM_PATHS));
-        ffi::map_clear(this.add(CHARACTER_ATTACK_PATHS));
-        ffi::basic_string_clear(this.add(CHARACTER_FUR_PATH));
-        ffi::basic_string_clear(this.add(CHARACTER_MORPH_PATH));
-        ffi::vector_clear(this.add(CHARACTER_MORPH_INFO));
-        ffi::set_clear(this.add(CHARACTER_TEAM));
-        let scales_storage = std::pin::pin!(Storage::<12>::new(None));
-        let scales = scales_storage.create(|dst| {
-            zero_bytes(dst, 12);
-        });
-        {
-            let _tmp_2 = std::pin::pin!(Storage::<1>::new(None));
-            ffi::lich_character(
-                ffi::ti_xml_document_root_element(doc),
-                this,
-                character_load_callback as *const () as Ptr,
-                scales,
-            );
-        }
-        *this.add(CHARACTER_MODEL_SCALE).cast::<f32>() = *scales.cast::<f32>();
-        *this.add(CHARACTER_DEFAULT_SCALE).cast::<f32>() = *scales.wrapping_add(4).cast::<f32>();
-        *this.add(CHARACTER_VOICE_PITCH).cast::<f32>() = *scales.wrapping_add(8).cast::<f32>();
-        0i32
+        super::reader::asset(path, c"Character", |root| {
+            ffi::basic_string_clear(this.add(CHARACTER_OBJ_PATH));
+            ffi::basic_string_clear(this.add(CHARACTER_SKELETON_PATH));
+            ffi::map_clear(this.add(CHARACTER_ANIM_PATHS));
+            ffi::map_clear(this.add(CHARACTER_ATTACK_PATHS));
+            ffi::basic_string_clear(this.add(CHARACTER_FUR_PATH));
+            ffi::basic_string_clear(this.add(CHARACTER_MORPH_PATH));
+            ffi::vector_clear(this.add(CHARACTER_MORPH_INFO));
+            ffi::set_clear(this.add(CHARACTER_TEAM));
+
+            let scales = crate::assets::character(root, |field| assign_field(this, field));
+            this.add(CHARACTER_MODEL_SCALE)
+                .cast::<f32>()
+                .write(scales[0]);
+            this.add(CHARACTER_DEFAULT_SCALE)
+                .cast::<f32>()
+                .write(scales[1]);
+            this.add(CHARACTER_VOICE_PITCH)
+                .cast::<f32>()
+                .write(scales[2]);
+            0
+        })
+        .unwrap_or(2)
     }
 }
-pub(crate) unsafe extern "C" fn character_load_callback(c: Ptr, p: Ptr) {
+
+// The XML reader cannot emit an anchor without its two vectors or a map
+// entry without a key. Only the final writes use the engine's asset layout.
+unsafe fn assign_field(c: Ptr, field: crate::assets::CharacterField<'_>) {
+    use crate::assets::CharacterField::*;
+    use crate::view::records::geometry::{MORPH_RANGES, MORPHS};
+    use std::ffi::CStr;
+    let chars = |s: &CStr| s.as_ptr().cast_mut().cast::<u8>();
     unsafe {
-        {
-            let value: Ptr = *p.add(LICH_FIELD_VALUE).cast::<Ptr>();
-            {
-                match *p.add(LICH_FIELD_KIND).cast::<i32>() {
-                    key if key == (MODEL) => {
-                        ffi::basic_string_assign(c.add(CHARACTER_OBJ_PATH), value);
-                    }
-                    key if key == (SKELETON) => {
-                        ffi::basic_string_assign(c.add(CHARACTER_SKELETON_PATH), value);
-                    }
-                    key if key == (FUR) => {
-                        ffi::basic_string_assign(c.add(CHARACTER_FUR_PATH), value);
-                    }
-                    key if key == (MORPH) => {
-                        ffi::basic_string_assign(c.add(CHARACTER_MORPH_PATH), value);
-                    }
-                    key if key == (CHANNEL) => {
-                        ffi::basic_string_assign(
-                            array_element::<32>(
-                                c.add(CHARACTER_CHANNELS),
-                                *p.add(LICH_FIELD_INDEX).cast::<i32>() as isize,
-                            ),
-                            value,
-                        );
-                    }
-                    key if key == (ANIMATION) => {
-                        let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::basic_string_assign(
-                            ffi::map_at(
-                                c.add(CHARACTER_ANIM_PATHS),
-                                tmp.create(|dst| {
-                                    ffi::init_basic_string(
-                                        dst,
-                                        *p.add(LICH_FIELD_KEY).cast::<Ptr>(),
-                                    );
-                                }),
-                            ),
-                            value,
-                        );
-                    }
-                    key if key == (ATTACK) => {
-                        let tmp_2 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::basic_string_assign(
-                            ffi::map_at(
-                                c.add(CHARACTER_ATTACK_PATHS),
-                                tmp_2.create(|dst| {
-                                    ffi::init_basic_string(
-                                        dst,
-                                        *p.add(LICH_FIELD_KEY).cast::<Ptr>(),
-                                    );
-                                }),
-                            ),
-                            value,
-                        );
-                    }
-                    key if key == (TAG) => {
-                        let tmp_3 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::basic_string_assign(
-                            ffi::map_at(
-                                c.add(CHARACTER_TAGS),
-                                tmp_3.create(|dst| {
-                                    ffi::init_basic_string(
-                                        dst,
-                                        *p.add(LICH_FIELD_KEY).cast::<Ptr>(),
-                                    );
-                                }),
-                            ),
-                            value,
-                        );
-                    }
-                    key if key == (VOICE) => {
-                        ffi::basic_string_assign(c.add(CHARACTER_VOICE_PATH), value);
-                    }
-                    key if key == (TEAM) => {
-                        let tmp_4 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        let tmp_5 = std::pin::pin!(Storage::<16>::new(None));
-                        tmp_5.create(|dst| {
-                            ffi::set_insert(
-                                dst,
-                                c.add(CHARACTER_TEAM),
-                                tmp_4.create(|dst| {
-                                    ffi::init_basic_string(dst, value);
-                                }),
-                            );
-                        });
-                    }
-                    key if key == (CLOTHING) => {
-                        ffi::basic_string_assign(c.add(CHARACTER_CLOTHING_PATH), value);
-                    }
-                    key if key == (SOUND) => {
-                        ffi::basic_string_assign(c.add(CHARACTER_SOUND_MOD), value);
-                    }
-                    key if key == (SHAPE) => {
-                        let tmp_6 = std::pin::pin!(Storage::<40>::new(Some(ffi::drop_morph_info)));
-                        ffi::vector_push_back(
-                            c.add(CHARACTER_MORPH_INFO),
-                            tmp_6.create(|dst| {
-                                {
-                                    zero_bytes(dst, 40);
-                                    ffi::init_basic_string(dst.add(MORPH_INFO_LABEL), value);
-                                    *dst.add(MORPH_INFO_NUM_STEPS).cast::<i32>() =
-                                        *p.add(LICH_FIELD_INDEX).cast::<i32>();
-                                };
-                            }),
-                        );
-                    }
-                    key if key == (ANCHOR) => {
-                        let tmp_7 =
-                            std::pin::pin!(Storage::<56>::new(Some(ffi::drop_morph_meta_info)));
-                        ffi::vector_push_back_2(
-                            c.add(CHARACTER_MORPH_META),
-                            tmp_7.create(|dst| {
-                                {
-                                    zero_bytes(dst, 56);
-                                    ffi::init_basic_string(dst.add(MORPH_META_INFO_LABEL), value);
-                                    (view::Components::<3>([
-                                        *p.add(LICH_FIELD_START).cast::<f32>(),
-                                        *p.add(LICH_FIELD_START).wrapping_add(4).cast::<f32>(),
-                                        *p.add(LICH_FIELD_START).wrapping_add(8).cast::<f32>(),
-                                    ]))
-                                    .store(dst.add(MORPH_META_INFO_START));
-                                    (view::Components::<3>([
-                                        *p.add(LICH_FIELD_END).cast::<f32>(),
-                                        *p.add(LICH_FIELD_END).wrapping_add(4).cast::<f32>(),
-                                        *p.add(LICH_FIELD_END).wrapping_add(8).cast::<f32>(),
-                                    ]))
-                                    .store(dst.add(MORPH_META_INFO_END));
-                                };
-                            }),
-                        );
-                    }
-                    key if key == (VISEME) => {
-                        let tmp_8 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        ffi::basic_string_assign(
-                            ffi::map_at(
-                                c.add(CHARACTER_VIS2MORPH),
-                                tmp_8.create(|dst| {
-                                    ffi::init_basic_string(
-                                        dst,
-                                        *p.add(LICH_FIELD_KEY).cast::<Ptr>(),
-                                    );
-                                }),
-                            ),
-                            value,
-                        );
-                    }
-                    _ => {}
-                }
+        let set = |offset, value| {
+            ffi::basic_string_assign(c.add(offset), chars(value));
+        };
+        let map = |offset, key, value| {
+            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+            let key = tmp.create(|dst| ffi::init_basic_string(dst, chars(key)));
+            ffi::basic_string_assign(ffi::map_at(c.add(offset), key), chars(value));
+        };
+        match field {
+            Model(v) => set(CHARACTER_OBJ_PATH, v),
+            Skeleton(v) => set(CHARACTER_SKELETON_PATH, v),
+            Fur(v) => set(CHARACTER_FUR_PATH, v),
+            Morph(v) => set(CHARACTER_MORPH_PATH, v),
+            Channel(i, v) => set(CHARACTER_CHANNELS + [0, 32, 64, 96][i], v),
+            Animation(k, v) => map(CHARACTER_ANIM_PATHS, k, v),
+            Attack(k, v) => map(CHARACTER_ATTACK_PATHS, k, v),
+            Tag(k, v) => map(CHARACTER_TAGS, k, v),
+            Viseme(k, v) => map(CHARACTER_VIS2MORPH, k, v),
+            Voice(v) => set(CHARACTER_VOICE_PATH, v),
+            Clothing(v) => set(CHARACTER_CLOTHING_PATH, v),
+            Sound(v) => set(CHARACTER_SOUND_MOD, v),
+            Team(v) => {
+                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                let value = tmp.create(|dst| ffi::init_basic_string(dst, chars(v)));
+                let mut result = std::mem::MaybeUninit::<[usize; 2]>::uninit();
+                ffi::set_insert(result.as_mut_ptr().cast(), c.add(CHARACTER_TEAM), value);
+            }
+            Shape(label, steps) => {
+                let owner = c.add(CHARACTER_MORPH_INFO);
+                MORPHS.emplace(owner);
+                let dst = view::elements::<40>(owner).back();
+                ffi::basic_string_assign(dst.add(MORPH_INFO_LABEL), chars(label));
+                dst.add(MORPH_INFO_NUM_STEPS).cast::<i32>().write(steps);
+            }
+            Anchor(label, start, end) => {
+                let owner = c.add(CHARACTER_MORPH_META);
+                MORPH_RANGES.emplace(owner);
+                let dst = view::elements::<56>(owner).back();
+                ffi::basic_string_assign(dst.add(MORPH_META_INFO_LABEL), chars(label));
+                dst.add(MORPH_META_INFO_START)
+                    .cast::<[f32; 3]>()
+                    .write(start);
+                dst.add(MORPH_META_INFO_END).cast::<[f32; 3]>().write(end);
             }
         }
     }
@@ -677,7 +535,7 @@ pub(crate) unsafe extern "C" fn character_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "9Character", "9AssetInfo", 712;
+    "9Character", crate::asset::assetinfobase::INFO, 712;
     super::character_report_load, super::character_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::character_return_paths;
     members {
         56 => crate::view::nodes::Ordered<crate::view::nodes::Text,crate::view::nodes::Text>,

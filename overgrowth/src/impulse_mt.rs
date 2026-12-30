@@ -47,8 +47,7 @@ const _: () = {
     assert!(size_of::<Point>() == 208);
 };
 
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_mt_collect(
+pub(super) unsafe fn collect(
     out: &mut MaybeUninit<Manifold>,
     a: i32,
     b: i32,
@@ -83,8 +82,7 @@ pub(super) struct RowCounts {
     pub(super) rolling: i32,
 }
 
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_mt_offsets(groups: *mut Manifold, count: i32) -> RowCounts {
+pub(super) unsafe fn offsets(groups: *mut Manifold, count: i32) -> RowCounts {
     let mut total = RowCounts::default();
     for i in 0..count as usize {
         let group = unsafe { &mut *groups.add(i) };
@@ -100,8 +98,7 @@ pub(super) unsafe extern "C" fn lich_mt_offsets(groups: *mut Manifold, count: i3
     total
 }
 
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_mt_allocate(
+pub(super) unsafe fn allocate(
     groups: *const Manifold,
     count: i32,
     directions: i32,
@@ -142,9 +139,6 @@ pub(super) unsafe extern "C" fn lich_mt_allocate(
     }
 }
 
-type For =
-    extern "C" fn(i32, i32, i32, *const c_void, unsafe extern "C" fn(*const c_void, i32, i32));
-#[repr(C)]
 pub(super) struct Schedule {
     pub(super) indices: *const i32,
     pub(super) batches: *const Range,
@@ -155,50 +149,9 @@ pub(super) struct Schedule {
     pub(super) contacts: i32,
     pub(super) torques: *const i32,
     pub(super) directions: i32,
-    pub(super) parallel: For,
 }
 
-struct Task<'a> {
-    schedule: &'a Schedule,
-    pools: &'a Pools,
-    base: i32,
-    op: i32,
-    iteration: i32,
-    results: *mut f32,
-}
-
-unsafe extern "C" fn run(raw: *const c_void, first: i32, end: i32) {
-    // Each task owns a separate result slot per batch and every mutable
-    // body participates in at most one batch of this phase.
-    unsafe {
-        let job = &*raw.cast::<Task>();
-        let schedule = job.schedule;
-        for i in first..end {
-            let range = *schedule.batches.add(i as usize);
-            let value = lich_impulse_batch(
-                job.pools,
-                job.op,
-                schedule.indices.add(range.begin as usize),
-                range.size(),
-                job.iteration,
-                schedule.directions,
-                ptr::null(),
-                schedule.torques,
-                1,
-                0.,
-            );
-            job.results.add((i - job.base) as usize).write(value);
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_mt_phases(
-    schedule: &Schedule,
-    pools: &Pools,
-    op: i32,
-    iteration: i32,
-) -> f32 {
+pub(super) unsafe fn phases(schedule: &Schedule, pools: &Pools, op: i32, iteration: i32) -> f32 {
     // A sparse rolling pool is solved linearly, even in shuffled mode.
     if op == ROLLING && pools.rolling_count < schedule.contacts {
         let mut batch = Batch {
@@ -238,15 +191,28 @@ pub(super) unsafe extern "C" fn lich_mt_phases(
         } else {
             results.as_mut_ptr()
         };
-        let task = Task {
-            schedule,
-            pools,
-            base: range.begin,
-            op,
-            iteration,
-            results: slots,
-        };
-        (schedule.parallel)(range.begin, range.end, grain, (&raw const task).cast(), run);
+        // No mutable body participates in two batches of the same
+        // phase. Submissions join before reducing residuals in batch order.
+        unsafe {
+            super::solver_for(range.begin, range.end, grain, |first, end| {
+                for i in first..end {
+                    let batch = *schedule.batches.add(i as usize);
+                    let value = lich_impulse_batch(
+                        pools,
+                        op,
+                        schedule.indices.add(batch.begin as usize),
+                        batch.size(),
+                        iteration,
+                        schedule.directions,
+                        ptr::null(),
+                        schedule.torques,
+                        1,
+                        0.,
+                    );
+                    slots.add((i - range.begin) as usize).write(value);
+                }
+            });
+        }
         total += unsafe { lich_impulse_residual(slots, count) };
     }
     // In 2.89 these paths accumulate into a shadowed phase-local variable.
@@ -258,74 +224,33 @@ pub(super) unsafe extern "C" fn lich_mt_phases(
     }
 }
 
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn lich_mt_split(
-    context: *mut c_void,
-    passes: i32,
-    threshold: f32,
-    step: extern "C" fn(*mut c_void) -> f32,
-) {
-    for _ in 0..passes {
-        if step(context) <= threshold {
-            break;
-        }
-    }
-}
-
 // Warm starting changes per-body velocities even before the first solver
 // iteration. Reuse the coloring order, with a barrier after each phase.
-struct Warm<'a> {
-    schedule: &'a Schedule,
-    ctx: *mut c_void,
-    init: extern "C" fn(*mut c_void, i32),
-}
-
-unsafe extern "C" fn warm_range(raw: *const c_void, first: i32, end: i32) {
-    let job = unsafe { &*raw.cast::<Warm>() };
-    for i in first..end {
-        let range = unsafe { *job.schedule.batches.add(i as usize) };
-        for j in range.begin..range.end {
-            let index = unsafe { *job.schedule.indices.add(j as usize) };
-            (job.init)(job.ctx, index);
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(super) unsafe extern "C" fn lich_mt_contact_setup(
-    schedule: &Schedule,
-    batched: bool,
-    ctx: *mut c_void,
-    init: extern "C" fn(*mut c_void, i32),
-) {
+pub(super) unsafe fn contact_setup(schedule: &Schedule, batched: bool, init: impl Fn(i32)) {
     if !batched {
         for i in 0..schedule.contacts {
-            init(ctx, i);
+            init(i);
         }
         return;
     }
-    let job = Warm {
-        schedule,
-        ctx,
-        init,
-    };
-    for i in 0..schedule.count as usize {
-        let phase = unsafe { *schedule.order.add(i) } as usize;
-        let range = unsafe { *schedule.phases.add(phase) };
-        (schedule.parallel)(
-            range.begin,
-            range.end,
-            1,
-            (&raw const job).cast(),
-            warm_range,
-        );
+    unsafe {
+        for i in 0..schedule.count as usize {
+            let phase = *schedule.order.add(i) as usize;
+            let range = *schedule.phases.add(phase);
+            super::solver_for(range.begin, range.end, 1, |first, end| {
+                for i in first..end {
+                    let batch = *schedule.batches.add(i as usize);
+                    for j in batch.span() {
+                        init(*schedule.indices.add(j));
+                    }
+                }
+            });
+        }
     }
 }
 
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn lich_mt_iteration(
-    ctx: *mut c_void,
-    run: extern "C" fn(*mut c_void, i32) -> f32,
+pub(super) fn iteration(
+    run: impl Fn(i32) -> f32,
     iteration: i32,
     steps: i32,
     mode: i32,
@@ -334,64 +259,24 @@ pub(super) extern "C" fn lich_mt_iteration(
     const SHUFFLE: i32 = -1;
     const LEGACY: i32 = -2;
     if mode & 1 != 0 {
-        run(ctx, SHUFFLE);
+        run(SHUFFLE);
     }
     let mut residual = 0.;
-    residual += run(ctx, JOINTS);
+    residual += run(JOINTS);
     // Joint overrides may extend the solve beyond the contact iteration cap.
     if iteration < steps {
         if obsolete {
-            run(ctx, LEGACY);
+            run(LEGACY);
         }
         if mode & 512 != 0 {
-            residual += run(ctx, INTERLEAVED);
+            residual += run(INTERLEAVED);
         } else {
             for op in [CONTACTS, FRICTION, ROLLING] {
-                residual += run(ctx, op);
+                residual += run(op);
             }
         }
     }
     residual
-}
-
-type CommitRange = extern "C" fn(*mut c_void, i32, i32, i32);
-
-struct Commit {
-    ctx: *mut c_void,
-    emit: CommitRange,
-    group: i32,
-}
-
-unsafe extern "C" fn commit_range(raw: *const c_void, first: i32, end: i32) {
-    let task = unsafe { &*raw.cast::<Commit>() };
-    (task.emit)(task.ctx, task.group, first, end);
-}
-
-#[unsafe(no_mangle)]
-pub(super) extern "C" fn lich_solver_commit(
-    ctx: *mut c_void,
-    emit: CommitRange,
-    parallel: Option<For>,
-    contacts: i32,
-    joints: i32,
-    bodies: i32,
-    warm: bool,
-) {
-    let write = |group, count, grain| {
-        if let Some(run) = parallel {
-            let task = Commit { ctx, emit, group };
-            run(0, count, grain, (&raw const task).cast(), commit_range);
-        } else {
-            emit(ctx, group, 0, count);
-        }
-    };
-    if warm {
-        write(CONTACTS, contacts, 500);
-    }
-    // A multi-row joint has a single feedback buffer, including when a
-    // row lands exactly on a task boundary. Accumulate in input order.
-    emit(ctx, JOINTS, 0, joints);
-    write(2, bodies, 100);
 }
 
 #[cfg(test)]
@@ -415,14 +300,14 @@ mod tests {
         ];
         let mut cache = MaybeUninit::uninit();
         unsafe {
-            lich_mt_collect(&mut cache, 4, 5, points.as_mut_ptr(), 4, 0.1);
+            collect(&mut cache, 4, 5, points.as_mut_ptr(), 4, 0.1);
             let mut groups = [
                 cache.assume_init(),
                 Manifold::default(),
                 cache.assume_init(),
             ];
             assert_eq!(groups[0].count, 2);
-            let total = lich_mt_offsets(groups.as_mut_ptr(), 3);
+            let total = offsets(groups.as_mut_ptr(), 3);
             assert_eq!(
                 total,
                 RowCounts {
@@ -435,7 +320,7 @@ mod tests {
             let mut rolling = [const { MaybeUninit::<Row>::uninit() }; 6];
             let mut table = [-2; 4];
             for group in groups.iter().rev() {
-                lich_mt_allocate(
+                allocate(
                     group,
                     1,
                     2,

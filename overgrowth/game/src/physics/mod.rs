@@ -4,6 +4,12 @@ pub(crate) mod bulletcollision;
 pub(crate) mod bulletobject;
 pub(crate) mod bulletworld;
 
+// Only for synchronous calls that copy the value before returning.
+#[inline]
+fn input<T>(value: &mut T) -> crate::Ptr {
+    std::ptr::from_mut(value).cast()
+}
+
 /// Restore whether a live body belongs to the collision world.
 ///
 /// # Safety

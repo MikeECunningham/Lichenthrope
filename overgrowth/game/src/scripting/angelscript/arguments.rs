@@ -13,14 +13,9 @@ const ARGUMENTS: Ops = Ops::copying(ARGUMENT, init_arg, destroy_arg, copy_arg);
 const LOCALS: [(usize, usize); 5] = [(24, 1), (48, 4), (72, 4), (96, 4), (120, 8)];
 const OBJECT_VALUE: u32 = 7;
 
-unsafe extern "C" {
-    #[link_name = "_ZN4Json5ValueC1ENS_9ValueTypeE"]
-    fn json(dst: Ptr, kind: u32);
-    #[link_name = "_ZN4Json5ValueC1ERKS0_"]
-    fn copy_json(dst: Ptr, src: Ptr);
-    #[link_name = "_ZN4Json5ValueD1Ev"]
-    fn drop_json(dst: Ptr);
-}
+use crate::json::jsoncpp::api::new_kind as json;
+use crate::json::jsoncpp::api::copy as copy_json;
+use crate::json::jsoncpp::api::destroy as drop_json;
 
 pub(crate) unsafe extern "C" fn init_arg(dst: Ptr) {
     unsafe {

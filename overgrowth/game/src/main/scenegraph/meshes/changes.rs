@@ -7,13 +7,74 @@
 #![forbid(unsafe_code)]
 
 use super::{Instance, PAGE};
+use bevy_platform::collections::HashMap;
 use std::{
     cell::RefCell,
-    collections::HashMap,
     sync::atomic::{AtomicU64, Ordering},
 };
 
 static EPOCH: AtomicU64 = AtomicU64::new(1);
+
+// One bit per four-lane sphere group. A page only takes the incremental
+// path when its contents match the immediately preceding version of that
+// exact page. Versions belong to the render cache, never the simulation.
+const _: () = assert!(PAGE == u64::BITS as usize * 4);
+
+#[derive(Default, Clone, Copy)]
+pub(super) struct Change {
+    pub previous: u64,
+    pub current: u64,
+    pub groups: u64,
+}
+
+#[derive(Default)]
+pub(super) struct Pages {
+    pub(super) changes: Vec<Change>,
+    pub(super) pending: Vec<usize>,
+}
+
+impl Pages {
+    pub(super) fn clear(&mut self) {
+        self.pending.clear();
+        self.changes.clear();
+    }
+
+    pub(super) fn rebuild(&mut self, count: usize) {
+        self.clear();
+        let first = versions(count);
+        self.changes.extend((0..count).map(|i| Change {
+            previous: 0,
+            current: first + i as u64,
+            groups: u64::MAX,
+        }));
+        self.pending.extend(0..count);
+    }
+
+    pub(super) fn begin(&mut self) {
+        for page in self.pending.drain(..) {
+            self.changes[page].groups = 0;
+        }
+    }
+
+    pub(super) fn mark(&mut self, row: usize) {
+        let page = row / PAGE;
+        let change = &mut self.changes[page];
+        if change.groups == 0 {
+            self.pending.push(page);
+            change.previous = change.current;
+            change.current = versions(1);
+        }
+        change.groups |= 1 << ((row % PAGE) / 4);
+    }
+}
+
+// A previous frame, another render world and a newly loaded scene may
+// all still have buffers in flight. Reserve disjoint stamps for each.
+fn versions(count: usize) -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(count as u64, Ordering::Relaxed)
+}
+
 
 #[derive(Default)]
 struct Index {
@@ -70,10 +131,10 @@ impl Index {
     fn apply(
         &mut self,
         rows: &mut [Instance],
-        pages: &mut [bool],
+        pages: &mut Pages,
         mut bounds: impl FnMut(usize) -> ([f32; 3], f32),
     ) {
-        pages.fill(false);
+        pages.begin();
         for row in self.pending.drain(..) {
             self.marked[row] = false;
             let item = &mut rows[row];
@@ -81,7 +142,7 @@ impl Index {
             if item.center != center || item.radius != radius {
                 item.center = center;
                 item.radius = radius;
-                pages[row / PAGE] = true;
+                pages.mark(row);
             }
         }
     }
@@ -134,7 +195,7 @@ pub(super) fn refresh(
     scene: usize,
     length: usize,
     rows: &mut [Instance],
-    pages: &mut [bool],
+    pages: &mut Pages,
     bounds: impl FnMut(usize) -> ([f32; 3], f32),
 ) -> bool {
     INDEX.with_borrow_mut(|i| {
@@ -162,18 +223,21 @@ mod tests {
             })
             .collect();
         let serial = cache.track(1, count, 11, items.iter().map(|r| r.slot as usize + 20));
-        let mut pages = [true; 6];
+        let mut pages = Pages::default();
+        pages.rebuild(6);
         cache.mark(0); // invisible mesh
         cache.mark(20);
         cache.mark(20);
         cache.mark(count + 19);
         assert_eq!(cache.pending.len(), 2);
         cache.apply(&mut items, &mut pages, |slot| ([slot as f32, 0., 2.], 1.));
-        assert_eq!(pages, [true, false, false, false, false, true]);
+        assert_eq!(pages.pending, [5, 0]);
+        assert_eq!(pages.changes[5].groups, 1 << 63);
+        assert_eq!(pages.changes[0].groups, 1);
         assert_eq!(items[0].center[0], (count - 1) as f32);
         cache.mark(20);
         cache.apply(&mut items, &mut pages, |slot| ([slot as f32, 0., 2.], 1.));
-        assert!(!pages.contains(&true));
+        assert!(pages.pending.is_empty());
         // Same-sized replacement, replay seek or another scene must force
         // fresh extraction before any old row index can be consumed.
         assert!(cache.accepts(1, count, 11, serial));

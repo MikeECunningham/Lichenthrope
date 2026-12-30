@@ -119,7 +119,7 @@ unsafe extern "C" fn dispose_factory<const N: usize>(p: Raw) {
 macro_rules! factory_type{
     ($name:ident,$id:literal,$index:literal,$size:literal)=>{
         mod $name{use super::*;
-            bt_class!($id,"30btCollisionAlgorithmCreateFunc";3,[];0=>destroy_factory,1=>dispose_factory::<$size>,2=>create::<$index>);
+            bt_class!($id, crate::physics::convex_pair::api::creator_base::INFO;3,[];0=>destroy_factory,1=>dispose_factory::<$size>,2=>create::<$index>);
         }
     }
 }
@@ -193,10 +193,11 @@ impl Configuration {
         self.factories[INDEX[lich_bt_factory(a, b, closest) as usize]]
     }
 }
-#[unsafe(export_name = "_ZN31btDefaultCollisionConfiguration31getCollisionAlgorithmCreateFuncEii")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN31btDefaultCollisionConfiguration31getCollisionAlgorithmCreateFuncEii"))]
 extern "C" fn contact(p: &Configuration, a: i32, b: i32) -> Raw {
     p.lookup(a, b, false)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN31btDefaultCollisionConfiguration34setPlaneConvexMultipointIterationsEii")]
 unsafe extern "C" fn planes(p: &Configuration, n: i32, min: i32) {
     unsafe {
@@ -205,10 +206,11 @@ unsafe extern "C" fn planes(p: &Configuration, n: i32, min: i32) {
         }
     }
 }
-#[unsafe(export_name = "_ZN31btDefaultCollisionConfiguration35getClosestPointsAlgorithmCreateFuncEii")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN31btDefaultCollisionConfiguration35getClosestPointsAlgorithmCreateFuncEii"))]
 extern "C" fn closest(p: &Configuration, a: i32, b: i32) -> Raw {
     p.lookup(a, b, true)
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN31btDefaultCollisionConfiguration35setConvexConvexMultipointIterationsEii")]
 unsafe extern "C" fn convex(p: &Configuration, n: i32, min: i32) {
     unsafe {
@@ -217,7 +219,7 @@ unsafe extern "C" fn convex(p: &Configuration, n: i32, min: i32) {
         f.min = min
     }
 }
-#[unsafe(export_name = "_ZN31btDefaultCollisionConfigurationC1ERK34btDefaultCollisionConstructionInfo")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN31btDefaultCollisionConfigurationC1ERK34btDefaultCollisionConstructionInfo"))]
 unsafe extern "C" fn init(p: *mut Configuration, ci: &Construction) {
     unsafe {
         let solver = new_array::<*const ()>(1);
@@ -260,18 +262,19 @@ unsafe extern "C" fn init(p: *mut Configuration, ci: &Construction) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN31btDefaultCollisionConfigurationC2ERK34btDefaultCollisionConstructionInfo")]
 unsafe extern "C" fn base(p: *mut Configuration, ci: &Construction) {
     unsafe { init(p, ci) }
 }
-#[unsafe(export_name = "_ZN31btDefaultCollisionConfigurationD0Ev")]
+
 unsafe extern "C" fn dispose(p: *mut Configuration) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), 176)
     }
 }
-#[unsafe(export_name = "_ZN31btDefaultCollisionConfigurationD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN31btDefaultCollisionConfigurationD1Ev"))]
 unsafe extern "C" fn destroy(p: *mut Configuration) {
     unsafe {
         let c = &*p;
@@ -290,6 +293,7 @@ unsafe extern "C" fn destroy(p: *mut Configuration) {
         release(c.depth.cast())
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN31btDefaultCollisionConfigurationD2Ev")]
 unsafe extern "C" fn destroy_base(p: *mut Configuration) {
     unsafe { destroy(p) }
@@ -304,7 +308,7 @@ mod abstract_base {
     use super::*;
     bt_meta!("24btCollisionConfiguration");
 }
-bt_class!("31btDefaultCollisionConfiguration","24btCollisionConfiguration";6,[];0=>destroy,1=>dispose,2=>contacts,3=>algorithms,4=>contact,5=>closest);
+bt_class!("31btDefaultCollisionConfiguration", abstract_base::INFO;6,[];0=>destroy,1=>dispose,2=>contacts,3=>algorithms,4=>contact,5=>closest);
 
 /// Default collision algorithm and persistent contact pools are separately
 /// owned. Use the same sizes, custom algorithm policy and EPA switch as

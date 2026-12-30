@@ -106,28 +106,42 @@ impl Key {
         }
     }
 
-    /// Look up a std::string key without allocating. The generic iterator
-    /// ABI for a C string takes an address of the pointer, not its bytes.
     pub(crate) unsafe fn literal_pair(tree: Ptr, key: &CStr) -> Option<Ptr> {
-        let data = key.as_ptr();
-        unsafe { Self::TextLiteral.pair(tree, std::ptr::from_ref(&data).cast_mut().cast()) }
+        unsafe { Self::text_pair(tree, key.to_bytes()) }
     }
 
-    /// Text comparison uses only the counted pointer prefix of an SDK
-    /// string. This lookup also accepts non-terminated and binary keys.
+    /// Look up counted bytes, including embedded zeros, with no temporary
+    /// engine string. A multimap returns the first matching node.
     pub(crate) unsafe fn text_pair(tree: Ptr, key: &[u8]) -> Option<Ptr> {
-        // Match the pointer and length read by bytes(). The search never
-        // calls a string member or reads the inline storage/capacity word.
-        #[repr(C)]
-        struct TextView {
-            data: *const u8,
-            len: usize,
+        unsafe { Self::find_bytes::<false>(tree, key) }
+    }
+
+    /// A unique-key map can stop on equality instead of finding the lower bound.
+    pub(crate) unsafe fn unique_text_pair(tree: Ptr, key: &[u8]) -> Option<Ptr> {
+        unsafe { Self::find_bytes::<true>(tree, key) }
+    }
+
+    #[inline]
+    unsafe fn find_bytes<const UNIQUE: bool>(tree: Ptr, key: &[u8]) -> Option<Ptr> {
+        // SAFETY: caller supplies a live tree of string keys. Borrow only
+        // the current node's key. Never inspect the sentinel as a payload.
+        unsafe {
+            let mut node = link(tree.add(HEADER), PARENT);
+            let mut found = None;
+            while !node.is_null() {
+                let pair = node.add(PAYLOAD);
+                match bytes(pair).cmp(key) {
+                    Less => node = link(node, RIGHT),
+                    Equal if UNIQUE => return Some(pair),
+                    Equal => {
+                        found = Some(pair);
+                        node = link(node, LEFT);
+                    }
+                    Ordering::Greater => node = link(node, LEFT),
+                }
+            }
+            found
         }
-        let mut prefix = TextView {
-            data: key.as_ptr(),
-            len: key.len(),
-        };
-        unsafe { Self::Text.pair(tree, (&raw mut prefix).cast()) }
     }
 
     /// Read-only lookup. Return the start of the stored pair, excluding

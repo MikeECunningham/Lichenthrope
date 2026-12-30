@@ -2,17 +2,12 @@
 //! 2.32 as_scriptobject.cpp, copyright (c) 2003–2017 Andreas Jonsson. See ../LICENSE.
 use super::*;
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZNK13asCObjectType11DerivesFromEPK11asITypeInfo"]
-    fn derives_from(ty: Ptr, base: Ptr) -> bool;
-}
+use crate::as_objecttype::as_c_object_type_derives_from as derives_from;
 
-#[unsafe(export_name = "_Z23ScriptObject_AssignmentP15asCScriptObjectS0_")]
-unsafe extern "C-unwind" fn assign(other: Ptr, obj: Ptr) -> Ptr {
+pub(crate) unsafe extern "C-unwind" fn assign(other: Ptr, obj: Ptr) -> Ptr {
     unsafe { copy(obj, other) }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject8CopyFromEP15asIScriptObject")]
 pub(super) unsafe extern "C-unwind" fn copy_from(obj: Ptr, other: Ptr) -> i32 {
     unsafe {
         if other.is_null() {
@@ -26,7 +21,6 @@ pub(super) unsafe extern "C-unwind" fn copy_from(obj: Ptr, other: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObjectaSERKS_")]
 unsafe extern "C-unwind" fn copy(obj: Ptr, other: Ptr) -> Ptr {
     unsafe {
         if other == obj {
@@ -88,7 +82,6 @@ unsafe extern "C-unwind" fn copy(obj: Ptr, other: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject10CopyObjectEPvS0_P13asCObjectTypeP15asCScriptEngine")]
 unsafe extern "C-unwind" fn value(_obj: Ptr, src: Ptr, dst: Ptr, ty: Ptr, engine: Ptr) {
     unsafe {
         let id = field::<i32>(ty, COPY);
@@ -105,7 +98,6 @@ unsafe extern "C-unwind" fn value(_obj: Ptr, src: Ptr, dst: Ptr, ty: Ptr, engine
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject10CopyHandleEPmS0_P13asCObjectTypeP15asCScriptEngine")]
 unsafe extern "C-unwind" fn handle(_obj: Ptr, src: Ptr, dst: Ptr, ty: Ptr, engine: Ptr) {
     unsafe {
         let old = dst.cast::<Ptr>().read_unaligned();

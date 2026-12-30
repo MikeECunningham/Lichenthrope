@@ -112,15 +112,15 @@ unsafe fn measure_hull(h: *mut Hull, add: Option<Append>) {
         (*h).span.write(b.span);
     }
 }
-#[unsafe(export_name = "_ZN18btConvexPolyhedron10initializeEv")]
+
 pub(in super::super) unsafe extern "C" fn init(h: *mut Hull) {
     unsafe { measure_hull(h, Some(append)) }
 }
-#[unsafe(export_name = "_ZN18btConvexPolyhedron11initialize2Ev")]
+
 pub(in super::super) unsafe extern "C" fn init_bounds(h: *mut Hull) {
     unsafe { measure_hull(h, None) }
 }
-#[unsafe(export_name = "_ZN18btConvexPolyhedronC1Ev")]
+
 unsafe extern "C" fn new(h: *mut Hull) {
     unsafe {
         h.write(Hull {
@@ -136,18 +136,19 @@ unsafe extern "C" fn new(h: *mut Hull) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN18btConvexPolyhedronC2Ev")]
 unsafe extern "C" fn new_base(h: *mut Hull) {
     unsafe { new(h) }
 }
-#[unsafe(export_name = "_ZN18btConvexPolyhedronD0Ev")]
+
 pub(in super::super) unsafe extern "C" fn dispose(h: *mut Hull) {
     unsafe {
         destroy(&mut *h);
         release(h.cast())
     }
 }
-#[unsafe(export_name = "_ZN18btConvexPolyhedronD1Ev")]
+
 unsafe extern "C" fn destroy(h: &mut Hull) {
     unsafe {
         h.edges.clear();
@@ -158,10 +159,12 @@ unsafe extern "C" fn destroy(h: &mut Hull) {
         h.vertices.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN18btConvexPolyhedronD2Ev")]
 unsafe extern "C" fn destroy_base(h: &mut Hull) {
     unsafe { destroy(h) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK18btConvexPolyhedron15testContainmentEv")]
 unsafe extern "C" fn test(h: &Hull) -> bool {
     unsafe {
@@ -174,6 +177,7 @@ unsafe extern "C" fn test(h: &Hull) -> bool {
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZNK18btConvexPolyhedron7projectERK11btTransformRK9btVector3RfS6_RS3_S7_")]
 unsafe extern "C" fn project(
     h: &Hull,

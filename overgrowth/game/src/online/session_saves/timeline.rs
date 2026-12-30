@@ -6,7 +6,10 @@ use crate::online::escorts;
 pub use crate::online::friendly_progression::PROGRESSION_RUN_VERSION;
 use std::cell::RefCell;
 
+pub mod accumulators;
+pub mod events;
 pub mod slot;
+pub use crate::internal::{config::lookup::rule_number, modloading::{Provider, Sources}};
 
 /// The map contains logical player slots. Scene ids are recreated on load.
 pub type Escorts = std::collections::BTreeMap<u32, u32>;
@@ -125,13 +128,13 @@ unsafe fn text(value: Ptr) -> Result<String, String> {
     }
 }
 
-unsafe fn encode(write: impl FnOnce(Ptr)) -> Result<Vec<u8>, String> {
-    unsafe {
-        let json = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
-        let string = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let v = json.create(write);
-        Ok(text(string.create(|p| ffi::fast_writer_write(p, v)))?.into_bytes())
-    }
+/// The writer returns a complete document including its terminal newline.
+/// Preserve the old rejection of invalid UTF-8 without copying through
+/// an engine string or an uninitialized output slot.
+fn encode(value: super::Value) -> Result<Vec<u8>, String> {
+    let bytes = super::writer::encode(&value, false);
+    std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 pub(crate) unsafe fn stage() {
@@ -218,16 +221,12 @@ pub unsafe fn invite(selected: &str) -> Result<(String, Entry, bool), String> {
                 campaign: text(ffi::online_lobby_campaign(net))?,
                 mode: Some(text(ffi::online_lobby_mode(net))?),
                 layout: ffi::online_lobby_layout(net),
-                rules: encode(|p| {
-                    ffi::online_save_game_rules(p, net);
-                })?,
+                rules: encode(ffi::online_save_game_rules(net))?,
                 mods: Vec::new(),
                 history: Vec::new(),
                 roster: Some((
                     ffi::online_local_lobby_player_count(net),
-                    encode(|p| {
-                        ffi::online_save_lobby_slots(p, net);
-                    })?,
+                    encode(ffi::online_save_lobby_slots(net))?,
                 )),
             },
             ffi::online_lobby_honour_mode(net),
@@ -247,9 +246,7 @@ unsafe fn capture() -> Result<Option<Entry>, String> {
         let roster = if room {
             Some((
                 ffi::online_local_lobby_player_count(net),
-                encode(|p| {
-                    ffi::online_save_lobby_slots(p, net);
-                })?,
+                encode(ffi::online_save_lobby_slots(net))?,
             ))
         } else {
             None
@@ -284,12 +281,8 @@ unsafe fn capture() -> Result<Option<Entry>, String> {
                 None
             },
             layout: ffi::online_lobby_layout(net),
-            rules: encode(|p| {
-                ffi::online_save_game_rules(p, net);
-            })?,
-            mods: encode(|p| {
-                ffi::session_mods_snapshot(p, SAVE);
-            })?,
+            rules: encode(ffi::online_save_game_rules(net))?,
+            mods: encode(ffi::session_mods_snapshot(SAVE))?,
         }))
     }
 }
@@ -618,9 +611,7 @@ impl Room {
                 {
                     return Err("A session is already running".into());
                 }
-                SETUP_SLOTS.set(Some(encode(|p| {
-                    ffi::online_save_lobby_slots(p, net);
-                })?));
+                SETUP_SLOTS.set(Some(encode(ffi::online_save_lobby_slots(net))?));
             } else if !lobby::online_begin_lobby(net, true) {
                 return Err("Unable to start a local simulation".into());
             }

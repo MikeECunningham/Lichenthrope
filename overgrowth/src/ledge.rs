@@ -83,8 +83,8 @@ fn nearest(pos: Vec3, contacts: &[Contact]) -> Option<Candidate> {
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_probe(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_probe(
     q: &mut Query,
     pos: &Vec3,
     radius: f32,
@@ -99,8 +99,8 @@ pub extern "C" fn lich_ledge_probe(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_height(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_height(
     q: &mut Query,
     pos: &Vec3,
     dir: &Vec3,
@@ -133,8 +133,8 @@ fn reach(y: f32, ledge: f32, vy: f32) -> i32 {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_depth(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_depth(
     q: &mut Query,
     pos: &Vec3,
     dir: &Vec3,
@@ -152,13 +152,13 @@ pub extern "C" fn lich_ledge_depth(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_grip_lead(pos: &Vec3, velocity: &Vec3, out: &mut Vec3) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_grip_lead(pos: &Vec3, velocity: &Vec3, out: &mut Vec3) {
     *out = *pos + Vec3(velocity.0, 0., velocity.2) * 0.1;
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_grip_clock(time: &mut f32, speed: f32, step: f32, end: f32) -> bool {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_grip_clock(time: &mut f32, speed: f32, step: f32, end: f32) -> bool {
     *time += speed * step;
     if *time >= end {
         *time -= 1.;
@@ -174,16 +174,16 @@ pub extern "C" fn lich_grip_clock(time: &mut f32, speed: f32, step: f32, end: f3
 fn arc(time: f32, start: f32, duration: f32) -> f32 {
     scalar::sin((time - start) / duration * 3.14)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_grip_weight(time: f32, start: f32, end: f32, duration: f32) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_grip_weight(time: f32, start: f32, end: f32, duration: f32) -> f32 {
     if time <= start || time >= end {
         return 1.;
     }
     let weight = 1. - arc(time, start, duration);
     weight * weight
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_grip_sample(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_grip_sample(
     a: &Vec3,
     b: &Vec3,
     time: f32,
@@ -203,8 +203,8 @@ pub extern "C" fn lich_grip_sample(
         blend(*a, *b, (time - start) / duration)
     };
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_grip_speed(velocity: &Vec3, lag: &mut Vec3, frames: i32) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_grip_speed(velocity: &Vec3, lag: &mut Vec3, frames: i32) -> f32 {
     *lag = blend(*velocity, *lag, scalar::pow(0.95, frames as f32));
     (horizontal(*velocity) * 3.).clamp(1., 3.)
 }
@@ -231,8 +231,8 @@ pub struct Shimmy {
     body: Vec3,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_ik(q: &mut Query, s: &mut Shimmy) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_ik(q: &mut Query, s: &mut Shimmy) {
     let transition = s.origin - s.pos;
     let mut offset = s.grip.map(|grip| grip - s.pos);
     let old = offset;
@@ -298,8 +298,8 @@ pub struct Motion {
     vel: Vec3,
     leg: f32,
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_spring(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_spring(
     m: &mut Motion,
     dir: &Vec3,
     ledge: f32,
@@ -323,8 +323,8 @@ pub extern "C" fn lich_ledge_spring(
     height
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_steer(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_steer(
     velocity: &mut Vec3,
     input: &Vec3,
     dir: &Vec3,
@@ -349,8 +349,8 @@ pub extern "C" fn lich_ledge_steer(
     velocity.2 *= damp;
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_finish(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_finish(
     y: f32,
     vy: f32,
     target: f32,
@@ -366,19 +366,19 @@ pub extern "C" fn lich_ledge_finish(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_ledge_inertia(dir: &Vec3, display: &Vec3, frames: i32) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_ledge_inertia(dir: &Vec3, display: &Vec3, frames: i32) -> f32 {
     let v = dir.dot(*display) * 0.5 + 0.5;
     let t = scalar::pow(v, 4.);
     scalar::pow(0.95 * (1. - t) + 0.8 * t, frames as f32)
 }
 
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!(
+    crate::diagnostics::suite!(
         "Ledge",
         closest_for_impact_can_differ_from_wall_direction,
         scramble_uses_the_short_slow_ascent_window,

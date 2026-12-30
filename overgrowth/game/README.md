@@ -10,12 +10,12 @@ Use [the runtime index](../PORT.md#runtime-ownership) to follow a game feature. 
 
 - Use ordinary Rust calls within the game. Keep platform and external API boundaries small. When editing a translated module, replace untyped handle operations with checked views and move isolated work to safe functions.
 - The game still contains low-level code. The X86-64 layouts of some scene, script and asset records matter. [Storage](src/storage.rs) constructs values at stable addresses. A value with internal pointers cannot be byte-copied, moved while borrowed or dropped twice.
-- Borrowed scene data expires across callbacks that can replace or delete objects. Hold an ID over a call and look up the live object again afterwards. Pass owned arrays to worker jobs and merge results in input order where order affects the simulation.
+- Borrowed scene data expires across callbacks that can replace or delete objects. Hold an ID over a call and look up the live object again afterwards. Pass owned data to detached tasks. For borrowed inputs, use a [joined job](../src/jobs.rs), establish disjoint output ranges before dispatch and merge in input order where order affects the simulation.
 - The [platform](../platform/src/lib.rs), [interface](../interface/src/lib.rs) and [transport](../transport/src/lib.rs) crates own their respective handles and resources. Never put a graphics or VM handle into a worker resource.
 
 ## Testing a layout change
 
-Use `cargo test --locked --release -p lichenthrope-game` and rebuild the client. Test both a cold load and restoration from a checkpoint. The development checkout’s native comparisons in `checks/` also exercise selected operations against the original game headers. Build them separately with the reference toolchain. Use the isolated fixture configuration for test-only exports.
+Use `cargo test --locked --release -p lichenthrope-game` and rebuild the client. Test both a cold load and restoration from a checkpoint. The development checkout’s native comparisons in `checks/` also exercise selected operations against the original game headers. Build them separately with the reference toolchain. Use the isolated fixture configuration for test-only exports. The normal Linux client should have no C++-mangled definitions in its symbol table. Verify this with `python3 -B overgrowth/port_inventory.py --languages` after a release build.
 
 A fixed attachment follows a [simulation pose](src/objects/riggedobject/mounts.rs). The [render scope](src/main/scenegraph/placements/mounts.rs) temporarily replaces the transform and culling bounds for drawing and restores the world in reverse order. This lets split-screen cameras interpolate a prop without changing physics or script queries after the frame.
 

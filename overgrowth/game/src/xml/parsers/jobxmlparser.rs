@@ -54,7 +54,7 @@ pub(crate) unsafe extern "C" fn job_xml_parser_load(this: Ptr, path: Ptr) -> u32
     unsafe {
         let cr_storage = std::pin::pin!(Storage::<1>::new(None));
         let cr = cr_storage.create(|dst| {
-            ffi::init_common_regex(dst);
+            ffi::init_common_regex(dst.cast());
         });
         ffi::job_xml_parser_clear(this);
         let doc_storage = std::pin::pin!(Storage::<160>::new(Some(ffi::drop_ti_xml_document)));
@@ -275,8 +275,8 @@ pub(crate) unsafe extern "C" fn job_xml_parser_load(this: Ptr, path: Ptr) -> u32
                                     }
                                 }
                                 let recursive: bool = ffi::common_regex_says_true(
-                                    cr,
-                                    ffi::ti_xml_element_attribute(e_item, c_text(c"recursive")),
+                                    cr.cast(),
+                                    ffi::ti_xml_element_attribute(e_item, c_text(c"recursive")).cast(),
                                 );
                                 *item.add(ITEM_RECURSIVE).cast::<bool>() = recursive;
                                 let path_ending_2: Ptr =
@@ -516,5 +516,5 @@ pub(crate) mod interface {
     use super::{
         job_xml_parser_clear as clear, job_xml_parser_load as load, job_xml_parser_save as save,
     };
-    crate::class::derived_class!("12JobXMLParser","13XMLParserBase";load,save,clear);
+    crate::class::derived_class!("12JobXMLParser", crate::xml::parsers::base::INFO;load,save,clear);
 }

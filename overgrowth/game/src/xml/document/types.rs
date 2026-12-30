@@ -88,17 +88,17 @@ mod base {
 
 #[allow(dead_code)]
 mod node {
-    crate::class::derived_class!("9TiXmlNode","9TiXmlBase"; @table 19, super::slots(false));
+    crate::class::derived_class!("9TiXmlNode", crate::xml::document::types::base::INFO; @table 19, super::slots(false));
 }
 mod attribute {
-    crate::class::derived_class!("14TiXmlAttribute","9TiXmlBase";
+    crate::class::derived_class!("14TiXmlAttribute", crate::xml::document::types::base::INFO;
     super::release_attr, super::delete_attr, super::file::print_attribute, std::ptr::null::<()>());
 }
 pub(super) const ATTRIBUTE: *const () = attribute::VIRTUALS;
 
 macro_rules! kinds{
     ($($kind:ident => $name:ident, $id:literal;)+)=>{
-        $(mod $name {crate::class::derived_class!($id,"9TiXmlNode"; @table 19, super::slots(super::$kind==super::DOC));})+
+        $(mod $name {crate::class::derived_class!($id, crate::xml::document::types::node::INFO; @table 19, super::slots(super::$kind==super::DOC));})+
         pub(super) fn table(kind:i32)->*const () {
             match kind { $($kind=>$name::VIRTUALS,)+ _=>unreachable!() }
         }

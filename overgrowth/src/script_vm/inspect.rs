@@ -7,14 +7,9 @@ use super::{
     *,
 };
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZN17asCScriptFunction13GetLineNumberEiPi"]
-    fn source_location(function: Ptr, offset: i32, section: *mut i32) -> u32;
-    #[link_name = "_ZN9asCString9AddressOfEv"]
-    pub(super) fn c_str(value: Ptr) -> Ptr;
-}
+use crate::as_scriptfunction::as_c_script_function_get_line_number as source_location;
+pub(super) use crate::as_string::address as c_str;
 
-#[unsafe(export_name = "_ZNK10asCContext16GetCallstackSizeEv")]
 pub(super) unsafe extern "C-unwind" fn depth(ctx: Ptr) -> u32 {
     unsafe {
         if field::<Ptr>(ctx, CURRENT).is_null() {
@@ -25,7 +20,6 @@ pub(super) unsafe extern "C-unwind" fn depth(ctx: Ptr) -> u32 {
     }
 }
 
-#[unsafe(export_name = "_ZNK10asCContext8IsNestedEPj")]
 pub(super) unsafe extern "C-unwind" fn nested(ctx: Ptr, out: *mut u32) -> bool {
     unsafe {
         let mut count = 0;
@@ -67,7 +61,6 @@ pub(super) unsafe fn stack_entry(ctx: Ptr, level: u32) -> Option<(Ptr, Word, Wor
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext11GetFunctionEj")]
 pub(super) unsafe extern "C-unwind" fn function(ctx: Ptr, level: u32) -> Ptr {
     unsafe { stack_entry(ctx, level).map_or(NULL, |(f, _, _)| f) }
 }
@@ -92,14 +85,13 @@ pub(super) unsafe fn location(f: Ptr, pc: Word, caller: bool) -> Option<(i32, i3
         }
         // Saved PCs point *after* the call. Query the last word of
         // the call instead, even for a multi-word instruction.
-        let mut section = -1;
+        let mut section = -1_i32;
         let offset = pc.addr().saturating_sub(array(script, CODE).0.addr()) / 4;
-        let line = source_location(f, offset as i32 - i32::from(caller), &mut section);
+        let line = source_location(f, offset as i32 - i32::from(caller), (&raw mut section).cast());
         Some(((line & 0xfffff) as i32, (line >> 20) as i32, section))
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext13GetLineNumberEjPiPPKc")]
 pub(super) unsafe extern "C-unwind" fn line_number(
     ctx: Ptr,
     level: u32,

@@ -3,12 +3,9 @@
 //! with plug-ins, including code that requests the current invocation.
 use super::{sdk::*, *};
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZN16asCThreadManager12GetLocalDataEv"]
-    fn local_data() -> Ptr;
-    fn lich_as_lock(engine: Ptr, write: bool);
-    fn lich_as_unlock(engine: Ptr, write: bool);
-}
+use crate::as_thread::get_local as local_data;
+use crate::execution::lich_as_lock;
+use crate::execution::lich_as_unlock;
 
 pub(super) struct Guard {
     pub local: Ptr,
@@ -28,8 +25,11 @@ impl Drop for Guard {
     }
 }
 
+/// # Safety
+/// Call on a thread initialized for script execution. The context is borrowed
+/// only until the script returns.
 #[unsafe(export_name = "asGetActiveContext")]
-pub(super) unsafe extern "C-unwind" fn current() -> Ptr {
+pub unsafe extern "C-unwind" fn current() -> Ptr {
     unsafe {
         let local = local_data();
         if local.is_null() {
@@ -44,7 +44,6 @@ pub(super) unsafe extern "C-unwind" fn current() -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_Z19asPushActiveContextP16asIScriptContext")]
 pub(super) unsafe extern "C-unwind" fn enter(ctx: Ptr) -> Ptr {
     unsafe {
         let local = local_data();
@@ -71,7 +70,6 @@ pub(super) unsafe extern "C-unwind" fn enter(ctx: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_Z18asPopActiveContextP18asCThreadLocalDataP16asIScriptContext")]
 pub(super) unsafe extern "C-unwind" fn leave(local: Ptr, ctx: Ptr) {
     unsafe {
         if local.is_null() {
@@ -87,11 +85,9 @@ pub(super) unsafe extern "C-unwind" fn leave(local: Ptr, ctx: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZNK10asCContext9GetEngineEv")]
 pub(super) unsafe extern "C-unwind" fn engine(ctx: Ptr) -> Ptr {
     unsafe { field(ctx, ENGINE) }
 }
-#[unsafe(export_name = "_ZN10asCContext17GetSystemFunctionEv")]
 pub(super) unsafe extern "C-unwind" fn system_function(ctx: Ptr) -> Ptr {
     unsafe { field(ctx, CALLING) }
 }
@@ -129,7 +125,6 @@ pub(super) unsafe fn slot(data: Ptr, key: usize) -> Option<*mut Ptr> {
     }
 }
 
-#[unsafe(export_name = "_ZNK10asCContext11GetUserDataEm")]
 pub(super) unsafe extern "C-unwind" fn get(ctx: Ptr, key: usize) -> Ptr {
     unsafe {
         let _lock = Lock::acquire(ctx, false);
@@ -139,7 +134,6 @@ pub(super) unsafe extern "C-unwind" fn get(ctx: Ptr, key: usize) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext11SetUserDataEPvm")]
 pub(super) unsafe extern "C-unwind" fn set(ctx: Ptr, value: Ptr, key: usize) -> Ptr {
     unsafe {
         let _lock = Lock::acquire(ctx, true);

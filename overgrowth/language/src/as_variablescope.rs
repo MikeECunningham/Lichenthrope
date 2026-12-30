@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -22,10 +21,6 @@ const S_VARIABLE_STACK_OFFSET: usize = 48;
 const S_VARIABLE_IS_INITIALIZED: usize = 52;
 const S_VARIABLE_IS_PURE_CONSTANT: usize = 53;
 const S_VARIABLE_ON_HEAP: usize = 64;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {}
-}
 // asCVariableScope::asCVariableScope
 unsafe extern "C" fn initialize_as_c_variable_scope_as_c_variable_scope(
     this: Ptr,
@@ -45,8 +40,7 @@ unsafe extern "C" fn destroy_as_c_variable_scope_as_c_variable_scope(this: Ptr) 
 }
 
 // asCVariableScope::Reset
-#[unsafe(export_name = "_ZN16asCVariableScope5ResetEv")]
-pub(crate) unsafe extern "C" fn as_c_variable_scope_reset(this: Ptr) {
+pub(crate) unsafe fn as_c_variable_scope_reset(this: Ptr) {
     unsafe {
         *this.add(AS_C_VARIABLE_SCOPE_IS_BREAK_SCOPE).cast::<bool>() = false;
         *this
@@ -85,8 +79,7 @@ pub(crate) unsafe extern "C" fn as_c_variable_scope_reset(this: Ptr) {
 }
 
 // asCVariableScope::DeclareVariable
-#[unsafe(export_name = "_ZN16asCVariableScope15DeclareVariableEPKcRK11asCDataTypeib")]
-pub(crate) unsafe extern "C" fn as_c_variable_scope_declare_variable(
+pub(crate) unsafe fn as_c_variable_scope_declare_variable(
     this: Ptr,
     mut name: Ptr,
     mut type_value: Ptr,
@@ -145,8 +138,7 @@ pub(crate) unsafe extern "C" fn as_c_variable_scope_declare_variable(
 }
 
 // asCVariableScope::GetVariable
-#[unsafe(export_name = "_ZN16asCVariableScope11GetVariableEPKc")]
-pub(crate) unsafe extern "C" fn as_c_variable_scope_get_variable(this: Ptr, mut name: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_variable_scope_get_variable(this: Ptr, mut name: Ptr) -> Ptr {
     unsafe {
         // TODO: optimize: Improve linear search
         // Find the variable
@@ -181,8 +173,7 @@ pub(crate) unsafe extern "C" fn as_c_variable_scope_get_variable(this: Ptr, mut 
 }
 
 // asCVariableScope::GetVariableByOffset
-#[unsafe(export_name = "_ZN16asCVariableScope19GetVariableByOffsetEi")]
-pub(crate) unsafe extern "C" fn as_c_variable_scope_get_variable_by_offset(
+pub(crate) unsafe fn as_c_variable_scope_get_variable_by_offset(
     this: Ptr,
     mut offset: i32,
 ) -> Ptr {
@@ -220,27 +211,16 @@ pub(crate) unsafe extern "C" fn as_c_variable_scope_get_variable_by_offset(
 }
 
 // asCVariableScope member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN16asCVariableScopeC1EPS_")]
-pub(super) unsafe extern "C" fn construct_as_c_variable_scope(this: Ptr, source: Ptr) {
+pub(super) unsafe fn construct_as_c_variable_scope(this: Ptr, source: Ptr) {
     unsafe {
         super::array::init(this.add(16));
         initialize_as_c_variable_scope_as_c_variable_scope(this, source);
     }
 }
-#[unsafe(export_name = "_ZN16asCVariableScopeC2EPS_")]
-unsafe extern "C" fn base_construct_as_c_variable_scope(this: Ptr, source: Ptr) {
-    unsafe { construct_as_c_variable_scope(this, source) }
-}
-
 // asCVariableScope member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN16asCVariableScopeD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_variable_scope(this: Ptr) {
     unsafe {
         destroy_as_c_variable_scope_as_c_variable_scope(this);
         super::array::Array::<Ptr>::destroy(this.add(16));
     }
-}
-#[unsafe(export_name = "_ZN16asCVariableScopeD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_variable_scope(this: Ptr) {
-    unsafe { dispose_as_c_variable_scope(this) }
 }

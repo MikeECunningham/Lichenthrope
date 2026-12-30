@@ -889,41 +889,12 @@ pub(crate) unsafe extern "C" fn terrain_gl_init(this: Ptr, sky: Ptr) {
     }
 }
 
-// (anonymous namespace)::receive_patch
-pub(crate) unsafe extern "C" fn anonymous_namespace_receive_patch(
-    ctx: Ptr,
-    i: u64,
-    edge: bool,
-    data: Ptr,
-    n: u64,
-) {
+unsafe fn receive_patch(bins: Ptr, index: usize, edge: bool, faces:&[i32]) {
     unsafe {
-        let bins: Ptr = ctx;
-        ffi::vector_assign(
-            array_element::<24>(
-                array_element::<144>(
-                    if edge {
-                        bins.add(TERRAIN_BINS_EDGE)
-                    } else {
-                        bins.add(TERRAIN_BINS_REGULAR)
-                    },
-                    i.wrapping_div(6i32 as u64) as isize,
-                ),
-                i.wrapping_rem(6i32 as u64) as isize,
-            ),
-            data,
-            data.wrapping_offset((n as isize) * 4),
-        );
+        let base = if edge { TERRAIN_BINS_EDGE } else { TERRAIN_BINS_REGULAR };
+        let dest = array_element::<24>(bins.add(base), index as isize);
+        ffi::vector_assign(dest, faces.as_ptr().cast_mut().cast(), faces.as_ptr_range().end.cast_mut().cast());
     }
-}
-
-// (anonymous namespace)::terrain_height
-pub(crate) unsafe extern "C" fn anonymous_namespace_terrain_height(
-    ctx: Ptr,
-    x: i32,
-    z: i32,
-) -> f32 {
-    unsafe { ffi::heightmap_image_get_height(ctx, x, z) }
 }
 
 // (anonymous namespace)::grid_width
@@ -946,10 +917,9 @@ pub(crate) unsafe extern "C" fn terrain_calculate_high_res_vertices(this: Ptr, m
             ((3i32 as u64).wrapping_mul(n)).wrapping_mul(n),
         );
         ffi::lich_terrain_vertices(
-            view::elements::<4>(model.add(MODEL_VERTICES)).first,
-            n,
-            this.add(TERRAIN_HEIGHTMAP),
-            crate::graphics::terrain::anonymous_namespace_terrain_height as *const () as Ptr,
+            view::elements::<4>(model.add(MODEL_VERTICES)).first.cast(),
+            n as usize,
+            |x,z| ffi::heightmap_image_get_height(this.add(TERRAIN_HEIGHTMAP),x,z),
         );
     }
 }
@@ -967,7 +937,7 @@ pub(crate) unsafe extern "C" fn terrain_calculate_high_res_faces(this: Ptr, mode
                 0i32 as u64
             },
         );
-        ffi::lich_terrain_faces(view::elements::<4>(model.add(MODEL_FACES)).first, n);
+        ffi::lich_terrain_faces(view::elements::<4>(model.add(MODEL_FACES)).first.cast(), (n) as usize);
     }
 }
 
@@ -983,11 +953,11 @@ pub(crate) unsafe extern "C" fn texture_terrain_model(model: Ptr, size: f32) {
             view::elements::<4>(model.add(MODEL_VERTICES)).len(),
         );
         ffi::lich_terrain_texture(
-            view::elements::<4>(model.add(MODEL_VERTICES)).first,
-            (view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64),
+            view::elements::<4>(model.add(MODEL_VERTICES)).first.cast(),
+            ((view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64)) as usize,
             size,
-            view::elements::<4>(model.add(MODEL_TEX_COORDS)).first,
-            view::elements::<4>(model.add(MODEL_TEX_COORDS2)).first,
+            view::elements::<4>(model.add(MODEL_TEX_COORDS)).first.cast(),
+            view::elements::<4>(model.add(MODEL_TEX_COORDS2)).first.cast(),
         );
     }
 }
@@ -996,10 +966,10 @@ pub(crate) unsafe extern "C" fn texture_terrain_model(model: Ptr, size: f32) {
 pub(crate) unsafe extern "C" fn remove_doubled_triangles(m: Ptr) {
     unsafe {
         ffi::lich_terrain_doubles(
-            view::elements::<4>(m.add(MODEL_FACES)).first,
-            (view::elements::<4>(m.add(MODEL_FACES)).len()).wrapping_div(3i32 as u64),
-            view::elements::<12>(m.add(MODEL_FACE_NORMALS)).first,
-            view::elements::<12>(m.add(MODEL_FACE_NORMALS)).len(),
+            view::elements::<4>(m.add(MODEL_FACES)).first.cast(),
+            (view::elements::<4>(m.add(MODEL_FACES)).len()).wrapping_div(3i32 as u64) as usize,
+            view::elements::<12>(m.add(MODEL_FACE_NORMALS)).first.cast(),
+            view::elements::<12>(m.add(MODEL_FACE_NORMALS)).len() as usize,
         );
     }
 }
@@ -2109,14 +2079,13 @@ pub(crate) unsafe extern "C" fn terrain_calculate_patches(this: Ptr) {
         let patch_vertex_ids: Ptr = bins.add(TERRAIN_BINS_REGULAR);
         let edge_patch_vertex_ids: Ptr = bins.add(TERRAIN_BINS_EDGE);
         ffi::lich_terrain_patches(
-            view::elements::<4>(model.add(MODEL_VERTICES)).first,
-            (view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64),
-            view::elements::<4>(model.add(MODEL_FACES)).first,
-            (view::elements::<4>(model.add(MODEL_FACES)).len()).wrapping_div(3i32 as u64),
-            model.add(MODEL_MIN_COORDS).add(VEC3_ENTRIES),
-            model.add(MODEL_MAX_COORDS).add(VEC3_ENTRIES),
-            bins,
-            self::anonymous_namespace_receive_patch as *const () as Ptr,
+            view::elements::<4>(model.add(MODEL_VERTICES)).first.cast(),
+            (view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64) as usize,
+            view::elements::<4>(model.add(MODEL_FACES)).first.cast(),
+            (view::elements::<4>(model.add(MODEL_FACES)).len()).wrapping_div(3i32 as u64) as usize,
+            &*model.add(MODEL_MIN_COORDS).add(VEC3_ENTRIES).cast(),
+            &*model.add(MODEL_MAX_COORDS).add(VEC3_ENTRIES).cast(),
+            |i,edge,faces| receive_patch(bins,i,edge,faces),
         );
         ffi::list_clear(this.add(TERRAIN_TERRAIN_PATCHES));
         ffi::list_clear(this.add(TERRAIN_EDGE_TERRAIN_PATCHES));
@@ -2253,14 +2222,14 @@ pub(crate) unsafe extern "C" fn terrain_get_uv_at_point(
                 < (view::elements::<4>(model.add(MODEL_FACES)).len()).wrapping_div(3i32 as u64))
         {
             ffi::lich_terrain_uv(
-                view::elements::<4>(model.add(MODEL_VERTICES)).first,
-                (view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64),
-                view::elements::<4>(model.add(MODEL_TEX_COORDS)).first,
-                (view::elements::<4>(model.add(MODEL_TEX_COORDS)).len()).wrapping_div(2i32 as u64),
-                (view::elements::<4>(model.add(MODEL_FACES)).first)
-                    .wrapping_offset(((3i32 as u64).wrapping_mul(face as u64) as isize) * 4),
-                intersection_point.add(VEC3_ENTRIES),
-                uv.add(VEC2_ENTRIES),
+                view::elements::<4>(model.add(MODEL_VERTICES)).first.cast(),
+                (view::elements::<4>(model.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64) as usize,
+                view::elements::<4>(model.add(MODEL_TEX_COORDS)).first.cast(),
+                (view::elements::<4>(model.add(MODEL_TEX_COORDS)).len()).wrapping_div(2i32 as u64) as usize,
+                &*(view::elements::<4>(model.add(MODEL_FACES)).first)
+                    .wrapping_offset(((3i32 as u64).wrapping_mul(face as u64) as isize) * 4).cast(),
+                &*intersection_point.add(VEC3_ENTRIES).cast(),
+                &mut *uv.add(VEC2_ENTRIES).cast(),
             );
         }
         crate::view::Components::<2>::load(uv)
@@ -2332,7 +2301,7 @@ pub(crate) unsafe extern "C" fn terrain_get_material_at_point(
             })
         };
         let strongest_weight: i32 =
-            ffi::lich_terrain_material(weights.wrapping_offset((0i32 as isize).wrapping_mul(4)));
+            ffi::lich_terrain_material(&*weights.wrapping_offset((0i32 as isize).wrapping_mul(4)).cast());
         let path: Ptr = (view::elements::<96>(this.add(TERRAIN_DETAIL_MAPS_INFO))
             .get(strongest_weight as u64))
         .add(DETAIL_MAP_INFO_MATERIALPATH);

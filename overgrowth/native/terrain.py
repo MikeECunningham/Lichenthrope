@@ -3,11 +3,14 @@ from hashlib import sha256
 from pathlib import Path
 
 SOURCE = "Source/Graphics/terrain.cpp"
-_DIGEST = "0e19fda6b70b94fe4cec8aa2cea1fa246089abeeec9b5036a2e0f341fd9b71d2"
+_DIGESTS = {
+    "0e19fda6b70b94fe4cec8aa2cea1fa246089abeeec9b5036a2e0f341fd9b71d2",
+    "021e344e674e9eca3bc98dc0e00f91428a91027ba72585ea8b4a9813f4cafb30",
+}
 
 
 def patch(source):
-    if sha256(source.encode()).hexdigest() != _DIGEST:
+    if sha256(source.encode()).hexdigest() not in _DIGESTS:
         raise ValueError("Review terrain.rs against terrain.cpp")
 
     def replace(start, stop, body):

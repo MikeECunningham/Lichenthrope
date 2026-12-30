@@ -44,13 +44,13 @@ const KINEMATIC: i32 = 2;
 // a new vector with w = 0, while += and *= leave the extra slot untouched.
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(crate) struct Vector {
+pub struct Vector {
     pub(crate) xyz: V,
     extra: MaybeUninit<f32>,
 }
 
 impl Vector {
-    pub(crate) const fn new(xyz: V) -> Self {
+    pub const fn new(xyz: V) -> Self {
         Self {
             xyz,
             extra: MaybeUninit::new(0.0),
@@ -62,7 +62,7 @@ pub(crate) type Basis = [Vector; 3];
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(crate) struct Transform {
+pub struct Transform {
     pub(crate) basis: Basis,
     pub(crate) origin: Vector,
 }
@@ -239,7 +239,7 @@ pub(super) fn kinematic_velocity(old: &Transform, current: &Transform, dt: f32) 
     (linear, scale(scale(axis, angle), inv_dt))
 }
 
-fn angular_difference(old: &Transform, current: &Transform) -> (V, f32) {
+pub fn angular_difference(old: &Transform, current: &Transform) -> (V, f32) {
     let difference = multiply(rows(&current.basis), inverse(rows(&old.basis)));
     let [x, y, z, w] = normalize(orientation(difference));
     let angle = 2.0 * scalar::acos(w.clamp(-1.0, 1.0));
@@ -253,6 +253,7 @@ fn angular_difference(old: &Transform, current: &Transform) -> (V, f32) {
     (axis, angle)
 }
 
+#[cfg(not(feature = "game"))]
 #[unsafe(no_mangle)]
 extern "C" fn lich_bt_diff_angle(
     old: &Transform,

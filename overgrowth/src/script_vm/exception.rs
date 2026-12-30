@@ -3,15 +3,11 @@
 //! before the handler can call another script or unwind the stack.
 use super::{context::EXCEPTION, sdk::*, *};
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZN9asCStringaSEPKc"]
-    fn assign_string(output: Ptr, msg: Ptr) -> Ptr;
-}
+use crate::as_string::assign_c as assign_string;
 
 use super::signals::state;
 
-#[unsafe(export_name = "_ZN10asCContext12SetExceptionEPKc")]
-pub(super) unsafe extern "C-unwind" fn set_exception(ctx: Ptr, descr: Ptr) -> i32 {
+pub(crate) unsafe extern "C-unwind" fn set_exception(ctx: Ptr, descr: Ptr) -> i32 {
     unsafe {
         if field::<Ptr>(ctx, CALLING).is_null() {
             return -1;
@@ -21,7 +17,6 @@ pub(super) unsafe extern "C-unwind" fn set_exception(ctx: Ptr, descr: Ptr) -> i3
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext20SetInternalExceptionEPKc")]
 pub(super) unsafe extern "C-unwind" fn raise(ctx: Ptr, descr: Ptr) {
     unsafe {
         if field::<bool>(ctx, IN_EXCEPTION) {
@@ -50,7 +45,6 @@ pub(super) unsafe extern "C-unwind" fn raise(ctx: Ptr, descr: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext22GetExceptionLineNumberEPiPPKc")]
 pub(super) unsafe extern "C-unwind" fn line_number(
     ctx: Ptr,
     column: *mut i32,
@@ -70,7 +64,6 @@ pub(super) unsafe extern "C-unwind" fn line_number(
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext20GetExceptionFunctionEv")]
 pub(super) unsafe extern "C-unwind" fn function(ctx: Ptr) -> Ptr {
     unsafe {
         if state(ctx) != EXCEPTION {
@@ -86,7 +79,6 @@ pub(super) unsafe extern "C-unwind" fn function(ctx: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext18GetExceptionStringEv")]
 pub(super) unsafe extern "C-unwind" fn message(ctx: Ptr) -> Ptr {
     unsafe {
         if state(ctx) != EXCEPTION {

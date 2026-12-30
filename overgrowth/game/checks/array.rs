@@ -4,6 +4,21 @@
 // The debugger owns a vector of breakpoints and a tree of callbacks.
 // Exercise its real relocation and destructor paths in the SDK fixture.
 extern crate self as view;
+
+// This comparison links the stock SDK, while the game uses the Rust VM.
+extern crate self as lichenthrope_language;
+mod host {
+    use crate::Ptr;
+    unsafe extern "C" {
+        #[link_name = "asGetActiveContext"]
+        pub(crate) fn current() -> Ptr;
+        #[link_name = "asGetLibraryOptions"]
+        pub(crate) fn as_get_library_options() -> Ptr;
+        #[link_name = "asGetLibraryVersion"]
+        pub(crate) fn as_get_library_version() -> Ptr;
+    }
+}
+
 #[path = "../src/view/contiguous.rs"]
 mod contiguous;
 use contiguous::Elements;

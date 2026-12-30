@@ -86,10 +86,10 @@ impl Default for Sample {
 #[derive(Debug, PartialEq)]
 #[repr(C)]
 pub(crate) struct Factors {
-    vitality: f32,
-    damage: f32,
-    armor: f32,
-    ai: f32,
+    pub(crate) vitality: f32,
+    pub(crate) damage: f32,
+    pub(crate) armor: f32,
+    pub(crate) ai: f32,
 }
 #[derive(Default, Debug, PartialEq)]
 #[repr(C)]

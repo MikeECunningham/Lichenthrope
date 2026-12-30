@@ -221,7 +221,7 @@ def check(original):
     os.environ["OGMP_WORKDIR"] = str(FORK)
     os.environ["OGMP_EXE"] = (instance.EXE if original else
                               os.environ.get("LICH_TEST_CLIENT", str(ROOT / "target/release/lichenthrope-client")))
-    instance.RUN_DIR = tempfile.mkdtemp(dir=ROOT / "target", prefix="draw-test-")
+    instance.RUN_DIR = tempfile.mkdtemp(dir=os.environ.get("LICH_TEST_RUN_DIR", ROOT / "target"), prefix="draw-test-")
     print(instance.RUN_DIR, flush=True)
     game = instance.Instance("draw", index=69, level="Data/Levels/" + scenarios.LEVEL,
                              keys={"jobs": "3"}, width=800, height=500,

@@ -689,7 +689,7 @@ unsafe extern "C" fn delete_widget(this: Ptr) {
     }
 }
 
-crate::class::derived_class!("7IMImage","9IMElement"; @table 95, {
+crate::class::derived_class!("7IMImage", crate::gui::imui::im_element::INFO; @table 95, {
     let mut entries=super::im_element::methods();
     entries[2]=im_image_get_element_type_name as *const ();
     entries[48]=im_image_render as *const ();

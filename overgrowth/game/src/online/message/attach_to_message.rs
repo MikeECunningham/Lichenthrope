@@ -79,7 +79,7 @@ pub(crate) unsafe extern "C" fn armor_protection_material_tier(name: Ptr, fallba
     unsafe {
         ffi::armor_protection_lich_material(
             view::characters(name).first,
-            view::characters(name).len(),
+            view::characters(name).len() as usize,
             fallback,
         )
     }

@@ -4,11 +4,11 @@
 //! the main thread. Explicit dependencies protect their original ordering.
 //! Output systems get immutable, pointer-free snapshots. No worker touches
 //! the current scene, a session socket or another system's output.
-use super::perception::{self, Perception};
+use super::perception;
 use crate::chronicle::{self, reduce};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
-use lichenthrope_game::EngineCall;
+use lichenthrope_game::{EngineCall, Perception, Reports, SceneWork};
 use lichenthrope_game::EngineOp::{self, *};
 
 pub(super) enum Dispatch {
@@ -28,6 +28,22 @@ impl Frame {
             Dispatch::Live(frame) => frame.dispatch(request),
             #[cfg(test)]
             Dispatch::Test(answer) => answer(request),
+        }
+    }
+    pub(super) fn checkpoint(&mut self) {
+        match &mut self.dispatch {
+            Dispatch::Live(frame) => frame.with_checkpoint(chronicle::checkpoint::service),
+            #[cfg(test)]
+            Dispatch::Test(_) => panic!("cannot checkpoint a simulated dispatch"),
+        }
+    }
+    pub(super) fn anchor(&mut self, restore: bool) -> bool {
+        match &mut self.dispatch {
+            Dispatch::Live(frame) => {
+                frame.with_checkpoint(|scene| chronicle::rollback::anchor(scene, restore))
+            }
+            #[cfg(test)]
+            Dispatch::Test(_) => panic!("cannot rewind a simulated dispatch"),
         }
     }
     fn run(&mut self, op: EngineOp) -> i32 {
@@ -54,9 +70,10 @@ pub(super) struct Simulate;
 
 pub(super) fn install(world: &mut World) {
     world.init_resource::<Tick>();
+    world.insert_non_send(SceneWork::default());
     world.init_resource::<Break>();
     world.init_resource::<Perception>();
-    world.init_resource::<perception::SquadSight>();
+    world.init_resource::<Reports>();
     reduce::register(world);
     let mut steps = Schedule::new(Simulate);
     // Keep scene and VM access serial. Local checksums run on the compute
@@ -105,20 +122,20 @@ fn inputs(mut frame: NonSendMut<Frame>, tick: Res<Tick>, mut keys: ResMut<reduce
         frame.run(GameClock);
     }
     if tick.paired && tick.capture && !tick.replay {
-        chronicle::poll_local(|op| frame.run(op), chronicle::Poll::Advance);
+        chronicle::controls::poll_local(|call| frame.call(call), chronicle::Poll::Advance);
     }
     if !tick.replay {
         if !tick.streaming || !chronicle::viewing() {
             frame.run(Controls);
         }
         if tick.capture {
-            // In a linked game the next Inject replaces device state with
+            // In a linked game the next restore replaces device state with
             // synchronized inputs for all computers. A menu is always
             // attached to the physical device and has no prediction delay.
             if tick.paired {
                 frame.run(Toggle);
             }
-            chronicle::capture_menus(frame.run(Capture) as u32);
+            chronicle::controls::sample(|call| frame.call(call));
         }
         if tick.fixed {
             chronicle::orders::sample();
@@ -132,7 +149,7 @@ fn inputs(mut frame: NonSendMut<Frame>, tick: Res<Tick>, mut keys: ResMut<reduce
     }
     if tick.streaming {
         if !tick.capture || tick.paired {
-            frame.run(Inject);
+            chronicle::controls::inject(|call| frame.call(call));
         }
         lichenthrope_game::timeline::views::simulation_menus(Some(chronicle::simulated_menus()));
         keys.capture();
@@ -141,9 +158,10 @@ fn inputs(mut frame: NonSendMut<Frame>, tick: Res<Tick>, mut keys: ResMut<reduce
 
 fn scene(
     mut frame: NonSendMut<Frame>,
+    mut work: NonSendMut<SceneWork>,
     tick: Res<Tick>,
     mut perception: ResMut<Perception>,
-    mut reports: ResMut<perception::SquadSight>,
+    mut reports: ResMut<Reports>,
 ) {
     frame.timing.mark(0);
     crate::portable::rounding();
@@ -153,7 +171,9 @@ fn scene(
     if frame.yes(Paused) {
         frame.run(Camera);
     } else {
-        reports.apply(|| perception.apply(|| frame.run(Scene(chronicle::floor_claim_key()))));
+        reports.during(|| {
+            perception.during(chronicle::active(), || frame.call(EngineCall::Scene(&mut work, chronicle::floor_claim_key())))
+        });
         // Prediction retries have already been counted on the first pass.
         if !tick.replay {
             lichenthrope_game::traffic::simulation_tick();
@@ -163,7 +183,7 @@ fn scene(
         frame.run(SyncObjects);
     }
     if frame.yes(Online) {
-        frame.run(SyncMeshes);
+        frame.call(EngineCall::SyncMeshes(&mut work));
     }
     if !frame.yes(Playing) {
         frame.run(Editor);
@@ -209,14 +229,14 @@ fn retire(mut frame: NonSendMut<Frame>, tick: Res<Tick>) {
         frame.run(Campaign);
         frame.run(ResolveGroups);
         chronicle::checkpoint::finalize_scripts();
-        chronicle::mod_sync::commit();
+        chronicle::finish_mods();
     }
 }
 
 fn observe(
     mut frame: NonSendMut<Frame>,
     tick: Res<Tick>,
-    reports: Res<perception::SquadSight>,
+    reports: Res<Reports>,
     mut snapshot: ResMut<reduce::Observation>,
 ) {
     frame.timing.mark(3);
@@ -224,7 +244,7 @@ fn observe(
         match snapshot.begin(frame.run(ReplayChecks)) {
             reduce::Request::Measure(rows) => {
                 frame.call(EngineCall::Observe(rows));
-                snapshot.capture(&reports.0);
+                snapshot.capture(&reports);
             }
             reduce::Request::Camera(tick) => {
                 frame.run(TrackSpectators(tick));
@@ -263,7 +283,7 @@ fn commit(
     chronicle::events::end();
     let stop = chronicle::end(&mut results);
     if tick.streaming && chronicle::checkpoint::requested() {
-        frame.run(Checkpoint);
+        frame.checkpoint();
     }
     // A physical Escape press isn't a gameplay command. In particular it
     // must never stop one of the services partway through the current tick.

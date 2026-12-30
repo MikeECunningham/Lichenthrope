@@ -17,7 +17,7 @@ use std::{
     ptr::{addr_of_mut, null_mut},
 };
 #[path = "document/file.rs"]
-mod file;
+pub(crate) mod file;
 #[path = "document/level_ids.rs"]
 pub(crate) mod level_ids;
 #[path = "document/parse.rs"]
@@ -40,7 +40,7 @@ struct Base {
     user: Ptr,
 }
 #[repr(C)]
-struct Node {
+pub(crate) struct Node {
     base: Base,
     parent: Link,
     kind: i32,
@@ -430,19 +430,9 @@ pub(crate) unsafe fn new_declaration(version: Ptr, encoding: Ptr, standalone: Pt
     }
 }
 
-#[unsafe(export_name = "_ZN9TiXmlNodeC2ENS_8NodeTypeE")]
-unsafe extern "C" fn base_node(p: Link, kind: i32) {
-    // The inline text constructors first initialize the node subobject.
-    unsafe {
-        p.write_bytes(0, 1);
-        (*p).base = Base {
-            table: types::table(kind),
-            at: Position::ABSENT,
-            user: null_mut(),
-        };
-        (*p).kind = kind;
-        (*p).value.initialize(&[]);
-    }
+/// The caller supplies uninitialized storage for one Text.
+pub(crate) unsafe fn place_text(dst: Ptr, value: &[u8]) {
+    unsafe { init(dst.cast(), TEXT, value, Position::ABSENT) }
 }
 
 unsafe extern "C" fn link(p: Link, child: Link) -> Link {
@@ -473,8 +463,7 @@ unsafe fn find(mut p: Link, key: Ptr, element: bool) -> Link {
     }
 }
 
-#[unsafe(export_name = "_ZNK9TiXmlNode10FirstChildEPKc")]
-unsafe extern "C" fn child(p: Link, name: Ptr) -> Link {
+pub(crate) unsafe extern "C" fn child(p: Link, name: Ptr) -> Link {
     unsafe { find((*p).first, name, false) }
 }
 unsafe extern "C" fn after(p: Link, after: Link) -> Link {
@@ -489,12 +478,10 @@ unsafe extern "C" fn after(p: Link, after: Link) -> Link {
 unsafe extern "C" fn named_after(p: Link, name: Ptr, last: Link) -> Link {
     unsafe { find(after(p, last), name, false) }
 }
-#[unsafe(export_name = "_ZNK9TiXmlNode17FirstChildElementEPKc")]
-unsafe extern "C" fn first_named(p: Link, name: Ptr) -> Link {
+pub(crate) unsafe extern "C" fn first_named(p: Link, name: Ptr) -> Link {
     unsafe { find((*p).first, name, true) }
 }
-#[unsafe(export_name = "_ZNK9TiXmlNode17FirstChildElementEv")]
-unsafe extern "C" fn first_element(p: Link) -> Link {
+pub(crate) unsafe extern "C" fn first_element(p: Link) -> Link {
     unsafe { first_named(p, null_mut()) }
 }
 unsafe extern "C" fn sibling(p: Link, name: Ptr) -> Link {
@@ -537,8 +524,7 @@ unsafe fn named(p: Link, key: &[u8]) -> *mut Attribute {
     }
     null_mut()
 }
-#[unsafe(export_name = "_ZNK12TiXmlElement9AttributeEPKc")]
-unsafe extern "C" fn attribute(p: Link, key: Ptr) -> Ptr {
+pub(crate) unsafe extern "C" fn attribute(p: Link, key: Ptr) -> Ptr {
     unsafe {
         let a = named(p, cstr(key));
         if a.is_null() {
@@ -604,13 +590,15 @@ unsafe fn query(p: Link, key: Ptr, out: Ptr, format: &CStr) -> i32 {
 unsafe extern "C" fn query_int(p: Link, key: Ptr, out: Ptr) -> i32 {
     unsafe { query(p, key, out, c"%d") }
 }
-#[unsafe(export_name = "_ZNK12TiXmlElement20QueryDoubleAttributeEPKcPd")]
-unsafe extern "C" fn query_double(p: Link, key: Ptr, out: Ptr) -> i32 {
+pub(crate) unsafe extern "C" fn query_double(p: Link, key: Ptr, out: Ptr) -> i32 {
     unsafe { query(p, key, out, c"%lf") }
 }
 
 #[path = "document/nodes.rs"]
 pub(crate) mod nodes;
+#[path = "document/read.rs"]
+mod read;
+pub(crate) use read::ElementRef;
 
 #[cfg(test)]
 #[test]
@@ -630,6 +618,25 @@ fn entity_and_level_versions_allow_optional_xml_declarations() {
             assert!(!(*doc).error && !first_element(root).is_null());
             assert_eq!((*doc).version(), expected.as_bytes());
             delete(root);
+        }
+    }
+}
+
+#[test]
+fn pinned_text_nodes_preserve_counted_bytes_and_own_their_storage() {
+    for counted in [false, true] {
+        let mut value = MaybeUninit::<Text>::uninit();
+        let node = value.as_mut_ptr();
+        let source = b"alpha\0beta";
+        unsafe {
+            let name = if counted { &source[..] } else { &source[..5] };
+            place_text(node.cast(), name);
+            assert_eq!((*node).node.kind, TEXT);
+            assert_eq!((*node).node.base.table, types::table(TEXT));
+            assert_eq!((*node).node.value.bytes(), name);
+            assert!((*node).node.parent.is_null());
+            assert!(!(*node).cdata);
+            destroy(node.cast());
         }
     }
 }

@@ -6,7 +6,6 @@ pub(super) use crate::dispatch::values::tint_border as im_element_set_border_col
 pub(super) use crate::dispatch::widget::show_border as im_element_show_border;
 pub(super) use crate::sound::descriptors::destroy_group as drop_sound_group_play_info;
 // Imports for GUI/IMUI/im_behaviors. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::gui::imui::im_tween::get_tween_instance as get_tween_instance;
 pub(super) use crate::gui::imui::im_text::im_text_set_text as im_text_set_text;
@@ -24,9 +23,7 @@ pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_create_handl
 pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_play_group as threaded_sound_play_group;
 
 pub(super) use crate::text::assign as basic_string_assign;
-unsafe extern "C" {
-    #[link_name = "_ZN18SoundGroupPlayInfoC1ERK10SoundGroupRK4vec3"] pub(super) fn init_sound_group_play_info(object: Ptr, a0: Ptr, a1: Ptr);
-}
+pub(super) use crate::playback::group as init_sound_group_play_info;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::get as asset_ref_star;
 pub(super) use crate::asset::assetmanager::sync::sound_group::open as asset_manager_load_sync;

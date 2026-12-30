@@ -10,9 +10,9 @@ The Linux build links **zero native Bullet library members**. Rust implements th
 
 These 96 units include collision and dynamics worlds, the parallel solver pool, joints, shapes, contact caches, GImpact, memory allocation and scheduling. A unit here is an upstream source file. One Rust module can implement several units. Unused parts of the upstream SDK, including the separate multibody and vehicle solvers, are outside this inventory.
 
-The client uses [Bevy tasks](src/bullet_jobs.rs). Standalone clients of the physics API can also use [Rust workers](src/bullet_default.rs) or supply a scheduler. Continuous sweeps run in body order through the last object capable of a sweep. Independent integrations can run concurrently. Worker completion order cannot change reduction order or assign a solver's previous shuffle state to another island.
+The client uses [Bevy tasks](src/bullet_jobs.rs) for collision pairs, islands and solver batches. Each [scoped operation](src/bullet_shared.rs) borrows its inputs until all disjoint ranges finish. The [comparison adapter](src/bullet_threads.rs) supports the SDK scheduler interface and a [separate worker pool](src/bullet_default.rs). Continuous sweeps run in body order through the last object capable of a sweep. Independent integrations can run concurrently. Worker completion order cannot change reduction order or assign a solver's previous shuffle state to another island.
 
-[The ABI](src/bullet_abi.rs) targets the game's single-precision x86-64 Linux layout. Existing C++ callers can still inline code from Bullet headers. They supply the level geometry, game-specific callbacks and handles. Removing the native libraries does not make the rest of the engine independent of those headers.
+[The ABI](src/bullet_abi.rs) targets the game's single-precision x86-64 Linux layout. The game passes geometry, poses, joints and ray queries through Rust calls. The C++ comparison harness still needs the matching Bullet headers for the original inline methods and layout checks.
 
 ## Verification
 

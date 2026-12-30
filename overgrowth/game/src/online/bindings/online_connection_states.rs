@@ -1,6 +1,5 @@
 pub(super) use crate::online::online_connection_states::initialize_field_field as init_field;
 // Imports for Online/online_connection_states. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::online::online::online_send_level_file as online_send_level_file;
 pub(super) use crate::online::online::online_get_peer_from_connection as online_get_peer_from_connection;
@@ -28,9 +27,7 @@ pub(super) use crate::sdk::drop_vector as drop_vector;
 pub(super) use crate::sdk::init_vector_v16 as init_vector_2;
 pub(super) use crate::online::online_utility::online_utility_get_active_mods_string as online_utility_get_active_mods_string;
 pub(super) use crate::services::online_instance;
-unsafe extern "C" {
-    #[link_name = "lich_connect_step"] pub(super) fn anonymous_namespace_lich_connect_step(a0: i32, a1: bool, a2: Ptr, a3: Ptr, a4: Ptr) -> i32;
-}
+pub(super) use crate::connection::lich_connect_step as anonymous_namespace_lich_connect_step;
 pub(super) use crate::view::iter::chain_begin as unordered_map_begin;
 pub(super) use crate::view::iter::chain_end as unordered_map_end;
 pub(super) use crate::view::iter::next as node_iterator_next;

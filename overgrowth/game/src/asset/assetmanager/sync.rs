@@ -133,10 +133,10 @@ unsafe fn allocate(manager: Ptr, path: Ptr, key: &[u8], flags: u32, factory: &Fa
     }
 }
 
-unsafe fn display_error(loader: Ptr, path: Ptr, mut code: i32) -> bool {
+unsafe fn display_error(loader: Ptr, path: Ptr, code: i32) -> bool {
     unsafe {
         let name = ffi::asset_loader_base_get_type_name(loader);
-        let reason = ffi::get_load_error_string((&raw mut code).cast());
+        let reason = ffi::get_load_error_string(&code);
         let detail = ffi::asset_loader_base_get_load_error_string(loader);
         let extended =
             crate::dispatch::resources::asset_loader_base_get_load_error_string_extended(loader);
@@ -321,7 +321,7 @@ pub(crate) unsafe fn reload_changes(manager: Ptr) {
 // scripts or SDK holders can drop the value in place or delete the handle.
 macro_rules! reference {
     ($id:literal,$kind:literal) => {
-        crate::class::derived_class!(concat!("8AssetRefI",$id,"E"), "12AssetRefBase";
+        crate::class::derived_class!(concat!("8AssetRefI",$id,"E"), crate::asset::assetref::REF_CLASS;
             finish,delete,asset_type
         );
         unsafe extern "C" fn asset_type(_:Ptr)->u32 { $kind }
@@ -342,27 +342,16 @@ macro_rules! reference {
 }
 
 macro_rules! factory {
-    ($module:ident, $id:literal, $size:literal, $kind:literal, $name:literal, $warns:literal) => {
+    ($module:ident, $id:literal, $data:ident, $kind:literal, $name:literal, $warns:literal) => {
         pub(crate) mod $module {
             use super::*;
             reference!($id, $kind);
             pub(super) static KIND: Factory = Factory {
-                construct,
+                construct: crate::asset::asset::$data::lifetime::allocate,
                 name: $name,
                 warns: $warns,
                 kind: $kind,
             };
-            unsafe fn construct(manager: Ptr, id: u32) -> Ptr {
-                unsafe extern "C" {
-                    #[link_name=concat!("_ZN",$id,"C1EP12AssetManagerj")]
-                    fn construct_at(asset: Ptr, manager: Ptr, id: u32);
-                }
-                unsafe {
-                    let p = crate::view::allocations::new_scalar::<$size>();
-                    construct_at(p, manager, id);
-                    p
-                }
-            }
             pub(crate) unsafe fn open(dst: Ptr, manager: Ptr, input: Ptr) {
                 unsafe { with_options(dst, manager, input, 0, 0) }
             }
@@ -389,20 +378,34 @@ macro_rules! factory {
     };
 }
 
-factory!(actor_file, "9ActorFile", 128, 15, c"ACTOR_FILE_ASSET", true);
+factory!(
+    actor_file,
+    "9ActorFile",
+    actorfile,
+    15,
+    c"ACTOR_FILE_ASSET",
+    true
+);
 factory!(
     ambient_sound,
     "12AmbientSound",
-    104,
+    ambientsounds,
     14,
     c"AMBIENT_SOUND_ASSET",
     true
 );
-factory!(animation, "9Animation", 96, 3, c"ANIMATION_ASSET", true);
+factory!(
+    animation,
+    "9Animation",
+    animation,
+    3,
+    c"ANIMATION_ASSET",
+    true
+);
 factory!(
     animation_effect,
     "15AnimationEffect",
-    120,
+    animationeffect,
     8,
     c"ANIMATION_EFFECT_ASSET",
     true
@@ -410,27 +413,41 @@ factory!(
 factory!(
     attachment,
     "10Attachment",
-    128,
+    attachmentasset,
     23,
     c"ATTACHMENT_ASSET",
     true
 );
-factory!(attack, "6Attack", 448, 6, c"ATTACK_ASSET", true);
+factory!(attack, "6Attack", attacks, 6, c"ATTACK_ASSET", true);
 factory!(
     average_color,
     "12AverageColor",
-    80,
+    averagecolorasset,
     21,
     c"AVERAGE_COLOR_ASSET",
     true
 );
-factory!(character, "9Character", 712, 10, c"CHARACTER_ASSET", true);
-factory!(decal_file, "9DecalFile", 160, 12, c"DECAL_FILE_ASSET", true);
-factory!(fzx_asset, "8FZXAsset", 88, 22, c"FZX_ASSET", true);
+factory!(
+    character,
+    "9Character",
+    character,
+    10,
+    c"CHARACTER_ASSET",
+    true
+);
+factory!(
+    decal_file,
+    "9DecalFile",
+    decalfile,
+    12,
+    c"DECAL_FILE_ASSET",
+    true
+);
+factory!(fzx_asset, "8FZXAsset", fzx_file, 22, c"FZX_ASSET", true);
 factory!(
     file_hash_asset,
     "13FileHashAsset",
-    80,
+    filehash,
     28,
     c"FILE_HASH_ASSET",
     false
@@ -438,7 +455,7 @@ factory!(
 factory!(
     hotspot_file,
     "11HotspotFile",
-    128,
+    hotspotfile,
     13,
     c"HOTSPOT_FILE_ASSET",
     true
@@ -446,34 +463,41 @@ factory!(
 factory!(
     image_sampler,
     "12ImageSampler",
-    104,
+    image_sampler,
     18,
     c"IMAGE_SAMPLER_ASSET",
     true
 );
-factory!(item, "4Item", 968, 16, c"ITEM_ASSET", true);
+factory!(item, "4Item", item, 16, c"ITEM_ASSET", true);
 factory!(
     level_info_asset,
     "14LevelInfoAsset",
-    352,
+    levelinfo,
     27,
     c"LEVEL_INFO_ASSET",
     false
 );
-factory!(level_set, "8LevelSet", 88, 17, c"LEVEL_SET_ASSET", true);
+factory!(
+    level_set,
+    "8LevelSet",
+    levelset,
+    17,
+    c"LEVEL_SET_ASSET",
+    true
+);
 factory!(
     lip_sync_file,
     "11LipSyncFile",
-    96,
+    lipsyncfile,
     24,
     c"LIP_SYNC_FILE_ASSET",
     true
 );
-factory!(material, "8Material", 232, 5, c"MATERIAL_ASSET", true);
+factory!(material, "8Material", material, 5, c"MATERIAL_ASSET", true);
 factory!(
     object_file,
     "10ObjectFile",
-    832,
+    objectfile,
     4,
     c"OBJECT_FILE_ASSET",
     true
@@ -481,16 +505,23 @@ factory!(
 factory!(
     particle_type,
     "12ParticleType",
-    800,
+    particletype,
     20,
     c"PARTICLE_TYPE_ASSET",
     true
 );
-factory!(reaction, "8Reaction", 88, 11, c"REACTION_ASSET", true);
+factory!(
+    reaction,
+    "8Reaction",
+    reactions,
+    11,
+    c"REACTION_ASSET",
+    true
+);
 factory!(
     skeleton_asset,
     "13SkeletonAsset",
-    440,
+    skeletonasset,
     1,
     c"SKELETON_ASSET",
     true
@@ -498,7 +529,7 @@ factory!(
 factory!(
     sound_group,
     "10SoundGroup",
-    112,
+    soundgroup,
     19,
     c"SOUND_GROUP_ASSET",
     true
@@ -506,7 +537,7 @@ factory!(
 factory!(
     sound_group_info,
     "14SoundGroupInfo",
-    72,
+    soundgroupinfo,
     9,
     c"SOUND_GROUP_INFO_ASSET",
     true
@@ -514,7 +545,7 @@ factory!(
 factory!(
     synced_animation_group,
     "20SyncedAnimationGroup",
-    120,
+    syncedanimation,
     2,
     c"SYNCED_ANIMATION_GROUP_ASSET",
     true
@@ -522,7 +553,7 @@ factory!(
 factory!(
     texture_asset,
     "12TextureAsset",
-    64,
+    texture,
     26,
     c"TEXTURE_ASSET",
     true
@@ -530,12 +561,19 @@ factory!(
 factory!(
     texture_dummy,
     "12TextureDummy",
-    56,
+    texturedummy,
     25,
     c"TEXTURE_DUMMY_ASSET",
     true
 );
-factory!(voice_file, "9VoiceFile", 136, 7, c"VOICE_FILE_ASSET", true);
+factory!(
+    voice_file,
+    "9VoiceFile",
+    voicefile,
+    7,
+    c"VOICE_FILE_ASSET",
+    true
+);
 
 pub(crate) mod animation_asset {
     use super::*;

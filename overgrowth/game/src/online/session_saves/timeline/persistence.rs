@@ -87,8 +87,20 @@ unsafe extern "C" {
     fn lich_export_script(context: Ptr, id: i32, run: Callback) -> bool;
 }
 
-pub(crate) fn export() -> Option<crate::online::session_mods::registry::Export> {
-    super::current_tick().map(|_| crate::online::session_mods::registry::Export::begin())
+// The script registry and world metadata must both be restored on every
+// exit, including a cancelled save. Script globals are isolated per hook.
+pub(crate) struct Export {
+    _registry: crate::online::session_mods::registry::Export,
+    _parameters: crate::scripting::scriptparams::export::Export,
+}
+
+/// # Safety
+/// Capture is synchronous and confined to the active level's scene thread.
+pub(crate) unsafe fn export() -> Option<Export> {
+    super::current_tick().map(|_| Export {
+        _registry: crate::online::session_mods::registry::Export::begin(),
+        _parameters: unsafe { crate::scripting::scriptparams::export::Export::begin() },
+    })
 }
 
 pub(crate) unsafe fn before_save(context: Ptr, id: i32, run: Callback) -> bool {

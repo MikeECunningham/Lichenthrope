@@ -9,7 +9,7 @@ use super::super::{
 use super::*;
 type Object = *const c_void;
 type Raw = *mut c_void;
-bt_table!("33btMinkowskiPenetrationDepthSolver","30btConvexPenetrationDepthSolver";destroy,dispose,penetration);
+bt_table!("33btMinkowskiPenetrationDepthSolver", super::super::bullet_callbacks::penetration_depth::INFO;destroy,dispose,penetration);
 extern "C" fn destroy(_o: Raw) {}
 unsafe extern "C" fn dispose(o: Raw) {
     unsafe { bt_abi::delete(o.cast(), size_of::<Raw>()) }
@@ -61,6 +61,7 @@ const SPHERE: [Vector; SAMPLES] = [
     vector([-0.425323, 0.309011, 0.850654]),
     vector([0.162456, 0.499995, 0.850654]),
 ];
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN33btMinkowskiPenetrationDepthSolver24getPenetrationDirectionsEv")]
 extern "C" fn directions() -> *mut Vector {
     const INITIAL: [Vector; LIMIT] = {
@@ -108,7 +109,7 @@ unsafe extern "C" fn closest(
         false
     }
 }
-#[unsafe(export_name = "_ZN33btMinkowskiPenetrationDepthSolver12calcPenDepthER22btVoronoiSimplexSolverPK13btConvexShapeS4_RK11btTransformS7_R9btVector3S9_S9_P12btIDebugDraw")]
+
 unsafe extern "C" fn penetration(
     _o: Raw,
     solver: *mut Solver,

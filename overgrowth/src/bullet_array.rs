@@ -27,6 +27,7 @@ impl<T> Default for Array<T> {
     }
 }
 impl<T> Array<T> {
+    #[cfg(any(test, not(feature = "game")))]
     /// Bind an in-place deserialization view. Storage belongs to the file buffer.
     pub unsafe fn borrowed(data: *mut T, len: i32) -> Self {
         Self {

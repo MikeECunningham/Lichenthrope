@@ -114,7 +114,6 @@ pub(super) use crate::user_input::keyboard::keyboard_get_keyboard_inputs as keyb
 pub(super) use crate::user_input::mouse::mouse_get_mouse_inputs as mouse_get_mouse_inputs;
 pub(super) use crate::user_input::joystick::joystick_get_joystick_inputs as joystick_get_joystick_inputs;
 pub(super) use crate::globals::global_config;
-pub(super) use crate::globals::global_k_depth_threshold;
 pub(super) use crate::services::graphics_instance;
 unsafe extern "C" {
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;

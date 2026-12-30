@@ -206,7 +206,7 @@ mod descriptor {
 }
 mod disk {
     use super::*;
-    crate::class::derived_class!("18DiskFileDescriptor","14FileDescriptor";
+    crate::class::derived_class!("18DiskFileDescriptor", crate::internal::file_descriptor::descriptor::INFO;
         disk_file_descriptor_read_bytes,disk_file_descriptor_write_bytes,destroy_disk_file_descriptor_disk_file_descriptor,delete);
     pub(crate) unsafe extern "C" fn init(p: Ptr) {
         unsafe {
@@ -233,11 +233,11 @@ unsafe extern "C" fn unsupported(_: Ptr, _: Ptr, _: i32) -> bool {
 unsafe extern "C" fn end(_: Ptr) {}
 mod reader {
     use super::*;
-    crate::class::derived_class!("21MemReadFileDescriptor","14FileDescriptor";
+    crate::class::derived_class!("21MemReadFileDescriptor", crate::internal::file_descriptor::descriptor::INFO;
         mem_read_file_descriptor_read_bytes,unsupported,end,crate::view::allocations::delete_scalar::<24>);
 }
 mod writer {
     use super::*;
-    crate::class::derived_class!("22MemWriteFileDescriptor","14FileDescriptor";
+    crate::class::derived_class!("22MemWriteFileDescriptor", crate::internal::file_descriptor::descriptor::INFO;
         unsupported,mem_write_file_descriptor_write_bytes,end,crate::view::allocations::delete_scalar::<16>);
 }

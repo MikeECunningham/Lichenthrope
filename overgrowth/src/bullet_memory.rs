@@ -4,7 +4,10 @@
 //! including memory allocated by a game-supplied hook. Never free one with
 //! the Rust allocator. The C++ inline array methods share the layout below.
 
-use super::islands::{Element, lich_bt_sort_islands, lich_bt_union_reset};
+#[cfg(not(feature = "game"))]
+use super::islands::lich_bt_sort_islands;
+#[cfg(any(test, not(feature = "game")))]
+use super::islands::{Element, lich_bt_union_reset};
 use std::{ffi::c_void, ptr, sync::RwLock};
 
 type Alloc = unsafe extern "C" fn(usize) -> *mut c_void;
@@ -30,6 +33,7 @@ static HOOKS: RwLock<Hooks> = RwLock::new(Hooks {
     release: None,
 });
 
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z23btAlignedAllocSetCustomPFPvmEPFvS_E")]
 extern "C" fn hooks(alloc: Option<Alloc>, release: Option<Free>) {
     let mut h = HOOKS.write().unwrap();
@@ -37,6 +41,7 @@ extern "C" fn hooks(alloc: Option<Alloc>, release: Option<Free>) {
     h.free = release.unwrap_or(free);
 }
 
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z30btAlignedAllocSetCustomAlignedPFPvmiEPFvS_E")]
 extern "C" fn aligned_hooks(alloc: Option<Aligned>, release: Option<Free>) {
     let mut h = HOOKS.write().unwrap();
@@ -44,7 +49,7 @@ extern "C" fn aligned_hooks(alloc: Option<Aligned>, release: Option<Free>) {
     h.release = release;
 }
 
-#[unsafe(export_name = "_Z22btAlignedAllocInternalmi")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_Z22btAlignedAllocInternalmi"))]
 pub(super) unsafe extern "C" fn allocate(size: usize, alignment: i32) -> *mut u8 {
     // Release the lock before invoking possibly reentrant custom callbacks.
     let h = *HOOKS.read().unwrap();
@@ -74,7 +79,7 @@ pub(super) unsafe extern "C" fn allocate(size: usize, alignment: i32) -> *mut u8
     }
 }
 
-#[unsafe(export_name = "_Z21btAlignedFreeInternalPv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_Z21btAlignedFreeInternalPv"))]
 pub(super) unsafe extern "C" fn release(address: *mut u8) {
     if address.is_null() {
         return;
@@ -90,6 +95,7 @@ pub(super) unsafe extern "C" fn release(address: *mut u8) {
 }
 
 // btUnionFind contains just one btAlignedObjectArray<btElement>.
+#[cfg(any(test, not(feature = "game")))]
 #[repr(C)]
 struct Union {
     allocator: u8,
@@ -99,9 +105,11 @@ struct Union {
     owns: bool,
 }
 
+#[cfg(any(test, not(feature = "game")))]
 const _: () = assert!(size_of::<Union>() == 32 && size_of::<Element>() == 8);
 
-#[unsafe(export_name = "_ZN11btUnionFindC1Ev")]
+#[cfg(any(test, not(feature = "game")))]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btUnionFindC1Ev"))]
 unsafe extern "C" fn construct(out: *mut Union) {
     unsafe {
         out.write(Union {
@@ -113,12 +121,14 @@ unsafe extern "C" fn construct(out: *mut Union) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN11btUnionFindC2Ev")]
 unsafe extern "C" fn construct_base(out: *mut Union) {
     unsafe { construct(out) }
 }
 
-#[unsafe(export_name = "_ZN11btUnionFind4FreeEv")]
+
+#[cfg(any(test, not(feature = "game")))]
 unsafe extern "C" fn clear(tree: *mut Union) {
     unsafe {
         if (*tree).owns {
@@ -128,16 +138,19 @@ unsafe extern "C" fn clear(tree: *mut Union) {
     }
 }
 
-#[unsafe(export_name = "_ZN11btUnionFindD1Ev")]
+#[cfg(any(test, not(feature = "game")))]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btUnionFindD1Ev"))]
 unsafe extern "C" fn destroy(u: *mut Union) {
     unsafe { clear(u) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN11btUnionFindD2Ev")]
 unsafe extern "C" fn destroy_base(u: *mut Union) {
     unsafe { clear(u) }
 }
 
-#[unsafe(export_name = "_ZN11btUnionFind8allocateEi")]
+#[cfg(any(test, not(feature = "game")))]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btUnionFind8allocateEi"))]
 unsafe extern "C" fn resize(tree: &mut Union, n: i32) {
     assert!(n >= 0);
     unsafe {
@@ -165,7 +178,8 @@ unsafe extern "C" fn resize(tree: &mut Union, n: i32) {
     }
 }
 
-#[unsafe(export_name = "_ZN11btUnionFind5resetEi")]
+#[cfg(any(test, not(feature = "game")))]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN11btUnionFind5resetEi"))]
 unsafe extern "C" fn reset(tree: &mut Union, n: i32) {
     unsafe {
         resize(tree, n);
@@ -173,6 +187,7 @@ unsafe extern "C" fn reset(tree: &mut Union, n: i32) {
     }
 }
 
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN11btUnionFind11sortIslandsEv")]
 unsafe extern "C" fn sort(tree: &mut Union) {
     unsafe { lich_bt_sort_islands(tree.data, tree.len as usize) }

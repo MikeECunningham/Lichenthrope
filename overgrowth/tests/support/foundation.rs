@@ -218,3 +218,25 @@ export!(
 // Native callers reference the global defined in the game crate.
 #[unsafe(export_name = "CoreGameModID")]
 static CORE_GAME_MOD_ID: i32 = -2;
+
+
+// Use the same owner-thread check as the live window, for the duration of
+// the C++ reference process. No window or platform session is required.
+#[path = "../../game/src/internal/error/dialogs.rs"]
+mod dialogs;
+static DIALOGS: std::sync::LazyLock<dialogs::Dialogs> = std::sync::LazyLock::new(Default::default);
+static WINDOW: std::sync::OnceLock<dialogs::Session<'static>> = std::sync::OnceLock::new();
+
+#[unsafe(export_name = "_Z20RegisterMainThreadIDv")]
+extern "C" fn register() {
+    WINDOW.get_or_init(|| DIALOGS.start());
+}
+#[unsafe(export_name = "_Z12IsMainThreadv")]
+extern "C" fn owner() -> bool {
+    DIALOGS.on_owner()
+}
+#[unsafe(export_name = "_Z16AssertMainThreadv")]
+extern "C" fn assert_owner() -> bool {
+    assert!(owner());
+    true
+}

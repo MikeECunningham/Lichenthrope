@@ -2,13 +2,13 @@
 //! and armor_protection.h. Port of Overdone, Apache-2.0.
 use std::{cmp::Reverse, ffi::c_char};
 
-#[unsafe(no_mangle)]
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
 extern "C" fn lich_armor_guard(region: u32) -> bool {
     (3..9).contains(&region)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_material_next(region: u32, current: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_material_next(region: u32, current: i32) -> i32 {
     if region >= 9 || current >= 4 {
         0
     } else if current == 0 && !lich_armor_guard(region) {
@@ -17,8 +17,8 @@ extern "C" fn lich_material_next(region: u32, current: i32) -> i32 {
         current + 1
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_material_restore(region: u32, material: i32, legacy: bool) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_material_restore(region: u32, material: i32, legacy: bool) -> i32 {
     if !legacy {
         if material == 1 && !lich_armor_guard(region) {
             2
@@ -33,13 +33,13 @@ extern "C" fn lich_material_restore(region: u32, material: i32, legacy: bool) ->
         3
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_material_name(m: i32) -> *const c_char {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_material_name(m: i32) -> *const c_char {
     [c"", c"Wood", c"Chitin", c"Dog armor", c"Therium grey"][m.clamp(0, 4) as usize].as_ptr()
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_armor_rating(pieces: &[i32; 9]) -> f32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_armor_rating(pieces: &[i32; 9]) -> f32 {
     let weights = [0.28, 0.20, 0.30, 0.065, 0.065, 0.09, 0.09, 0.095, 0.095];
     pieces.iter().zip(weights).fold(0., |acc, (&tier, weight)| {
         acc + weight * [0., 0.5, 0.85, 1.30, 1.75][tier.clamp(0, 4) as usize]
@@ -62,8 +62,8 @@ fn material(path: &[u8], fallback: i32) -> i32 {
         fallback
     }
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_material(path: *const u8, n: usize, fallback: i32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_material(path: *const u8, n: usize, fallback: i32) -> i32 {
     if n == 0 {
         return fallback;
     }
@@ -73,14 +73,14 @@ unsafe extern "C" fn lich_material(path: *const u8, n: usize, fallback: i32) -> 
 
 #[repr(C)]
 #[derive(Default)]
-struct Tier {
+pub(crate) struct Tier {
     next: i32,
     missing: i32,
     total: i32,
     recipient: u32,
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_team_tier(t: &mut Tier, id: u32, next: i32) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_team_tier(t: &mut Tier, id: u32, next: i32) {
     t.total += 1;
     if next == 0 {
         return;
@@ -97,7 +97,7 @@ extern "C" fn lich_team_tier(t: &mut Tier, id: u32, next: i32) {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
-struct Member {
+pub(crate) struct Member {
     seat: u32,
     bot: bool,
 }
@@ -107,8 +107,8 @@ fn rotate(members: &mut [Member], last: u32) {
     members.rotate_left(offset);
     members.sort_by_key(|p| p.bot);
 }
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_team_rotate(p: *mut Member, n: usize, last: u32) {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) unsafe extern "C" fn lich_team_rotate(p: *mut Member, n: usize, last: u32) {
     if n != 0 {
         // SAFETY: the native buffer consists of n initialized members.
         rotate(unsafe { std::slice::from_raw_parts_mut(p, n) }, last);
@@ -117,7 +117,7 @@ unsafe extern "C" fn lich_team_rotate(p: *mut Member, n: usize, last: u32) {
 
 #[derive(Clone, Copy, Default)]
 #[repr(C)]
-struct Recipient {
+pub(crate) struct Recipient {
     id: u32,
     present: bool,
     main: bool,
@@ -142,8 +142,8 @@ impl Recipient {
         )
     }
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_team_prefer(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_team_prefer(
     candidate: &Recipient,
     current: &Recipient,
     hands: i32,
@@ -153,8 +153,8 @@ extern "C" fn lich_team_prefer(
     i32::from(candidate.priority(hands, sheath, offhand) < current.priority(hands, sheath, offhand))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_assignment_fits(slot: i32, hands: i32, other: i32, sheath: bool) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_assignment_fits(slot: i32, hands: i32, other: i32, sheath: bool) -> i32 {
     i32::from(match slot {
         0 | 1 => other < 0 || (other == 1 && hands == 1),
         2 | 3 => sheath,
@@ -162,8 +162,8 @@ extern "C" fn lich_assignment_fits(slot: i32, hands: i32, other: i32, sheath: bo
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_auto_slot(
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_auto_slot(
     allowed: u32,
     occupied: u32,
     free_hands: i32,
@@ -185,8 +185,8 @@ extern "C" fn lich_auto_slot(
     -1
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_floor_share(remaining: f64, recipients: usize) -> f64 {
+#[cfg_attr(not(lich_client), unsafe(no_mangle))]
+pub(crate) extern "C" fn lich_floor_share(remaining: f64, recipients: usize) -> f64 {
     if recipients == 0 {
         0.
     } else {
@@ -195,11 +195,11 @@ extern "C" fn lich_floor_share(remaining: f64, recipients: usize) -> f64 {
 }
 
 #[cfg(lich_client)]
-pub(crate) use tests::CHECKS;
+pub use tests::CHECKS;
 #[cfg(any(lich_client, test))]
 mod tests {
     #[cfg(lich_client)]
-    crate::self_test::suite!(
+    crate::diagnostics::suite!(
         "Shop",
         authored_material_priority_and_migration,
         coverage_combines_distinct_slots_and_clamps_bad_tiers,

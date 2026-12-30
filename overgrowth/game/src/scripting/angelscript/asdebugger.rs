@@ -2063,7 +2063,7 @@ pub(crate) unsafe extern "C" fn as_debugger_get_lf(output: Ptr, this: Ptr, ctx: 
 }
 
 use super::add_on::debugger as base;
-crate::class::derived_class!("10ASDebugger","9CDebugger"; @table 21, {
+crate::class::derived_class!("10ASDebugger", crate::scripting::angelscript::add_on::debugger::INFO; @table 21, {
     let mut methods=base::methods();
     methods[0]=complete as *const ();
     methods[1]=delete as *const ();

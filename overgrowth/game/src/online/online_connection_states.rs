@@ -116,28 +116,7 @@ pub(crate) unsafe extern "C" fn initialize_field_field(this: Ptr, value: Ptr) {
 }
 
 // (anonymous namespace)::Field::str
-unsafe fn field_str(output: Ptr, this: Ptr) -> Ptr {
-    unsafe {
-        (if *this.add(FIELD_SIZE).cast::<u64>() != 0u64 {
-            ffi::init_basic_string(
-                output,
-                *this.add(FIELD_DATA).cast::<Ptr>(),
-                *this.add(FIELD_SIZE).cast::<u64>(),
-            )
-        } else {
-            ffi::init_basic_string_2(output)
-        });
-        output
-    }
-}
-
-// (anonymous namespace)::Perform
-pub(crate) unsafe extern "C" fn anonymous_namespace_perform(
-    p: Ptr,
-    action: i32,
-    mut text: crate::host_callbacks::Span,
-) -> i32 {
-    let text: Ptr = std::ptr::from_mut(&mut text).cast();
+unsafe fn perform(p: Ptr, action: i32, text: &str) -> i32 {
     unsafe {
         let game: Ptr = ffi::online_instance();
         let conn: u8 = *p.add(PENDING_CONNECTION_NET_CONNECTION_ID).cast::<u8>();
@@ -205,7 +184,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_perform(
                     ffi::basic_string_assign(
                         p.add(PENDING_CONNECTION_PLAYER_NAME),
                         tmp_4.create(|dst| {
-                            field_str(dst, text);
+                            ffi::init_basic_string(dst, text.as_ptr().cast_mut(), text.len() as u64);
                         }),
                     );
                 }
@@ -265,7 +244,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_perform(
                     let tmp_10 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     crate::logging::Line::new(INFO, b"__", b"online_connection_states.cpp", 72)
                         .text(tmp_10.create(|dst| {
-                            field_str(dst, text);
+                            ffi::init_basic_string(dst, text.as_ptr().cast_mut(), text.len() as u64);
                         }))
                         .newline();
                 }
@@ -274,7 +253,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_perform(
                     ffi::online_add_local_chat_message(
                         game,
                         tmp_11.create(|dst| {
-                            field_str(dst, text);
+                            ffi::init_basic_string(dst, text.as_ptr().cast_mut(), text.len() as u64);
                         }),
                     );
                 }
@@ -283,7 +262,7 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_perform(
                     ffi::online_send_raw_chat_message(
                         game,
                         tmp_12.create(|dst| {
-                            field_str(dst, text);
+                            ffi::init_basic_string(dst, text.as_ptr().cast_mut(), text.len() as u64);
                         }),
                     );
                 }
@@ -434,9 +413,8 @@ pub(crate) unsafe extern "C" fn pending_adapter_step(this: Ptr, initial: bool) {
         *this.add(PENDING_ADAPTER_PHASE).cast::<i32>() = ffi::anonymous_namespace_lich_connect_step(
             *this.add(PENDING_ADAPTER_PHASE).cast::<i32>(),
             initial,
-            input,
-            *this.add(BASE_STATE_ACTOR).cast::<Ptr>(),
-            self::anonymous_namespace_perform as *const () as Ptr,
+            &*input.cast(),
+            |action, text| perform(*this.add(BASE_STATE_ACTOR).cast::<Ptr>(), action, text),
         );
     }
 }
@@ -453,7 +431,7 @@ mod state {
 mod adapter {
     use super::{pending_adapter_on_enter, pending_adapter_on_update, state::empty};
     use crate::view::allocations::delete_scalar;
-    crate::class::derived_class!("N12_GLOBAL__N_114PendingAdapterE","9BaseStateI17PendingConnectionE";
+    crate::class::derived_class!("N12_GLOBAL__N_114PendingAdapterE", crate::online::online_connection_states::state::INFO;
         pending_adapter_on_enter,pending_adapter_on_update,empty,empty,delete_scalar::<24>);
 }
 

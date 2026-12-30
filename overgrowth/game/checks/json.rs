@@ -27,15 +27,11 @@ pub(crate) mod vector;
 
 #[path = "../src/view/pair.rs"]
 mod pair;
-mod sdk {
-    use crate::Ptr;
-    unsafe extern "C" {
-        #[link_name = "lich_sdk_basic_ostream_append_v3"]
-        pub(crate) fn basic_ostream_append_v3(dst: Ptr, n: f32) -> Ptr;
-        #[link_name = "lich_sdk_std_append"]
-        pub(crate) fn std_append(dst: Ptr, literal: Ptr) -> Ptr;
-    }
-}
+#[path = "../src/sdk/streams.rs"]
+mod sdk;
+#[path = "../src/view/contiguous.rs"]
+mod contiguous;
+use contiguous::Elements;
 #[path = "../src/text.rs"]
 mod text;
 fn c_text(text: &'static std::ffi::CStr) -> Ptr {
@@ -45,6 +41,9 @@ fn c_text(text: &'static std::ffi::CStr) -> Ptr {
 mod view {pub(crate) use crate::{owners,vector};}
 #[path="../src/json/jsoncpp.rs"]
 pub(crate) mod jsoncpp;
+#[cfg(not(session_mods_check))]
+#[path = "json_symbols.rs"]
+mod symbols;
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn encode(s:Ptr,v:Ptr,pretty:bool){

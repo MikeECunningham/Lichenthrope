@@ -186,7 +186,7 @@ pub(crate) unsafe extern "C" fn actor_file_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "9ActorFile", "9AssetInfo", 128;
+    "9ActorFile", crate::asset::assetinfobase::INFO, 128;
     super::actor_file_report_load, super::actor_file_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::actor_file_return_paths;
     members {
         56 => crate::view::nodes::Text,

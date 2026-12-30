@@ -200,8 +200,6 @@ forward! {
         => crate::physics::bulletworld::bullet_world_create_convex_model, 0;
     bullet_world_create_convex_model(this: Ptr, pos: Ptr => point, path: Ptr => string, offset: Ptr, flags: u8) -> Ptr
         => crate::physics::bulletworld::bullet_world_create_convex_model;
-    threaded_sound_data_bridge_set_available_devices(this: Ptr, devices: Ptr => strings)
-        => crate::sound::threaded_sound_wrapper::threaded_sound_data_bridge_set_available_devices;
     input_set_controller_binding_value(this: Ptr, binding_category: Ptr => string, binding: Ptr => string, input: u32)
         => crate::user_input::input::input_set_controller_binding_value;
     input_set_mouse_binding_value(this: Ptr, binding_category: Ptr => string, binding: Ptr => string, button: u32)

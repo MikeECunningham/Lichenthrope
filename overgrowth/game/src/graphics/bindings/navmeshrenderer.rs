@@ -4,14 +4,13 @@ pub(super) use crate::view::fields::rc_mesh_loader_obj_get_verts as rc_mesh_load
 pub(super) use crate::view::fields::rc_mesh_loader_obj_get_tri_count as rc_mesh_loader_obj_get_tri_count;
 pub(super) use crate::view::fields::rc_mesh_loader_obj_get_tris as rc_mesh_loader_obj_get_tris;
 // Imports for Graphics/navmeshrenderer. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::graphics::vbocontainer::initialize_vbo_container_vbo_container as init_vbo_container;
 pub(super) use crate::graphics::navmeshrenderer::nav_mesh_renderer_draw_collision as nav_mesh_renderer_draw_collision;
 pub(super) use crate::graphics::navmeshrenderer::nav_mesh_renderer_draw_nav_mesh as nav_mesh_renderer_draw_nav_mesh;
 pub(super) use crate::ai::navmesh::nav_mesh_get_collision_mesh as nav_mesh_get_collision_mesh;
-pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
 pub(super) use crate::memory::allocation::og_malloc as og_malloc;
+pub(super) use crate::graphics::vbocontainer::vbo_container_fill as vbo_container_fill;
 pub(super) use crate::graphics::navmeshrenderer::nav_mesh_renderer_is_collision_mesh_visible as nav_mesh_renderer_is_collision_mesh_visible;
 pub(super) use crate::graphics::vbocontainer::vbo_container_valid as vbo_container_valid;
 pub(super) use crate::graphics::shaders::shaders_set_program as shaders_set_program;
@@ -38,10 +37,6 @@ pub(super) use crate::view::first_component as mat4_as_const_float;
 pub(super) use crate::services::active_cameras_get;
 pub(super) use crate::services::graphics_instance;
 pub(super) use crate::services::shaders_instance;
-unsafe extern "C" {
-    #[link_name = "lich_tiles_capacity"] pub(super) fn dt_nav_mesh_get_max_tiles(object: Ptr) -> i32;
-    #[link_name = "lich_tiles_get"] pub(super) fn dt_nav_mesh_get_tile(object: Ptr, a0: i32) -> Ptr;
-}
 pub(super) use crate::view::owners::free as drop_vector;
 pub(super) use crate::view::owners::vector as init_vector;
 pub(super) use crate::calls::shaders_return_program_with_optional as shaders_return_program;

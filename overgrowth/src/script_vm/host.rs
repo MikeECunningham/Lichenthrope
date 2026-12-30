@@ -7,28 +7,18 @@ use super::{Fault, exception, gc, object, sdk::*};
 
 pub(super) use super::object::construct as lich_as_construct;
 
-unsafe extern "C-unwind" {
-    #[link_name = "asAllocMem"]
-    pub fn lich_as_array(n: usize) -> Ptr;
-    #[link_name = "_ZNK15asCScriptEngine17GetScriptFunctionEi"]
-    fn function(engine: Ptr, id: i32) -> Ptr;
-    #[link_name = "_ZNK15asCScriptEngine22CallObjectMethodRetPtrEPviP17asCScriptFunction"]
-    fn invoke(engine: Ptr, object: Ptr, arg: i32, function: Ptr) -> Ptr;
-    #[link_name = "_ZN15asCScriptEngine11DestroyListEPhPK13asCObjectType"]
-    fn destroy_list(engine: Ptr, data: Ptr, ty: Ptr);
-    #[link_name = "_ZNK15asCScriptEngine23GetObjectTypeFromTypeIdEi"]
-    fn type_by_id(engine: Ptr, id: i32) -> Ptr;
-
-    // The code generator and standalone VM probe share these Rust language
-    // crate entry points. They use compiler-checked virtual member pointers.
-    fn lich_as_accepts(ty: Ptr, base: Ptr) -> bool;
-    pub fn lich_as_retain(obj: Ptr);
-    pub fn lich_as_retain_function(f: Ptr);
-    pub fn lich_as_release_function(f: Ptr);
-    pub fn lich_as_drop_receiver(p: Ptr);
-    fn lich_as_copy_in_engine(engine: Ptr, data: Ptr, ty: Ptr) -> Ptr;
-    fn lich_as_gc_step(engine: Ptr, flags: u32, steps: u32);
-}
+pub(super) use crate::as_memory::allocate as lich_as_array;
+use crate::as_scriptengine::as_c_script_engine_get_script_function as function;
+use crate::behavior::indexed as invoke;
+use crate::as_scriptengine::as_c_script_engine_destroy_list as destroy_list;
+use crate::as_scriptengine::as_c_script_engine_get_object_type_from_type_id as type_by_id;
+use crate::execution::lich_as_accepts;
+pub(super) use crate::execution::lich_as_retain;
+pub(super) use crate::execution::lich_as_retain_function;
+pub(super) use crate::execution::lich_as_release_function;
+pub(super) use crate::execution::lich_as_drop_receiver;
+use crate::execution::lich_as_copy_in_engine;
+use crate::execution::lich_as_gc_step;
 
 #[inline]
 pub(super) unsafe fn lich_as_prepare_error(c: Ptr, function: Ptr, code: i32) -> i32 {
@@ -131,7 +121,7 @@ pub(super) struct Slots {
     pub line: *mut bool,
     pub exhausted: *mut bool,
 }
-pub(super) use lichenthrope_language::binding::Bytecode;
+pub(super) use crate::binding::Bytecode;
 #[repr(C)]
 pub(super) struct Blocks {
     pub data: *mut Word,
@@ -151,12 +141,10 @@ pub(super) struct Dispatch {
     pub method_count: u32,
 }
 
-unsafe extern "C-unwind" {
-    pub fn lich_as_grow_frames(table: Ptr, capacity: u32);
-    pub fn lich_as_grow_words(table: Ptr, capacity: u32);
-    fn lich_as_prepare_failure(engine: Ptr, f: Ptr, code: i32) -> i32;
-    fn lich_as_unprepared(engine: Ptr);
-}
+pub(super) use crate::execution::lich_as_grow_frames;
+pub(super) use crate::execution::lich_as_grow_words;
+use crate::diagnostics::lich_as_prepare_failure;
+use crate::diagnostics::lich_as_unprepared;
 
 // A native callee returning a byte defines AL only. The SDK captures EAX
 // in the VM register, which can leave caller or address bits above that

@@ -19,10 +19,8 @@ unsafe fn exception(msg: &'static CStr) {
     }
 }
 
-unsafe extern "C" {
-    fn asGetActiveContext() -> Ptr;
-    fn asGetLibraryOptions() -> Ptr;
-}
+use lichenthrope_language::host::current as asGetActiveContext;
+use lichenthrope_language::host::as_get_library_options as asGetLibraryOptions;
 unsafe fn generic_mode() -> bool {
     unsafe {
         let opts = CStr::from_ptr(asGetLibraryOptions().cast()).to_bytes();

@@ -45,8 +45,7 @@ const SAMPLE_M_PARTITION_TYPE: usize = 96;
 // Sample::~Sample
 pub(crate) unsafe extern "C" fn destroy_sample_sample(this: Ptr) {
     unsafe {
-        ffi::dt_free_nav_mesh_query(*this.add(SAMPLE_M_NAV_QUERY).cast::<Ptr>());
-        ffi::dt_free_nav_mesh(*this.add(SAMPLE_M_NAV_MESH).cast::<Ptr>());
+        this.add(SAMPLE_M_NAV_MESH).cast::<crate::navigation::Navigation>().drop_in_place();
         ffi::delete_sample_tool(*this.add(SAMPLE_M_TOOL).cast::<Ptr>());
         {
             let range1: Ptr = this.add(SAMPLE_M_TOOL_STATES);

@@ -3,6 +3,7 @@
 //! skeleton. Never keep a borrowed element of those lists across a call.
 use super::*;
 use crate::graphics::frame_timers::zone;
+#[cfg(test)]
 use std::cell::Cell;
 
 use std::{
@@ -51,15 +52,28 @@ struct Pose {
     id: i32,
 }
 
+/// Reusable work queues owned by a single Bevy simulation world. The
+/// addresses are transient, never part of a checkpoint or a worker task
+/// surviving its scope. The world keeps only the capacities between ticks.
 #[derive(Default)]
-struct Scratch {
+pub struct SceneWork {
     // Reuse this list after the twist barrier. Worker threads see only
     // the rigs. Actor pointers and script ids remain on the game thread.
     rigs: Rigs,
     poses: Vec<Pose>,
     visited: Vec<Ptr>,
 }
-thread_local! { static BUFFERS: Cell<Scratch> = Cell::default(); }
+
+impl SceneWork {
+    // A previous frame may have unwound during a callback. Clear borrowed
+    // identities before each pass, including the first tick after a load.
+    fn reset(&mut self) {
+        self.poses.clear();
+        self.rigs.slots.clear();
+        self.rigs.seen.clear();
+        self.visited.clear();
+    }
+}
 
 unsafe fn present(s: Ptr, id: i32, actor: Ptr) -> bool {
     unsafe {
@@ -87,7 +101,12 @@ unsafe fn movement(actor: Ptr) -> bool {
 /// Preserve the extra online plant step, including the order in which
 /// retiring plants swap out of the update list. Only a legacy state-stream
 /// client can also have transform packets queued on otherwise idle meshes.
-pub(in crate::main) unsafe fn sync_meshes(scene: Ptr, client: bool, mut update: impl FnMut(Ptr)) {
+pub(in crate::main) unsafe fn sync_meshes(
+    work: &mut SceneWork,
+    scene: Ptr,
+    client: bool,
+    mut update: impl FnMut(Ptr),
+) {
     unsafe {
         let meshes = view::elements::<8>(scene.add(SCENE_GRAPH_VISIBLE_STATIC_MESHES));
         if client {
@@ -98,7 +117,10 @@ pub(in crate::main) unsafe fn sync_meshes(scene: Ptr, client: bool, mut update: 
         }
         // Impacts register the plant with the scene. Checkpoint restoration
         // reinstates that same list. Snapshot before any updates unlink it.
-        let mut plants = Vec::new();
+        // Mesh sync follows the actors and hotspots barrier, including on
+        // ticks paused in Controls. Reuse their work lists, never their data.
+        let plants = &mut work.visited;
+        plants.clear();
         let mut index = 0;
         while let Some(object) = next(scene, index) {
             if ffi::object_get_type(object) == ENV_OBJECT {
@@ -125,7 +147,9 @@ pub(in crate::main) unsafe fn sync_meshes(scene: Ptr, client: bool, mut update: 
             _ => {
                 // A large collision can wake many plants at once. The set
                 // answers membership queries only. Never traverse it for work.
-                let mut awake: HashSet<_> = plants.into_iter().collect();
+                let awake = &mut work.rigs.seen;
+                awake.clear();
+                awake.extend(plants.drain(..));
                 for i in 0..meshes.len() {
                     let mesh = meshes.get(i).cast::<Ptr>().read();
                     if awake.remove(&mesh) {
@@ -135,8 +159,10 @@ pub(in crate::main) unsafe fn sync_meshes(scene: Ptr, client: bool, mut update: 
                         }
                     }
                 }
+                awake.clear();
             }
         }
+        plants.clear();
     }
 }
 
@@ -152,7 +178,7 @@ fn walk<T: Copy + Eq>(mut get: impl FnMut(usize) -> Option<T>, mut visit: impl F
     }
 }
 
-unsafe fn actors(s: Ptr, dt: f32, jobs: &mut Scratch, key: Option<(u32, u64)>) {
+unsafe fn actors(s: Ptr, dt: f32, jobs: &mut SceneWork, key: Option<(u32, u64)>) {
     unsafe {
         let claims = scavenge::Batch::begin(key);
         let split = pose_jobs();
@@ -378,11 +404,17 @@ unsafe fn changed(s: Ptr) -> bool {
 /// # Safety
 /// The scene is the game's live scene for this step. All callbacks
 /// are synchronous. No other thread may advance or unload it.
-pub(in crate::main) unsafe fn update(key: Option<(u32, u64)>, s: Ptr, dt: f32, time: f32) {
+pub(in crate::main) unsafe fn update(
+    buffers: &mut SceneWork,
+    key: Option<(u32, u64)>,
+    s: Ptr,
+    dt: f32,
+    time: f32,
+) {
     unsafe {
         crate::objects::movementobject::reserve::pump(s);
         crate::objects::riggedobject::preload::pump(s);
-        let mut buffers = BUFFERS.with(Cell::take);
+        buffers.reset();
         if s.add(SCENE_GRAPH_QUEUED_LEVEL_RESET)
             .cast::<bool>()
             .replace(false)
@@ -408,7 +440,7 @@ pub(in crate::main) unsafe fn update(key: Option<(u32, u64)>, s: Ptr, dt: f32, t
             s,
             overlaps,
         );
-        actors(s, dt, &mut buffers, key);
+        actors(s, dt, buffers, key);
         let count = || view::elements::<8>(s.add(SCENE_GRAPH_OBJECTS)).len() as usize;
         let cursor = s.add(SCENE_GRAPH_PARTIAL_OBJECT_LOOP_COUNTER).cast::<u32>();
         let next = partial_pass(*cursor, 10, count, |i| sanity(s, i));
@@ -449,7 +481,6 @@ pub(in crate::main) unsafe fn update(key: Option<(u32, u64)>, s: Ptr, dt: f32, t
             ffi::object_receive_object_message(obj, INFREQUENT_UPDATE);
         });
         *cursor = next;
-        BUFFERS.with(|cell| cell.set(buffers));
     }
 }
 #[cfg(test)]

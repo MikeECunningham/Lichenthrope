@@ -11,10 +11,6 @@ pub(super) use crate::gui::controls::ui_set_clipboard_text as im_gui_set_clipboa
 pub(super) use crate::utility::desktop::get_clipboard_text as sdl_get_clipboard_text;
 pub(super) use crate::utility::desktop::set_clipboard_text as sdl_set_clipboard_text;
 pub(super) use crate::utility::desktop::get_num_video_displays as sdl_get_num_video_displays;
-pub(super) use crate::scripting::angelscript::asfuncs::as_player_menu_has_focus as as_player_menu_has_focus;
-pub(super) use crate::scripting::angelscript::asfuncs::as_cutscene_character_input_blocked as as_cutscene_character_input_blocked;
-pub(super) use crate::scripting::angelscript::asfuncs::as_get_input_down_filtered as as_get_input_down_filtered;
-pub(super) use crate::scripting::angelscript::asfuncs::as_get_input_pressed_filtered as as_get_input_pressed_filtered;
 pub(super) use crate::scripting::angelscript::asfuncs::get_active_as_context as get_active_as_context;
 pub(super) use crate::scripting::angelscript::asfuncs::attach_bone_transform as attach_bone_transform;
 pub(super) use crate::scripting::angelscript::asfuncs::as_allows_solo_cinematics as as_allows_solo_cinematics;
@@ -344,8 +340,6 @@ pub(super) use crate::text::destroy as drop_basic_string;
 pub(super) use crate::text::append as basic_string_add_assign;
 pub(super) use crate::text::copy as init_basic_string;
 pub(super) use crate::text::from_c as init_basic_string_2;
-pub(super) use crate::text::different_c as std_different;
-pub(super) use crate::text::compare_c as basic_string_compare;
 pub(super) use crate::text::equal_c as std_equal;
 pub(super) use crate::sdk::vector_resize_v6 as vector_resize;
 pub(super) use crate::text::empty as init_basic_string_3;
@@ -384,9 +378,6 @@ pub(super) use crate::user_input::input::input_get_joystick_inputs as input_get_
 pub(super) use crate::internal::filesystem::get_write_path as get_write_path;
 pub(super) use crate::graphics::camera::camera_get_pos as camera_get_pos;
 pub(super) use crate::graphics::camera::camera_project_point as camera_project_point;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_segment as threaded_sound_get_segment;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_song_name as threaded_sound_get_song_name;
-pub(super) use crate::sound::threaded_sound_wrapper::threaded_sound_get_layer_gains as threaded_sound_get_layer_gains;
 pub(super) use crate::asset::asset::texture::texture_asset_get_texture_ref as texture_asset_get_texture_ref;
 pub(super) use crate::scripting::angelscript::ascontext::as_context_get_callstack as as_context_get_callstack;
 pub(super) use crate::objects::itemobject::item_object_get_physics_transform as item_object_get_physics_transform;
@@ -484,12 +475,26 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
 };
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::at as c_script_array_at;
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::reserve as c_script_array_reserve;
+pub(super) use crate::playback::sound as init_sound_play_info;
+pub(super) use crate::playback::group as init_sound_group_play_info;
+pub(super) use crate::json::jsoncpp::api::new_kind as init_value_2;
+pub(super) use crate::json::jsoncpp::api::from_int as init_value_3;
+pub(super) use crate::json::jsoncpp::api::from_uint as init_value_4;
+pub(super) use crate::json::jsoncpp::api::from_long as init_value_5;
+pub(super) use crate::json::jsoncpp::api::from_ulong as init_value_6;
+pub(super) use crate::json::jsoncpp::api::from_double as init_value_7;
+pub(super) use crate::json::jsoncpp::api::from_text as init_value_8;
+pub(super) use crate::json::jsoncpp::api::from_bool as init_value_9;
+pub(super) use crate::json::jsoncpp::api::member_text as value_at;
+pub(super) use crate::json::jsoncpp::api::exists_text as value_is_member;
+pub(super) use crate::json::jsoncpp::api::kind as value_type;
+pub(super) use lichenthrope_language::host::current as as_get_active_context;
+pub(super) use crate::byte_text::upper as utf8_to_upper;
+pub(super) use crate::byte_text::offset as get_length_in_bytes_for_n_codepoints;
+pub(super) use crate::byte_text::length as get_codepoint_count;
 unsafe extern "C" {
-    #[link_name = "asGetActiveContext"] pub(super) fn as_get_active_context() -> Ptr;
     #[link_name = "strcpy"] pub(super) fn strcpy(a0: Ptr, a1: Ptr) -> Ptr;
 
-    #[link_name = "_ZN13SoundPlayInfoC1Ev"] pub(super) fn init_sound_play_info(object: Ptr);
-    #[link_name = "_ZN18SoundGroupPlayInfoC1ERK10SoundGroupRK4vec3"] pub(super) fn init_sound_group_play_info(object: Ptr, a0: Ptr, a1: Ptr);
 
 
 
@@ -607,39 +612,16 @@ unsafe extern "C" {
 
 
 
-    #[link_name = "_ZN4Json5ValueC1ENS_9ValueTypeE"] pub(super) fn init_value_2(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueC1Ei"] pub(super) fn init_value_3(object: Ptr, a0: i32);
-    #[link_name = "_ZN4Json5ValueC1Ej"] pub(super) fn init_value_4(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueC1Ex"] pub(super) fn init_value_5(object: Ptr, a0: i64);
-    #[link_name = "_ZN4Json5ValueC1Ey"] pub(super) fn init_value_6(object: Ptr, a0: u64);
-    #[link_name = "_ZN4Json5ValueC1Ed"] pub(super) fn init_value_7(object: Ptr, a0: f64);
-    #[link_name = "_ZN4Json5ValueC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn init_value_8(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN4Json5ValueC1Eb"] pub(super) fn init_value_9(object: Ptr, a0: bool);
-    #[link_name = "_ZN4Json5ValueixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn value_at(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZNK4Json5Value8isMemberERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn value_is_member(object: Ptr, a0: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value4typeEv"] pub(super) fn value_type(object: Ptr) -> u32;
-    #[link_name = "_Z11UTF8ToUpperPcmPKc"] pub(super) fn utf8_to_upper(a0: Ptr, a1: u64, a2: Ptr) -> i32;
-    #[link_name = "_Z30GetLengthInBytesForNCodepointsRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEj"] pub(super) fn get_length_in_bytes_for_n_codepoints(a0: Ptr, a1: u32) -> u32;
-    #[link_name = "_Z17GetCodepointCountRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn get_codepoint_count(a0: Ptr) -> u32;
 }
-pub(super) use crate::view::tree::begin as map_begin_2;
-pub(super) use crate::view::tree::end as map_end_3;
-pub(super) use crate::view::tree::different as std_different_4;
-pub(super) use crate::view::tree::value as rb_tree_iterator_get_2;
 pub(super) use crate::view::tree::end as map_end_4;
 pub(super) use crate::view::tree::different as std_different_7;
 pub(super) use crate::view::tree::end as map_end_5;
 pub(super) use crate::view::tree::different as std_different_8;
-pub(super) use crate::view::tree::end as map_end;
-pub(super) use crate::view::tree::different as std_different_2;
-pub(super) use crate::view::tree::value as rb_tree_iterator_get;
 pub(super) use crate::view::tree::begin as map_begin;
 pub(super) use crate::view::tree::end as map_end_2;
 pub(super) use crate::view::tree::next as rb_tree_iterator_next;
 pub(super) use crate::view::tree::value as rb_tree_iterator_star;
 pub(super) use crate::view::tree::different as std_different_3;
-pub(super) use crate::view::tree::size as map_size;
-pub(super) use crate::view::tree::post as rb_tree_iterator_next_2;
 pub(super) use crate::asset::assetref::release as drop_asset_ref;
 pub(super) use crate::asset::assetref::get as asset_ref_star;
 pub(super) use crate::asset::assetref::release as drop_asset_ref_2;
@@ -720,14 +702,10 @@ pub(super) use crate::text::assign as string_variant_assign;
 pub(super) use crate::graphics::camera::active::get as active_cameras_get_camera;
 pub(super) use crate::graphics::camera::active::count as active_cameras_num_cameras;
 pub(super) use crate::graphics::camera::active::current_id as active_cameras_get_id;
-pub(super) use crate::view::tree::lookup::find_text as map_find_2;
 pub(super) use crate::view::tree::lookup::find_text as map_find_3;
 pub(super) use crate::view::tree::lookup::find_text as map_find_4;
-pub(super) use crate::view::tree::lookup::find_text as map_find;
-pub(super) use crate::view::tree_ops::sdk_drop_map_v3 as drop_map;
 pub(super) use crate::view::tree_ops::sdk_map_at_v2 as map_at_2;
 pub(super) use crate::view::tree_ops::sdk_map_at_v3 as map_at_3;
-pub(super) use crate::view::tree_ops::main_engine_map_at_3 as map_at;
 pub(super) use crate::view::list_ops::editors_map_editor_drop_list as drop_list;
 pub(super) use crate::view::deque_ops::objects_movementobject_stack_top as stack_top;
 pub(super) use crate::view::deque::empty as deque_empty;

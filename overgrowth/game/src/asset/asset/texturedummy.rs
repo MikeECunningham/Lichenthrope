@@ -34,7 +34,7 @@ pub(crate) unsafe extern "C" fn texture_dummy_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "12TextureDummy", "5Asset", 56;
+    "12TextureDummy", crate::asset::assetbase::INFO, 56;
     crate::asset::assetbase::loaded, super::texture_dummy_new_loader;
     members {
         }

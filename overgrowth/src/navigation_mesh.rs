@@ -32,10 +32,11 @@ mod builder;
 #[path = "navigation_links.rs"]
 mod connections;
 #[path = "navigation_tiles.rs"]
-mod storage;
+pub(crate) mod storage;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+#[cfg_attr(lich_client, derive(bytemuck::Pod, bytemuck::Zeroable))]
 struct Parameters {
     origin: V,
     width: f32,
@@ -56,7 +57,7 @@ struct Connection {
 }
 
 #[repr(C)]
-pub(super) struct Mesh {
+pub(crate) struct Mesh {
     parameters: Parameters,
     origin: V,
     width: f32,

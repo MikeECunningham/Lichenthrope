@@ -4449,7 +4449,7 @@ pub(crate) unsafe extern "C" fn input_apply_injected_input(
                             .add(PAIR_SECOND_3)
                             .add(INJECTED_KEY_DEPTH)
                             .cast::<f32>(),
-                        *ffi::global_k_depth_threshold().cast::<f32>(),
+                        crate::user_input::joystick::DEPTH_THRESHOLD,
                         &mut *(ffi::rb_tree_iterator_get_3(it)
                             .add(PAIR_SECOND_3)
                             .add(INJECTED_KEY_STEPS_LEFT))
@@ -4776,7 +4776,7 @@ pub(crate) unsafe extern "C" fn input_process_controller(
                                             actions::analog(
                                                 &mut *(key_value).cast::<Key>(),
                                                 mapped.depth,
-                                                *ffi::global_k_depth_threshold().cast::<f32>(),
+                                                crate::user_input::joystick::DEPTH_THRESHOLD,
                                             );
                                         }
                                     }

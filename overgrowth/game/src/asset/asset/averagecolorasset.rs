@@ -214,7 +214,7 @@ pub(crate) unsafe extern "C" fn average_color_new_loader(_this: Ptr) -> Ptr {
 }
 
 crate::asset::lifetime::asset!(
-    "12AverageColor", "5Asset", 80;
+    "12AverageColor", crate::asset::assetbase::INFO, 80;
     super::average_color_report_load, super::average_color_new_loader;
     members {
         56 => crate::view::nodes::Unassigned, 60 => crate::asset::lifetime::Color,

@@ -3,7 +3,7 @@
 //! zero, but an early terminator means the entire destination stays intact.
 use std::ffi::c_char;
 
-#[unsafe(export_name = "_Z6to_hexh")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z6to_hexh"))]
 extern "C" fn to_hex(n: u8) -> c_char {
     (match n {
         0..=9 => b'0' + n,
@@ -11,20 +11,20 @@ extern "C" fn to_hex(n: u8) -> c_char {
         _ => b'x',
     }) as c_char
 }
-#[unsafe(export_name = "_Z8from_hexc")]
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z8from_hexc"))]
 extern "C" fn from_hex(c: c_char) -> u8 {
-    lichenthrope_game::asset_kinds::digit(c as u8)
+    crate::asset_kinds::digit(c as u8)
 }
-#[unsafe(export_name = "_Z15flags_to_stringPcj")]
-extern "C" fn write_flags(dst: &mut [c_char; 9], value: u32) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z15flags_to_stringPcj"))]
+pub(crate) extern "C" fn write_flags(dst: &mut [c_char; 9], value: u32) -> i32 {
     for (idx, digit) in dst[..8].iter_mut().enumerate() {
         *digit = to_hex(((value >> ((7 - idx) * 4)) & 15) as u8);
     }
     dst[8] = 0;
     0
 }
-#[unsafe(export_name = "_Z22string_flags_to_uint32PjPKc")]
-unsafe extern "C" fn read_flags(dst: *mut u32, src: *const c_char) -> i32 {
+#[cfg_attr(not(lich_client), unsafe(export_name = "_Z22string_flags_to_uint32PjPKc"))]
+pub(crate) unsafe extern "C" fn read_flags(dst: *mut u32, src: *const c_char) -> i32 {
     if src.is_null() || dst.is_null() {
         return -1;
     }

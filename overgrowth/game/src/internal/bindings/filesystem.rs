@@ -72,18 +72,18 @@ pub(super) use crate::internal::path::{
     original as path_get_original_path,
     valid as path_is_valid,
 };
+pub(super) use crate::byte_text::start as has_beginning;
+pub(super) use crate::byte_text::end as has_ending;
+pub(super) use crate::byte_text::ends as endswith;
+pub(super) use crate::byte_text::remove_suffix as remove_file_ending;
+pub(super) use crate::byte_text::prefix as pstrmtch;
 unsafe extern "C" {
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
     #[link_name = "fseek"] pub(super) fn fseek(a0: Ptr, a1: i64, a2: i32) -> i32;
     #[link_name = "fread"] pub(super) fn fread(a0: Ptr, a1: u64, a2: u64, a3: Ptr) -> u64;
     #[link_name = "fclose"] pub(super) fn fclose(a0: Ptr) -> i32;
-    #[link_name = "_Z12hasBeginningRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"] pub(super) fn has_beginning(a0: Ptr, a1: Ptr) -> bool;
-    #[link_name = "_Z9hasEndingRKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEES6_"] pub(super) fn has_ending(a0: Ptr, a1: Ptr) -> bool;
     #[cfg_attr(unix, link_name = "__errno_location")] #[cfg_attr(windows, link_name = "_errno")] pub(super) fn errno_location() -> Ptr;
     #[link_name = "strerror"] pub(super) fn strerror(a0: i32) -> Ptr;
-    #[link_name = "_Z8endswithPKcS0_"] pub(super) fn endswith(a0: Ptr, a1: Ptr) -> bool;
-    #[link_name = "_Z16RemoveFileEndingNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn remove_file_ending(dst: Ptr, name: Ptr) -> Ptr;
-    #[link_name = "_Z8pstrmtchPKcS0_m"] pub(super) fn pstrmtch(a0: Ptr, a1: Ptr, a2: u64) -> bool;
 }
 pub(super) use crate::view::tree::begin as set_begin;
 pub(super) use crate::view::tree::post as rb_tree_const_iterator_next;

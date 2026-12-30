@@ -1,4 +1,4 @@
-//! AngelScript 2.32 compiler, descriptors and bytecode serialization.
+//! AngelScript 2.32 compiler, virtual machine and bytecode serialization.
 //! Altered for Lichenthrope, copyright Andreas Jonsson. See ../LICENSE.
 //!
 //! The language implementation is Rust. Public SDK vtables, value layouts,
@@ -21,7 +21,6 @@
     unused_imports,
     unused_variables,
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_parens,
     unused_assignments,
@@ -88,6 +87,8 @@ mod as_scriptfunction;
 mod as_scriptnode;
 mod as_string;
 mod as_string_util;
+mod literal;
+pub use literal::decimal as scan_decimal;
 mod as_thread;
 mod as_tokenizer;
 mod as_typeinfo;
@@ -98,7 +99,6 @@ mod candidate;
 mod dynamic;
 #[path = "../../src/script_vm/forms.rs"]
 mod forms;
-#[cfg(target_arch = "x86_64")]
 #[path = "../../src/script_vm/opcode.rs"]
 mod opcode;
 #[doc(hidden)]
@@ -110,6 +110,10 @@ pub mod protect;
 mod records;
 #[path = "../../src/script_vm/sdk.rs"]
 mod sdk;
+/// The compiler, interpreter and native tier share types and call one
+/// another directly. Only the host scheduling and archive hooks are public.
+#[path = "../../src/script_vm/mod.rs"]
+pub mod script_vm;
 mod symbols;
 const DATA_IF_HANDLE_THEN_CONST: usize = 134;
 const DATA_IS_AUTO: usize = 132;
@@ -125,3 +129,19 @@ const EXPR_IS_L_VALUE: usize = 192;
 const EXPR_IS_REF_TO_LOCAL: usize = 197;
 const EXPR_IS_TEMPORARY: usize = 193;
 const EXPR_IS_VARIABLE: usize = 195;
+
+/// Engine entry points shared with embedders. Rust callers use these
+/// imports so the compiler also checks signature and unwind conventions.
+pub mod host {
+    pub use crate::script_vm::active::current;
+    pub use crate::as_memory::allocate;
+    pub use crate::as_memory::release;
+    pub use crate::as_atomic::public_increment;
+    pub use crate::as_atomic::public_decrement;
+    pub use crate::as_scriptengine::as_get_library_version;
+    pub use crate::as_scriptengine::as_get_library_options;
+    pub use crate::as_scriptengine::as_create_script_engine;
+    pub use crate::as_thread::as_thread_cleanup;
+    pub use crate::as_thread::lock_writer;
+    pub use crate::as_thread::unlock_writer;
+}

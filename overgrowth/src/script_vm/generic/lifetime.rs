@@ -2,7 +2,6 @@
 //! either a register or an object pointer. The callback owns neither.
 use super::*;
 
-#[unsafe(export_name = "_ZNK10asCGeneric9GetEngineEv")]
 unsafe extern "C-unwind" fn owner(frame: Ptr) -> Ptr {
     unsafe { field(frame, GENERIC_ENGINE) }
 }
@@ -37,8 +36,7 @@ pub(crate) const METHODS: [*const (); 28] = [
     drop_members as *const (),
     delete as *const (),
 ];
-crate::class::derived_class!("10asCGeneric","16asIScriptGeneric"; @table 28, METHODS);
-#[unsafe(export_name = "_ZN10asCGenericC1EP15asCScriptEngineP17asCScriptFunctionPvPj")]
+crate::class::derived_class!("10asCGeneric", crate::interfaces::generic::INFO; @table 28, METHODS);
 pub(crate) unsafe extern "C" fn new(
     this: Ptr,
     engine: Ptr,
@@ -56,21 +54,11 @@ pub(crate) unsafe extern "C" fn new(
         this.add(GENERIC_VALUE).cast::<u64>().write(0);
     }
 }
-#[unsafe(export_name = "_ZN10asCGenericC2EP15asCScriptEngineP17asCScriptFunctionPvPj")]
-unsafe extern "C" fn new_base(this: Ptr, engine: Ptr, function: Ptr, receiver: Ptr, stack: Word) {
-    unsafe { new(this, engine, function, receiver, stack) }
-}
-#[unsafe(export_name = "_ZN10asCGenericD1Ev")]
 pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
     }
 }
-#[unsafe(export_name = "_ZN10asCGenericD2Ev")]
-unsafe extern "C" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN10asCGenericD0Ev")]
 unsafe extern "C" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

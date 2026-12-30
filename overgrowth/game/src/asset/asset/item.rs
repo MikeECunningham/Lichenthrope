@@ -1314,7 +1314,7 @@ pub(crate) unsafe extern "C" fn item_new_loader(_this: Ptr) -> Ptr {
 crate::view::nodes::record!(AttachmentStorage,104,{exists:crate::view::nodes::Byte,label:crate::view::nodes::Text,animation:crate::view::nodes::Text,base:crate::view::nodes::Text});
 
 crate::asset::lifetime::asset!(
-    "4Item", "9AssetInfo", 968;
+    "4Item", crate::asset::assetinfobase::INFO, 968;
     super::item_report_load, super::item_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::item_return_paths;
     members {
         64 => super::AttachmentStorage,

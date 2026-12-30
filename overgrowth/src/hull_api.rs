@@ -1,6 +1,6 @@
 // Altered Rust implementation of Bullet 2.89 btConvexHull, btGeometryUtil.
 // Copyright Erwin Coumans and contributors. See ../BULLET-LICENSE.txt.
-use super::super::{bullet_array::Array, epa::api::Point};
+use super::super::bullet_array::Array;
 use super::*;
 use std::ptr;
 
@@ -156,6 +156,9 @@ unsafe extern "C" fn split(mesh: &Mesh, p: &Face) -> i32 {
         .iter()
         .fold(0, |mask, v| mask | test(p, &v.xyz))
 }
+#[repr(C)]
+struct Point([f32; 4]);
+
 fn point([x, y, z]: V) -> Point {
     Point([x, y, z, 0.])
 }

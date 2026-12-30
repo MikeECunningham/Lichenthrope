@@ -2,7 +2,6 @@
 //! Copyright Andreas Jonsson. See ../LICENSE for the original notice.
 #![allow(
     unused_mut,
-    unused_unsafe,
     unused_labels,
     unused_imports,
     unused_parens,
@@ -307,26 +306,12 @@ const AS_TM_NONE: u32 = 0u32;
 const AS_OBJ_TEMPLATE_SUBTYPE: u32 = 134217728u32;
 const AS_BC_JIT_ENTRY: u32 = 175u32;
 const AS_BC_RDS_PTR: u32 = 49u32;
-mod ffi {
-    use super::Ptr;
-    unsafe extern "C" {
-        #[link_name = "_ZN13asCObjectTypeC1EP15asCScriptEngine"]
-        pub(super) fn init_as_c_object_type(object: Ptr, a0: Ptr);
-        #[link_name = "_ZN17asCScriptFunctionC1EP15asCScriptEngineP9asCModule11asEFuncType"]
-        pub(super) fn init_as_c_script_function(object: Ptr, a0: Ptr, a1: Ptr, a2: i32);
-        #[link_name = "_ZN19asCGarbageCollector19AddScriptObjectToGCEPvP13asCObjectType"]
-        pub(super) fn as_c_garbage_collector_add_script_object_to_gc(
-            object: Ptr,
-            a0: Ptr,
-            a1: Ptr,
-        ) -> i32;
-        #[link_name = "_ZN14asCFuncdefTypeC1EP15asCScriptEngineP17asCScriptFunction"]
-        pub(super) fn init_as_c_funcdef_type(object: Ptr, a0: Ptr, a1: Ptr);
-    }
-}
+use crate::as_objecttype::lifetime::create as init_as_c_object_type;
+use crate::as_scriptfunction::lifetime::new as init_as_c_script_function;
+use crate::script_vm::gc::add as as_c_garbage_collector_add_script_object_to_gc;
+use crate::as_typeinfo::lifetime::function::new as init_as_c_funcdef_type;
 // asCReader::asCReader
-#[unsafe(export_name = "_ZN9asCReaderC1EP9asCModuleP15asIBinaryStreamP15asCScriptEngine")]
-pub(crate) unsafe extern "C" fn initialize_as_c_reader_as_c_reader(
+pub(crate) unsafe fn initialize_as_c_reader_as_c_reader(
     this: Ptr,
     mut module: Ptr,
     mut stream: Ptr,
@@ -354,19 +339,8 @@ pub(crate) unsafe extern "C" fn initialize_as_c_reader_as_c_reader(
         *this.add(AS_C_READER_BYTES_READ).cast::<u32>() = (0i32 as u32);
     }
 }
-#[unsafe(export_name = "_ZN9asCReaderC2EP9asCModuleP15asIBinaryStreamP15asCScriptEngine")]
-unsafe extern "C" fn base_initialize_as_c_reader_as_c_reader(
-    this: Ptr,
-    mut module: Ptr,
-    mut stream: Ptr,
-    mut engine: Ptr,
-) {
-    unsafe { initialize_as_c_reader_as_c_reader(this, module, stream, engine) }
-}
-
 // asCReader::ReadData
-#[unsafe(export_name = "_ZN9asCReader8ReadDataEPvj")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_data(
+pub(crate) unsafe fn as_c_reader_read_data(
     this: Ptr,
     mut data: Ptr,
     mut size: u32,
@@ -398,8 +372,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_data(
 }
 
 // asCReader::Read
-#[unsafe(export_name = "_ZN9asCReader4ReadEPb")]
-pub(crate) unsafe extern "C" fn as_c_reader_read(
+pub(crate) unsafe fn as_c_reader_read(
     this: Ptr,
     mut was_debug_info_stripped: Ptr,
 ) -> i32 {
@@ -536,8 +509,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read(
 }
 
 // asCReader::Error
-#[unsafe(export_name = "_ZN9asCReader5ErrorEPKc")]
-pub(crate) unsafe extern "C" fn as_c_reader_error(this: Ptr, mut msg: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_reader_error(this: Ptr, mut msg: Ptr) -> i32 {
     unsafe {
         // Don't write if it has already been reported an error earlier
         if (!(*this.add(AS_C_READER_ERROR).cast::<bool>())) {
@@ -566,8 +538,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_error(this: Ptr, mut msg: Ptr) -> i3
 }
 
 // asCReader::ReadInner
-#[unsafe(export_name = "_ZN9asCReader9ReadInnerEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_inner(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_reader_read_inner(this: Ptr) -> i32 {
     unsafe {
         *((*this.add(AS_C_READER_ENGINE).cast::<Ptr>())
             .add(AS_C_SCRIPT_ENGINE_DEFER_VALIDATION_OF_TEMPLATE_TYPES))
@@ -738,7 +709,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_inner(this: Ptr) -> i32 {
                 {
                     let mut ot: Ptr = {
                         let placement = as_memory::allocate(488u64);
-                        ffi::init_as_c_object_type(
+                        init_as_c_object_type(
                             placement,
                             *this.add(AS_C_READER_ENGINE).cast::<Ptr>(),
                         );
@@ -1752,8 +1723,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_inner(this: Ptr) -> i32 {
 }
 
 // asCReader::ReadUsedStringConstants
-#[unsafe(export_name = "_ZN9asCReader23ReadUsedStringConstantsEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_used_string_constants(this: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_used_string_constants(this: Ptr) {
     unsafe {
         let mut str_value_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let str_value = str_value_storage.create(|dst| {
@@ -1870,8 +1840,7 @@ fn module_lookup_preserves_order_and_handles_resize() {
 }
 
 // asCReader::ReadUsedFunctions
-#[unsafe(export_name = "_ZN9asCReader17ReadUsedFunctionsEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_used_functions(this: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_used_functions(this: Ptr) {
     unsafe {
         let mut count: u32 = 0u32;
         count = self::as_c_reader_read_encoded_u_int(this);
@@ -1903,7 +1872,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_functions(this: Ptr) {
                             super::dynamic::release_function
                         )));
                         let func = func_storage.create(|dst| {
-                            ffi::init_as_c_script_function(
+                            init_as_c_script_function(
                                 dst,
                                 *this.add(AS_C_READER_ENGINE).cast::<Ptr>(),
                                 (if ((c as i32) == (109i8 as i32)) {
@@ -2513,8 +2482,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_functions(this: Ptr) {
 }
 
 // asCReader::ReadFunctionSignature
-#[unsafe(export_name = "_ZN9asCReader21ReadFunctionSignatureEP17asCScriptFunctionPP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_function_signature(
+pub(crate) unsafe fn as_c_reader_read_function_signature(
     this: Ptr,
     mut func: Ptr,
     mut parent_class: Ptr,
@@ -2747,8 +2715,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_function_signature(
 }
 
 // asCReader::ReadFunction
-#[unsafe(export_name = "_ZN9asCReader12ReadFunctionERbbbbPb")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_function(
+pub(crate) unsafe fn as_c_reader_read_function(
     this: Ptr,
     mut is_new: Ptr,
     mut add_to_module: bool,
@@ -2785,7 +2752,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_function(
         *is_new.cast::<bool>() = true;
         let mut func: Ptr = {
             let placement = as_memory::allocate(344u64);
-            ffi::init_as_c_script_function(
+            init_as_c_script_function(
                 placement,
                 *this.add(AS_C_READER_ENGINE).cast::<Ptr>(),
                 null_mut::<u8>(),
@@ -2835,7 +2802,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_function(
                     return null_mut::<u8>();
                 }
                 if (add_to_gc && !add_to_module) {
-                    ffi::as_c_garbage_collector_add_script_object_to_gc(
+                    as_c_garbage_collector_add_script_object_to_gc(
                         (*this.add(AS_C_READER_ENGINE).cast::<Ptr>()).add(AS_C_SCRIPT_ENGINE_GC),
                         func,
                         (*this.add(AS_C_READER_ENGINE).cast::<Ptr>())
@@ -3156,7 +3123,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_function(
                     // The asCFuncdefType constructor adds itself to the func->funcdefType member
                     let mut fdt: Ptr = {
                         let placement = as_memory::allocate(136u64);
-                        ffi::init_as_c_funcdef_type(
+                        init_as_c_funcdef_type(
                             placement,
                             *this.add(AS_C_READER_ENGINE).cast::<Ptr>(),
                             func,
@@ -3194,8 +3161,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_function(
 }
 
 // asCReader::ReadTypeDeclaration
-#[unsafe(export_name = "_ZN9asCReader19ReadTypeDeclarationEP11asCTypeInfoiPb")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_type_declaration(
+pub(crate) unsafe fn as_c_reader_read_type_declaration(
     this: Ptr,
     mut type_value: Ptr,
     mut phase: i32,
@@ -4353,8 +4319,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_type_declaration(
 }
 
 // asCReader::ReadEncodedUInt16
-#[unsafe(export_name = "_ZN9asCReader17ReadEncodedUInt16Ev")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_encoded_u_int16(this: Ptr) -> u16 {
+pub(crate) unsafe fn as_c_reader_read_encoded_u_int16(this: Ptr) -> u16 {
     unsafe {
         let mut dw: u32 = self::as_c_reader_read_encoded_u_int(this);
         if ((dw.wrapping_shr(16i32 as u32) != (0i32 as u32))
@@ -4367,8 +4332,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_encoded_u_int16(this: Ptr) -> u
 }
 
 // asCReader::ReadEncodedUInt
-#[unsafe(export_name = "_ZN9asCReader15ReadEncodedUIntEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_encoded_u_int(this: Ptr) -> u32 {
+pub(crate) unsafe fn as_c_reader_read_encoded_u_int(this: Ptr) -> u32 {
     unsafe {
         let mut qw: u64 = self::as_c_reader_read_encoded_u_int64(this);
         if ((qw.wrapping_shr(32i32 as u32) != (0i32 as u64))
@@ -4381,8 +4345,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_encoded_u_int(this: Ptr) -> u32
 }
 
 // asCReader::ReadEncodedUInt64
-#[unsafe(export_name = "_ZN9asCReader17ReadEncodedUInt64Ev")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_encoded_u_int64(this: Ptr) -> u64 {
+pub(crate) unsafe fn as_c_reader_read_encoded_u_int64(this: Ptr) -> u64 {
     unsafe {
         let mut i: u64 = (0i32 as u64);
         let mut b: u8 = 0u8;
@@ -4509,8 +4472,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_encoded_u_int64(this: Ptr) -> u
 }
 
 // asCReader::ReadString
-#[unsafe(export_name = "_ZN9asCReader10ReadStringEP9asCString")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_string(this: Ptr, mut str_value: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_string(this: Ptr, mut str_value: Ptr) {
     unsafe {
         let mut len: u32 = self::as_c_reader_read_encoded_u_int(this);
         if ((len & (1i32 as u32)) != 0u32) {
@@ -4547,8 +4509,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_string(this: Ptr, mut str_value
 }
 
 // asCReader::ReadGlobalProperty
-#[unsafe(export_name = "_ZN9asCReader18ReadGlobalPropertyEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_global_property(this: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_global_property(this: Ptr) {
     unsafe {
         let mut name_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let name = name_storage.create(|dst| {
@@ -4599,8 +4560,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_global_property(this: Ptr) {
 }
 
 // asCReader::ReadObjectProperty
-#[unsafe(export_name = "_ZN9asCReader18ReadObjectPropertyEP13asCObjectType")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_object_property(this: Ptr, mut ot: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_object_property(this: Ptr, mut ot: Ptr) {
     unsafe {
         let mut name_storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let name = name_storage.create(|dst| {
@@ -4639,8 +4599,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_object_property(this: Ptr, mut 
 }
 
 // asCReader::ReadDataType
-#[unsafe(export_name = "_ZN9asCReader12ReadDataTypeEP11asCDataType")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_data_type(this: Ptr, mut dt: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_data_type(this: Ptr, mut dt: Ptr) {
     unsafe {
         // Check if this is a previously used type
         let mut idx: u32 = self::as_c_reader_read_encoded_u_int(this);
@@ -4725,8 +4684,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_data_type(this: Ptr, mut dt: Pt
 }
 
 // asCReader::ReadTypeInfo
-#[unsafe(export_name = "_ZN9asCReader12ReadTypeInfoEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_type_info(this: Ptr) -> Ptr {
+pub(crate) unsafe fn as_c_reader_read_type_info(this: Ptr) -> Ptr {
     unsafe {
         let mut ot: Ptr = null_mut::<u8>();
         let mut ch: i8 = 0i8;
@@ -5146,8 +5104,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_type_info(this: Ptr) -> Ptr {
 }
 
 // asCReader::ReadByteCode
-#[unsafe(export_name = "_ZN9asCReader12ReadByteCodeEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_byte_code(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_byte_code(this: Ptr, mut func: Ptr) {
     unsafe {
         let bytecode = func
             .add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA)
@@ -5473,8 +5430,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_byte_code(this: Ptr, mut func: 
 }
 
 // asCReader::ReadUsedTypeIds
-#[unsafe(export_name = "_ZN9asCReader15ReadUsedTypeIdsEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_used_type_ids(this: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_used_type_ids(this: Ptr) {
     unsafe {
         let mut count: u32 = self::as_c_reader_read_encoded_u_int(this);
         array::Array::<i32>::allocate(this.add(AS_C_READER_USED_TYPE_IDS), count, false);
@@ -5506,8 +5462,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_type_ids(this: Ptr) {
 }
 
 // asCReader::ReadUsedGlobalProps
-#[unsafe(export_name = "_ZN9asCReader19ReadUsedGlobalPropsEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_used_global_props(this: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_used_global_props(this: Ptr) {
     unsafe {
         let mut c: i32 = (self::as_c_reader_read_encoded_u_int(this) as i32);
         array::Array::<Ptr>::allocate(
@@ -5591,8 +5546,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_read_used_global_props(this: Ptr) {
 }
 
 // asCReader::ReadUsedObjectProps
-#[unsafe(export_name = "_ZN9asCReader19ReadUsedObjectPropsEv")]
-pub(crate) unsafe extern "C" fn as_c_reader_read_used_object_props(this: Ptr) {
+pub(crate) unsafe fn as_c_reader_read_used_object_props(this: Ptr) {
     unsafe {
         let mut c: u32 = self::as_c_reader_read_encoded_u_int(this);
         super::array::Array::<super::array::Record<16>>::set_length(
@@ -5706,8 +5660,7 @@ unsafe fn object_offset(reader: Ptr, pending: &mut Option<i16>, index: u16) -> i
 }
 
 // asCReader::FindFunction
-#[unsafe(export_name = "_ZN9asCReader12FindFunctionEi")]
-pub(crate) unsafe extern "C" fn as_c_reader_find_function(this: Ptr, mut idx: i32) -> Ptr {
+pub(crate) unsafe fn as_c_reader_find_function(this: Ptr, mut idx: i32) -> Ptr {
     unsafe {
         if ((idx >= 0i32)
             && (idx < (array::get_length(this.add(AS_C_READER_USED_FUNCTIONS)) as i32)))
@@ -5772,8 +5725,7 @@ unsafe fn invalid_code(this: Ptr) {
 }
 
 // asCReader::TranslateFunction
-#[unsafe(export_name = "_ZN9asCReader17TranslateFunctionEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_reader_translate_function(this: Ptr, mut func: Ptr) {
     let mut composite = None;
     unsafe {
         // Skip this if the function is part of an pre-existing shared object
@@ -6411,8 +6363,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_translate_function(this: Ptr, mut fu
 }
 
 // asCReader::SListAdjuster::SListAdjuster
-#[unsafe(export_name = "_ZN9asCReader13SListAdjusterC1EPS_PjP13asCObjectType")]
-pub(crate) unsafe extern "C" fn initialize_s_list_adjuster_s_list_adjuster(
+pub(crate) unsafe fn initialize_s_list_adjuster_s_list_adjuster(
     this: Ptr,
     mut rd: Ptr,
     mut bc: Ptr,
@@ -6452,19 +6403,8 @@ pub(crate) unsafe extern "C" fn initialize_s_list_adjuster_s_list_adjuster(
             *node.add(AS_S_LIST_PATTERN_NODE_NEXT).cast::<Ptr>();
     }
 }
-#[unsafe(export_name = "_ZN9asCReader13SListAdjusterC2EPS_PjP13asCObjectType")]
-unsafe extern "C" fn base_initialize_s_list_adjuster_s_list_adjuster(
-    this: Ptr,
-    mut rd: Ptr,
-    mut bc: Ptr,
-    mut list_type: Ptr,
-) {
-    unsafe { initialize_s_list_adjuster_s_list_adjuster(this, rd, bc, list_type) }
-}
-
 // asCReader::SListAdjuster::AdjustOffset
-#[unsafe(export_name = "_ZN9asCReader13SListAdjuster12AdjustOffsetEi")]
-pub(crate) unsafe extern "C" fn s_list_adjuster_adjust_offset(this: Ptr, mut offset: i32) -> i32 {
+pub(crate) unsafe fn s_list_adjuster_adjust_offset(this: Ptr, mut offset: i32) -> i32 {
     unsafe {
         if (offset < *this.add(S_LIST_ADJUSTER_LAST_OFFSET).cast::<i32>()) {
             self::as_c_reader_error(
@@ -6762,8 +6702,7 @@ pub(crate) unsafe extern "C" fn s_list_adjuster_adjust_offset(this: Ptr, mut off
 }
 
 // asCReader::SListAdjuster::SetRepeatCount
-#[unsafe(export_name = "_ZN9asCReader13SListAdjuster14SetRepeatCountEj")]
-pub(crate) unsafe extern "C" fn s_list_adjuster_set_repeat_count(this: Ptr, mut rc: u32) {
+pub(crate) unsafe fn s_list_adjuster_set_repeat_count(this: Ptr, mut rc: u32) {
     unsafe {
         // Now move to the next patternNode
         *this.add(S_LIST_ADJUSTER_PATTERN_NODE).cast::<Ptr>() =
@@ -6775,8 +6714,7 @@ pub(crate) unsafe extern "C" fn s_list_adjuster_set_repeat_count(this: Ptr, mut 
 }
 
 // asCReader::SListAdjuster::AdjustAllocMem
-#[unsafe(export_name = "_ZN9asCReader13SListAdjuster14AdjustAllocMemEv")]
-pub(crate) unsafe extern "C" fn s_list_adjuster_adjust_alloc_mem(this: Ptr) {
+pub(crate) unsafe fn s_list_adjuster_adjust_alloc_mem(this: Ptr) {
     unsafe {
         *((*this.add(S_LIST_ADJUSTER_ALLOC_MEM_BC).cast::<Ptr>()).wrapping_add(4)).cast::<u32>() =
             *this.add(S_LIST_ADJUSTER_MAX_OFFSET).cast::<u32>();
@@ -6784,16 +6722,14 @@ pub(crate) unsafe extern "C" fn s_list_adjuster_adjust_alloc_mem(this: Ptr) {
 }
 
 // asCReader::SListAdjuster::SetNextType
-#[unsafe(export_name = "_ZN9asCReader13SListAdjuster11SetNextTypeEi")]
-pub(crate) unsafe extern "C" fn s_list_adjuster_set_next_type(this: Ptr, mut type_id: i32) {
+pub(crate) unsafe fn s_list_adjuster_set_next_type(this: Ptr, mut type_id: i32) {
     unsafe {
         *this.add(S_LIST_ADJUSTER_NEXT_TYPE_ID).cast::<i32>() = type_id;
     }
 }
 
 // asCReader::CalculateStackNeeded
-#[unsafe(export_name = "_ZN9asCReader20CalculateStackNeededEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_reader_calculate_stack_needed(this: Ptr, func: Ptr) {
+pub(crate) unsafe fn as_c_reader_calculate_stack_needed(this: Ptr, func: Ptr) {
     unsafe {
         let data = func
             .add(AS_C_SCRIPT_FUNCTION_SCRIPT_DATA)
@@ -6984,8 +6920,7 @@ mod stack_tests {
 }
 
 // asCReader::CalculateAdjustmentByPos
-#[unsafe(export_name = "_ZN9asCReader24CalculateAdjustmentByPosEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_reader_calculate_adjustment_by_pos(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_reader_calculate_adjustment_by_pos(this: Ptr, mut func: Ptr) {
     unsafe {
         // Adjust the offset of all negative variables (parameters) as
         // all pointers have been stored as having a size of 1 dword
@@ -7224,8 +7159,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_calculate_adjustment_by_pos(this: Pt
 }
 
 // asCReader::AdjustStackPosition
-#[unsafe(export_name = "_ZN9asCReader19AdjustStackPositionEi")]
-pub(crate) unsafe extern "C" fn as_c_reader_adjust_stack_position(this: Ptr, mut pos: i32) -> i32 {
+pub(crate) unsafe fn as_c_reader_adjust_stack_position(this: Ptr, mut pos: i32) -> i32 {
     unsafe {
         if (pos >= (array::get_length(this.add(AS_C_READER_ADJUST_BY_POS)) as i32)) {
             // It can be higher for primitives allocated on top of highest object variable
@@ -7267,8 +7201,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_adjust_stack_position(this: Ptr, mut
 }
 
 // asCReader::GetCalledFunction
-#[unsafe(export_name = "_ZN9asCReader17GetCalledFunctionEP17asCScriptFunctionj")]
-pub(crate) unsafe extern "C" fn as_c_reader_get_called_function(
+pub(crate) unsafe fn as_c_reader_get_called_function(
     this: Ptr,
     mut func: Ptr,
     mut program_pos: u32,
@@ -7434,8 +7367,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_get_called_function(
 }
 
 // asCReader::AdjustGetOffset
-#[unsafe(export_name = "_ZN9asCReader15AdjustGetOffsetEiP17asCScriptFunctionj")]
-pub(crate) unsafe extern "C" fn as_c_reader_adjust_get_offset(
+pub(crate) unsafe fn as_c_reader_adjust_get_offset(
     this: Ptr,
     mut offset: i32,
     mut func: Ptr,
@@ -7575,8 +7507,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_adjust_get_offset(
 }
 
 // asCReader::FindTypeId
-#[unsafe(export_name = "_ZN9asCReader10FindTypeIdEi")]
-pub(crate) unsafe extern "C" fn as_c_reader_find_type_id(this: Ptr, mut idx: i32) -> i32 {
+pub(crate) unsafe fn as_c_reader_find_type_id(this: Ptr, mut idx: i32) -> i32 {
     unsafe {
         if ((idx >= 0i32)
             && (idx < (array::get_length(this.add(AS_C_READER_USED_TYPE_IDS)) as i32)))
@@ -7591,8 +7522,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_find_type_id(this: Ptr, mut idx: i32
 }
 
 // asCReader::FindType
-#[unsafe(export_name = "_ZN9asCReader8FindTypeEi")]
-pub(crate) unsafe extern "C" fn as_c_reader_find_type(this: Ptr, mut idx: i32) -> Ptr {
+pub(crate) unsafe fn as_c_reader_find_type(this: Ptr, mut idx: i32) -> Ptr {
     unsafe {
         if ((idx < 0i32) || (idx >= (array::get_length(this.add(AS_C_READER_USED_TYPES)) as i32))) {
             self::as_c_reader_error(this, c_text(c"LoadByteCode failed. The bytecode is invalid. Number of bytes read from stream: %d"));
@@ -7603,8 +7533,7 @@ pub(crate) unsafe extern "C" fn as_c_reader_find_type(this: Ptr, mut idx: i32) -
 }
 
 // asCWriter::asCWriter
-#[unsafe(export_name = "_ZN9asCWriterC1EP9asCModuleP15asIBinaryStreamP15asCScriptEngineb")]
-pub(crate) unsafe extern "C" fn initialize_as_c_writer_as_c_writer(
+pub(crate) unsafe fn initialize_as_c_writer_as_c_writer(
     this: Ptr,
     mut module: Ptr,
     mut stream: Ptr,
@@ -7635,20 +7564,8 @@ pub(crate) unsafe extern "C" fn initialize_as_c_writer_as_c_writer(
         array::init(this.add(AS_C_WRITER_LIST_ADJUSTERS));
     }
 }
-#[unsafe(export_name = "_ZN9asCWriterC2EP9asCModuleP15asIBinaryStreamP15asCScriptEngineb")]
-unsafe extern "C" fn base_initialize_as_c_writer_as_c_writer(
-    this: Ptr,
-    mut module: Ptr,
-    mut stream: Ptr,
-    mut engine: Ptr,
-    mut strip_debug: bool,
-) {
-    unsafe { initialize_as_c_writer_as_c_writer(this, module, stream, engine, strip_debug) }
-}
-
 // asCWriter::Error
-#[unsafe(export_name = "_ZN9asCWriter5ErrorEPKc")]
-pub(crate) unsafe extern "C" fn as_c_writer_error(this: Ptr, mut msg: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_writer_error(this: Ptr, mut msg: Ptr) -> i32 {
     unsafe {
         // Don't write if it has already been reported an error earlier
         if (!(*this.add(AS_C_WRITER_ERROR).cast::<bool>())) {
@@ -7677,8 +7594,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_error(this: Ptr, mut msg: Ptr) -> i3
 }
 
 // asCWriter::WriteData
-#[unsafe(export_name = "_ZN9asCWriter9WriteDataEPKvj")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_data(
+pub(crate) unsafe fn as_c_writer_write_data(
     this: Ptr,
     mut data: Ptr,
     mut size: u32,
@@ -7710,8 +7626,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_data(
 }
 
 // asCWriter::Write
-#[unsafe(export_name = "_ZN9asCWriter5WriteEv")]
-pub(crate) unsafe extern "C" fn as_c_writer_write(this: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_writer_write(this: Ptr) -> i32 {
     unsafe {
         let mut i: u64 = 0u64;
         let mut count: u64 = 0u64;
@@ -8116,8 +8031,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write(this: Ptr) -> i32 {
 }
 
 // asCWriter::FindStringConstantIndex
-#[unsafe(export_name = "_ZN9asCWriter23FindStringConstantIndexEPv")]
-pub(crate) unsafe extern "C" fn as_c_writer_find_string_constant_index(
+pub(crate) unsafe fn as_c_writer_find_string_constant_index(
     this: Ptr,
     mut str_value: Ptr,
 ) -> i32 {
@@ -8146,8 +8060,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_find_string_constant_index(
 }
 
 // asCWriter::WriteUsedStringConstants
-#[unsafe(export_name = "_ZN9asCWriter24WriteUsedStringConstantsEv")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_used_string_constants(this: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_used_string_constants(this: Ptr) {
     unsafe {
         let mut count: u32 = array::get_length(this.add(AS_C_WRITER_USED_STRING_CONSTANTS));
         self::as_c_writer_write_encoded_int64(this, (count as i64));
@@ -8188,8 +8101,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_used_string_constants(this: Pt
 }
 
 // asCWriter::WriteUsedFunctions
-#[unsafe(export_name = "_ZN9asCWriter18WriteUsedFunctionsEv")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_used_functions(this: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_used_functions(this: Ptr) {
     unsafe {
         let mut count: u32 = array::get_length(this.add(AS_C_WRITER_USED_FUNCTIONS));
         self::as_c_writer_write_encoded_int64(this, (count as i64));
@@ -8244,8 +8156,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_used_functions(this: Ptr) {
 }
 
 // asCWriter::WriteFunctionSignature
-#[unsafe(export_name = "_ZN9asCWriter22WriteFunctionSignatureEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_function_signature(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_function_signature(this: Ptr, mut func: Ptr) {
     unsafe {
         let mut i: u32 = 0u32;
         let mut count: u32 = 0u32;
@@ -8411,8 +8322,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_function_signature(this: Ptr, 
 }
 
 // asCWriter::WriteFunction
-#[unsafe(export_name = "_ZN9asCWriter13WriteFunctionEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_function(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_function(this: Ptr, mut func: Ptr) {
     unsafe {
         let mut c: i8 = 0i8;
         // If there is no function, then store a null char
@@ -8863,8 +8773,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_function(this: Ptr, mut func: 
 }
 
 // asCWriter::WriteTypeDeclaration
-#[unsafe(export_name = "_ZN9asCWriter20WriteTypeDeclarationEP11asCTypeInfoi")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_type_declaration(
+pub(crate) unsafe fn as_c_writer_write_type_declaration(
     this: Ptr,
     mut type_value: Ptr,
     mut phase: i32,
@@ -9160,8 +9069,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_type_declaration(
 }
 
 // asCWriter::WriteEncodedInt64
-#[unsafe(export_name = "_ZN9asCWriter17WriteEncodedInt64El")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_encoded_int64(this: Ptr, mut i: i64) {
+pub(crate) unsafe fn as_c_writer_write_encoded_int64(this: Ptr, mut i: i64) {
     unsafe {
         let mut sign_bit: u8 = ((if ((i & (1i32 as i64).wrapping_shl(63i32 as u32)) != 0i64) {
             128i32
@@ -9405,8 +9313,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_encoded_int64(this: Ptr, mut i
 }
 
 // asCWriter::WriteString
-#[unsafe(export_name = "_ZN9asCWriter11WriteStringEP9asCString")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_string(this: Ptr, mut str_value: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_string(this: Ptr, mut str_value: Ptr) {
     unsafe {
         // First check if the string hasn't been saved already
         let mut cursor: Ptr = null_mut::<u8>();
@@ -9455,8 +9362,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_string(this: Ptr, mut str_valu
 }
 
 // asCWriter::WriteGlobalProperty
-#[unsafe(export_name = "_ZN9asCWriter19WriteGlobalPropertyEP17asCGlobalProperty")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_global_property(this: Ptr, mut prop: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_global_property(this: Ptr, mut prop: Ptr) {
     unsafe {
         // TODO: We might be able to avoid storing the name and type of the global
         // properties twice if we merge this with the WriteUsedGlobalProperties.
@@ -9475,8 +9381,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_global_property(this: Ptr, mut
 }
 
 // asCWriter::WriteObjectProperty
-#[unsafe(export_name = "_ZN9asCWriter19WriteObjectPropertyEP17asCObjectProperty")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_object_property(this: Ptr, mut prop: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_object_property(this: Ptr, mut prop: Ptr) {
     unsafe {
         self::as_c_writer_write_string(this, prop.add(AS_C_OBJECT_PROPERTY_NAME));
         self::as_c_writer_write_data_type(this, prop.add(AS_C_OBJECT_PROPERTY_TYPE));
@@ -9495,8 +9400,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_object_property(this: Ptr, mut
 }
 
 // asCWriter::WriteDataType
-#[unsafe(export_name = "_ZN9asCWriter13WriteDataTypeEPK11asCDataType")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_data_type(this: Ptr, mut dt: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_data_type(this: Ptr, mut dt: Ptr) {
     unsafe {
         // First check if the datatype has already been saved
         {
@@ -9549,8 +9453,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_data_type(this: Ptr, mut dt: P
 }
 
 // asCWriter::WriteTypeInfo
-#[unsafe(export_name = "_ZN9asCWriter13WriteTypeInfoEP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_type_info(this: Ptr, mut ti: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_type_info(this: Ptr, mut ti: Ptr) {
     unsafe {
         let mut ch: i8 = 0i8;
         if (!ti.is_null()) {
@@ -9676,8 +9579,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_type_info(this: Ptr, mut ti: P
 }
 
 // asCWriter::CalculateAdjustmentByPos
-#[unsafe(export_name = "_ZN9asCWriter24CalculateAdjustmentByPosEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_writer_calculate_adjustment_by_pos(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_writer_calculate_adjustment_by_pos(this: Ptr, mut func: Ptr) {
     unsafe {
         // Adjust the offset of all negative variables (parameters) so all pointers will have a size of 1 dword
         let mut n: u32 = 0u32;
@@ -9936,8 +9838,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_calculate_adjustment_by_pos(this: Pt
 }
 
 // asCWriter::AdjustStackPosition
-#[unsafe(export_name = "_ZN9asCWriter19AdjustStackPositionEi")]
-pub(crate) unsafe extern "C" fn as_c_writer_adjust_stack_position(this: Ptr, mut pos: i32) -> i32 {
+pub(crate) unsafe fn as_c_writer_adjust_stack_position(this: Ptr, mut pos: i32) -> i32 {
     unsafe {
         if (pos >= (array::get_length(this.add(AS_C_WRITER_ADJUST_STACK_BY_POS)) as i32)) {
             // This happens for example if the function only have temporary variables
@@ -9976,8 +9877,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_adjust_stack_position(this: Ptr, mut
 }
 
 // asCWriter::AdjustGetOffset
-#[unsafe(export_name = "_ZN9asCWriter15AdjustGetOffsetEiP17asCScriptFunctionj")]
-pub(crate) unsafe extern "C" fn as_c_writer_adjust_get_offset(
+pub(crate) unsafe fn as_c_writer_adjust_get_offset(
     this: Ptr,
     mut offset: i32,
     mut func: Ptr,
@@ -10238,8 +10138,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_adjust_get_offset(
 }
 
 // asCWriter::WriteByteCode
-#[unsafe(export_name = "_ZN9asCWriter13WriteByteCodeEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_byte_code(this: Ptr, mut func: Ptr) {
     unsafe {
         // Composite fields are encoded as a pair of instructions. Keep
         // the pending half on this stack so nested and concurrent saves
@@ -11019,8 +10918,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_byte_code(this: Ptr, mut func:
 }
 
 // asCWriter::SListAdjuster::SListAdjuster
-#[unsafe(export_name = "_ZN9asCWriter13SListAdjusterC1EP13asCObjectType")]
-pub(crate) unsafe extern "C" fn initialize_s_list_adjuster_s_list_adjuster_2(
+pub(crate) unsafe fn initialize_s_list_adjuster_s_list_adjuster_2(
     this: Ptr,
     mut ot: Ptr,
 ) {
@@ -11054,14 +10952,8 @@ pub(crate) unsafe extern "C" fn initialize_s_list_adjuster_s_list_adjuster_2(
             *node.add(AS_S_LIST_PATTERN_NODE_NEXT).cast::<Ptr>();
     }
 }
-#[unsafe(export_name = "_ZN9asCWriter13SListAdjusterC2EP13asCObjectType")]
-unsafe extern "C" fn base_initialize_s_list_adjuster_s_list_adjuster_2(this: Ptr, mut ot: Ptr) {
-    unsafe { initialize_s_list_adjuster_s_list_adjuster_2(this, ot) }
-}
-
 // asCWriter::SListAdjuster::AdjustOffset
-#[unsafe(export_name = "_ZN9asCWriter13SListAdjuster12AdjustOffsetEiP13asCObjectType")]
-pub(crate) unsafe extern "C" fn s_list_adjuster_adjust_offset_2(
+pub(crate) unsafe fn s_list_adjuster_adjust_offset_2(
     this: Ptr,
     mut offset: i32,
     mut _list_pattern_type: Ptr,
@@ -11290,8 +11182,7 @@ pub(crate) unsafe extern "C" fn s_list_adjuster_adjust_offset_2(
 }
 
 // asCWriter::SListAdjuster::SetRepeatCount
-#[unsafe(export_name = "_ZN9asCWriter13SListAdjuster14SetRepeatCountEj")]
-pub(crate) unsafe extern "C" fn s_list_adjuster_set_repeat_count_2(this: Ptr, mut rc: u32) {
+pub(crate) unsafe fn s_list_adjuster_set_repeat_count_2(this: Ptr, mut rc: u32) {
     unsafe {
         // Now move to the next patternNode
         *this.add(S_LIST_ADJUSTER_PATTERN_NODE_2).cast::<Ptr>() =
@@ -11303,8 +11194,7 @@ pub(crate) unsafe extern "C" fn s_list_adjuster_set_repeat_count_2(this: Ptr, mu
 }
 
 // asCWriter::SListAdjuster::SetNextType
-#[unsafe(export_name = "_ZN9asCWriter13SListAdjuster11SetNextTypeEi")]
-pub(crate) unsafe extern "C" fn s_list_adjuster_set_next_type_2(this: Ptr, mut type_id: i32) {
+pub(crate) unsafe fn s_list_adjuster_set_next_type_2(this: Ptr, mut type_id: i32) {
     unsafe {
         // Inform the type id for the next adjustment
         *this.add(S_LIST_ADJUSTER_NEXT_TYPE_ID_2).cast::<i32>() = type_id;
@@ -11312,8 +11202,7 @@ pub(crate) unsafe extern "C" fn s_list_adjuster_set_next_type_2(this: Ptr, mut t
 }
 
 // asCWriter::WriteUsedTypeIds
-#[unsafe(export_name = "_ZN9asCWriter16WriteUsedTypeIdsEv")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_used_type_ids(this: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_used_type_ids(this: Ptr) {
     unsafe {
         let mut count: u32 = array::get_length(this.add(AS_C_WRITER_USED_TYPE_IDS));
         self::as_c_writer_write_encoded_int64(this, (count as i64));
@@ -11340,8 +11229,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_used_type_ids(this: Ptr) {
 }
 
 // asCWriter::FindGlobalPropPtrIndex
-#[unsafe(export_name = "_ZN9asCWriter22FindGlobalPropPtrIndexEPv")]
-pub(crate) unsafe extern "C" fn as_c_writer_find_global_prop_ptr_index(
+pub(crate) unsafe fn as_c_writer_find_global_prop_ptr_index(
     this: Ptr,
     mut ptr_2: Ptr,
 ) -> i32 {
@@ -11362,8 +11250,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_find_global_prop_ptr_index(
 }
 
 // asCWriter::WriteUsedGlobalProps
-#[unsafe(export_name = "_ZN9asCWriter20WriteUsedGlobalPropsEv")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_used_global_props(this: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_used_global_props(this: Ptr) {
     unsafe {
         let mut c: i32 = (array::get_length(this.add(AS_C_WRITER_USED_GLOBAL_PROPERTIES)) as i32);
         self::as_c_writer_write_encoded_int64(this, (c as i64));
@@ -11422,8 +11309,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_write_used_global_props(this: Ptr) {
 }
 
 // asCWriter::WriteUsedObjectProps
-#[unsafe(export_name = "_ZN9asCWriter20WriteUsedObjectPropsEv")]
-pub(crate) unsafe extern "C" fn as_c_writer_write_used_object_props(this: Ptr) {
+pub(crate) unsafe fn as_c_writer_write_used_object_props(this: Ptr) {
     unsafe {
         let mut c: i32 = (array::get_length(this.add(AS_C_WRITER_USED_OBJECT_PROPERTIES)) as i32);
         self::as_c_writer_write_encoded_int64(this, (c as i64));
@@ -11634,8 +11520,7 @@ unsafe fn property_index(
 }
 
 // asCWriter::FindFunctionIndex
-#[unsafe(export_name = "_ZN9asCWriter17FindFunctionIndexEP17asCScriptFunction")]
-pub(crate) unsafe extern "C" fn as_c_writer_find_function_index(this: Ptr, mut func: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_writer_find_function_index(this: Ptr, mut func: Ptr) -> i32 {
     unsafe {
         {
             let mut n: u32 = (0i32 as u32);
@@ -11660,8 +11545,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_find_function_index(this: Ptr, mut f
 }
 
 // asCWriter::FindTypeIdIdx
-#[unsafe(export_name = "_ZN9asCWriter13FindTypeIdIdxEi")]
-pub(crate) unsafe extern "C" fn as_c_writer_find_type_id_idx(this: Ptr, mut type_id: i32) -> i32 {
+pub(crate) unsafe fn as_c_writer_find_type_id_idx(this: Ptr, mut type_id: i32) -> i32 {
     unsafe {
         let mut n: u32 = 0u32;
         {
@@ -11687,8 +11571,7 @@ pub(crate) unsafe extern "C" fn as_c_writer_find_type_id_idx(this: Ptr, mut type
 }
 
 // asCWriter::FindTypeInfoIdx
-#[unsafe(export_name = "_ZN9asCWriter15FindTypeInfoIdxEP11asCTypeInfo")]
-pub(crate) unsafe extern "C" fn as_c_writer_find_type_info_idx(this: Ptr, mut obj: Ptr) -> i32 {
+pub(crate) unsafe fn as_c_writer_find_type_info_idx(this: Ptr, mut obj: Ptr) -> i32 {
     unsafe {
         let mut n: u32 = 0u32;
         {
@@ -11714,7 +11597,6 @@ pub(crate) unsafe extern "C" fn as_c_writer_find_type_info_idx(this: Ptr, mut ob
 }
 
 // asCWriter member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN9asCWriterD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_writer(this: Ptr) {
     unsafe {
         super::array::Array::<Ptr>::destroy(this.add(560));
@@ -11734,13 +11616,7 @@ pub(super) unsafe extern "C" fn dispose_as_c_writer(this: Ptr) {
         super::array::Array::<i32>::destroy(this.add(32));
     }
 }
-#[unsafe(export_name = "_ZN9asCWriterD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_writer(this: Ptr) {
-    unsafe { dispose_as_c_writer(this) }
-}
-
 // asCReader member lifetime follows declaration order, reversed on destruction.
-#[unsafe(export_name = "_ZN9asCReaderD1Ev")]
 pub(super) unsafe extern "C" fn dispose_as_c_reader(this: Ptr) {
     unsafe {
         super::array::Array::<Ptr>::destroy(this.add(512));
@@ -11758,8 +11634,4 @@ pub(super) unsafe extern "C" fn dispose_as_c_reader(this: Ptr) {
         super::array::Array::<Ptr>::destroy(this.add(64));
         super::array::Array::<i32>::destroy(this.add(32));
     }
-}
-#[unsafe(export_name = "_ZN9asCReaderD2Ev")]
-unsafe extern "C" fn base_dispose_as_c_reader(this: Ptr) {
-    unsafe { dispose_as_c_reader(this) }
 }

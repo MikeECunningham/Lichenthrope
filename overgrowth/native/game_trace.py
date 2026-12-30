@@ -30,8 +30,11 @@ def fixture_deps(*names):
     """Use Cargo's active dependency graph, including transitive crates.
     Old hashed artifacts may coexist after a profile or feature change.
     """
-    package = "overgrowth-port" if names else "lichenthrope-storage"
-    return links(libraries(package), "lichenthrope_storage", *names)
+    packages = {"zstd_native": "zstd-native"}
+    deps = links(libraries("lichenthrope-storage"), "lichenthrope_storage")
+    for name in names:
+        deps.extend(links(libraries(packages.get(name, name)), name))
+    return deps
 
 
 def packet_interfaces():
@@ -114,15 +117,15 @@ def build_args():
     return cmd,opts
 
 
-def compare(suite, units, *, extra=(), modules=(), sources=(), args=(), sanitize=False, nested=(), wrap=()):
+def compare(suite, units, *, extra=(), modules=(), sources=(), args=(), sanitize=False, nested=(), wrap=(), isolated=()):
     out = HERE.parent / "target" / f"{suite}-check"
     out.mkdir(parents=True,exist_ok=True)
     command, flags = build_args()
-    def compile_object(src, name):
+    def compile_object(src, name, *options):
         output = out / f"{name}.o"
         extra_flags = ["-fsanitize=address,undefined","-fno-sanitize-recover=all"] if sanitize else []
         subprocess.run([command[0],*flags,"-g0","-UNDEBUG","-Wno-stringop-truncation",
-                        *extra_flags,"-c",src,"-o",output],cwd=BUILD,check=True)
+                        *extra_flags,*options,"-c",src,"-o",output],cwd=BUILD,check=True)
         return output
 
     caller = compile_object(HERE/"tests"/f"{suite}_trace.cpp","fixture")
@@ -153,14 +156,19 @@ def compare(suite, units, *, extra=(), modules=(), sources=(), args=(), sanitize
     if "random" in modules:
         context += f'include!("{HERE}/tests/support/random.rs");\n'
         modules = [item for item in modules if item != "random"]
+        extra = [*extra, *links(libraries("getrandom@0.3.4"), "getrandom")]
     if "host_abi" in sources:
         packets = "transport" in modules
         context += game_interfaces("host_files" in units, packets)
         deps = ("serde_json", "zstd_native", "bytemuck") if packets else ()
         extra = [*extra, *fixture_deps(*deps)]
+    if "registry" in units:
+        context += f'#[path="{HERE}/game/src/asset/kinds.rs"] mod asset_kinds;\n'
+    if "playback" in units:
+        context += f'include!("{HERE}/tests/support/audio_host.rs");\n'
     # Only the standalone drivers need the C++ symbol adapters.
     drivers = {name: HERE / "tests/support" / filename for name, filename in (
-        ("attack_script", "attack.rs"), ("mod_identity", "mod_identity.rs")
+        ("host_abi", "host_abi.rs"), ("attack_script", "attack.rs"), ("mod_identity", "mod_identity.rs")
     )}
     for name in [*modules, *units]:
         if name not in nested and name != "transport":
@@ -173,6 +181,13 @@ def compare(suite, units, *, extra=(), modules=(), sources=(), args=(), sanitize
     results=[]
     for kind in ("native","rust"):
         cmd = command.copy()
+        if kind=="native":
+            # LTO can inline a method before the linker sees --wrap. Isolate
+            # only the translation units that call fixture-provided methods.
+            for name in isolated:
+                obj, = [p for p in cmd if p.endswith(f"/Source/{name}.cpp.o")]
+                cmd[cmd.index(obj)] = compile_object(ROOT / "Source" / f"{name}.cpp",
+                                                     Path(name).name, "-fno-lto")
         if kind=="rust":
             for paths in units.values():
                 for name in paths:

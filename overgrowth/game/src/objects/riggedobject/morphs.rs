@@ -116,27 +116,28 @@ unsafe fn select(rig: Ptr, lod: usize) -> Vec<Ptr> {
         for i in 0..targets.len() {
             let target = targets.get(i);
             let weight = read(target, MORPH_TARGET_WEIGHT);
-            let remote = if proxy {
-                incoming(rig, target)
+            let remote = if proxy { incoming(rig, target) } else { None };
+            let display = target.add(MORPH_TARGET_DISP_WEIGHT).cast::<f32>();
+            let inactive = if proxy {
+                // Older peers may have sent an invalid first sample.
+                remote.is_some_and(|s| !(s.display > 0.0 && s.display <= 1.0))
             } else {
-                if !morph::active(
+                !morph::active(
                     weight,
                     read(target, MORPH_TARGET_ANIM_WEIGHT),
                     read(target, MORPH_TARGET_SCRIPT_WEIGHT),
                     read(target, MORPH_TARGET_SCRIPT_WEIGHT_WEIGHT),
-                ) {
-                    continue;
-                }
-                None
+                )
             };
-            let display = target.add(MORPH_TARGET_DISP_WEIGHT).cast::<f32>();
-            if remote.is_some_and(|s| s.display <= 0.0) {
+            if inactive {
                 display.write(0.0);
+                target.add(MORPH_TARGET_MOD_WEIGHT).cast::<f32>().write(0.0);
                 continue;
             }
             if !skip {
                 let t = *interp.get_or_insert_with(|| {
-                    crate::internal::timer::GAME.interp(rigged_object_get_time_between_last_two_anim_updates(rig),
+                    crate::internal::timer::GAME.interp(
+                        rigged_object_get_time_between_last_two_anim_updates(rig),
                         rigged_object_get_time_since_last_anim_update(rig),
                     )
                 });
@@ -149,6 +150,9 @@ unsafe fn select(rig: Ptr, lod: usize) -> Vec<Ptr> {
             // morphs, but the interpolated/received display weight on proxies.
             if (if proxy { display.read() } else { weight }) > 0.0 {
                 active.push(target);
+            } else if !proxy {
+                display.write(0.0);
+                target.add(MORPH_TARGET_MOD_WEIGHT).cast::<f32>().write(0.0);
             }
         }
         active

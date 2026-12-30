@@ -1,4 +1,4 @@
-mod document;
+pub(crate) mod document;
 pub(crate) use document::{
     Document, level_ids, new_declaration, new_element, nodes, parse as events,
 };

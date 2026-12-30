@@ -14,9 +14,7 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
     push as c_script_array_insert_last,
 };
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::reserve as c_script_array_reserve;
-unsafe extern "C" {
-    #[link_name = "asGetActiveContext"] pub(super) fn as_get_active_context() -> Ptr;
-}
+pub(super) use lichenthrope_language::host::current as as_get_active_context;
 pub(super) use crate::view::tree::size as map_size;
 pub(super) use crate::view::tree::begin as map_begin;
 pub(super) use crate::view::tree::end as map_end_3;

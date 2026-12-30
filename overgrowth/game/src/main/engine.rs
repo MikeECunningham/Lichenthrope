@@ -92,7 +92,6 @@ const SCENE_GRAPH_BULLET_WORLD: usize = 33400;
 const BULLET_OBJECT_BODY: usize = 152;
 const MODEL_FACES: usize = 200;
 const MODEL_VERTICES: usize = 8;
-const PAIR_FIRST: usize = 0;
 const SCENE_GRAPH_MOVEMENT_OBJECTS: usize = 13336;
 const MOVEMENT_OBJECT_AS_CONTEXT: usize = 1056;
 const OBJECT_ENABLED: usize = 45;
@@ -108,9 +107,6 @@ const BULLET_WORLD_DYNAMIC_OBJECTS: usize = 168;
 const SCENE_GRAPH_ABSTRACT_BULLET_WORLD: usize = 33408;
 const SKELETON_PHYSICS_BONES: usize = 112;
 const PHYSICS_BONE_BULLET_OBJECT: usize = 8;
-const MOD_INSTANCE_PATH: usize = 264;
-const MOD_INSTANCE_ID: usize = 296;
-const MOD_INSTANCE_VERSION: usize = 555;
 pub(crate) const ENGINE_SAVE_FILE: usize = 256;
 const CONFIG_SHADOW_MAP: usize = 48;
 const ENGINE_CHECK_SAVE_LEVEL_CHANGES_DIALOG_IS_SHOWING: usize = 83;
@@ -121,9 +117,6 @@ const ENGINE_CHECK_SAVE_LEVEL_CHANGES_LAST_RESULT: usize = 86;
 const ENGINE_STATE_ACTION_TYPE: usize = 4176;
 const ENGINE_STATE_HISTORY: usize = 6656;
 const ENGINE_STATE_ACTION_STATE: usize = 8;
-const LICH_STATE_SKIP: usize = 0;
-const LICH_STATE_SAME_TYPE: usize = 1;
-const LICH_STATE_SAME_ID: usize = 2;
 const ENGINE_STATE_ACTION_ALLOW_GAME_EXIT: usize = 0;
 const CAMPAIGN_LEVELS: usize = 928;
 const LEVEL_ID: usize = 0;
@@ -4775,112 +4768,19 @@ pub(crate) unsafe extern "C" fn place_light_probes(
     }
 }
 
-// LichInputs
-pub(crate) unsafe extern "C" fn lich_inputs(capture: bool) {
+// The roster stays fixed throughout this synchronous call. Virtual stubs
+// and remotely controlled inputs must never receive local hardware state.
+unsafe fn controllers(visit: &mut dyn FnMut(u32, &mut crate::Controls)) {
     unsafe {
-        let in_value: Ptr = ffi::input_instance();
-        {
-            let mut seat: u32 = 0i32 as u32;
-            while seat < ffi::input_get_num_local_players(in_value) {
-                'body_1: {
-                    let id: i32 = ffi::input_get_local_player_input_id(in_value, seat);
-                    let pad: Ptr = if id < 0i32 {
-                        NULL
-                    } else {
-                        ffi::input_get_controller(in_value, id)
-                    };
-                    if pad.is_null() || *pad.add(PLAYER_INPUT_REMOTE_CONTROLLED).cast::<bool>() {
-                        break 'body_1;
-                    }
-                    if capture {
-                        {
-                            let range3: Ptr = pad.add(PLAYER_INPUT_KEY_DOWN);
-                            let begin3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin3 = begin3_storage.create(|dst| {
-                                ffi::map_begin(dst, range3);
-                            });
-                            let end3_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end3 = end3_storage.create(|dst| {
-                                ffi::map_end(dst, range3);
-                            });
-                            while ffi::std_different(begin3, end3) {
-                                {
-                                    let kv: Ptr = ffi::rb_tree_iterator_star(begin3);
-                                    {
-                                        ffi::lich_read_key(
-                                            seat,
-                                            view::characters(kv.add(PAIR_FIRST)).first,
-                                            view::characters(kv.add(PAIR_FIRST)).len(),
-                                            kv.add(PAIR_SECOND),
-                                        );
-                                    }
-                                }
-                                ffi::rb_tree_iterator_next(begin3);
-                            }
-                        }
-                    } else {
-                        {
-                            let range3_2: Ptr = pad.add(PLAYER_INPUT_KEY_DOWN);
-                            let begin3_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let begin3_2 = begin3_2_storage.create(|dst| {
-                                ffi::map_begin(dst, range3_2);
-                            });
-                            let end3_2_storage = std::pin::pin!(Storage::<8>::new(None));
-                            let end3_2 = end3_2_storage.create(|dst| {
-                                ffi::map_end(dst, range3_2);
-                            });
-                            while ffi::std_different(begin3_2, end3_2) {
-                                {
-                                    let kv_2: Ptr = ffi::rb_tree_iterator_star(begin3_2);
-                                    {
-                                        {
-                                            let tmp = std::pin::pin!(Storage::<12>::new(None));
-                                            ffi::key_state_assign(
-                                                kv_2.add(PAIR_SECOND),
-                                                tmp.create(|dst| {
-                                                    ffi::init_key_state(dst);
-                                                }),
-                                            );
-                                        }
-                                    }
-                                }
-                                ffi::rb_tree_iterator_next(begin3_2);
-                            }
-                        }
-                        {
-                            let _tmp_2 = std::pin::pin!(Storage::<1>::new(None));
-                            ffi::lich_write_keys(
-                                seat,
-                                pad,
-                                lich_inputs_callback as *const () as Ptr,
-                            );
-                        }
-                    }
-                }
-                seat = seat.wrapping_add(1u32);
+        let input = ffi::input_instance();
+        for seat in 0..ffi::input_get_num_local_players(input) {
+            let id = ffi::input_get_local_player_input_id(input, seat);
+            if id < 0 {
+                continue;
             }
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn lich_inputs_callback(
-    pad: Ptr,
-    key_value: Ptr,
-    length: u64,
-    state: Ptr,
-) {
-    unsafe {
-        {
-            {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::key_state_assign_2(
-                    ffi::map_at_3(
-                        pad.add(PLAYER_INPUT_KEY_DOWN),
-                        tmp.create(|dst| {
-                            ffi::init_basic_string_4(dst, key_value, length);
-                        }),
-                    ),
-                    state,
-                );
+            let pad = ffi::input_get_controller(input, id);
+            if !pad.is_null() && !pad.add(PLAYER_INPUT_REMOTE_CONTROLLED).cast::<bool>().read() {
+                crate::Controls::access(pad, |keys| visit(seat, keys));
             }
         }
     }
@@ -4891,124 +4791,6 @@ mod resets;
 #[path = "engine/observe.rs"]
 mod observe;
 pub(crate) use observe::forget_observers;
-
-// lich_rule_sources
-#[unsafe(export_name = "lich_rule_sources")]
-pub(crate) unsafe extern "C" fn lich_rule_sources(ctx: Ptr) {
-    unsafe {
-        {
-            let range1: Ptr = ffi::mod_loading_get_mods(ffi::mod_loading_instance());
-            let begin1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let begin1 = begin1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).first);
-            });
-            let end1_storage = std::pin::pin!(Storage::<8>::new(None));
-            let end1 = end1_storage.create(|dst| {
-                view::set_pointer(dst, view::elements::<8>(range1).last);
-            });
-            while view::cursor(begin1) != view::cursor(end1) {
-                {
-                    let mod_value: Ptr = *view::cursor(begin1).cast::<Ptr>();
-                    {
-                        if ffi::mod_instance_is_active(mod_value) {
-                            {
-                                let tmp = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                ffi::lich_active_mod(
-                                    ctx,
-                                    mod_value.add(MOD_INSTANCE_PATH),
-                                    tmp.create(|dst| {
-                                        ffi::fixed_string_str(dst, mod_value.add(MOD_INSTANCE_ID));
-                                    }),
-                                    tmp_2.create(|dst| {
-                                        ffi::fixed_string_str_2(
-                                            dst,
-                                            mod_value.add(MOD_INSTANCE_VERSION),
-                                        );
-                                    }),
-                                    ffi::mod_instance_session_version(mod_value, true),
-                                    ffi::mod_instance_session_version(mod_value, false),
-                                );
-                            }
-                        }
-                    }
-                }
-                view::advance_cursor(begin1, 8);
-            }
-        }
-        {
-            for root in &crate::internal::filesystem::mounts().data {
-                ffi::lich_data_path(ctx, root.path.as_ptr().cast_mut().cast());
-            }
-        }
-    }
-}
-
-// lich_rule_level
-#[unsafe(export_name = "lich_rule_level")]
-pub(crate) unsafe extern "C" fn lich_rule_level(ctx: Ptr, name: Ptr) {
-    unsafe {
-        let path_storage = std::pin::pin!(Storage::<4108>::new(None));
-        let path = path_storage.create(|dst| {
-            ffi::find_file_path(dst, name, K_ANY_PATH as i32, false);
-        });
-        if ffi::path_is_valid(path) {
-            {
-                let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                ffi::lich_level_path(
-                    ctx,
-                    tmp.create(|dst| {
-                        ffi::path_get_full_path_str(dst, path);
-                    }),
-                );
-            }
-        }
-    }
-}
-
-// lich_rule_number
-#[unsafe(export_name = "lich_rule_number")]
-pub(crate) unsafe extern "C" fn lich_rule_number(key_value: Ptr) -> f32 {
-    unsafe {
-        if !(ffi::config_has_key(ffi::global_config(), key_value)) {
-            return 0.0f32;
-        }
-        let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-        let value: Ptr = ffi::config_at(
-            ffi::global_config(),
-            tmp.create(|dst| {
-                ffi::init_basic_string(dst, key_value);
-            }),
-        );
-        {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            if ffi::std_equal(
-                tmp_2.create(|dst| {
-                    ffi::string_variant_str(dst, value);
-                }),
-                c_text(c"true"),
-            ) {
-                1.0f32
-            } else {
-                if ffi::std_equal(
-                    tmp_3.create(|dst| {
-                        ffi::string_variant_str(dst, value);
-                    }),
-                    c_text(c"false"),
-                ) {
-                    0.0f32
-                } else {
-                    ffi::string_variant_to_number(value)
-                }
-            }
-        }
-    }
-}
 
 // lich_library_ready
 #[unsafe(export_name = "lich_library_ready")]
@@ -5088,7 +4870,6 @@ unsafe fn stop_session(this: Ptr) {
 }
 
 unsafe extern "C" {
-    fn lich_transition_gate(scene: Ptr) -> i32;
     fn lich_chain_film() -> bool;
     fn lich_chapter_begin(path: Ptr, level: Ptr);
     fn lich_chain_start(level: Ptr) -> bool;
@@ -5153,15 +4934,16 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
             && crate::timeline::views::linked()
             && ffi::engine_is_state_queued(this)
         {
-            match lich_transition_gate(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()) {
-                0 => return,
-                3 => stop_session(this),
-                2 => {
+            let mut scene = CheckpointScene::new(this);
+            match driver.transition(&mut scene) {
+                crate::Transition::Wait => return,
+                crate::Transition::Stop => stop_session(this),
+                crate::Transition::Cancel => {
                     while !ffi::deque_empty(this.add(ENGINE_QUEUED_ENGINE_STATE)) {
                         ffi::deque_pop_front(this.add(ENGINE_QUEUED_ENGINE_STATE));
                     }
                 }
-                _ => {}
+                crate::Transition::Advance => {}
             }
         }
         while ffi::deque_size(this.add(ENGINE_QUEUED_ENGINE_STATE)) > (0i32 as u64) {
@@ -5258,69 +5040,8 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
                     pushed_current_to_history = true;
                     ffi::engine_state_assign(new_engine_state, esa.add(ENGINE_STATE_ACTION_STATE));
                 } else {
-                    let candidates_storage =
-                        std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector_8)));
-                    let candidates = candidates_storage.create(|dst| {
-                        ffi::init_vector_9(dst);
-                    });
-                    ffi::vector_reserve_3(
-                        candidates,
-                        ffi::deque_size_2(this.add(ENGINE_STATE_HISTORY)),
-                    );
-                    {
-                        let range4: Ptr = this.add(ENGINE_STATE_HISTORY);
-                        let begin4_storage = std::pin::pin!(Storage::<32>::new(None));
-                        let begin4 = begin4_storage.create(|dst| {
-                            ffi::deque_begin(dst, range4);
-                        });
-                        let end4_storage = std::pin::pin!(Storage::<32>::new(None));
-                        let end4 = end4_storage.create(|dst| {
-                            ffi::deque_end(dst, range4);
-                        });
-                        while ffi::std_different_5(begin4, end4) {
-                            {
-                                let item: Ptr = ffi::deque_iterator_star(begin4);
-                                {
-                                    {
-                                        let tmp_3 = std::pin::pin!(Storage::<3>::new(None));
-                                        ffi::vector_push_back_6(
-                                            candidates,
-                                            tmp_3.create(|dst| {
-                                                {
-                                                    zero_bytes(dst, 3);
-                                                    *dst.add(LICH_STATE_SKIP).cast::<bool>() =
-                                                        *item
-                                                            .add(ENGINE_STATE_POP_PAST)
-                                                            .cast::<bool>();
-                                                    *dst.add(LICH_STATE_SAME_TYPE).cast::<bool>() =
-                                                        (*item.add(ENGINE_STATE_TYPE).cast::<u32>()
-                                                            as i32)
-                                                            == (*esa
-                                                                .add(ENGINE_STATE_ACTION_STATE)
-                                                                .add(ENGINE_STATE_TYPE)
-                                                                .cast::<u32>()
-                                                                as i32);
-                                                    *dst.add(LICH_STATE_SAME_ID).cast::<bool>() =
-                                                        ffi::std_equal_2(
-                                                            item.add(ENGINE_STATE_ID),
-                                                            esa.add(ENGINE_STATE_ACTION_STATE)
-                                                                .add(ENGINE_STATE_ID),
-                                                        );
-                                                };
-                                            }),
-                                        );
-                                    }
-                                }
-                            }
-                            ffi::deque_iterator_next(begin4);
-                        }
-                    }
-                    let next: u64 = ffi::lich_destination(
-                        *esa.add(ENGINE_STATE_ACTION_TYPE).cast::<u32>() as i32,
-                        view::elements::<3>(candidates).first,
-                        view::elements::<3>(candidates).len(),
-                    );
-                    if next < ffi::deque_size_2(this.add(ENGINE_STATE_HISTORY)) {
+                    let history = this.add(ENGINE_STATE_HISTORY);
+                    if let Some(next) = state::destination(history, esa) {
                         {
                             let mut i: u64 = 0i32 as u64;
                             while i < next {
@@ -5349,7 +5070,7 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
                     ffi::deque_push_front(final_pop, this.add(ENGINE_CURRENT_ENGINE_STATE));
                 }
                 // Trigger final destruction of engine state
-                while ffi::deque_size_2(final_pop) > (0i32 as u64) {
+                while state::HISTORY.deque_size(final_pop) > (0i32 as u64) {
                     let final_state_pop_storage =
                         std::pin::pin!(Storage::<4168>::new(Some(ffi::drop_engine_state)));
                     let final_state_pop = final_state_pop_storage.create(|dst| {
@@ -5986,6 +5707,33 @@ pub(crate) unsafe fn engine_update<D: crate::Driver>(this: Ptr, driver: &mut D) 
 }
 
 use crate::EngineOp;
+/// Exclusive access to the live scene between simulation steps. The game
+/// only lends this handle, so the host cannot keep it across a level load.
+pub struct CheckpointScene {
+    graph: std::ptr::NonNull<u8>,
+}
+
+impl CheckpointScene {
+    // SAFETY: the caller owns this engine at a tick or transition barrier.
+    unsafe fn new(engine: Ptr) -> Self {
+        let graph = unsafe { engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>().read() };
+        Self {
+            graph: std::ptr::NonNull::new(graph.cast()).expect("checkpoint without a scene"),
+        }
+    }
+
+    /// The low-level archive visitors may only dereference this pointer
+    /// while the caller holds the exclusive scene borrow.
+    pub fn as_ptr(&self) -> *mut std::ffi::c_void {
+        self.graph.as_ptr().cast()
+    }
+
+    pub fn update_order(&mut self, restore: Option<&[i32]>) -> Result<Vec<i32>, &'static str> {
+        // SAFETY: the graph remains loaded and object iteration is suspended.
+        unsafe { super::scenegraph::scene_update_order(self.graph.as_ptr(), restore) }
+    }
+}
+
 /// Sole engine-side handle for the active update. This is neither cloneable
 /// nor transferable between threads. Only a trusted Driver gets ownership.
 pub struct EngineFrame {
@@ -5993,6 +5741,12 @@ pub struct EngineFrame {
     tick_phase: Option<crate::internal::timer::TickPhase>,
 }
 impl EngineFrame {
+    /// Visit before a tick or after all simulation and removal work has joined.
+    pub fn with_checkpoint<T>(&mut self, visit: impl FnOnce(&mut CheckpointScene) -> T) -> T {
+        // SAFETY: the Driver confines calls to this frame and the tick barrier.
+        visit(&mut unsafe { CheckpointScene::new(self.engine) })
+    }
+
     pub fn dispatch(&mut self, request: crate::EngineCall<'_>) -> i32 {
         // SAFETY: only engine_update constructs this handle. The Driver
         // confines it to the owning update and orders requests for the
@@ -6001,11 +5755,33 @@ impl EngineFrame {
             use crate::EngineCall;
             match request {
                 EngineCall::Step(action, index) => self.execute(action, index as u64),
-                EngineCall::ReadActors(rows, posture, reports) => {
+                EngineCall::Controllers(visit) => {
+                    controllers(visit);
+                    0
+                }
+                EngineCall::Scene(work, key) => {
+                    super::scenegraph::tick::update(
+                        work,
+                        key,
+                        *self.engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
+                        crate::internal::timer::GAME.timestep.get(),
+                        crate::internal::timer::GAME.time.get(),
+                    );
+                    0
+                }
+                EngineCall::SyncMeshes(work) => {
+                    let graph = self.engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>().read();
+                    let dt = crate::internal::timer::GAME.timestep.get();
+                    let client = ffi::online_is_client(ffi::online_instance());
+                    super::scenegraph::tick::sync_meshes(work, graph, client, |mesh| {
+                        ffi::env_object_update(mesh, dt);
+                    });
+                    0
+                }
+                EngineCall::ReadActors(actors, reports) => {
                     observe::read_actors(
                         *self.engine.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                        rows,
-                        posture,
+                        &mut actors.rows,
                         reports,
                     );
                     0
@@ -6310,8 +6086,7 @@ impl EngineFrame {
                     EngineOp::Request(action) => {
                         crate::gui::local_player_menus::perform_world_action(this, action);
                     }
-                    EngineOp::Capture => {
-                        ffi::lich_inputs(true);
+                    EngineOp::MenuMask => {
                         // Talk only about seats whose physical menus are
                         // open. Match results and shops belong to the world.
                         if ffi::unique_ptr_as_bool(this.add(ENGINE_PLAYER_MENUS)) {
@@ -6330,20 +6105,8 @@ impl EngineFrame {
                         }
                         return 0;
                     }
-                    EngineOp::Inject => {
-                        ffi::lich_inputs(false);
-                    }
                     EngineOp::FlushCharacters => {
                         resets::flush(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>());
-                    }
-                    EngineOp::PredictionAnchor => {
-                        return ffi::lich_prediction_anchor(
-                            *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                            index != (0i32 as u64),
-                        ) as i32;
-                    }
-                    EngineOp::Checkpoint => {
-                        ffi::lich_checkpoint(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>());
                     }
                     EngineOp::Campaign => {
                         let campaign = ffi::engine_get_current_campaign(this);
@@ -6401,14 +6164,6 @@ impl EngineFrame {
                             crate::internal::timer::GAME.timestep.get(),
                         );
                     }
-                    EngineOp::Scene(key) => {
-                        super::scenegraph::tick::update(
-                            key,
-                            *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                            crate::internal::timer::GAME.timestep.get(),
-                            crate::internal::timer::GAME.time.get(),
-                        );
-                    }
                     EngineOp::Camera => {
                         ffi::camera_object_update(
                             ffi::camera_get_camera_object(ffi::active_cameras_get()),
@@ -6426,14 +6181,6 @@ impl EngineFrame {
                             ffi::online_instance(),
                             *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
                         );
-                    }
-                    EngineOp::SyncMeshes => {
-                        let graph = this.add(ENGINE_SCENEGRAPH).cast::<Ptr>().read();
-                        let dt = crate::internal::timer::GAME.timestep.get();
-                        let client = ffi::online_is_client(ffi::online_instance());
-                        crate::main::scenegraph::tick::sync_meshes(graph, client, |mesh| {
-                            ffi::env_object_update(mesh, dt);
-                        });
                     }
                     EngineOp::Editor => {
                         ffi::map_editor_update(
@@ -13358,9 +13105,8 @@ pub(crate) unsafe extern "C" fn engine_load_config_file(this: Ptr) {
 }
 
 // Engine::PreloadAssets
-pub(crate) unsafe extern "C" fn engine_preload_assets(this: Ptr, level_path: Ptr) {
+unsafe fn preload_assets(this: Ptr, level: &crate::AssetPath) {
     unsafe {
-        let level = &*level_path.cast::<crate::AssetPath>();
         let manager = this.add(ENGINE_ASSET_MANAGER);
         ffi::asset_manager_release_asset_hold_load(manager, 1);
         crate::logging::Line::new(INFO, b"__", b"engine.cpp", 5919)
@@ -13387,17 +13133,17 @@ mod loading;
 mod stress;
 
 // Engine::LoadLevelData. Only the loading loop publishes readiness.
-unsafe fn load_level_data(this: Ptr, level_path: Ptr) -> loading::Finished {
+unsafe fn load_level_data(this: Ptr, level_path: &crate::AssetPath) -> loading::Finished {
     unsafe {
         let _level_stream = crate::random::loading(1);
         {
             crate::logging::Line::new(INFO, b"__", b"engine.cpp", 5933)
                 .bytes(b"Load Level: \x22")
-                .path(&*(level_path).cast::<crate::AssetPath>())
+                .path(level_path)
                 .bytes(b"\x22")
                 .newline();
         }
-        ffi::name_current_thread(c_text(c"Level loading thread"));
+        ffi::name_current_thread(c_text(c"Level loading thread").cast());
         let _p5938 = crate::graphics::frame_timers::zone(c"Loading level");
         if !(*((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_BULLET_WORLD))
             .cast::<Ptr>()
@@ -13462,7 +13208,7 @@ unsafe fn load_level_data(this: Ptr, level_path: Ptr) -> loading::Finished {
                 ffi::init_basic_string(dst, c_text(c"Preloading assets..."));
             }));
         }
-        ffi::engine_preload_assets(this, level_path);
+        preload_assets(this, level_path);
         // Clear all unused assets, after loading new level.
         while ffi::asset_manager_unload_unreferenced(
             this.add(ENGINE_ASSET_MANAGER),
@@ -13598,7 +13344,7 @@ unsafe fn clear_for_transition(this: Ptr, advance: bool) {
 // Engine::LoadLevel
 pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: crate::AssetPath) {
     let generated = crate::generated::level(queued_level.requested());
-    let queued_level = (&raw mut queued_level).cast::<u8>();
+    let level_path = (&raw mut queued_level).cast::<u8>();
     unsafe {
         let _level_stream = crate::random::loading(0);
         ffi::asset_manager_set_load_warning_mode(
@@ -13609,16 +13355,12 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
         );
         ffi::path_assign(
             ffi::shaders_instance().add(SHADERS_LEVEL_PATH),
-            queued_level,
+            level_path,
         );
         *ffi::shaders_instance()
             .add(SHADERS_CREATE_PROGRAM_WARNING)
             .cast::<bool>() = false;
         let _p6040 = crate::graphics::frame_timers::zone(c"Loading queued level");
-        let level_path_storage = std::pin::pin!(Storage::<4108>::new(None));
-        let level_path = level_path_storage.create(|dst| {
-            copy_bytes(queued_level, dst, 4108);
-        });
         ffi::path_assign(this.add(ENGINE_LATEST_LEVEL_PATH), level_path);
         let difficulty_storage = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
         let difficulty = difficulty_storage.create(|dst| {
@@ -13674,7 +13416,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                     })
                 };
                 let mut shortest_path_orig_folder: Ptr = ffi::path_get_original_path(shortest_path);
-                if ffi::beginswith(shortest_path_orig_folder, c_text(c"Data/Levels/")) {
+                if ffi::beginswith(shortest_path_orig_folder.cast(), c_text(c"Data/Levels/").cast()) {
                     shortest_path_orig_folder = array_element::<1>(
                         shortest_path_orig_folder,
                         ffi::strlen(c_text(c"Data/Levels/")) as isize,
@@ -13948,7 +13690,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 ffi::clear_file_lookups();
                 ffi::engine_load_screen_loop(this, true);
                 ffi::INTERRUPT_LOADING.set(false);
-                let loaded = loading::drive(this, level_path);
+                let loaded = loading::drive(this, &queued_level);
                 {
                     ffi::graphics_set_simple_shadows(
                         ffi::graphics_instance(),
@@ -13984,7 +13726,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                     let _p6186 = crate::graphics::frame_timers::zone(c"Initialize level");
                     crate::timeline::persistence::initialize_level(
                         *this.add(ENGINE_SCENEGRAPH).cast::<Ptr>(),
-                        &*level_path.cast::<crate::AssetPath>(),
+                        &queued_level,
                     );
                     ffi::level_initialize(
                         *((*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>()).add(SCENE_GRAPH_LEVEL))
@@ -14266,7 +14008,7 @@ pub(crate) unsafe extern "C" fn engine_load_level(this: Ptr, mut queued_level: c
                 {
                     crate::logging::Line::new(ERROR, b"__", b"engine.cpp", 6273)
                         .bytes(b"Unable to load LevelInfoAsset for ")
-                        .path(&*(level_path).cast::<crate::AssetPath>())
+                        .path(&queued_level)
                         .bytes(b". Level file is likely corrupt or missing in some way.")
                         .newline();
                 }
@@ -15959,15 +15701,15 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
             let tmp_4 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             crate::internal::config::lookup::boolean("ohl_host_on_load")
                 && (ffi::has_ending(
-                    level,
-                    tmp_3.create(|dst| {
+                    &*level.cast(),
+                    &*tmp_3.create(|dst| {
                         ffi::init_basic_string(dst, c_text(c".xml"));
-                    }),
+                    }).cast(),
                 ) || ffi::has_beginning(
-                    level,
-                    tmp_4.create(|dst| {
+                    &*level.cast(),
+                    &*tmp_4.create(|dst| {
                         ffi::init_basic_string(dst, c_text(c"load_campaign_level"));
-                    }),
+                    }).cast(),
                 ))
         } {
             ffi::string_variant_assign(
@@ -16002,10 +15744,10 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
             if {
                 let tmp_9 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                 ffi::has_ending(
-                    level,
-                    tmp_9.create(|dst| {
+                    &*level.cast(),
+                    &*tmp_9.create(|dst| {
                         ffi::init_basic_string(dst, c_text(c".as"));
-                    }),
+                    }).cast(),
                 )
             } {
                 let short_path_storage =
@@ -16130,10 +15872,10 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
                 if {
                     let tmp_21 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                     ffi::has_ending(
-                        level,
-                        tmp_21.create(|dst| {
+                        &*level.cast(),
+                        &*tmp_21.create(|dst| {
                             ffi::init_basic_string(dst, c_text(c".xml"));
-                        }),
+                        }).cast(),
                     )
                 } {
                     let short_path_2_storage =
@@ -16315,10 +16057,10 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
                         let tmp_29 =
                             std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                         ffi::has_beginning(
-                            level,
-                            tmp_29.create(|dst| {
+                            &*level.cast(),
+                            &*tmp_29.create(|dst| {
                                 ffi::init_basic_string(dst, c_text(c"set_campaign"));
-                            }),
+                            }).cast(),
                         )
                     } {
                         {
@@ -16511,10 +16253,10 @@ pub(crate) unsafe extern "C" fn engine_scriptable_ui_callback(this: Ptr, level: 
                             let tmp_47 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             ffi::has_beginning(
-                                level,
-                                tmp_47.create(|dst| {
+                                &*level.cast(),
+                                &*tmp_47.create(|dst| {
                                     ffi::init_basic_string(dst, c_text(c"load_campaign_level"));
-                                }),
+                                }).cast(),
                             )
                         } {
                             let level_id_2_storage =
@@ -17118,7 +16860,6 @@ pub(crate) unsafe extern "C" fn engine_requested_interrupt_loading(this: Ptr) ->
     }
 }
 
-const HISTORY_FLAGS: view::element::Ops = view::element::Ops::plain(3);
 const LEVEL_PATHS: view::element::Ops = view::element::Ops::plain(4108);
 
 /// Use the scene at draw time. A cached pointer could still refer to

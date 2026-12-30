@@ -19,6 +19,7 @@ pub(crate) mod material;
 pub(crate) mod objectfile;
 pub(crate) mod particletype;
 pub(crate) mod reactions;
+pub(crate) mod reader;
 pub(crate) mod skeletonasset;
 pub(crate) mod songlistfile;
 pub(crate) mod soundgroup;

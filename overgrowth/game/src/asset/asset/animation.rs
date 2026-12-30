@@ -2662,19 +2662,19 @@ pub(crate) unsafe extern "C" fn animation_new_loader(_this: Ptr) -> Ptr {
     unsafe { crate::asset::assetloaderbase::animation() }
 }
 
+pub(super) use abstract_animation::INFO as ANIMATION_CLASS;
 mod abstract_animation {
     use crate::asset::{assetbase as base, assetinfobase::no_paths};
     use lichenthrope_storage::abstract_method as required;
-    crate::class::derived_class!("14AnimationAsset","9AssetInfo";
+    crate::class::derived_class!("14AnimationAsset", crate::asset::assetinfobase::INFO;
         base::loaded,base::valid,base::name,std::ptr::null::<()>(),std::ptr::null::<()>(),
         required,base::loaded,base::loaded,no_paths,
         required,required,required,required,required,required,required,required
     );
-    base::base_lifetime!("14AnimationAsset");
 }
 
 crate::asset::lifetime::asset!(
-    "9Animation", "14AnimationAsset", 96;
+    "9Animation", crate::asset::asset::animation::ANIMATION_CLASS, 96;
     super::animation_report_load, super::animation_new_loader, crate::asset::assetbase::loaded, crate::asset::assetbase::loaded, super::animation_return_paths, super::animation_get_matrices, super::animation_get_frequency, super::animation_get_period, super::animation_get_ground_speed, super::animation_get_active_id, super::animation_get_events, super::animation_is_looping, super::animation_absolute_time_from_normalized;
     members {
         64 => crate::view::nodes::Entries<crate::view::records::animation::Keyframe>,

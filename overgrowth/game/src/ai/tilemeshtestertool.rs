@@ -5,7 +5,8 @@
 #[rustfmt::skip]
 #[path = "bindings/tilemeshtestertool.rs"]
 mod ffi;
-use crate::{NULL, Ptr, Storage, array_element, c_text};
+use crate::navigation::inspector as query;
+use crate::{Ptr, Storage, array_element, c_text};
 
 const TILE_MESH_TESTER_TOOL_M_SAMPLE: usize = 8;
 const TILE_MESH_TESTER_TOOL_M_NAV_MESH: usize = 16;
@@ -175,16 +176,16 @@ pub(crate) unsafe extern "C" fn get_steer_target(
         let steer_path_polys_storage = std::pin::pin!(Storage::<12>::new(None));
         let steer_path_polys = steer_path_polys_storage.zeroed();
         let mut nsteer_path: i32 = 0i32;
-        ffi::dt_nav_mesh_query_find_straight_path(
-            nav_query,
-            start_pos,
-            end_pos,
-            path,
+        query::straight(
+            &*nav_query.cast(),
+            &*start_pos.cast(),
+            &*end_pos.cast(),
+            path.cast(),
             path_size,
-            steer_path,
+            steer_path.cast(),
             steer_path_flags,
-            steer_path_polys,
-            (&raw mut nsteer_path).cast::<u8>(),
+            steer_path_polys.cast(),
+            &mut nsteer_path,
             max_steer_points,
         );
         if !(nsteer_path != 0i32) {
@@ -363,15 +364,15 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
             .cast::<i32>()
             == 0i32
         {
-            ffi::dt_nav_mesh_query_find_path(
-                *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+            query::path(
+                &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                 *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
                 *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast::<u32>(),
-                this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
+                &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(),
                 256i32,
             );
             *this.add(TILE_MESH_TESTER_TOOL_M_NSMOOTH_PATH).cast::<i32>() = 0i32;
@@ -398,14 +399,14 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
                 .cast::<i32>()
                 != 0i32
             {
-                ffi::dt_nav_mesh_query_closest_point_on_poly_boundary(
-                    *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                query::boundary(
+                    &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                     *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
-                    this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                    this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS),
+                    this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                    this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS).cast(),
                 );
-                ffi::dt_nav_mesh_query_closest_point_on_poly_boundary(
-                    *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                query::boundary(
+                    &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                     *(array_element::<4>(
                         this.add(TILE_MESH_TESTER_TOOL_M_PATH_ITER_POLYS),
                         (*this
@@ -414,8 +415,8 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
                         .wrapping_sub(1i32) as isize,
                     ))
                     .cast::<u32>(),
-                    this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                    this.add(TILE_MESH_TESTER_TOOL_M_TARGET_POS),
+                    this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                    this.add(TILE_MESH_TESTER_TOOL_M_TARGET_POS).cast(),
                 );
                 *this.add(TILE_MESH_TESTER_TOOL_M_NSMOOTH_PATH).cast::<i32>() = 0i32;
                 ffi::dt_vcopy(
@@ -501,17 +502,17 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
         let visited_storage = std::pin::pin!(Storage::<64>::new(None));
         let visited = visited_storage.zeroed();
         let mut nvisited: i32 = 0i32;
-        ffi::dt_nav_mesh_query_move_along_surface(
-            *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+        query::along_surface(
+            &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
             *this
                 .add(TILE_MESH_TESTER_TOOL_M_PATH_ITER_POLYS)
                 .cast::<u32>(),
-            this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS),
-            move_tgt,
-            this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-            result_2,
-            visited,
-            (&raw mut nvisited).cast::<u8>(),
+            this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS).cast(),
+            move_tgt.cast(),
+            &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+            result_2.cast(),
+            visited.cast(),
+            &mut nvisited,
             16i32,
         );
         *this
@@ -526,13 +527,13 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
             nvisited,
         );
         let mut h: f32 = 0i32 as f32;
-        ffi::dt_nav_mesh_query_get_poly_height(
-            *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+        query::height(
+            &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
             *this
                 .add(TILE_MESH_TESTER_TOOL_M_PATH_ITER_POLYS)
                 .cast::<u32>(),
-            result_2,
-            (&raw mut h).cast::<u8>(),
+            &*result_2.cast(),
+            &mut h,
         );
         *result_2.wrapping_add(4).cast::<f32>() = h;
         ffi::dt_vcopy(this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS), result_2);
@@ -624,12 +625,12 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
                     *place.cast::<i32>() = (*place.cast::<i32>()).wrapping_sub(npos);
                 };
                 // Handle the connection.
-                let status: u32 = ffi::dt_nav_mesh_get_off_mesh_connection_poly_end_points(
-                    *this.add(TILE_MESH_TESTER_TOOL_M_NAV_MESH).cast::<Ptr>(),
+                let status: u32 = query::endpoints(
+                    (*this.add(TILE_MESH_TESTER_TOOL_M_NAV_MESH).cast::<Ptr>()).cast(),
                     prev_ref,
                     poly_ref,
-                    start_pos,
-                    end_pos,
+                    &mut *start_pos.cast(),
+                    &mut *end_pos.cast(),
                 );
                 if crate::ai::succeeded(status) {
                     if *this.add(TILE_MESH_TESTER_TOOL_M_NSMOOTH_PATH).cast::<i32>() < 2048i32 {
@@ -667,13 +668,13 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_toggle(this: Ptr) {
                     // Move position at the other side of the off-mesh link.
                     ffi::dt_vcopy(this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS), end_pos);
                     let mut eh: f32 = 0.0f32;
-                    ffi::dt_nav_mesh_query_get_poly_height(
-                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                    query::height(
+                        &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                         *this
                             .add(TILE_MESH_TESTER_TOOL_M_PATH_ITER_POLYS)
                             .cast::<u32>(),
-                        this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS),
-                        (&raw mut eh).cast::<u8>(),
+                        &*this.add(TILE_MESH_TESTER_TOOL_M_ITER_POS).cast(),
+                        &mut eh,
                     );
                     *this
                         .add(TILE_MESH_TESTER_TOOL_M_ITER_POS)
@@ -713,10 +714,10 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_update(this: Ptr, _
             ) {
                 *this
                     .add(TILE_MESH_TESTER_TOOL_M_PATH_FIND_STATUS)
-                    .cast::<u32>() = ffi::dt_nav_mesh_query_update_sliced_find_path(
-                    *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                    .cast::<u32>() = query::advance(
+                    &mut *(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                     1i32,
-                    NULL,
+                    None,
                 );
             }
             if crate::ai::succeeded(
@@ -724,10 +725,10 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_update(this: Ptr, _
                     .add(TILE_MESH_TESTER_TOOL_M_PATH_FIND_STATUS)
                     .cast::<u32>(),
             ) {
-                ffi::dt_nav_mesh_query_finalize_sliced_find_path(
-                    *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
-                    this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                    this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
+                query::finish(
+                    &mut *(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
+                    this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
+                    &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(),
                     256i32,
                 );
                 *this
@@ -747,29 +748,29 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_handle_update(this: Ptr, _
                     .cast::<u32>()
                         != *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast::<u32>()
                     {
-                        ffi::dt_nav_mesh_query_closest_point_on_poly(
-                            *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                        query::closest(
+                            &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                             *(array_element::<4>(
                                 this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
                                 (*this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast::<i32>())
                                     .wrapping_sub(1i32) as isize,
                             ))
                             .cast::<u32>(),
-                            this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                            epos,
-                            (&raw mut is_on_poly).cast::<u8>(),
+                            this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                            epos.cast(),
+                            Some(&mut is_on_poly),
                         );
                     }
-                    ffi::dt_nav_mesh_query_find_straight_path(
-                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
-                        this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                        epos,
-                        this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
+                    query::straight(
+                        &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
+                        &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                        &*epos.cast(),
+                        this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
                         *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast::<i32>(),
-                        this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH),
+                        this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH).cast(),
                         this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH_FLAGS),
-                        this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH_POLYS),
-                        this.add(TILE_MESH_TESTER_TOOL_M_NSTRAIGHT_PATH),
+                        this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH_POLYS).cast(),
+                        &mut *this.add(TILE_MESH_TESTER_TOOL_M_NSTRAIGHT_PATH).cast(),
                         256i32,
                     );
                 }
@@ -806,25 +807,25 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
             return;
         }
         if *this.add(TILE_MESH_TESTER_TOOL_M_SPOS_SET).cast::<bool>() {
-            ffi::dt_nav_mesh_query_find_nearest_poly(
-                *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
-                this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                this.add(TILE_MESH_TESTER_TOOL_M_POLY_PICK_EXT),
-                this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                this.add(TILE_MESH_TESTER_TOOL_M_START_REF),
-                NULL,
+            query::nearest(
+                &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_POLY_PICK_EXT).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                &mut *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast(),
+                None,
             );
         } else {
             *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>() = 0i32 as u32;
         }
         if *this.add(TILE_MESH_TESTER_TOOL_M_EPOS_SET).cast::<bool>() {
-            ffi::dt_nav_mesh_query_find_nearest_poly(
-                *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
-                this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                this.add(TILE_MESH_TESTER_TOOL_M_POLY_PICK_EXT),
-                this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                this.add(TILE_MESH_TESTER_TOOL_M_END_REF),
-                NULL,
+            query::nearest(
+                &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_POLY_PICK_EXT).cast(),
+                &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                &mut *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast(),
+                None,
             );
         } else {
             *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast::<u32>() = 0i32 as u32;
@@ -868,15 +869,15 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                     ffi::dt_query_filter_get_exclude_flags(this.add(TILE_MESH_TESTER_TOOL_M_FILTER))
                         as i32,
                 );
-                ffi::dt_nav_mesh_query_find_path(
-                    *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                query::path(
+                    &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                     *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
                     *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast::<u32>(),
-                    this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                    this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                    this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                    this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                    this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
+                    &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                    &*this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                    &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                    this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
+                    &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(),
                     256i32,
                 );
                 *this.add(TILE_MESH_TESTER_TOOL_M_NSMOOTH_PATH).cast::<i32>() = 0i32;
@@ -896,18 +897,18 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                     let iter_pos = iter_pos_storage.zeroed();
                     let target_pos_storage = std::pin::pin!(Storage::<12>::new(None));
                     let target_pos = target_pos_storage.zeroed();
-                    ffi::dt_nav_mesh_query_closest_point_on_poly_boundary(
-                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                    query::boundary(
+                        &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                         *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
-                        this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                        iter_pos,
+                        this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                        iter_pos.cast(),
                     );
-                    ffi::dt_nav_mesh_query_closest_point_on_poly_boundary(
-                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                    query::boundary(
+                        &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                         *(array_element::<4>(polys, npolys.wrapping_sub(1i32) as isize))
                             .cast::<u32>(),
-                        this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                        target_pos,
+                        this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                        target_pos.cast(),
                     );
                     let step_size: f32 = 0.5f32;
                     let slop: f32 = 0.01_f32;
@@ -972,24 +973,24 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                         let visited_storage = std::pin::pin!(Storage::<64>::new(None));
                         let visited = visited_storage.zeroed();
                         let mut nvisited: i32 = 0i32;
-                        ffi::dt_nav_mesh_query_move_along_surface(
-                            *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                        query::along_surface(
+                            &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                             *polys.cast::<u32>(),
-                            iter_pos,
-                            move_tgt,
-                            this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                            result_2,
-                            visited,
-                            (&raw mut nvisited).cast::<u8>(),
+                            iter_pos.cast(),
+                            move_tgt.cast(),
+                            &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                            result_2.cast(),
+                            visited.cast(),
+                            &mut nvisited,
                             16i32,
                         );
                         npolys = ffi::fixup_corridor(polys, npolys, 256i32, visited, nvisited);
                         let mut h: f32 = 0i32 as f32;
-                        ffi::dt_nav_mesh_query_get_poly_height(
-                            *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                        query::height(
+                            &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                             *polys.cast::<u32>(),
-                            result_2,
-                            (&raw mut h).cast::<u8>(),
+                            &*result_2.cast(),
+                            &mut h,
                         );
                         *result_2.wrapping_add(4).cast::<f32>() = h;
                         ffi::dt_vcopy(iter_pos, result_2);
@@ -1054,14 +1055,14 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                 }
                                 npolys = npolys.wrapping_sub(npos);
                                 // Handle the connection.
-                                let status: u32 =
-                                    ffi::dt_nav_mesh_get_off_mesh_connection_poly_end_points(
-                                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_MESH).cast::<Ptr>(),
-                                        prev_ref,
-                                        poly_ref,
-                                        start_pos,
-                                        end_pos,
-                                    );
+                                let status: u32 = query::endpoints(
+                                    (*this.add(TILE_MESH_TESTER_TOOL_M_NAV_MESH).cast::<Ptr>())
+                                        .cast(),
+                                    prev_ref,
+                                    poly_ref,
+                                    &mut *start_pos.cast(),
+                                    &mut *end_pos.cast(),
+                                );
                                 if crate::ai::succeeded(status) {
                                     if *this.add(TILE_MESH_TESTER_TOOL_M_NSMOOTH_PATH).cast::<i32>()
                                         < 2048i32
@@ -1112,11 +1113,14 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                     // Move position at the other side of the off-mesh link.
                                     ffi::dt_vcopy(iter_pos, end_pos);
                                     let mut eh: f32 = 0.0f32;
-                                    ffi::dt_nav_mesh_query_get_poly_height(
-                                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                                    query::height(
+                                        &*(*this
+                                            .add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY)
+                                            .cast::<Ptr>())
+                                        .cast(),
                                         *polys.cast::<u32>(),
-                                        iter_pos,
-                                        (&raw mut eh).cast::<u8>(),
+                                        &*iter_pos.cast(),
+                                        &mut eh,
                                     );
                                     *iter_pos.wrapping_add(4).cast::<f32>() = eh;
                                 }
@@ -1180,15 +1184,15 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                             this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
                         ) as i32,
                     );
-                    ffi::dt_nav_mesh_query_find_path(
-                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                    query::path(
+                        &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
                         *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
                         *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast::<u32>(),
-                        this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                        this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                        this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                        this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                        this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
+                        &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                        &*this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                        &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                        this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
+                        &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(),
                         256i32,
                     );
                     *this
@@ -1208,8 +1212,9 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                         .cast::<u32>()
                             != *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast::<u32>()
                         {
-                            ffi::dt_nav_mesh_query_closest_point_on_poly(
-                                *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                            query::closest(
+                                &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>())
+                                    .cast(),
                                 *(array_element::<4>(
                                     this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
                                     (*this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast::<i32>())
@@ -1217,21 +1222,21 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                         as isize,
                                 ))
                                 .cast::<u32>(),
-                                this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                                epos,
-                                (&raw mut is_on_poly).cast::<u8>(),
+                                this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                                epos.cast(),
+                                Some(&mut is_on_poly),
                             );
                         }
-                        ffi::dt_nav_mesh_query_find_straight_path(
-                            *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
-                            this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                            epos,
-                            this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
+                        query::straight(
+                            &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(),
+                            &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                            &*epos.cast(),
+                            this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
                             *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast::<i32>(),
-                            this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH),
+                            this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH).cast(),
                             this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH_FLAGS),
-                            this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH_POLYS),
-                            this.add(TILE_MESH_TESTER_TOOL_M_NSTRAIGHT_PATH),
+                            this.add(TILE_MESH_TESTER_TOOL_M_STRAIGHT_PATH_POLYS).cast(),
+                            &mut *this.add(TILE_MESH_TESTER_TOOL_M_NSTRAIGHT_PATH).cast(),
                             256i32,
                         );
                     }
@@ -1283,13 +1288,14 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                             .cast::<i32>() = 0i32;
                         *this
                             .add(TILE_MESH_TESTER_TOOL_M_PATH_FIND_STATUS)
-                            .cast::<u32>() = ffi::dt_nav_mesh_query_init_sliced_find_path(
-                            *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                            .cast::<u32>() = query::start(
+                            &mut *(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>())
+                                .cast(),
                             *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
                             *this.add(TILE_MESH_TESTER_TOOL_M_END_REF).cast::<u32>(),
-                            this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                            this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                            this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
+                            &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                            &*this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                            &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
                         );
                     } else {
                         *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast::<i32>() = 0i32;
@@ -1358,16 +1364,17 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                 .add(TILE_MESH_TESTER_TOOL_M_SPOS)
                                 .wrapping_add(8)
                                 .cast::<f32>();
-                            ffi::dt_nav_mesh_query_raycast(
-                                *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                            query::ray(
+                                &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>())
+                                    .cast(),
                                 *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
-                                this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                                this.add(TILE_MESH_TESTER_TOOL_M_EPOS),
-                                this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                                (&raw mut t).cast::<u8>(),
-                                this.add(TILE_MESH_TESTER_TOOL_M_HIT_NORMAL),
-                                this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                                this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
+                                &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
+                                &*this.add(TILE_MESH_TESTER_TOOL_M_EPOS).cast(),
+                                &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                                &mut t,
+                                &mut *this.add(TILE_MESH_TESTER_TOOL_M_HIT_NORMAL).cast(),
+                                this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
+                                &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(),
                                 256i32,
                             );
                             if t > 1_f32 {
@@ -1419,8 +1426,11 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                         * t);
                                 if *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast::<i32>() != 0i32 {
                                     let mut h_2: f32 = 0i32 as f32;
-                                    ffi::dt_nav_mesh_query_get_poly_height(
-                                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                                    query::height(
+                                        &*(*this
+                                            .add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY)
+                                            .cast::<Ptr>())
+                                        .cast(),
                                         *(array_element::<4>(
                                             this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
                                             (*this
@@ -1430,8 +1440,8 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                                 as isize,
                                         ))
                                         .cast::<u32>(),
-                                        this.add(TILE_MESH_TESTER_TOOL_M_HIT_POS),
-                                        (&raw mut h_2).cast::<u8>(),
+                                        &*this.add(TILE_MESH_TESTER_TOOL_M_HIT_POS).cast(),
+                                        &mut h_2,
                                     );
                                     *this
                                         .add(TILE_MESH_TESTER_TOOL_M_HIT_POS)
@@ -1479,15 +1489,16 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                 *this
                                     .add(TILE_MESH_TESTER_TOOL_M_DISTANCE_TO_WALL)
                                     .cast::<f32>() = 0.0f32;
-                                ffi::dt_nav_mesh_query_find_distance_to_wall(
-                                    *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                                query::wall(
+                                    &*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>())
+                                        .cast(),
                                     *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
-                                    this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
+                                    &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
                                     100.0f32,
-                                    this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                                    this.add(TILE_MESH_TESTER_TOOL_M_DISTANCE_TO_WALL),
-                                    this.add(TILE_MESH_TESTER_TOOL_M_HIT_POS),
-                                    this.add(TILE_MESH_TESTER_TOOL_M_HIT_NORMAL),
+                                    &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                                    &mut *this.add(TILE_MESH_TESTER_TOOL_M_DISTANCE_TO_WALL).cast(),
+                                    &mut *this.add(TILE_MESH_TESTER_TOOL_M_HIT_POS).cast(),
+                                    &mut *this.add(TILE_MESH_TESTER_TOOL_M_HIT_NORMAL).cast(),
                                 );
                             }
                         } else {
@@ -1533,16 +1544,19 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                             this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
                                         ) as i32,
                                     );
-                                    ffi::dt_nav_mesh_query_find_polys_around_circle(
-                                        *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
+                                    query::circle(
+                                        &*(*this
+                                            .add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY)
+                                            .cast::<Ptr>())
+                                        .cast(),
                                         *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
-                                        this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
+                                        &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(),
                                         dist,
-                                        this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                                        this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                                        this.add(TILE_MESH_TESTER_TOOL_M_PARENT),
-                                        NULL,
-                                        this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
+                                        &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                                        this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
+                                        this.add(TILE_MESH_TESTER_TOOL_M_PARENT).cast(),
+                                        std::ptr::null_mut(),
+                                        &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(),
                                         256i32,
                                     );
                                 }
@@ -1693,20 +1707,21 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                              ffi::dt_query_filter_get_include_flags(this.add(TILE_MESH_TESTER_TOOL_M_FILTER)) as i32,
                                              ffi::dt_query_filter_get_exclude_flags(this.add(TILE_MESH_TESTER_TOOL_M_FILTER)) as i32
                                         );
-                                        ffi::dt_nav_mesh_query_find_polys_around_shape(
-                                            *this
+                                        query::shape(
+                                            &*(*this
                                                 .add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY)
-                                                .cast::<Ptr>(),
+                                                .cast::<Ptr>())
+                                            .cast(),
                                             *this
                                                 .add(TILE_MESH_TESTER_TOOL_M_START_REF)
                                                 .cast::<u32>(),
-                                            this.add(TILE_MESH_TESTER_TOOL_M_QUERY_POLY),
+                                            this.add(TILE_MESH_TESTER_TOOL_M_QUERY_POLY).cast(),
                                             4i32,
-                                            this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                                            this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                                            this.add(TILE_MESH_TESTER_TOOL_M_PARENT),
-                                            NULL,
-                                            this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
+                                            &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(),
+                                            this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(),
+                                            this.add(TILE_MESH_TESTER_TOOL_M_PARENT).cast(),
+                                            std::ptr::null_mut(),
+                                            &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(),
                                             256i32,
                                         );
                                     }
@@ -1732,17 +1747,7 @@ pub(crate) unsafe extern "C" fn tile_mesh_tester_tool_recalc(this: Ptr) {
                                                  ffi::dt_query_filter_get_include_flags(this.add(TILE_MESH_TESTER_TOOL_M_FILTER)) as i32,
                                                  ffi::dt_query_filter_get_exclude_flags(this.add(TILE_MESH_TESTER_TOOL_M_FILTER)) as i32
                                             );
-                                            ffi::dt_nav_mesh_query_find_local_neighbourhood(
-                                                *this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>(),
-                                                 *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(),
-                                                 this.add(TILE_MESH_TESTER_TOOL_M_SPOS),
-                                                 *this.add(TILE_MESH_TESTER_TOOL_M_NEIGHBOURHOOD_RADIUS).cast::<f32>(),
-                                                 this.add(TILE_MESH_TESTER_TOOL_M_FILTER),
-                                                 this.add(TILE_MESH_TESTER_TOOL_M_POLYS),
-                                                 this.add(TILE_MESH_TESTER_TOOL_M_PARENT),
-                                                 this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS),
-                                                 256i32
-                                            );
+                                            query::local(&*(*this.add(TILE_MESH_TESTER_TOOL_M_NAV_QUERY).cast::<Ptr>()).cast(), *this.add(TILE_MESH_TESTER_TOOL_M_START_REF).cast::<u32>(), &*this.add(TILE_MESH_TESTER_TOOL_M_SPOS).cast(), *this.add(TILE_MESH_TESTER_TOOL_M_NEIGHBOURHOOD_RADIUS).cast::<f32>(), &*this.add(TILE_MESH_TESTER_TOOL_M_FILTER).cast(), this.add(TILE_MESH_TESTER_TOOL_M_POLYS).cast(), this.add(TILE_MESH_TESTER_TOOL_M_PARENT).cast(), &mut *this.add(TILE_MESH_TESTER_TOOL_M_NPOLYS).cast(), 256i32);
                                         }
                                     }
                                 }

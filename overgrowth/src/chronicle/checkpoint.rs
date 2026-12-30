@@ -8,6 +8,7 @@ mod scene;
 mod timing;
 mod vm;
 use crate::host_abi::Handle;
+use lichenthrope_game::CheckpointScene;
 use std::collections::BTreeMap;
 const LIMIT: usize = 64 << 20;
 
@@ -168,7 +169,11 @@ impl Archive {
         self.unsupported.clear();
     }
 
-    pub(super) fn restore(&mut self, scene: Handle, capture: &mut pages::Capture) -> Result<()> {
+    pub(super) fn restore(
+        &mut self,
+        scene: &mut CheckpointScene,
+        capture: &mut pages::Capture,
+    ) -> Result<()> {
         self.reading = true;
         self.cursor = 0;
         self.page_cursor = 0;
@@ -176,7 +181,12 @@ impl Archive {
         self.unsupported.clear();
         crate::script_vm::reconstruct(|| self.visit(scene, capture))
     }
-    pub(super) fn visit(&mut self, scene: Handle, capture: &mut pages::Capture) -> Result<()> {
+    pub(super) fn visit(
+        &mut self,
+        graph: &mut CheckpointScene,
+        capture: &mut pages::Capture,
+    ) -> Result<()> {
+        let scene = graph.as_ptr();
         let mut sample = timing::Sample::start();
         if self.reading {
             capture.base.expand(self)?;
@@ -202,13 +212,11 @@ impl Archive {
         let mut ids = if self.reading {
             Vec::new()
         } else {
-            unsafe { lichenthrope_game::scene_update_order(scene.cast(), None)? }
+            graph.update_order(None)?
         };
         self.value(&mut ids)?;
         if self.reading {
-            unsafe {
-                lichenthrope_game::scene_update_order(scene.cast(), Some(&ids))?;
-            }
+            graph.update_order(Some(&ids))?;
         }
         // Card and story bookkeeping lives off the scene graph. Retain
         // only this campaign's records. UI slot choices survive rewinds.
@@ -223,11 +231,11 @@ impl Archive {
             persistence::visit_json(|p| lichenthrope_game::rules::json(self, p.cast(), false))?;
         }
         crate::session_mods::checkpoint(self)?;
-        super::mod_sync::checkpoint(self)?;
+        super::mod_sync::checkpoint(self.loading(), |values| self.value(values))?;
         lichenthrope_game::rules::with_sight(|sight| self.value(sight))?;
         lichenthrope_game::rules::with_traits(|state| self.value(state))?;
         lichenthrope_game::random::games::checkpoint(self, false)?;
-        crate::regroup::checkpoint(self)?;
+        lichenthrope_game::rules::with_regroup(self.loading(), |state| self.value(state))?;
         unsafe {
             lichenthrope_game::rules::score(self)?;
             lichenthrope_game::rules::loadouts(self)?;
@@ -674,8 +682,7 @@ pub(crate) fn at_destination() -> bool {
         true
     })
 }
-#[unsafe(no_mangle)]
-extern "C" fn lich_checkpoint(scene: Handle) {
+pub(crate) fn service(scene: &mut CheckpointScene) {
     super::with(|s| {
         let index = &mut s.checkpoints;
         if let Some(mut entry) = index.pending.take() {
@@ -697,7 +704,7 @@ extern "C" fn lich_checkpoint(scene: Handle) {
             // waiting for a player script. This tick is verified normally.
             if s.frame == index.chapter + 1
                 && entry.tick > s.frame + 1
-                && unsafe { scene::awaiting_control(scene) }.unwrap_or(false)
+                && unsafe { scene::awaiting_control(scene.as_ptr()) }.unwrap_or(false)
             {
                 index.pending = Some(entry);
                 return;
@@ -906,9 +913,7 @@ pub(super) fn witness(
         part("teams", &a);
         {
             scene::coop(&mut a)?;
-            {
-                crate::regroup::checkpoint(&mut a)?;
-            }
+            lichenthrope_game::rules::with_regroup(a.loading(), |state| a.value(state))?;
             a.value(&mut lichenthrope_game::timeline::assignments())?;
             {
                 a.value(&mut lichenthrope_game::timeline::team_changes())?;

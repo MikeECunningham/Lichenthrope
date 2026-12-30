@@ -216,7 +216,6 @@ pub(crate) unsafe fn initialize_process_pool_process_pool(this: Ptr, worker_path
 }
 
 // ProcessPool::~ProcessPool
-#[unsafe(export_name = "_ZN11ProcessPoolD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_process_pool_process_pool(this: Ptr) {
     unsafe {
         ffi::process_pool_resize(this, 0i32);

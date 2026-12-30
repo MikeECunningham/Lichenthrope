@@ -6,7 +6,8 @@ use super::super::{
     shapes::api::SupportMap,
 };
 use super::*;
-use std::mem::MaybeUninit;
+use std::{ffi::c_void, mem::MaybeUninit};
+type Context = *mut c_void;
 type Shape = *const c_void;
 type Solver = *mut simplex::Solver;
 #[repr(C)]
@@ -36,7 +37,7 @@ struct Input {
     maximum: f32,
 }
 const _: () = assert!(size_of::<Detector>() == 104 && size_of::<Input>() == 132);
-bt_table!("17btGjkPairDetector","36btDiscreteCollisionDetectorInterface";destroy,dispose,closest);
+bt_table!("17btGjkPairDetector", super::super::bullet_callbacks::closest_points::INFO;destroy,dispose,closest);
 extern "C" fn destroy(_out: Context) {}
 unsafe extern "C" fn dispose(p: Context) {
     unsafe { bt_abi::delete(p.cast(), size_of::<Detector>()) }
@@ -51,7 +52,7 @@ pub(in super::super) unsafe fn kind(s: Shape) -> i32 {
 pub(in super::super) unsafe fn margin(s: Shape) -> f32 {
     unsafe { method::<extern "C" fn(Shape) -> f32>(s, 12)(s) }
 }
-#[unsafe(export_name = "_ZN17btGjkPairDetectorC1EPK13btConvexShapeS2_iiffP22btVoronoiSimplexSolverP30btConvexPenetrationDepthSolver")]
+
 unsafe extern "C" fn init(
     out: *mut Detector,
     a: Shape,
@@ -85,7 +86,12 @@ unsafe extern "C" fn init(
         });
     }
 }
-#[unsafe(export_name = "_ZN17btGjkPairDetectorC1EPK13btConvexShapeS2_P22btVoronoiSimplexSolverP30btConvexPenetrationDepthSolver")]
+#[cfg_attr(
+    not(feature = "game"),
+    unsafe(
+        export_name = "_ZN17btGjkPairDetectorC1EPK13btConvexShapeS2_P22btVoronoiSimplexSolverP30btConvexPenetrationDepthSolver"
+    )
+)]
 unsafe extern "C" fn create(
     out: *mut Detector,
     a: Shape,
@@ -107,6 +113,7 @@ unsafe extern "C" fn create(
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN17btGjkPairDetectorC2EPK13btConvexShapeS2_iiffP22btVoronoiSimplexSolverP30btConvexPenetrationDepthSolver")]
 unsafe extern "C" fn base_init(
     out: *mut Detector,
@@ -121,6 +128,7 @@ unsafe extern "C" fn base_init(
 ) {
     unsafe { init(out, a, b, ka, kb, ma, mb, simplex, depth) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN17btGjkPairDetectorC2EPK13btConvexShapeS2_P22btVoronoiSimplexSolverP30btConvexPenetrationDepthSolver")]
 unsafe extern "C" fn base_create(
     out: *mut Detector,
@@ -131,109 +139,82 @@ unsafe extern "C" fn base_create(
 ) {
     unsafe { create(out, a, b, simplex, depth) }
 }
-struct Pair {
-    a: SupportMap,
-    b: SupportMap,
+// Both support maps and the optional depth solver stay alive for one
+// synchronous query. External support methods can have side effects.
+pub(super) struct Pair<'a> {
+    a: SupportMap<'a>,
+    b: SupportMap<'a>,
     ta: Transform,
     tb: Transform,
-    simplex: Solver,
     depth: Context,
     debug: Context,
     flat: bool,
 }
 #[inline]
-unsafe fn support_point(shape: &SupportMap, pose: &Transform, dir: V) -> V {
+fn support_point(shape: &SupportMap, pose: &Transform, dir: V) -> V {
     let matrix = rows(&pose.basis);
     let local = apply(transpose(matrix), dir);
-    let point = unsafe { shape.vertex(local) };
+    let point = shape.vertex(local);
     add(apply(matrix, point), pose.origin.xyz)
 }
-extern "C" fn support(ctx: Context, d: &V, flatten: i32, out: &mut Support) {
-    let p = unsafe { &*ctx.cast::<Pair>() };
-    // Pair and both source shapes are borrowed for one synchronous solve.
-    out.a = unsafe { support_point(&p.a, &p.ta, *d) };
-    out.b = unsafe { support_point(&p.b, &p.tb, neg(*d)) };
-    if flatten != 0 && p.flat {
-        out.a[2] = 0.;
-        out.b[2] = 0.;
-    }
-    out.w = sub(out.a, out.b);
-}
-extern "C" fn reset(ctx: Context) {
-    unsafe { simplex::reset((*ctx.cast::<Pair>()).simplex) }
-}
-extern "C" fn contains(ctx: Context, w: &V) -> i32 {
-    let v = Vector::new(*w);
-    unsafe { simplex::contains(&*(*ctx.cast::<Pair>()).simplex, &*(&raw const v).cast()).into() }
-}
-extern "C" fn add_closest(ctx: Context, s: &Support, out: &mut V) -> i32 {
-    let [w, a, b] = [s.w, s.a, s.b].map(Vector::new);
-    unsafe {
-        let solver = (*ctx.cast::<Pair>()).simplex;
-        simplex::add(
-            solver,
-            (&raw const w).cast(),
-            (&raw const a).cast(),
-            (&raw const b).cast(),
-        );
-        let mut v = MaybeUninit::<Vector>::uninit();
-        if !simplex::closest(solver, (&raw mut v).cast()) {
-            return 0;
+impl Pair<'_> {
+    #[inline]
+    pub(super) fn vertex(&self, d: V, flatten: bool) -> Support {
+        let mut a = support_point(&self.a, &self.ta, d);
+        let mut b = support_point(&self.b, &self.tb, neg(d));
+        if flatten && self.flat {
+            a[2] = 0.;
+            b[2] = 0.;
         }
-        *out = v.assume_init().xyz;
+        Support { a, b, w: sub(a, b) }
     }
-    1
-}
-extern "C" fn full(ctx: Context) -> i32 {
-    unsafe { simplex::full((*ctx.cast::<Pair>()).simplex).into() }
-}
-extern "C" fn points(ctx: Context, out: &mut V) {
-    let mut p = MaybeUninit::<Vector>::uninit();
-    let mut q = MaybeUninit::<Vector>::uninit();
-    unsafe {
-        simplex::points(
-            (*ctx.cast::<Pair>()).simplex,
-            (&raw mut p).cast(),
-            (&raw mut q).cast(),
+
+    pub(super) fn overlaps(&self) -> bool {
+        intersects(|dir| self.vertex(dir, true).w)
+    }
+
+    pub(super) fn penetration(
+        &self,
+        simplex: &mut Active<'_>,
+        axis: &mut V,
+        a: &mut V,
+        b: &mut V,
+    ) -> bool {
+        type Depth = extern "C" fn(
+            Context,
+            Solver,
+            Shape,
+            Shape,
+            &Transform,
+            &Transform,
+            &mut Vector,
+            &mut Vector,
+            &mut Vector,
+            Context,
+        ) -> bool;
+        let mut normal = Vector::new(ZERO);
+        let mut pa = normal;
+        let mut pb = normal;
+        let depth = unsafe { method::<Depth>(self.depth, 2) };
+        let found = depth(
+            self.depth,
+            simplex.solver(),
+            self.a.object(),
+            self.b.object(),
+            &self.ta,
+            &self.tb,
+            &mut normal,
+            &mut pa,
+            &mut pb,
+            self.debug,
         );
-        *out = q.assume_init().xyz;
+        *axis = normal.xyz;
+        *a = pa.xyz;
+        *b = pb.xyz;
+        found
     }
 }
-extern "C" fn penetration(ctx: Context, axis: &mut V, a: &mut V, b: &mut V) -> i32 {
-    type Depth = extern "C" fn(
-        Context,
-        Solver,
-        Shape,
-        Shape,
-        &Transform,
-        &Transform,
-        &mut Vector,
-        &mut Vector,
-        &mut Vector,
-        Context,
-    ) -> bool;
-    let p = unsafe { &*ctx.cast::<Pair>() };
-    let mut normal = Vector::new(ZERO);
-    let mut pa = normal;
-    let mut pb = normal;
-    let depth = unsafe { method::<Depth>(p.depth, 2) };
-    let found = depth(
-        p.depth,
-        p.simplex,
-        p.a.object,
-        p.b.object,
-        &p.ta,
-        &p.tb,
-        &mut normal,
-        &mut pa,
-        &mut pb,
-        p.debug,
-    );
-    *axis = normal.xyz;
-    *a = pa.xyz;
-    *b = pb.xyz;
-    found.into()
-}
+
 unsafe fn solve(
     this: &mut Detector,
     input: &Input,
@@ -246,7 +227,6 @@ unsafe fn solve(
         b: unsafe { SupportMap::new(this.b) },
         ta: input.a,
         tb: input.b,
-        simplex: this.simplex,
         depth: this.depth,
         debug,
         flat: planar(this.a) && planar(this.b),
@@ -254,27 +234,22 @@ unsafe fn solve(
     let offset = scale(add(input.a.origin.xyz, input.b.origin.xyz), 0.5);
     state.ta.origin.xyz = sub(input.a.origin.xyz, offset);
     state.tb.origin.xyz = sub(input.b.origin.xyz, offset);
-    let q = Query {
-        context: (&raw mut state).cast(),
-        support,
-        reset,
-        contains,
-        full,
-        add_closest,
-        points,
-        penetration,
+    // The overlap search uses its own simplex. On immutable shapes we can
+    // delay it until the distance search needs its answer. External support
+    // methods must run in the original order, even before reset.
+    let overlap = (!state.a.is_primitive() || !state.b.is_primitive()).then(|| state.overlaps());
+    let mut q = Query {
+        pair: state,
+        simplex: unsafe { Active::start(this.simplex) },
         margin_a: if this.ignore { 0. } else { this.margin_a },
         margin_b: if this.ignore { 0. } else { this.margin_b },
         max_sq: input.maximum,
         tolerance: TOLERANCE.get(),
-        has_depth: (!this.depth.is_null()).into(),
-        catch_degenerate: this.catch,
+        has_depth: !this.depth.is_null(),
+        catch_degenerate: this.catch != 0,
     };
     let mut result = Result::default();
-    let contact = q.contact(
-        &mut result,
-        state.a.is_primitive() && state.b.is_primitive(),
-    );
+    let contact = q.contact(&mut result, overlap);
     this.axis = Vector::new(result.axis);
     this.cached_distance = result.cached_distance;
     this.iterations = result.iterations;
@@ -288,14 +263,19 @@ unsafe fn solve(
         )
     })
 }
-#[unsafe(export_name = "_ZN17btGjkPairDetector26getClosestPointsNonVirtualERKN36btDiscreteCollisionDetectorInterface17ClosestPointInputERNS0_6ResultEP12btIDebugDraw")]
+
 unsafe extern "C" fn detect(this: &mut Detector, input: &Input, output: Context, debug: Context) {
     if let Some((normal, point, depth)) = unsafe { solve(this, input, debug) } {
         let emit = unsafe { method::<extern "C" fn(Context, &Vector, &Vector, f32)>(output, 4) };
         emit(output, &normal, &point, depth)
     }
 }
-#[unsafe(export_name = "_ZN17btGjkPairDetector16getClosestPointsERKN36btDiscreteCollisionDetectorInterface17ClosestPointInputERNS0_6ResultEP12btIDebugDrawb")]
+#[cfg_attr(
+    not(feature = "game"),
+    unsafe(
+        export_name = "_ZN17btGjkPairDetector16getClosestPointsERKN36btDiscreteCollisionDetectorInterface17ClosestPointInputERNS0_6ResultEP12btIDebugDrawb"
+    )
+)]
 unsafe extern "C" fn closest(
     this: &mut Detector,
     input: &Input,

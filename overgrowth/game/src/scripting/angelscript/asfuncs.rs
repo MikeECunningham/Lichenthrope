@@ -36,7 +36,7 @@ use crate::math::script::operand;
 mod settings;
 mod ui;
 use crate::scripting::angelscript::callable::HostCall;
-use crate::{NULL, OnceValue, Ptr, Storage, array_element, c_text, copy_bytes, view, zero_bytes};
+use crate::{NULL, OnceValue, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
 pub(crate) use settings::policy::{match_setting, scaling_setting};
 
 const AS_S_MESSAGE_INFO_TYPE: usize = 16;
@@ -55,12 +55,7 @@ const PLAYER_STATE_SCREEN: usize = 16;
 const PLAYER_STATE_IS_BOT: usize = 21;
 const SCENE_GRAPH_LEVEL: usize = 40;
 const ENGINE_CURRENT_MENU_PLAYER: usize = 88;
-const PLAYER_INPUT_KEY_DOWN: usize = 8;
-const KEY_STATE_DEPTH: usize = 8;
 const CONTEXT_INPUT_ID: usize = 0;
-const PAIR_SECOND: usize = 32;
-const KEY_STATE_DEPTH_COUNT: usize = 4;
-const KEY_STATE_COUNT: usize = 0;
 const MOUSE_MOUSE_DOWN: usize = 180;
 const MOUSE_WHEEL_DELTA_Y: usize = 164;
 const MOUSE_WHEEL_DELTA_X: usize = 160;
@@ -990,414 +985,105 @@ pub(crate) unsafe extern "C" fn as_cutscene_character_input_blocked() -> bool {
     }
 }
 
-// AS_GetMoveXAxis
-pub(crate) unsafe extern "C" fn as_get_move_x_axis(controller_id: i32) -> f32 {
+// Movement is blocked during character cutscenes. Dialogue controllers
+// still need their look axes and menu controls to advance the scene.
+unsafe fn input_axis(id: i32, movement: bool, negative: &[u8], positive: &[u8]) -> f32 {
     unsafe {
-        let controller: Ptr = ffi::input_get_controller(ffi::input_instance(), controller_id);
-        if ((controller == NULL) || ffi::as_player_menu_has_focus(controller_id))
-            || ffi::as_cutscene_character_input_blocked()
+        let pad = ffi::input_get_controller(ffi::input_instance(), id);
+        if pad.is_null()
+            || as_player_menu_has_focus(id)
+            || (movement && as_cutscene_character_input_blocked())
         {
-            return 0.0f32;
+            return 0.0;
         }
-        let left_depth: f32 = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"left"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        let right_depth: f32 = {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"right"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        right_depth - left_depth
+        crate::Controls::access(pad, |keys| keys.axis(negative, positive))
     }
 }
 
-// AS_GetMoveYAxis
-pub(crate) unsafe extern "C" fn as_get_move_y_axis(controller_id: i32) -> f32 {
-    unsafe {
-        let controller: Ptr = ffi::input_get_controller(ffi::input_instance(), controller_id);
-        if ((controller == NULL) || ffi::as_player_menu_has_focus(controller_id))
-            || ffi::as_cutscene_character_input_blocked()
-        {
-            return 0.0f32;
-        }
-        let up_depth: f32 = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"up"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        let down_depth: f32 = {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"down"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        down_depth - up_depth
-    }
+pub(crate) unsafe extern "C" fn as_get_move_x_axis(id: i32) -> f32 {
+    unsafe { input_axis(id, true, b"left", b"right") }
 }
 
-// AS_GetInputDownFiltered
-pub(crate) unsafe extern "C" fn as_get_input_down_filtered(
-    controller_id: i32,
-    which_key: Ptr,
-    filter: u32,
-) -> bool {
+pub(crate) unsafe extern "C" fn as_get_move_y_axis(id: i32) -> f32 {
+    unsafe { input_axis(id, true, b"up", b"down") }
+}
+
+pub(crate) unsafe extern "C" fn as_get_look_x_axis(id: i32) -> f32 {
+    unsafe { input_axis(id, false, b"look_left", b"look_right") }
+}
+
+pub(crate) unsafe extern "C" fn as_get_look_y_axis(id: i32) -> f32 {
+    unsafe { input_axis(id, false, b"look_up", b"look_down") }
+}
+
+unsafe fn input_button(id: i32, which: Ptr, filter: u32, edge: bool) -> bool {
+    // SAFETY: called synchronously by the VM with its live string argument.
+    // The input roster stays fixed until the call returns.
     unsafe {
-        {
-            let menu: Ptr = ffi::player_menu_ui_current();
-            if !menu.is_null() {
-                if *menu.add(CONTEXT_INPUT_ID).cast::<i32>() != controller_id {
-                    return false;
-                }
-            }
+        let menu = ffi::player_menu_ui_current();
+        if !menu.is_null() && menu.add(CONTEXT_INPUT_ID).cast::<i32>().read() != id {
+            return false;
         }
-        let controller: Ptr = ffi::input_get_controller(ffi::input_instance(), controller_id);
-        if (controller == NULL)
-            || ((((filter == KIMF_PLAYING) && ffi::std_different(which_key, c_text(c"quit")))
-                && (ffi::basic_string_compare(
-                    which_key,
-                    0i32 as u64,
-                    5i32 as u64,
-                    c_text(c"menu_"),
-                ) != 0i32))
-                && (ffi::as_player_menu_has_focus(controller_id)
-                    || ffi::as_cutscene_character_input_blocked()))
+        let input = ffi::input_instance();
+        let pad = ffi::input_get_controller(input, id);
+        let name = crate::text::bytes(which);
+        if pad.is_null()
+            || (filter == KIMF_PLAYING
+                && name != b"quit"
+                && !name.starts_with(b"menu_")
+                && (as_player_menu_has_focus(id) || as_cutscene_character_input_blocked()))
         {
             return false;
         }
-        let mut key_down: bool = false;
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find(dst, controller.add(PLAYER_INPUT_KEY_DOWN), which_key);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, controller.add(PLAYER_INPUT_KEY_DOWN));
-                }),
-            )
-        } {
-            return *ffi::rb_tree_iterator_get(iter)
-                .add(PAIR_SECOND)
-                .add(KEY_STATE_DEPTH_COUNT)
-                .cast::<i32>()
-                != 0i32;
-        } else {
-            if ffi::std_equal(which_key, c_text(c"move_left")) {
-                {
-                    let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    key_down = *((ffi::map_at(
-                        controller.add(PLAYER_INPUT_KEY_DOWN),
-                        tmp_2.create(|dst| {
-                            ffi::init_basic_string_2(dst, c_text(c"left"));
-                        }),
-                    ))
-                    .add(KEY_STATE_COUNT))
-                    .cast::<i32>()
-                        != 0i32;
+        if let Some(active) = crate::Controls::access(pad, |keys| keys.button(name, edge)) {
+            return active;
+        }
+
+        // Preserve the original fallback order for unbound device labels.
+        let mouse = |offset| ffi::input_get_mouse(input).add(offset).cast::<i32>().read();
+        match name {
+            b"mouse0" => {
+                let count = mouse(MOUSE_MOUSE_DOWN + LEFT as usize * 4);
+                if edge { count == 1 } else { count != 0 }
+            }
+            b"mousescrollup" if !edge => mouse(MOUSE_WHEEL_DELTA_Y) > 0,
+            b"mousescrolldown" if !edge => mouse(MOUSE_WHEEL_DELTA_Y) < 0,
+            b"mousescrollleft" if !edge => mouse(MOUSE_WHEEL_DELTA_X) < 0,
+            b"mousescrollright" if !edge => mouse(MOUSE_WHEEL_DELTA_X) > 0,
+            _ => {
+                let code = ffi::string_to_sdl_scancode(which);
+                if code == SDL_SCANCODE_SYSREQ {
+                    return false;
                 }
-            } else {
-                if ffi::std_equal(which_key, c_text(c"move_right")) {
-                    {
-                        let tmp_3 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        key_down = *((ffi::map_at(
-                            controller.add(PLAYER_INPUT_KEY_DOWN),
-                            tmp_3.create(|dst| {
-                                ffi::init_basic_string_2(dst, c_text(c"right"));
-                            }),
-                        ))
-                        .add(KEY_STATE_COUNT))
-                        .cast::<i32>()
-                            != 0i32;
-                    }
+                let keyboard = ffi::input_get_keyboard(input);
+                if edge {
+                    ffi::keyboard_was_scancode_pressed(keyboard, code, filter)
                 } else {
-                    if ffi::std_equal(which_key, c_text(c"move_up")) {
-                        {
-                            let tmp_4 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            key_down = *((ffi::map_at(
-                                controller.add(PLAYER_INPUT_KEY_DOWN),
-                                tmp_4.create(|dst| {
-                                    ffi::init_basic_string_2(dst, c_text(c"up"));
-                                }),
-                            ))
-                            .add(KEY_STATE_COUNT))
-                            .cast::<i32>()
-                                != 0i32;
-                        }
-                    } else {
-                        if ffi::std_equal(which_key, c_text(c"move_down")) {
-                            {
-                                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                key_down = *((ffi::map_at(
-                                    controller.add(PLAYER_INPUT_KEY_DOWN),
-                                    tmp_5.create(|dst| {
-                                        ffi::init_basic_string_2(dst, c_text(c"down"));
-                                    }),
-                                ))
-                                .add(KEY_STATE_COUNT))
-                                .cast::<i32>()
-                                    != 0i32;
-                            }
-                        } else {
-                            if ffi::std_equal(which_key, c_text(c"skip_dialogue")) {
-                                {
-                                    let tmp_6 = std::pin::pin!(Storage::<32>::new(Some(
-                                        ffi::drop_basic_string
-                                    )));
-                                    key_down = *((ffi::map_at(
-                                        controller.add(PLAYER_INPUT_KEY_DOWN),
-                                        tmp_6.create(|dst| {
-                                            ffi::init_basic_string_2(dst, c_text(c"skip_dialogue"));
-                                        }),
-                                    ))
-                                    .add(KEY_STATE_COUNT))
-                                    .cast::<i32>()
-                                        != 0i32;
-                                }
-                            } else {
-                                if ffi::std_equal(which_key, c_text(c"mouse0")) {
-                                    key_down = *(array_element::<4>(
-                                        (ffi::input_get_mouse(ffi::input_instance()))
-                                            .add(MOUSE_MOUSE_DOWN),
-                                        LEFT as isize,
-                                    ))
-                                    .cast::<i32>()
-                                        != 0i32;
-                                } else {
-                                    if ffi::std_equal(which_key, c_text(c"mousescrollup")) {
-                                        key_down = *((ffi::input_get_mouse(ffi::input_instance()))
-                                            .add(MOUSE_WHEEL_DELTA_Y))
-                                        .cast::<i32>()
-                                            > 0i32;
-                                    } else {
-                                        if ffi::std_equal(which_key, c_text(c"mousescrolldown")) {
-                                            key_down =
-                                                *((ffi::input_get_mouse(ffi::input_instance()))
-                                                    .add(MOUSE_WHEEL_DELTA_Y))
-                                                .cast::<i32>()
-                                                    < 0i32;
-                                        } else {
-                                            if ffi::std_equal(which_key, c_text(c"mousescrollleft"))
-                                            {
-                                                key_down =
-                                                    *((ffi::input_get_mouse(ffi::input_instance()))
-                                                        .add(MOUSE_WHEEL_DELTA_X))
-                                                    .cast::<i32>()
-                                                        < 0i32;
-                                            } else {
-                                                if ffi::std_equal(
-                                                    which_key,
-                                                    c_text(c"mousescrollright"),
-                                                ) {
-                                                    key_down = *((ffi::input_get_mouse(
-                                                        ffi::input_instance(),
-                                                    ))
-                                                    .add(MOUSE_WHEEL_DELTA_X))
-                                                    .cast::<i32>()
-                                                        > 0i32;
-                                                } else {
-                                                    let key_value: u32 =
-                                                        ffi::string_to_sdl_scancode(which_key);
-                                                    if (key_value as i32)
-                                                        != (SDL_SCANCODE_SYSREQ as i32)
-                                                    {
-                                                        key_down = ffi::keyboard_is_scancode_down(
-                                                            ffi::input_get_keyboard(
-                                                                ffi::input_instance(),
-                                                            ),
-                                                            key_value,
-                                                            filter,
-                                                        );
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    ffi::keyboard_is_scancode_down(keyboard, code, filter)
                 }
             }
         }
-        key_down
     }
 }
 
-// AS_GetInputDown
-pub(crate) unsafe extern "C" fn as_get_input_down(controller_id: i32, which_key: Ptr) -> bool {
-    unsafe { ffi::as_get_input_down_filtered(controller_id, which_key, KIMF_PLAYING) }
+pub(crate) unsafe extern "C" fn as_get_input_down_filtered(id: i32, key: Ptr, filter: u32) -> bool {
+    unsafe { input_button(id, key, filter, false) }
 }
 
-// AS_GetInputPressedFiltered
+pub(crate) unsafe extern "C" fn as_get_input_down(id: i32, key: Ptr) -> bool {
+    unsafe { input_button(id, key, KIMF_PLAYING, false) }
+}
+
 pub(crate) unsafe extern "C" fn as_get_input_pressed_filtered(
-    controller_id: i32,
-    which_key: Ptr,
+    id: i32,
+    key: Ptr,
     filter: u32,
 ) -> bool {
-    unsafe {
-        {
-            let menu: Ptr = ffi::player_menu_ui_current();
-            if !menu.is_null() {
-                if *menu.add(CONTEXT_INPUT_ID).cast::<i32>() != controller_id {
-                    return false;
-                }
-            }
-        }
-        let controller: Ptr = ffi::input_get_controller(ffi::input_instance(), controller_id);
-        if (controller == NULL)
-            || ((((filter == KIMF_PLAYING) && ffi::std_different(which_key, c_text(c"quit")))
-                && (ffi::basic_string_compare(
-                    which_key,
-                    0i32 as u64,
-                    5i32 as u64,
-                    c_text(c"menu_"),
-                ) != 0i32))
-                && (ffi::as_player_menu_has_focus(controller_id)
-                    || ffi::as_cutscene_character_input_blocked()))
-        {
-            return false;
-        }
-        let mut key_down: bool = false;
-        let iter_storage = std::pin::pin!(Storage::<8>::new(None));
-        let iter = iter_storage.create(|dst| {
-            ffi::map_find(dst, controller.add(PLAYER_INPUT_KEY_DOWN), which_key);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_2(
-                iter,
-                tmp.create(|dst| {
-                    ffi::map_end(dst, controller.add(PLAYER_INPUT_KEY_DOWN));
-                }),
-            )
-        } {
-            return *ffi::rb_tree_iterator_get(iter)
-                .add(PAIR_SECOND)
-                .add(KEY_STATE_DEPTH_COUNT)
-                .cast::<i32>()
-                == 1i32;
-        } else {
-            if ffi::std_equal(which_key, c_text(c"move_left")) {
-                {
-                    let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                    key_down = *((ffi::map_at(
-                        controller.add(PLAYER_INPUT_KEY_DOWN),
-                        tmp_2.create(|dst| {
-                            ffi::init_basic_string_2(dst, c_text(c"left"));
-                        }),
-                    ))
-                    .add(KEY_STATE_COUNT))
-                    .cast::<i32>()
-                        == 1i32;
-                }
-            } else {
-                if ffi::std_equal(which_key, c_text(c"move_right")) {
-                    {
-                        let tmp_3 =
-                            std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                        key_down = *((ffi::map_at(
-                            controller.add(PLAYER_INPUT_KEY_DOWN),
-                            tmp_3.create(|dst| {
-                                ffi::init_basic_string_2(dst, c_text(c"right"));
-                            }),
-                        ))
-                        .add(KEY_STATE_COUNT))
-                        .cast::<i32>()
-                            == 1i32;
-                    }
-                } else {
-                    if ffi::std_equal(which_key, c_text(c"move_up")) {
-                        {
-                            let tmp_4 =
-                                std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-                            key_down = *((ffi::map_at(
-                                controller.add(PLAYER_INPUT_KEY_DOWN),
-                                tmp_4.create(|dst| {
-                                    ffi::init_basic_string_2(dst, c_text(c"up"));
-                                }),
-                            ))
-                            .add(KEY_STATE_COUNT))
-                            .cast::<i32>()
-                                == 1i32;
-                        }
-                    } else {
-                        if ffi::std_equal(which_key, c_text(c"move_down")) {
-                            {
-                                let tmp_5 = std::pin::pin!(Storage::<32>::new(Some(
-                                    ffi::drop_basic_string
-                                )));
-                                key_down = *((ffi::map_at(
-                                    controller.add(PLAYER_INPUT_KEY_DOWN),
-                                    tmp_5.create(|dst| {
-                                        ffi::init_basic_string_2(dst, c_text(c"down"));
-                                    }),
-                                ))
-                                .add(KEY_STATE_COUNT))
-                                .cast::<i32>()
-                                    == 1i32;
-                            }
-                        } else {
-                            if ffi::std_equal(which_key, c_text(c"mouse0")) {
-                                key_down = *(array_element::<4>(
-                                    (ffi::input_get_mouse(ffi::input_instance()))
-                                        .add(MOUSE_MOUSE_DOWN),
-                                    LEFT as isize,
-                                ))
-                                .cast::<i32>()
-                                    == 1i32;
-                            } else {
-                                let key_value: u32 = ffi::string_to_sdl_scancode(which_key);
-                                if (key_value as i32) != (SDL_SCANCODE_SYSREQ as i32) {
-                                    key_down = ffi::keyboard_was_scancode_pressed(
-                                        ffi::input_get_keyboard(ffi::input_instance()),
-                                        key_value,
-                                        filter,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        key_down
-    }
+    unsafe { input_button(id, key, filter, true) }
 }
 
-// AS_GetInputPressed
-pub(crate) unsafe extern "C" fn as_get_input_pressed(controller_id: i32, which_key: Ptr) -> bool {
-    unsafe { ffi::as_get_input_pressed_filtered(controller_id, which_key, KIMF_PLAYING) }
+pub(crate) unsafe extern "C" fn as_get_input_pressed(id: i32, key: Ptr) -> bool {
+    unsafe { input_button(id, key, KIMF_PLAYING, true) }
 }
 
 // AS_ActivateKeyboardEvents
@@ -1522,72 +1208,6 @@ pub(crate) unsafe extern "C" fn as_is_key_down(which_key: i32) -> bool {
             which_key as u32,
             KIMF_PLAYING,
         )
-    }
-}
-
-// AS_GetLookXAxis
-pub(crate) unsafe extern "C" fn as_get_look_x_axis(controller_id: i32) -> f32 {
-    unsafe {
-        let controller: Ptr = ffi::input_get_controller(ffi::input_instance(), controller_id);
-        if (controller == NULL) || ffi::as_player_menu_has_focus(controller_id) {
-            return 0.0f32;
-        }
-        let left_depth: f32 = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"look_left"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        let right_depth: f32 = {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"look_right"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        right_depth - left_depth
-    }
-}
-
-// AS_GetLookYAxis
-pub(crate) unsafe extern "C" fn as_get_look_y_axis(controller_id: i32) -> f32 {
-    unsafe {
-        let controller: Ptr = ffi::input_get_controller(ffi::input_instance(), controller_id);
-        if (controller == NULL) || ffi::as_player_menu_has_focus(controller_id) {
-            return 0.0f32;
-        }
-        let up_depth: f32 = {
-            let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"look_up"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        let down_depth: f32 = {
-            let tmp_2 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            *((ffi::map_at(
-                controller.add(PLAYER_INPUT_KEY_DOWN),
-                tmp_2.create(|dst| {
-                    ffi::init_basic_string_2(dst, c_text(c"look_down"));
-                }),
-            ))
-            .add(KEY_STATE_DEPTH))
-            .cast::<f32>()
-        };
-        down_depth - up_depth
     }
 }
 
@@ -5822,7 +5442,8 @@ pub(crate) unsafe extern "C" fn as_set_segment(name: Ptr) {
 // ASGetSegment
 pub(crate) unsafe extern "C" fn as_get_segment(output: Ptr) -> Ptr {
     unsafe {
-        ffi::threaded_sound_get_segment(output, ffi::engine_get_sound(ffi::engine_instance()));
+        let name = crate::sound::threaded_sound_wrapper::bridge::segment();
+        crate::text::from_bytes(output, name.as_ptr().cast_mut(), name.len() as u64);
         output
     }
 }
@@ -5837,7 +5458,8 @@ pub(crate) unsafe extern "C" fn as_set_song(name: Ptr) {
 // ASGetSong
 pub(crate) unsafe extern "C" fn as_get_song(output: Ptr) -> Ptr {
     unsafe {
-        ffi::threaded_sound_get_song_name(output, ffi::engine_get_sound(ffi::engine_instance()));
+        let name = crate::sound::threaded_sound_wrapper::bridge::song();
+        crate::text::from_bytes(output, name.as_ptr().cast_mut(), name.len() as u64);
         output
     }
 }
@@ -5852,36 +5474,15 @@ pub(crate) unsafe extern "C" fn as_get_layer_names() -> Ptr {
             ffi::as_i_script_engine_get_type_id_by_decl(engine, c_text(c"array<string>")),
         );
         let array: Ptr = ffi::c_script_array_create(array_type, 0i32 as u32);
-        let layer_gains_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_map)));
-        let layer_gains = layer_gains_storage.create(|dst| {
-            ffi::threaded_sound_get_layer_gains(dst, ffi::engine_get_sound(ffi::engine_instance()));
-        });
-        ffi::c_script_array_reserve(array, ffi::map_size(layer_gains) as u32);
-        let layerit_storage = std::pin::pin!(Storage::<8>::new(None));
-        let layerit = layerit_storage.create(|dst| {
-            ffi::map_begin_2(dst, layer_gains);
-        });
-        while {
-            let tmp_2 = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_4(
-                layerit,
-                tmp_2.create(|dst| {
-                    ffi::map_end_3(dst, layer_gains);
-                }),
-            )
-        } {
-            {
-                ffi::c_script_array_insert_last(
-                    array,
-                    ffi::rb_tree_iterator_get_2(layerit).add(PAIR_FIRST_2),
-                );
-            }
-            {
-                let tmp = std::pin::pin!(Storage::<8>::new(None));
-                tmp.create(|dst| {
-                    ffi::rb_tree_iterator_next_2(dst, layerit, 0i32);
-                });
-            }
+        // Obtain an owned snapshot before invoking any script callbacks.
+        let layers = crate::sound::threaded_sound_wrapper::bridge::layer_names();
+        ffi::c_script_array_reserve(array, layers.len() as u32);
+        for name in layers {
+            let text = std::pin::pin!(Storage::<32>::new(Some(crate::text::destroy)));
+            let value = text.create(|p| {
+                crate::EngineText::create(p.cast(), &name);
+            });
+            ffi::c_script_array_insert_last(array, value);
         }
         array
     }
@@ -5900,31 +5501,7 @@ pub(crate) unsafe extern "C" fn as_set_layer_gain(layer: Ptr, gain: f32) {
 
 // ASGetLayerGain
 pub(crate) unsafe extern "C" fn as_get_layer_gain(layer: Ptr) -> f32 {
-    unsafe {
-        let layer_gains_storage = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_map)));
-        let layer_gains = layer_gains_storage.create(|dst| {
-            ffi::threaded_sound_get_layer_gains(dst, ffi::engine_get_sound(ffi::engine_instance()));
-        });
-        let layerit_storage = std::pin::pin!(Storage::<8>::new(None));
-        let layerit = layerit_storage.create(|dst| {
-            ffi::map_find_2(dst, layer_gains, layer);
-        });
-        if {
-            let tmp = std::pin::pin!(Storage::<8>::new(None));
-            ffi::std_different_4(
-                layerit,
-                tmp.create(|dst| {
-                    ffi::map_end_3(dst, layer_gains);
-                }),
-            )
-        } {
-            *ffi::rb_tree_iterator_get_2(layerit)
-                .add(PAIR_SECOND_4)
-                .cast::<f32>()
-        } else {
-            0.0f32
-        }
-    }
+    crate::sound::threaded_sound_wrapper::bridge::gain(unsafe { crate::text::bytes(layer) })
 }
 
 // ASReloadMods
@@ -13685,14 +13262,10 @@ pub(crate) unsafe extern "C" fn attach_engine(context: Ptr) {
     unsafe {
         ffi::attach_lobby(context);
         // Tick-scoped services. The fixed simulation owns the storage.
-        unsafe extern "C" {
-            fn lich_in_tick() -> bool;
-            fn lich_tick() -> u64;
-            fn lich_keyed_random(key: Ptr, actor: u32, lane: u32) -> u32;
-            fn lich_register_accumulator(key: Ptr, initial: i64) -> bool;
-            fn lich_accumulate(key: Ptr, amount: i64) -> bool;
-            fn lich_accumulator(key: Ptr) -> i64;
-        }
+        use crate::timeline::accumulators::{
+            lich_accumulate, lich_accumulator, lich_in_tick, lich_keyed_random,
+            lich_register_accumulator, lich_tick,
+        };
         for (decl, callback) in [
             (c"bool LichInTick()", lich_in_tick as *const ()),
             (c"uint64 LichTick()", lich_tick as *const ()),
@@ -13713,15 +13286,7 @@ pub(crate) unsafe extern "C" fn attach_engine(context: Ptr) {
                 lich_accumulator as *const (),
             ),
         ] {
-            let function = std::pin::pin!(Storage::<40>::new(None));
-            ffi::as_context_register_global_function(
-                context,
-                c_text(decl),
-                function.create(|dst| {
-                    crate::scripting::angelscript::callable::global(dst, callback as Ptr)
-                }),
-                AS_CALL_CDECL,
-            );
+            HostCall::Cdecl(callback).function(context, decl, None);
         }
         HostCall::Cdecl(crate::host_callbacks::lich_film_count as *const ()).function(
             context,
@@ -15214,6 +14779,11 @@ pub(crate) unsafe extern "C" fn attach_online(context: Ptr) {
         HostCall::Cdecl(self::as_capture_enemy_difficulty as *const ()).function(
             context,
             c"void Online_CaptureEnemyDifficulty(bool new_match = false)",
+            None,
+        );
+        HostCall::Cdecl(crate::insane::director_ceiling as *const ()).function(
+            context,
+            c"int Online_EnemyArchetypeCeiling()",
             None,
         );
         HostCall::Cdecl(self::as_survival_director_options as *const ()).function(
@@ -17434,7 +17004,7 @@ pub(crate) unsafe extern "C" fn as_to_upper(output: Ptr, in_value: Ptr) -> Ptr {
         .wrapping_add(10i32 as u64);
         let mut output_2_memory = vec![0u32; (len as usize).div_ceil(4)];
         let output_2: Ptr = output_2_memory.as_mut_ptr().cast();
-        ffi::utf8_to_upper(output_2, len, view::characters(in_value).first);
+        ffi::utf8_to_upper(output_2, len as usize, view::characters(in_value).first.cast());
         ffi::init_basic_string_2(output, output_2);
         output
     }
@@ -17445,12 +17015,12 @@ pub(crate) unsafe extern "C" fn as_get_length_in_bytes_for_n_codepoints(
     utf8in: Ptr,
     codepoint_index: u32,
 ) -> u32 {
-    unsafe { ffi::get_length_in_bytes_for_n_codepoints(utf8in, codepoint_index) }
+    unsafe { ffi::get_length_in_bytes_for_n_codepoints(&*utf8in.cast(), codepoint_index) }
 }
 
 // AS_GetCodepointCount
 pub(crate) unsafe extern "C" fn as_get_codepoint_count(utf8in: Ptr) -> u32 {
-    unsafe { ffi::get_codepoint_count(utf8in) }
+    unsafe { ffi::get_codepoint_count(&*utf8in.cast()) }
 }
 
 // AttachStringUtil

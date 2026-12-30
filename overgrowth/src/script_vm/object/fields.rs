@@ -2,18 +2,11 @@
 //! as_scriptobject.cpp. Copyright (c) 2003–2017 Andreas Jonsson, see ../LICENSE.
 use super::*;
 
-unsafe extern "C-unwind" {
-    #[link_name = "_ZNK15asCScriptEngine21GetTypeIdFromDataTypeERK11asCDataType"]
-    fn data_type_id(engine: Ptr, data_type: Ptr) -> i32;
-    #[link_name = "_ZNK9asCString9AddressOfEv"]
-    fn name_of(name: Ptr) -> Ptr;
-    #[link_name = "_ZN15asCScriptEngine14GCEnumCallbackEPv"]
-    fn edge(engine: Ptr, object: Ptr);
-    #[link_name = "_ZNK15asCScriptEngine24CallGlobalFunctionRetPtrEi"]
-    fn global(engine: Ptr, id: i32) -> Ptr;
-    #[link_name = "_ZNK15asCScriptEngine24CallGlobalFunctionRetPtrEiPv"]
-    fn template(engine: Ptr, id: i32, arg: Ptr) -> Ptr;
-}
+use crate::as_scriptengine::as_c_script_engine_get_type_id_from_data_type as data_type_id;
+use crate::as_string::address_const as name_of;
+use crate::as_scriptengine::as_c_script_engine_gc_enum_callback as edge;
+use crate::behavior::global;
+use crate::behavior::global_arg as template;
 
 #[derive(Clone, Copy)]
 pub(super) struct Property {
@@ -50,7 +43,6 @@ impl Property {
     }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject16GetPropertyCountEv")]
 pub(super) unsafe extern "C" fn len(obj: Ptr) -> u32 {
     unsafe { array(class(obj), FIELDS).1 }
 }
@@ -62,14 +54,12 @@ unsafe fn descriptor(obj: Ptr, index: u32) -> Option<Ptr> {
     }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject17GetPropertyTypeIdEj")]
 pub(super) unsafe extern "C-unwind" fn property_type(obj: Ptr, index: u32) -> i32 {
     unsafe {
         descriptor(obj, index).map_or(-5, |raw| data_type_id(engine_of(obj), raw.add(FIELD_TYPE)))
     }
 }
 
-#[unsafe(export_name = "_ZNK15asCScriptObject15GetPropertyNameEj")]
 pub(super) unsafe extern "C-unwind" fn property_name(obj: Ptr, index: u32) -> Ptr {
     unsafe { descriptor(obj, index).map_or(NULL, |raw| name_of(raw.add(FIELD_NAME))) }
 }
@@ -87,7 +77,6 @@ pub(super) unsafe fn property(obj: Ptr, index: u32) -> Option<Property> {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject20GetAddressOfPropertyEj")]
 pub(super) unsafe extern "C" fn address(obj: Ptr, index: u32) -> Ptr {
     unsafe {
         let Some(p) = property(obj, index) else {
@@ -113,7 +102,6 @@ pub(super) unsafe fn initialize(obj: Ptr, engine: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject27AllocateUninitializedObjectEP13asCObjectTypeP15asCScriptEngine")]
 unsafe extern "C-unwind" fn allocate(_obj: Ptr, ty: Ptr, engine: Ptr) -> Ptr {
     unsafe {
         let flags = field::<u32>(ty, FLAGS);
@@ -138,8 +126,7 @@ unsafe extern "C-unwind" fn allocate(_obj: Ptr, ty: Ptr, engine: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject10FreeObjectEPvP13asCObjectTypeP15asCScriptEngine")]
-unsafe extern "C-unwind" fn free_member(_obj: Ptr, data: Ptr, ty: Ptr, engine: Ptr) {
+unsafe fn free_member(_obj: Ptr, data: Ptr, ty: Ptr, engine: Ptr) {
     unsafe {
         let by_ref = field::<u32>(ty, FLAGS) & REF != 0;
         let id = field::<i32>(ty, if by_ref { RELEASE } else { DESTRUCT });
@@ -177,8 +164,7 @@ pub(super) unsafe fn destroy(obj: Ptr, engine: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject14EnumReferencesEP15asIScriptEngine")]
-unsafe extern "C-unwind" fn enumerate(obj: Ptr, engine: Ptr) {
+pub(crate) unsafe extern "C-unwind" fn enumerate(obj: Ptr, engine: Ptr) {
     unsafe {
         for i in 0..len(obj) {
             let Some(p) = property(obj, i) else { break };
@@ -192,8 +178,7 @@ unsafe extern "C-unwind" fn enumerate(obj: Ptr, engine: Ptr) {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptObject17ReleaseAllHandlesEP15asIScriptEngine")]
-unsafe extern "C-unwind" fn unlink(obj: Ptr, engine: Ptr) {
+pub(crate) unsafe extern "C-unwind" fn unlink(obj: Ptr, engine: Ptr) {
     unsafe {
         for i in 0..len(obj) {
             let Some(p) = property(obj, i) else { break };

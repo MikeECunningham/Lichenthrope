@@ -92,64 +92,34 @@ macro_rules! scalar {
 }
 scalar!(Ptr, u8, i16, i32, u32, u64);
 
+// These operations use the actual compiler implementations. A typo in an
+// element type or method is a compilation error, even in a library build.
 macro_rules! owned {
-    ($ty:ident, $size:literal, $init:literal, $drop:literal, $assign:literal, $equal:literal) => {
+    ($ty:ident, $module:ident, $assign:ident, $equal:ident) => {
         pub(super) struct $ty;
         impl Element for $ty {
-            const WIDTH: usize = $size;
+            const WIDTH: usize = 24;
             unsafe fn create(dst: Ptr) {
-                unsafe extern "C" {
-                    #[link_name=$init]
-                    fn construct(dst: Ptr);
-                }
-                unsafe { construct(dst) }
+                unsafe { crate::$module::init(dst) }
             }
             unsafe fn destroy(dst: Ptr) {
-                unsafe extern "C" {
-                    #[link_name=$drop]
-                    fn dispose(dst: Ptr);
-                }
-                unsafe { dispose(dst) }
+                unsafe { crate::$module::destroy(dst) }
             }
             unsafe fn assign(dst: Ptr, src: Ptr) {
-                unsafe extern "C" {
-                    #[link_name=$assign]
-                    fn set(dst: Ptr, src: Ptr) -> Ptr;
-                }
                 if dst != src {
-                    unsafe {
-                        set(dst, src);
-                    }
+                    unsafe { crate::$module::$assign(dst, src) };
                 }
             }
         }
         impl Comparable for $ty {
             unsafe fn equal(a: Ptr, b: Ptr) -> bool {
-                unsafe extern "C" {
-                    #[link_name=$equal]
-                    fn matches(a: Ptr, b: Ptr) -> bool;
-                }
-                unsafe { matches(a, b) }
+                unsafe { crate::$module::$equal(a, b) }
             }
         }
     };
 }
-owned!(
-    DataType,
-    24,
-    "_ZN11asCDataTypeC1Ev",
-    "_ZN11asCDataTypeD1Ev",
-    "_ZN11asCDataTypeaSERKS_",
-    "_ZNK11asCDataTypeeqERKS_"
-);
-owned!(
-    Text,
-    24,
-    "_ZN9asCStringC1Ev",
-    "_ZN9asCStringD1Ev",
-    "_ZN9asCStringaSERKS_",
-    "_ZeqRK9asCStringS1_"
-);
+owned!(DataType, as_datatype, as_c_data_type_assign, as_c_data_type_equal);
+owned!(Text, as_string, assign_copy, eq);
 
 pub(super) struct Array<T>(PhantomData<T>);
 

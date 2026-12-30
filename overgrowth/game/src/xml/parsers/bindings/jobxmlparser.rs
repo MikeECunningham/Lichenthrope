@@ -24,10 +24,10 @@ pub(super) use crate::xml::nodes::{
     first_element as ti_xml_document_root_element,
     first_text as ti_xml_element_get_text,
 };
+pub(super) use crate::byte_text::regex as init_common_regex;
+pub(super) use crate::byte_text::yes as common_regex_says_true;
 unsafe extern "C" {
-    #[link_name = "_ZN11CommonRegexC1Ev"] pub(super) fn init_common_regex(object: Ptr);
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
-    #[link_name = "_ZN11CommonRegex8saysTrueEPKc"] pub(super) fn common_regex_says_true(object: Ptr, a0: Ptr) -> bool;
 }
 
 crate::view::vector::bind!(crate::view::records::assets::PROCESSORS, vector_push_back_2, push(object: Ptr, a0: Ptr));

@@ -10,7 +10,6 @@ use std::sync::Arc;
 pub(super) struct Geometry {
     source: MeshInput,
     pages: Vec<Entity>,
-    pending: Vec<usize>,
     // Keep the completed pages in material order, independent of Bevy's
     // archetype order. All cameras and passes share one reference.
     batch: Arc<Vec<MeshPage>>,
@@ -33,14 +32,12 @@ pub(super) fn gather(
     let Geometry {
         source,
         pages,
-        pending,
         batch,
     } = &mut *geometry;
     frame.prepare_scene();
     frame.extract_meshes(source);
     let count = source.pages();
-    pending.clear();
-    pending.extend(source.dirty_pages());
+    let pending = source.dirty_pages();
     if count == pages.len() && pending.is_empty() {
         return;
     }
@@ -73,11 +70,17 @@ pub(super) fn gather(
 pub(super) fn pack(geometry: Res<Geometry>, mut jobs: Query<&mut Page>) {
     // In play it's common for only one attachment to have moved. Don't
     // schedule a full parallel scan just because the level is large.
-    if geometry.pending.len() < 8 || lichenthrope_game::job::workers() == 0 {
-        for &index in &geometry.pending {
+    let pending = geometry.source.dirty_pages();
+    if pending.len() < 8 || lichenthrope_game::job::workers() == 0 {
+        for &index in pending {
             let mut job = jobs.get_mut(geometry.pages[index]).unwrap();
             geometry.source.update(index, &mut job.buffer);
         }
+    } else if pending.len() == geometry.pages.len() {
+        jobs.par_iter_mut().for_each(|mut job| {
+            let index = job.ordinal;
+            geometry.source.update(index, &mut job.buffer);
+        });
     } else {
         jobs.par_iter_mut().for_each(|mut job| {
             let index = job.ordinal;
@@ -95,10 +98,10 @@ pub(super) fn bind(
 ) {
     let Geometry {
         pages,
-        pending,
         batch,
-        ..
+        source,
     } = &mut *geometry;
+    let pending = source.dirty_pages();
     if !pending.is_empty() {
         let work = Arc::get_mut(batch).expect("batch exclusively held since gather");
         for &index in pending.iter() {

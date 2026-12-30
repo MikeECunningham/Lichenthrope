@@ -289,7 +289,6 @@ pub(super) use crate::online::lobby::online_get_lobby_slots as online_get_lobby_
 pub(super) use crate::online::lobby::online_local_lobby_screens as online_local_lobby_screens;
 pub(super) use crate::online::lobby_settings::online_lobby_mode_settings as online_lobby_mode_settings;
 pub(super) use crate::online::session_mods::session_mods_snapshot as session_mods_snapshot;
-pub(super) use crate::online::lobby::online_save_lobby_slots as online_save_lobby_slots;
 pub(super) use crate::online::local_profiles::local_profiles_public_state as local_profiles_public_state;
 pub(super) use crate::online::campaign_factions::online_campaign_faction_main_tags as online_campaign_faction_main_tags;
 pub(super) use crate::online::campaign_factions::online_campaign_faction_prefix as online_campaign_faction_prefix;
@@ -317,27 +316,27 @@ pub(super) use crate::json::jsoncpp::api::{
     equal as value_equal,
     unequal as value_different,
 };
+pub(super) use crate::json::jsoncpp::api::is_object as value_is_object;
+pub(super) use crate::json::jsoncpp::api::lookup_c as value_at;
+pub(super) use crate::json::jsoncpp::api::is_string as value_is_string;
+pub(super) use crate::json::jsoncpp::api::member_c as value_at_2;
+pub(super) use crate::json::jsoncpp::api::from_c as init_value_2;
+pub(super) use crate::json::jsoncpp::api::from_uint as init_value_3;
+pub(super) use crate::json::jsoncpp::api::from_bool as init_value_4;
+pub(super) use crate::json::jsoncpp::api::from_int as init_value_5;
+pub(super) use crate::json::jsoncpp::api::as_int as value_as_int;
+pub(super) use crate::json::jsoncpp::api::from_text as init_value_6;
+pub(super) use crate::json::jsoncpp::api::as_bool as value_as_bool;
+pub(super) use crate::json::jsoncpp::api::is_int as value_is_int;
+pub(super) use crate::json::jsoncpp::api::new_kind as init_value_8;
+pub(super) use crate::json::jsoncpp::api::is_array as value_is_array;
+pub(super) use crate::json::jsoncpp::api::exists_c as value_is_member;
+pub(super) use crate::json::jsoncpp::api::as_uint as value_as_u_int;
+pub(super) use crate::json::jsoncpp::api::lookup_text as value_at_3;
+pub(super) use crate::json::jsoncpp::api::is_bool as value_is_bool;
+pub(super) use crate::json::jsoncpp::api::is_uint as value_is_u_int;
 unsafe extern "C" {
-    #[link_name = "_ZNK4Json5Value8isObjectEv"] pub(super) fn value_is_object(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5ValueixEPKc"] pub(super) fn value_at(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZNK4Json5Value8isStringEv"] pub(super) fn value_is_string(object: Ptr) -> bool;
-    #[link_name = "_ZN4Json5ValueixEPKc"] pub(super) fn value_at_2(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZN4Json5ValueC1EPKc"] pub(super) fn init_value_2(object: Ptr, a0: Ptr);
-    #[link_name = "_ZN4Json5ValueC1Ej"] pub(super) fn init_value_3(object: Ptr, a0: u32);
-    #[link_name = "_ZN4Json5ValueC1Eb"] pub(super) fn init_value_4(object: Ptr, a0: bool);
-    #[link_name = "_ZN4Json5ValueC1Ei"] pub(super) fn init_value_5(object: Ptr, a0: i32);
-    #[link_name = "_ZNK4Json5Value5asIntEv"] pub(super) fn value_as_int(object: Ptr) -> i32;
-    #[link_name = "_ZN4Json5ValueC1ERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn init_value_6(object: Ptr, a0: Ptr);
-    #[link_name = "_ZNK4Json5Value6asBoolEv"] pub(super) fn value_as_bool(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value5isIntEv"] pub(super) fn value_is_int(object: Ptr) -> bool;
-    #[link_name = "_ZN4Json5ValueC1ENS_9ValueTypeE"] pub(super) fn init_value_8(object: Ptr, a0: u32);
-    #[link_name = "_ZNK4Json5Value7isArrayEv"] pub(super) fn value_is_array(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value8isMemberEPKc"] pub(super) fn value_is_member(object: Ptr, a0: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value6asUIntEv"] pub(super) fn value_as_u_int(object: Ptr) -> u32;
     #[link_name = "tolower"] pub(super) fn tolower(a0: i32) -> i32;
-    #[link_name = "_ZNK4Json5ValueixERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE"] pub(super) fn value_at_3(object: Ptr, a0: Ptr) -> Ptr;
-    #[link_name = "_ZNK4Json5Value6isBoolEv"] pub(super) fn value_is_bool(object: Ptr) -> bool;
-    #[link_name = "_ZNK4Json5Value6isUIntEv"] pub(super) fn value_is_u_int(object: Ptr) -> bool;
 }
 pub(super) use crate::view::tree::end as map_end;
 pub(super) use crate::view::tree::different as std_different;

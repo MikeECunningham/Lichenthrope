@@ -223,7 +223,7 @@ unsafe fn start_parser(asset: Ptr, _: Ptr, _: u32) {
 }
 
 crate::asset::lifetime::asset!(
-    "14LevelInfoAsset", "5Asset", 352;
+    "14LevelInfoAsset", crate::asset::assetbase::INFO, 352;
     super::level_info_asset_report_load, super::level_info_asset_new_loader;
     members {
         64 => crate::view::nodes::Text,

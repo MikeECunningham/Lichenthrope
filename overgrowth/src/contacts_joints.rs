@@ -32,6 +32,12 @@ subject to the following restrictions:
 //! scalar Bullet transform and angle operations. The game owns the actual
 //! constraints, activation and removal from the dynamics world.
 
+#![cfg_attr(feature = "game", forbid(unsafe_code))]
+
+#[cfg(not(feature = "game"))]
+#[path = "contacts_joints_reference.rs"]
+mod reference;
+
 #[path = "game_bodies.rs"]
 pub(super) mod game_bodies;
 
@@ -40,10 +46,7 @@ use super::dynamics::{
     Basis, Matrix, Transform, V, Vector, add, apply, inverse, multiply, rows, scale, transpose,
 };
 use super::scalar;
-use std::{
-    f32::consts::{PI, TAU},
-    mem::MaybeUninit,
-};
+use std::f32::consts::{PI, TAU};
 
 const IDENTITY: Matrix = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
 
@@ -61,66 +64,44 @@ fn frame(t: &Transform, point: V, basis: Matrix) -> Transform {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_ball(
-    a: &Transform,
-    b: &Transform,
-    anchor: Option<&V>,
-    out_a: &mut MaybeUninit<Vector>,
-    out_b: &mut MaybeUninit<Vector>,
-) -> f32 {
+pub fn ball_joint(a: &Transform, b: &Transform, anchor: Option<&V>) -> (Vector, Vector, f32) {
     let point = anchor
         .copied()
         .unwrap_or_else(|| scale(add(a.origin.xyz, b.origin.xyz), 0.5));
-    out_a.write(Vector::new(pivot(a, point)));
-    out_b.write(Vector::new(pivot(b, point)));
+    let out_a = Vector::new(pivot(a, point));
+    let out_b = Vector::new(pivot(b, point));
     // Only null constraints use this clamp. Ball joints keep Bullet defaults.
-    if anchor.is_none() { 0.000001 } else { 0.0 }
+    let result = if anchor.is_none() { 0.000001 } else { 0.0 };
+    (out_a, out_b, result)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_hinge(
-    t: &Transform,
-    anchor: &V,
-    axis: &V,
-    out_point: &mut MaybeUninit<Vector>,
-    out_axis: &mut MaybeUninit<Vector>,
-) {
-    out_point.write(Vector::new(pivot(t, *anchor)));
-    out_axis.write(Vector::new(apply(transpose(rows(&t.basis)), *axis)));
+pub fn hinge_joint(t: &Transform, anchor: &V, axis: &V) -> (Vector, Vector) {
+    let out_point = Vector::new(pivot(t, *anchor));
+    let out_axis = Vector::new(apply(transpose(rows(&t.basis)), *axis));
+    (out_point, out_axis)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_hinge_range(
-    angle: f32,
-    low: f32,
-    high: f32,
-    out: &mut MaybeUninit<[f32; 2]>,
-) {
-    out.write([low + angle, high + angle]);
+pub fn hinge_range(angle: f32, low: f32, high: f32) -> [f32; 2] {
+    [low + angle, high + angle]
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_fixed_update(columns: &Basis, out: &mut MaybeUninit<Basis>) {
+pub fn fixed_basis(columns: &Basis) -> Basis {
     // OpenGL storage is column-major. Taking the inverse of the resulting
     // transform transposes its basis back. Leave the old frame origin alone.
-    out.write(multiply(rows(columns), IDENTITY).map(Vector::new));
+    multiply(rows(columns), IDENTITY).map(Vector::new)
 }
 
 fn unit(v: V) -> V {
     scale(v, 1.0 / scalar::sqrt(dot(v, v)))
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_frames(
+pub fn joint_frames(
     a: &Transform,
     b: &Transform,
     anchor: &V,
     parent: Option<&V>,
     child: Option<&V>,
-    out_a: &mut MaybeUninit<Transform>,
-    out_b: &mut MaybeUninit<Transform>,
-) {
+) -> (Transform, Transform) {
     let columns = match (parent, child) {
         (Some(parent), Some(child)) => {
             let x = unit(*parent);
@@ -136,40 +117,32 @@ extern "C" fn lich_joint_frames(
         }
     };
     let basis = transpose(columns);
-    out_a.write(frame(a, *anchor, basis));
-    out_b.write(frame(b, *anchor, basis));
+    let out_a = frame(a, *anchor, basis);
+    let out_b = frame(b, *anchor, basis);
+    (out_a, out_b)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_angle_axes(display: &V, anchor: &V, out: &mut MaybeUninit<Matrix>) {
+pub fn angle_axes(display: &V, anchor: &V) -> Matrix {
     // Game vec3 normalization uses component-wise division, including a
     // zero-length check, before Bullet normalizes the two supplied axes.
     let axis = normalize(sub(*display, *anchor));
     let right = normalize(cross(axis, [0.0001, 1.0001, 0.000003]));
     let up = normalize(cross(axis, right));
-    out.write([axis, normalize(cross(axis, up)), up]);
+    [axis, normalize(cross(axis, up)), up]
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_torque(
-    a: &Basis,
-    b: &Basis,
-    axis: &V,
-    amount: f32,
-    out_a: &mut MaybeUninit<Vector>,
-    out_b: &mut MaybeUninit<Vector>,
-) {
+pub fn torque(a: &Basis, b: &Basis, axis: &V, amount: f32) -> (Vector, Vector) {
     // The original torque path uses the true matrix inverse on each body.
     // The native Linux build negates the product for body B. Keep that
     // sign operation even when coincident axes produced an undefined torque.
     let torque = scale(*axis, amount);
-    out_a.write(Vector::new(apply(inverse(rows(a)), torque)));
-    out_b.write(Vector::new(apply(inverse(rows(b)), torque.map(|x| -x))));
+    let out_a = Vector::new(apply(inverse(rows(a)), torque));
+    let out_b = Vector::new(apply(inverse(rows(b)), torque.map(|x| -x)));
+    (out_a, out_b)
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_anchor(t: &Transform, local: &V, out: &mut MaybeUninit<V>) {
-    out.write(add(apply(rows(&t.basis), *local), t.origin.xyz));
+pub fn anchor(t: &Transform, local: &V) -> V {
+    add(apply(rows(&t.basis), *local), t.origin.xyz)
 }
 
 fn wrap(angle: f32) -> f32 {
@@ -183,51 +156,30 @@ fn wrap(angle: f32) -> f32 {
     }
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_limits(low: &V, high: &V, out: &mut MaybeUninit<[V; 2]>) {
-    out.write([low.map(wrap), high.map(wrap)]);
+pub fn angular_limits(low: &V, high: &V) -> [V; 2] {
+    [low.map(wrap), high.map(wrap)]
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_twist(
-    current: f32,
-    delta: f32,
-    low: &V,
-    high: &V,
-    out: &mut MaybeUninit<[V; 2]>,
-) {
+pub fn twist(current: f32, delta: f32, low: &V, high: &V) -> [V; 2] {
     let angle = current + delta;
     let mut bounds = [*low, *high];
     for bound in &mut bounds {
         bound[0] = angle;
         *bound = bound.map(wrap);
     }
-    out.write(bounds);
+    bounds
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_strength(strength: f32, out: &mut MaybeUninit<[f32; 2]>) {
-    out.write([0.2 * strength, 1.0 - strength]);
+pub fn joint_strength(strength: f32) -> [f32; 2] {
+    [0.2 * strength, 1.0 - strength]
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn lich_joint_drag(
-    t: &Transform,
-    from: &V,
-    to: &V,
-    temporary: i32,
-    local: &mut MaybeUninit<Vector>,
-    target: &mut MaybeUninit<Vector>,
-    settings: &mut MaybeUninit<[f32; 2]>,
-) {
-    local.write(Vector::new(pivot(t, *from)));
-    target.write(Vector::new(*to));
+pub fn drag_joint(t: &Transform, from: &V, to: &V, temporary: bool) -> (Vector, Vector, [f32; 2]) {
+    let local = Vector::new(pivot(t, *from));
+    let target = Vector::new(*to);
     // Persistent constraints retain their constructor's tau.
-    settings.write(if temporary != 0 {
-        [3., 0.001]
-    } else {
-        [0.5, 0.]
-    });
+    let settings = if temporary { [3., 0.001] } else { [0.5, 0.] };
+    (local, target, settings)
 }
 
 #[cfg(test)]
@@ -248,62 +200,45 @@ mod tests {
         let a = body(TURN, [3., 1., 2.]);
         let b = body(IDENTITY, [5., 7., 0.]);
         let world = [4., 5., 7.];
-        let mut pa = MaybeUninit::uninit();
-        let mut pb = MaybeUninit::uninit();
-        assert_eq!(lich_joint_ball(&a, &b, Some(&world), &mut pa, &mut pb), 0.);
-        assert_eq!(unsafe { pa.assume_init() }.xyz, [4., -1., 5.]);
-        assert_eq!(unsafe { pb.assume_init() }.xyz, [-1., -2., 7.]);
+        let (pa, pb, clamp) = ball_joint(&a, &b, Some(&world));
+        assert_eq!(clamp, 0.);
+        assert_eq!(pa.xyz, [4., -1., 5.]);
+        assert_eq!(pb.xyz, [-1., -2., 7.]);
 
-        let mut axis = MaybeUninit::uninit();
-        lich_joint_hinge(&a, &world, &[1., 0., 0.], &mut pa, &mut axis);
-        assert_eq!(unsafe { axis.assume_init() }.xyz, [0., -1., 0.]);
-        let mut anchor = MaybeUninit::uninit();
-        lich_joint_anchor(&a, &unsafe { pa.assume_init() }.xyz, &mut anchor);
-        assert_eq!(unsafe { anchor.assume_init() }, world);
+        let (pa, axis) = hinge_joint(&a, &world, &[1., 0., 0.]);
+        assert_eq!(axis.xyz, [0., -1., 0.]);
+        let anchor = anchor(&a, &pa.xyz);
+        assert_eq!(anchor, world);
 
-        assert_eq!(lich_joint_ball(&a, &b, None, &mut pa, &mut pb), 0.000001);
-        assert_eq!(unsafe { pa.assume_init() }.xyz, [3., -1., -1.]);
-        assert_eq!(unsafe { pb.assume_init() }.xyz, [-1., -3., 1.]);
+        let (pa, pb, clamp) = ball_joint(&a, &b, None);
+        assert_eq!(clamp, 0.000001);
+        assert_eq!(pa.xyz, [3., -1., -1.]);
+        assert_eq!(pb.xyz, [-1., -3., 1.]);
     }
 
     #[test]
     fn fixed_and_angular_stops_have_distinct_basis_conventions() {
         let a = body(IDENTITY, [0.; 3]);
         let b = body(TURN, [0.; 3]);
-        let mut fa = MaybeUninit::uninit();
-        let mut fb = MaybeUninit::uninit();
-        lich_joint_frames(&a, &b, &[0.; 3], None, None, &mut fa, &mut fb);
+        let (fa, fb) = joint_frames(&a, &b, &[0.; 3], None, None);
         let fixed = [[0., 0., 1.], [1., 0., 0.], [0., 1., 0.]];
-        assert_eq!(rows(&unsafe { fa.assume_init() }.basis), fixed);
-        assert_eq!(
-            rows(&unsafe { fb.assume_init() }.basis),
-            multiply(transpose(TURN), fixed)
-        );
+        assert_eq!(rows(&fa.basis), fixed);
+        assert_eq!(rows(&fb.basis), multiply(transpose(TURN), fixed));
 
-        lich_joint_frames(
-            &a,
-            &b,
-            &[0.; 3],
-            Some(&[2., 0., 0.]),
-            Some(&[3., 4., 0.]),
-            &mut fa,
-            &mut fb,
-        );
-        let angular = rows(&unsafe { fa.assume_init() }.basis);
+        let (fa, _) = joint_frames(&a, &b, &[0.; 3], Some(&[2., 0., 0.]), Some(&[3., 4., 0.]));
+        let angular = rows(&fa.basis);
         assert_eq!(angular, [[1., 0.6, 0.], [0., 0.8, 0.], [0., 0., 0.8]]);
 
-        let mut updated = MaybeUninit::uninit();
-        lich_joint_fixed_update(&TURN.map(Vector::new), &mut updated);
-        assert_eq!(rows(&unsafe { updated.assume_init() }), TURN);
+        let updated = fixed_basis(&TURN.map(Vector::new));
+        assert_eq!(rows(&updated), TURN);
     }
 
     #[test]
     fn display_axes_handle_coinciding_points_and_preserve_handedness() {
-        let mut axes = MaybeUninit::uninit();
-        lich_joint_angle_axes(&[1.; 3], &[1.; 3], &mut axes);
-        assert_eq!(unsafe { axes.assume_init() }, [[0.; 3]; 3]);
-        lich_joint_angle_axes(&[2., 3., 4.], &[1., 3., 4.], &mut axes);
-        let [axis, right, up] = unsafe { axes.assume_init() };
+        let axes = angle_axes(&[1.; 3], &[1.; 3]);
+        assert_eq!(axes, [[0.; 3]; 3]);
+        let axes = angle_axes(&[2., 3., 4.], &[1., 3., 4.]);
+        let [axis, right, up] = axes;
         assert_eq!(axis, [1., 0., 0.]);
         assert!(right[2] < -0.999 && up[1] < -0.999);
         assert!(dot(axis, right).abs() < 1e-6 && dot(up, right).abs() < 1e-6);
@@ -312,57 +247,32 @@ mod tests {
     #[test]
     fn opposite_torques_use_full_inverse_even_for_scaled_bases() {
         let scaled = [[2., 0., 0.], [0., 4., 0.], [0., 0., 0.5]].map(Vector::new);
-        let mut a = MaybeUninit::uninit();
-        let mut b = MaybeUninit::uninit();
-        lich_joint_torque(
-            &scaled,
-            &TURN.map(Vector::new),
-            &[1., -1., 2.],
-            4.,
-            &mut a,
-            &mut b,
-        );
-        assert_eq!(unsafe { a.assume_init() }.xyz, [2., -1., 16.]);
-        assert_eq!(unsafe { b.assume_init() }.xyz, [4., 4., -8.]);
+        let (a, b) = torque(&scaled, &TURN.map(Vector::new), &[1., -1., 2.], 4.);
+        assert_eq!(a.xyz, [2., -1., 16.]);
+        assert_eq!(b.xyz, [4., 4., -8.]);
     }
 
     #[test]
     fn twist_locks_only_first_axis_and_preserves_signed_half_turns() {
         let low = [1., -PI, -0.5];
         let high = [-1., PI, 0.25];
-        let mut out = MaybeUninit::uninit();
-        lich_joint_twist(TAU, 0.25, &low, &high, &mut out);
-        assert_eq!(
-            unsafe { out.assume_init() },
-            [[0.25, -PI, -0.5], [0.25, PI, 0.25]]
-        );
+        let out = twist(TAU, 0.25, &low, &high);
+        assert_eq!(out, [[0.25, -PI, -0.5], [0.25, PI, 0.25]]);
         assert_eq!(wrap(-TAU).to_bits(), (-0.0_f32).to_bits());
-        let mut params = MaybeUninit::uninit();
-        lich_joint_strength(1.25, &mut params);
-        assert_eq!(unsafe { params.assume_init() }, [0.25, -0.25]);
-        lich_joint_hinge_range(-0.25, -1., 1., &mut params);
-        assert_eq!(unsafe { params.assume_init() }, [-1.25, 0.75]);
+        let params = joint_strength(1.25);
+        assert_eq!(params, [0.25, -0.25]);
+        let params = hinge_range(-0.25, -1., 1.);
+        assert_eq!(params, [-1.25, 0.75]);
     }
 
     #[test]
     fn drag_and_bone_clamps_share_the_local_pivot() {
         let t = body(TURN, [3., 1., 2.]);
-        let mut a = MaybeUninit::uninit();
-        let mut b = MaybeUninit::uninit();
-        let mut settings = MaybeUninit::uninit();
-        for (temporary, expected) in [(0, [0.5, 0.]), (1, [3., 0.001])] {
-            lich_joint_drag(
-                &t,
-                &[4., 5., 7.],
-                &[9.; 3],
-                temporary,
-                &mut a,
-                &mut b,
-                &mut settings,
-            );
-            assert_eq!(unsafe { a.assume_init() }.xyz, [4., -1., 5.]);
-            assert_eq!(unsafe { b.assume_init() }.xyz, [9.; 3]);
-            assert_eq!(unsafe { settings.assume_init() }, expected);
+        for (temporary, expected) in [(false, [0.5, 0.]), (true, [3., 0.001])] {
+            let (a, b, settings) = drag_joint(&t, &[4., 5., 7.], &[9.; 3], temporary);
+            assert_eq!(a.xyz, [4., -1., 5.]);
+            assert_eq!(b.xyz, [9.; 3]);
+            assert_eq!(settings, expected);
         }
     }
 }

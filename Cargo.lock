@@ -2155,7 +2155,6 @@ dependencies = [
  "cfg-if",
  "constant_time_eq",
  "cpufeatures",
- "rayon-core",
 ]
 
 [[package]]
@@ -4139,6 +4138,7 @@ dependencies = [
  "overdone-direct3d",
  "psd",
  "quick-xml",
+ "radsort",
  "rfd",
  "rmp-serde",
  "rspirv",
@@ -5073,7 +5073,7 @@ dependencies = [
 
 [[package]]
 name = "overdone-direct3d"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "spirv-cross2",
@@ -5101,8 +5101,6 @@ dependencies = [
  "lichenthrope-storage",
  "miniz_oxide 0.8.9",
  "quick-xml",
- "radsort",
- "rayon-core",
  "rmp-serde",
  "serde",
  "serde_json",

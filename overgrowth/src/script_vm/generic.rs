@@ -4,23 +4,15 @@
 use super::{metadata::Type, sdk::*, *};
 
 const INVALID_TYPE: i32 = -12;
-pub(super) mod lifetime;
-unsafe extern "C-unwind" {
-    #[link_name = "_ZNK11asCDataType10IsReadOnlyEv"]
-    fn read_only(ty: Ptr) -> bool;
-    #[link_name = "_ZNK17asCScriptFunction15GetReturnTypeIdEPj"]
-    fn return_id(f: Ptr, flags: *mut u32) -> i32;
-    #[link_name = "_ZN15asCScriptEngine25ConstructScriptObjectCopyEPvS0_P13asCObjectType"]
-    fn construct(engine: Ptr, dest: Ptr, object: Ptr, ty: Ptr);
-    #[link_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvi"]
-    fn behavior(engine: Ptr, object: Ptr, id: i32);
-}
+pub(crate) mod lifetime;
+use crate::as_datatype::as_c_data_type_is_read_only as read_only;
+use crate::as_scriptfunction::as_c_script_function_get_return_type_id as return_id;
+use crate::as_scriptengine::as_c_script_engine_construct_script_object_copy as construct;
+use crate::behavior::invoke as behavior;
 
-#[unsafe(export_name = "_ZNK10asCGeneric11GetFunctionEv")]
 unsafe extern "C-unwind" fn function(g: Ptr) -> Ptr {
     unsafe { field(g, GENERIC_FUNCTION) }
 }
-#[unsafe(export_name = "_ZNK10asCGeneric12GetAuxiliaryEv")]
 unsafe extern "C-unwind" fn auxiliary(g: Ptr) -> Ptr {
     unsafe {
         let native = field::<Ptr>(function(g), NATIVE);
@@ -31,11 +23,9 @@ unsafe extern "C-unwind" fn auxiliary(g: Ptr) -> Ptr {
         }
     }
 }
-#[unsafe(export_name = "_ZN10asCGeneric9GetObjectEv")]
 unsafe extern "C-unwind" fn object(g: Ptr) -> Ptr {
     unsafe { field(g, GENERIC_RECEIVER) }
 }
-#[unsafe(export_name = "_ZNK10asCGeneric15GetObjectTypeIdEv")]
 unsafe extern "C-unwind" fn receiver_id(g: Ptr) -> i32 {
     unsafe {
         let owner = field::<Ptr>(function(g), OWNER);
@@ -46,7 +36,6 @@ unsafe extern "C-unwind" fn receiver_id(g: Ptr) -> i32 {
         }
     }
 }
-#[unsafe(export_name = "_ZNK10asCGeneric11GetArgCountEv")]
 unsafe extern "C-unwind" fn count(g: Ptr) -> i32 {
     unsafe { array(function(g), PARAMETERS).1 as i32 }
 }
@@ -77,7 +66,6 @@ impl Argument {
     }
 }
 
-#[unsafe(export_name = "_ZNK10asCGeneric12GetArgTypeIdEjPj")]
 unsafe extern "C-unwind" fn arg_type(g: Ptr, index: u32, flags: *mut u32) -> i32 {
     unsafe {
         let Some(a) = Argument::get(g, index) else {
@@ -101,7 +89,6 @@ unsafe extern "C-unwind" fn arg_type(g: Ptr, index: u32, flags: *mut u32) -> i32
     }
 }
 
-#[unsafe(export_name = "_ZN10asCGeneric13GetArgAddressEj")]
 unsafe extern "C-unwind" fn arg_address(g: Ptr, index: u32) -> Ptr {
     unsafe {
         let Some(a) = Argument::get(g, index) else {
@@ -114,7 +101,6 @@ unsafe extern "C-unwind" fn arg_address(g: Ptr, index: u32) -> Ptr {
         }
     }
 }
-#[unsafe(export_name = "_ZN10asCGeneric12GetArgObjectEj")]
 unsafe extern "C-unwind" fn arg_object(g: Ptr, index: u32) -> Ptr {
     unsafe {
         let Some(a) = Argument::get(g, index) else {
@@ -127,7 +113,6 @@ unsafe extern "C-unwind" fn arg_object(g: Ptr, index: u32) -> Ptr {
         }
     }
 }
-#[unsafe(export_name = "_ZN10asCGeneric15GetAddressOfArgEj")]
 unsafe extern "C-unwind" fn slot(g: Ptr, index: u32) -> Ptr {
     unsafe {
         let Some(a) = Argument::get(g, index) else {
@@ -140,14 +125,12 @@ unsafe extern "C-unwind" fn slot(g: Ptr, index: u32) -> Ptr {
         }
     }
 }
-#[unsafe(export_name = "_ZNK10asCGeneric15GetReturnTypeIdEPj")]
 unsafe extern "C-unwind" fn result_type(g: Ptr, flags: *mut u32) -> i32 {
-    unsafe { return_id(function(g), flags) }
+    unsafe { return_id(function(g), flags.cast()) }
 }
 
 macro_rules! scalar {
-    ($get:ident,$set:ident,$ty:ty,$getter:literal,$setter:literal,$words:literal) => {
-        #[unsafe(export_name=$getter)]
+    ($get:ident,$set:ident,$ty:ty,$words:literal) => {
         unsafe extern "C-unwind" fn $get(g: Ptr, index: u32) -> $ty {
             unsafe {
                 let Some(a) = Argument::get(g, index) else {
@@ -162,7 +145,6 @@ macro_rules! scalar {
                 a.slot.cast::<$ty>().read_unaligned()
             }
         }
-        #[unsafe(export_name=$setter)]
         unsafe extern "C-unwind" fn $set(g: Ptr, value: $ty) -> i32 {
             unsafe {
                 let ty = Type::result(function(g));
@@ -184,52 +166,39 @@ scalar!(
     byte,
     ret_byte,
     u8,
-    "_ZN10asCGeneric10GetArgByteEj",
-    "_ZN10asCGeneric13SetReturnByteEh",
     false
 );
 scalar!(
     word,
     ret_word,
     u16,
-    "_ZN10asCGeneric10GetArgWordEj",
-    "_ZN10asCGeneric13SetReturnWordEt",
     false
 );
 scalar!(
     dword,
     ret_dword,
     u32,
-    "_ZN10asCGeneric11GetArgDWordEj",
-    "_ZN10asCGeneric14SetReturnDWordEj",
     false
 );
 scalar!(
     qword,
     ret_qword,
     u64,
-    "_ZN10asCGeneric11GetArgQWordEj",
-    "_ZN10asCGeneric14SetReturnQWordEm",
     true
 );
 scalar!(
     single,
     ret_single,
     f32,
-    "_ZN10asCGeneric11GetArgFloatEj",
-    "_ZN10asCGeneric14SetReturnFloatEf",
     true
 );
 scalar!(
     double,
     ret_double,
     f64,
-    "_ZN10asCGeneric12GetArgDoubleEj",
-    "_ZN10asCGeneric15SetReturnDoubleEd",
     true
 );
 
-#[unsafe(export_name = "_ZN10asCGeneric16SetReturnAddressEPv")]
 unsafe extern "C-unwind" fn return_address(g: Ptr, value: Ptr) -> i32 {
     unsafe {
         let ty = Type::result(function(g));
@@ -251,7 +220,6 @@ unsafe fn destination(g: Ptr) -> Ptr {
             .read_unaligned()
     }
 }
-#[unsafe(export_name = "_ZN10asCGeneric15SetReturnObjectEPv")]
 unsafe extern "C-unwind" fn return_object(g: Ptr, value: Ptr) -> i32 {
     unsafe {
         let ty = Type::result(function(g));
@@ -281,8 +249,7 @@ unsafe extern "C-unwind" fn return_object(g: Ptr, value: Ptr) -> i32 {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCGeneric16GetReturnPointerEv")]
-unsafe extern "C-unwind" fn return_pointer(g: Ptr) -> Ptr {
+pub(crate) unsafe extern "C-unwind" fn return_pointer(g: Ptr) -> Ptr {
     unsafe {
         if Type::result(function(g)).object_result() {
             g.add(GENERIC_OBJECT)
@@ -291,7 +258,6 @@ unsafe extern "C-unwind" fn return_pointer(g: Ptr) -> Ptr {
         }
     }
 }
-#[unsafe(export_name = "_ZN10asCGeneric26GetAddressOfReturnLocationEv")]
 unsafe extern "C-unwind" fn return_location(g: Ptr) -> Ptr {
     unsafe {
         if lich_as_stack_result(function(g)) {

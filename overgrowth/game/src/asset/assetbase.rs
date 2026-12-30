@@ -59,37 +59,8 @@ pub(crate) unsafe fn finish(p: Ptr) {
     unsafe { crate::text::destroy(p.add(16)) }
 }
 
-macro_rules! base_lifetime {
-    ($id:literal) => {
-        #[unsafe(export_name=concat!("_ZN",$id,"C1EP12AssetManagerj"))]
-        unsafe extern "C" fn construct(p: crate::Ptr, owner: crate::Ptr, id: u32) {
-            unsafe { crate::asset::assetbase::initialize(p, owner, id, VIRTUALS, 56) }
-        }
-        #[unsafe(export_name=concat!("_ZN",$id,"C2EP12AssetManagerj"))]
-        unsafe extern "C" fn construct_base(p: crate::Ptr, owner: crate::Ptr, id: u32) {
-            unsafe { construct(p, owner, id) }
-        }
-        #[unsafe(export_name=concat!("_ZN",$id,"D1Ev"))]
-        unsafe extern "C" fn destroy(p: crate::Ptr) {
-            unsafe { crate::asset::assetbase::finish(p) }
-        }
-        #[unsafe(export_name=concat!("_ZN",$id,"D2Ev"))]
-        unsafe extern "C" fn destroy_base(p: crate::Ptr) {
-            unsafe { destroy(p) }
-        }
-        #[unsafe(export_name=concat!("_ZN",$id,"D0Ev"))]
-        unsafe extern "C" fn delete(p: crate::Ptr) {
-            unsafe {
-                destroy(p);
-                crate::view::allocations::delete_scalar::<56>(p);
-            }
-        }
-    };
-}
-pub(crate) use base_lifetime;
 
 crate::class::root_class!("5Asset";loaded,valid,name,std::ptr::null::<()>(),std::ptr::null::<()>(),lichenthrope_storage::abstract_method);
-base_lifetime!("5Asset");
 
 // Asset::IncrementRefCount
 pub(crate) unsafe extern "C" fn asset_increment_ref_count(this: Ptr) {

@@ -3030,7 +3030,7 @@ mod observer {
         delete, destroy_imgui_imgui, imgui_clense, imgui_destroyed_im_element,
         imgui_destroyed_imgui,
     };
-    crate::class::derived_class!("5IMGUI","15IMEventListener";
+    crate::class::derived_class!("5IMGUI", crate::gui::imui::im_events::listener::INFO;
         imgui_destroyed_im_element,imgui_destroyed_imgui,imgui_clense,destroy_imgui_imgui,delete);
     pub(super) const TABLE_PTR: *const () = VIRTUALS;
 }

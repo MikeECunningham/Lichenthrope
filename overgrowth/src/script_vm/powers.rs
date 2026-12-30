@@ -1,21 +1,11 @@
 //! Altered Rust translation of the 2.32 integer exponent helpers. See
 //! LICENSE. Used by both the SDK constant folder and the running VM.
+#![forbid(unsafe_code)]
 use super::limits::*;
 
 macro_rules! signed {
-    ($fn:ident,$num:ty,$limits:ident,$link:literal) => {
-        // The compiler passes an uninitialized output argument. Do not
-        // materialize a reference to it until its first write.
-        const _: () = {
-            #[unsafe(export_name=$link)]
-            unsafe extern "C" fn export(base: $num, exp: $num, out: *mut bool) -> $num {
-                let mut overflow = false;
-                let value = $fn(base, exp, &mut overflow);
-                unsafe { out.write(overflow) };
-                value
-            }
-        };
-        pub(super) fn $fn(base: $num, exp: $num, overflow: &mut bool) -> $num {
+    ($fn:ident,$num:ty,$limits:ident) => {
+        pub(crate) fn $fn(base: $num, exp: $num, overflow: &mut bool) -> $num {
             *overflow = false;
             if exp < 0 || (base == 0 && exp == 0) {
                 *overflow = base == 0;
@@ -48,19 +38,8 @@ macro_rules! signed {
     };
 }
 macro_rules! unsigned {
-    ($fn:ident,$num:ty,$limits:ident,$link:literal) => {
-        // The compiler passes an uninitialized output argument. Do not
-        // materialize a reference to it until its first write.
-        const _: () = {
-            #[unsafe(export_name=$link)]
-            unsafe extern "C" fn export(base: $num, exp: $num, out: *mut bool) -> $num {
-                let mut overflow = false;
-                let value = $fn(base, exp, &mut overflow);
-                unsafe { out.write(overflow) };
-                value
-            }
-        };
-        pub(super) fn $fn(base: $num, exp: $num, overflow: &mut bool) -> $num {
+    ($fn:ident,$num:ty,$limits:ident) => {
+        pub(crate) fn $fn(base: $num, exp: $num, overflow: &mut bool) -> $num {
             *overflow = false;
             if base == 0 && exp == 0 {
                 *overflow = true;
@@ -82,10 +61,10 @@ macro_rules! unsigned {
         }
     };
 }
-signed!(i32_power, i32, SIGNED32, "_Z7as_powiiiRb");
-signed!(i64_power, i64, SIGNED64, "_Z9as_powi64llRb");
-unsigned!(u32_power, u32, UNSIGNED32, "_Z7as_powujjRb");
-unsigned!(u64_power, u64, UNSIGNED64, "_Z9as_powu64mmRb");
+signed!(i32_power, i32, SIGNED32);
+signed!(i64_power, i64, SIGNED64);
+unsigned!(u32_power, u32, UNSIGNED32);
+unsigned!(u64_power, u64, UNSIGNED64);
 
 #[cfg(test)]
 mod tests {

@@ -8,7 +8,10 @@ use std::collections::BTreeMap;
 
 /// A finalizer may re-publish its receiver. Such an instance must never
 /// receive a second callback, including after it is restored from disk.
-pub(crate) unsafe fn completed(obj: Ptr, restore: Option<bool>) -> Option<bool> {
+///
+/// # Safety
+/// The object must be a live, exclusively accessible SDK script object.
+pub unsafe fn completed(obj: Ptr, restore: Option<bool>) -> Option<bool> {
     unsafe {
         if !object::has_finalizer(field(obj, CLASS)) {
             return None;
@@ -24,7 +27,10 @@ pub(crate) unsafe fn completed(obj: Ptr, restore: Option<bool>) -> Option<bool> 
 /// Capture only relative graph ordinals. A raw allocator address, SDK
 /// registration number or a stale object not reachable from a root must
 /// not affect the checkpoint or the witness.
-pub(crate) unsafe fn capture_order(engine: Ptr, nodes: &BTreeMap<usize, u32>) -> Vec<u32> {
+///
+/// # Safety
+/// The caller must hold a live engine and prevent concurrent graph edits.
+pub unsafe fn capture_order(engine: Ptr, nodes: &BTreeMap<usize, u32>) -> Vec<u32> {
     let collector = unsafe { Collector::from_owner(engine.add(COLLECTOR)) };
     let heap = collector.state();
     let mut live: Vec<_> = heap
@@ -41,7 +47,10 @@ pub(crate) unsafe fn capture_order(engine: Ptr, nodes: &BTreeMap<usize, u32>) ->
 /// Permute the order keys already owned by this graph. Objects external to
 /// the archive keep their keys and every future allocation follows the live
 /// set. This must run after a complete collection of the discarded graph.
-pub(crate) unsafe fn restore_order(engine: Ptr, nodes: &[usize]) -> Result<(), &'static str> {
+///
+/// # Safety
+/// The engine must be live and its graph quiescent during restoration.
+pub unsafe fn restore_order(engine: Ptr, nodes: &[usize]) -> Result<(), &'static str> {
     if nodes.len() < 2 {
         return Ok(());
     }

@@ -56,6 +56,7 @@ unsafe extern "C" fn push(p: Buffer, v: &Vector) {
 unsafe extern "C" fn report(p: Buffer, n: &Vector, point: &Vector, d: f32) {
     unsafe { method::<Contact>(p, 4)(p, n, point, d) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z19TestInternalObjectsRK11btTransformS1_RK9btVector3S4_RK18btConvexPolyhedronS7_f")]
 unsafe extern "C" fn test(
     a: &Transform,
@@ -68,6 +69,7 @@ unsafe extern "C" fn test(
 ) -> bool {
     unsafe { lich_clip_internal(&view(h, a), &view(j, b), delta, n, min) != 0 }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_Z24InverseTransformPoint3x3R9btVector3RKS_RK11btTransform")]
 unsafe extern "C" fn inv(out: *mut Vector, v: *const Vector, t: &Transform) {
     let mut result = vector(ZERO);
@@ -76,7 +78,7 @@ unsafe extern "C" fn inv(out: *mut Vector, v: *const Vector, t: &Transform) {
         out.write(result)
     }
 }
-#[unsafe(export_name = "_ZN27btPolyhedralContactClipping18findSeparatingAxisERK18btConvexPolyhedronS2_RK11btTransformS5_R9btVector3RN36btDiscreteCollisionDetectorInterface6ResultE")]
+
 pub(in super::super) unsafe extern "C" fn find(
     h: &Solid,
     j: &Solid,
@@ -139,7 +141,7 @@ unsafe fn clip(
         lich_clip_hulls(&axis, h, j, &scratch, limits[0], limits[1])
     }
 }
-#[unsafe(export_name = "_ZN27btPolyhedralContactClipping19clipFaceAgainstHullERK9btVector3RK18btConvexPolyhedronRK11btTransformR20btAlignedObjectArrayIS0_ESB_ffRN36btDiscreteCollisionDetectorInterface6ResultE")]
+
 pub(in super::super) unsafe extern "C" fn face(
     n: *const Vector,
     h: &Solid,
@@ -152,7 +154,7 @@ pub(in super::super) unsafe extern "C" fn face(
 ) {
     unsafe { clip(n, &view(h, t), ptr::null(), first, second, [lo, hi], result) }
 }
-#[unsafe(export_name = "_ZN27btPolyhedralContactClipping19clipHullAgainstHullERK9btVector3RK18btConvexPolyhedronS5_RK11btTransformS8_ffR20btAlignedObjectArrayIS0_ESB_RN36btDiscreteCollisionDetectorInterface6ResultE")]
+
 pub(in super::super) unsafe extern "C" fn hulls(
     n: *const Vector,
     h: &Solid,
@@ -167,6 +169,7 @@ pub(in super::super) unsafe extern "C" fn hulls(
 ) {
     unsafe { clip(n, &view(h, a), &view(j, b), first, second, [lo, hi], result) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN27btPolyhedralContactClipping8clipFaceERK20btAlignedObjectArrayI9btVector3ERS2_RKS1_f")]
 unsafe extern "C" fn polygon(input: Buffer, out: Buffer, n: *const Vector, d: f32) {
     let mut count = 0;

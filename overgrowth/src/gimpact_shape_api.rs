@@ -75,9 +75,9 @@ mod manager_base {
     use super::*;
     bt_class!("22btPrimitiveManagerBase";6,[];0=>null::<()>(),1=>null::<()>());
 }
-mod faces {
+pub(in crate::physics) mod faces {
     use super::*;
-    bt_class!("N22btGImpactMeshShapePart23TrimeshPrimitiveManagerE","22btPrimitiveManagerBase";6,manager_base::SLOTS;
+    bt_class!("N22btGImpactMeshShapePart23TrimeshPrimitiveManagerE", super::manager_base::INFO;6,manager_base::SLOTS;
         0=>ignore,1=>dispose,2=>yes,3=>count,4=>bounds,5=>triangle);
     unsafe extern "C" fn dispose(p: Raw) {
         unsafe { bt_abi::delete(p.cast(), 96) }
@@ -160,18 +160,18 @@ extern "C" fn identity(_p: Object, _i: i32) -> Transform {
 extern "C" fn ray_stub(_p: Object, _a: &Vector, _b: &Vector, _cb: Raw) {}
 mod base {
     use super::*;
-    bt_class!("23btGImpactShapeInterface","14btConcaveShape";37,shape::CONCAVE;
+    bt_class!("23btGImpactShapeInterface", crate::physics::shapes::api::concave::INFO;37,shape::CONCAVE;
         0=>null::<()>(),1=>null::<()>(),2=>bounds,6=>scale_local,7=>local,11=>set_margin,
         16=>empty,17=>calculate,18=>dirty,19=>constant::<25>,28=>ignore,29=>ignore,30=>child_box,
         35=>ray_stub,36=>empty);
 }
 mod part {
     use super::*;
-    bt_class!("22btGImpactMeshShapePart","23btGImpactShapeInterface";37,base::SLOTS;
+    bt_class!("22btGImpactMeshShapePart", super::base::INFO;37,base::SLOTS;
         0=>destroy,1=>dispose,6=>set,7=>get,8=>inertia,9=>name,11=>set_margin,12=>margin,16=>process,
         20=>constant::<1>,21=>manager,22=>count,23=>no,24=>yes,25=>no,26=>triangle,27=>nothing,28=>lock,
         29=>unlock,31=>none,32=>none,33=>identity,34=>nothing,36=>ray);
-    #[unsafe(export_name = "_ZN22btGImpactMeshShapePartC1EP23btStridingMeshInterfacei")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN22btGImpactMeshShapePartC1EP23btStridingMeshInterfacei"))]
     pub(super) unsafe extern "C" fn init(p: Raw, mesh: Raw, i: i32) {
         unsafe {
             p.write_bytes(0, 280);
@@ -191,18 +191,18 @@ mod part {
             lich_gim_lock(field(m, 44), true, m, bind);
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN22btGImpactMeshShapePartC2EP23btStridingMeshInterfacei")]
     unsafe extern "C" fn base_init(p: Raw, mesh: Raw, i: i32) {
         unsafe { init(p, mesh, i) }
     }
-    #[unsafe(export_name = "_ZN22btGImpactMeshShapePartD0Ev")]
     unsafe extern "C" fn dispose(p: Raw) {
         unsafe {
             destroy(p);
             release(p.cast())
         }
     }
-    #[unsafe(export_name = "_ZN22btGImpactMeshShapePartD1Ev")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN22btGImpactMeshShapePartD1Ev"))]
     unsafe extern "C" fn destroy(p: Raw) {
         unsafe {
             let m = manager(p);
@@ -210,13 +210,14 @@ mod part {
             trees::clear(p.add(88))
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN22btGImpactMeshShapePartD2Ev")]
     unsafe extern "C" fn base_drop(p: Raw) {
         unsafe { destroy(p) }
     }
-    #[unsafe(export_name = "_ZNK22btGImpactMeshShapePart15lockChildShapesEv")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK22btGImpactMeshShapePart15lockChildShapesEv"))]
     extern "C" fn lock(_p: Object) {}
-    #[unsafe(export_name = "_ZNK22btGImpactMeshShapePart17unlockChildShapesEv")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK22btGImpactMeshShapePart17unlockChildShapesEv"))]
     extern "C" fn unlock(_p: Object) {}
     unsafe extern "C" fn get(p: Object) -> *const Vector {
         unsafe { field(manager(p), 24) }
@@ -248,11 +249,10 @@ mod part {
     extern "C" fn name(_p: Object) -> Name {
         c"GImpactMeshShapePart".as_ptr()
     }
-    #[unsafe(export_name = "_ZNK22btGImpactMeshShapePart19processAllTrianglesEP18btTriangleCallbackRK9btVector3S4_")]
     unsafe extern "C" fn process(p: Object, cb: Raw, a: &Vector, b: &Vector) {
         unsafe { visit(p, cb, a, b, false) }
     }
-    #[unsafe(export_name = "_ZNK22btGImpactMeshShapePart21calculateLocalInertiaEfR9btVector3")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK22btGImpactMeshShapePart21calculateLocalInertiaEfR9btVector3"))]
     unsafe extern "C" fn inertia(p: Object, mass: f32, out: *mut Vector) {
         let mut v = vector([0.; 3]);
         unsafe {
@@ -262,7 +262,6 @@ mod part {
             method::<Call>(p, 29)(p.cast_mut())
         }
     }
-    #[unsafe(export_name = "_ZNK22btGImpactMeshShapePart22processAllTrianglesRayEP18btTriangleCallbackRK9btVector3S4_")]
     unsafe extern "C" fn ray(p: Object, cb: Raw, a: &Vector, b: &Vector) {
         unsafe { visit(p, cb, a, b, true) }
     }
@@ -320,7 +319,7 @@ extern "C" fn read_mass<const L: usize>(
 }
 mod mesh {
     use super::*;
-    bt_class!("18btGImpactMeshShape","23btGImpactShapeInterface";37,base::SLOTS;
+    bt_class!("18btGImpactMeshShape", super::base::INFO;37,base::SLOTS;
         0=>destroy,1=>dispose,6=>set,8=>inertia,9=>name,11=>set_margin,13=>constant::<72>,14=>serialize,
         16=>process,17=>refresh,18=>post,20=>constant::<2>,21=>absent,22=>constant::<0>,23=>no,24=>no,
         25=>no,26=>nothing,27=>nothing,30=>skip,31=>none,32=>none,33=>identity,34=>nothing,35=>ray_test,36=>ray);
@@ -392,11 +391,11 @@ mod mesh {
         null_mut()
     }
     extern "C" fn skip(_p: Object, _i: i32, _t: &Transform, _lo: *mut Vector, _hi: *mut Vector) {}
-    #[unsafe(export_name = "_ZNK18btGImpactMeshShape19processAllTrianglesEP18btTriangleCallbackRK9btVector3S4_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK18btGImpactMeshShape19processAllTrianglesEP18btTriangleCallbackRK9btVector3S4_"))]
     unsafe extern "C" fn process(p: Object, cb: Raw, a: &Vector, b: &Vector) {
         unsafe { each(p, |c| method::<Process>(c, 16)(c, cb, a, b)) }
     }
-    #[unsafe(export_name = "_ZNK18btGImpactMeshShape21calculateLocalInertiaEfR9btVector3")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK18btGImpactMeshShape21calculateLocalInertiaEfR9btVector3"))]
     unsafe extern "C" fn inertia(p: Object, mass: f32, out: *mut Vector) {
         let mut v = vector([0.; 3]);
         unsafe {
@@ -404,13 +403,11 @@ mod mesh {
             out.write(v)
         }
     }
-    #[unsafe(export_name = "_ZNK18btGImpactMeshShape22processAllTrianglesRayEP18btTriangleCallbackRK9btVector3S4_")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK18btGImpactMeshShape22processAllTrianglesRayEP18btTriangleCallbackRK9btVector3S4_"))]
     unsafe extern "C" fn ray(p: Object, cb: Raw, a: &Vector, b: &Vector) {
         unsafe { each(p, |c| method::<Process>(c, 36)(c, cb, a, b)) }
     }
-    #[unsafe(export_name = "_ZNK18btGImpactMeshShape7rayTestERK9btVector3S2_RN16btCollisionWorld17RayResultCallbackE")]
     extern "C" fn ray_test(_p: Object, _a: &Vector, _b: &Vector, _cb: Raw) {}
-    #[unsafe(export_name = "_ZNK18btGImpactMeshShape9serializeEPvP12btSerializer")]
     unsafe extern "C" fn serialize(p: Object, out: Raw, s: Raw) -> Name {
         unsafe {
             shape::base::serialize(p, out, s);
@@ -425,7 +422,7 @@ mod mesh {
 }
 mod compound {
     use super::*;
-    bt_class!("22btGImpactCompoundShape","23btGImpactShapeInterface";37,base::SLOTS;
+    bt_class!("22btGImpactCompoundShape", super::base::INFO;37,base::SLOTS;
         0=>destroy,1=>dispose,8=>inertia,9=>name,20=>constant::<0>,21=>manager,22=>count,23=>transforms,
         24=>no,25=>no,26=>nothing,27=>nothing,30=>box_query,31=>get,32=>get,33=>pose,34=>set);
     unsafe extern "C" fn destroy(p: Raw) {
@@ -488,7 +485,7 @@ mod compound {
             hi.write(b[1])
         }
     }
-    #[unsafe(export_name = "_ZNK22btGImpactCompoundShape21calculateLocalInertiaEfR9btVector3")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZNK22btGImpactCompoundShape21calculateLocalInertiaEfR9btVector3"))]
     unsafe extern "C" fn inertia(p: Object, mass: f32, out: *mut Vector) {
         let mut v = vector([0.; 3]);
         unsafe {

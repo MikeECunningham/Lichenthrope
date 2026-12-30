@@ -8,12 +8,10 @@ use super::Ptr;
 unsafe extern "C-unwind" {
     #[cfg(lich_reference_abi)]
     fn lich_as_protect(invoke: unsafe extern "C-unwind" fn(Ptr), state: Ptr) -> bool;
-    #[link_name = "asGetActiveContext"]
-    pub(crate) fn current() -> Ptr;
-    #[cfg(lich_reference_abi)]
-    #[link_name = "_ZN10asCContext12SetExceptionEPKc"]
-    fn exception(ctx: Ptr, message: Ptr) -> i32;
 }
+pub(crate) use crate::script_vm::active::current;
+#[cfg(lich_reference_abi)]
+use crate::script_vm::exception::set_exception as exception;
 
 /// Execute a game callback. The reference test may translate a thrown
 /// application exception into a script exception.

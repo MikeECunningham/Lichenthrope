@@ -135,38 +135,6 @@ unsafe extern "C" fn lich_bt_near(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_bt_dispatch_range(ctx: Ptr, start: i32, end: i32, visit: Visit) {
-    for i in start..end {
-        visit(ctx, i);
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn lich_bt_dispatch_batch(
-    ctx: Ptr,
-    pairs: i32,
-    discrete: bool,
-    standard: bool,
-    run: extern "C" fn(Ptr, bool),
-    collect: Visit,
-    size: extern "C" fn(Ptr) -> i32,
-    index: Visit,
-) {
-    if pairs <= 0 {
-        return;
-    }
-    // Continuous dispatch shares hit fractions. Custom callbacks may also
-    // rely on visitation order. Both run serially before the cache rebuild.
-    run(ctx, discrete && standard);
-    for i in 0..pairs {
-        collect(ctx, i);
-    }
-    for i in 0..size(ctx) {
-        index(ctx, i);
-    }
-}
-
 // A predictive contact can outlive the list reconstructed from broadphase
 // pairs. A stale index must never remove the unrelated contact now there.
 fn slot<T: PartialEq>(array: &[T], item: T, hint: i32) -> Option<usize> {

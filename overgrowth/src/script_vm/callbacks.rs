@@ -84,7 +84,6 @@ impl Hook {
     }
 }
 
-#[unsafe(export_name = "_ZN10asCContext15SetLineCallbackE10asSFuncPtrPvi")]
 pub(super) unsafe extern "C-unwind" fn set_line(
     ctx: Ptr,
     callback: Function,
@@ -93,7 +92,6 @@ pub(super) unsafe extern "C-unwind" fn set_line(
 ) -> i32 {
     unsafe { STEP.install(ctx, &callback, obj, convention) }
 }
-#[unsafe(export_name = "_ZN10asCContext20SetExceptionCallbackE10asSFuncPtrPvi")]
 pub(super) unsafe extern "C-unwind" fn set_exception(
     ctx: Ptr,
     callback: Function,
@@ -102,19 +100,15 @@ pub(super) unsafe extern "C-unwind" fn set_exception(
 ) -> i32 {
     unsafe { THROW.install(ctx, &callback, obj, convention) }
 }
-#[unsafe(export_name = "_ZN10asCContext17ClearLineCallbackEv")]
 pub(super) unsafe extern "C-unwind" fn clear_line(ctx: Ptr) {
     unsafe { STEP.clear(ctx) }
 }
-#[unsafe(export_name = "_ZN10asCContext22ClearExceptionCallbackEv")]
 pub(super) unsafe extern "C-unwind" fn clear_exception(ctx: Ptr) {
     unsafe { THROW.clear(ctx) }
 }
-#[unsafe(export_name = "_ZN10asCContext16CallLineCallbackEv")]
 pub(super) unsafe extern "C-unwind" fn line(ctx: Ptr) {
     unsafe { STEP.invoke(ctx) }
 }
-#[unsafe(export_name = "_ZN10asCContext21CallExceptionCallbackEv")]
 pub(super) unsafe extern "C-unwind" fn exception(ctx: Ptr) {
     unsafe { THROW.invoke(ctx) }
 }

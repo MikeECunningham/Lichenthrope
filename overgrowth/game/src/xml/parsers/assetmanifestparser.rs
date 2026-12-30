@@ -59,17 +59,17 @@ pub(crate) unsafe extern "C" fn asset_manifest_parser_load(this: Ptr, path: Ptr)
                     );
                     ffi::basic_string_assign(
                         a.add(ASSET_PATH),
-                        ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(c"path"))),
+                        ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(c"path")).cast()).cast_mut().cast(),
                     );
                     *a.add(ASSET_ASSET_TYPE).cast::<u32>() = ffi::get_asset_type_value(
-                        ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(c"asset_type"))),
+                        ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(c"asset_type")).cast()),
                     );
                     *a.add(ASSET_PRELOAD).cast::<bool>() =
-                        ffi::says_true(ffi::ti_xml_element_attribute(e, c_text(c"preload")))
+                        ffi::says_true(ffi::ti_xml_element_attribute(e, c_text(c"preload")).cast())
                             != 0i32;
                     ffi::string_flags_to_uint32(
-                        a.add(ASSET_LOAD_FLAGS),
-                        ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(c"load_flags"))),
+                        a.add(ASSET_LOAD_FLAGS).cast(),
+                        ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(c"load_flags")).cast()),
                     );
                     ffi::vector_push_back(this.add(ASSET_MANIFEST_PARSER_ASSETS), a);
                     e = ffi::ti_xml_node_next_sibling_element(e, c_text(c"Asset"));
@@ -108,5 +108,5 @@ pub(crate) mod interface {
         asset_manifest_parser_clear as clear, asset_manifest_parser_load as load,
         asset_manifest_parser_save as save,
     };
-    crate::class::derived_class!("19AssetManifestParser","13XMLParserBase";load,save,clear);
+    crate::class::derived_class!("19AssetManifestParser", crate::xml::parsers::base::INFO;load,save,clear);
 }

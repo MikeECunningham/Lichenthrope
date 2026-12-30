@@ -4,7 +4,7 @@ use super::super::{
     bullet_abi::{self as bt_abi, Object, Pointers, Raw, field, read},
     bullet_array::{Array, method},
     bullet_memory,
-    bullet_threads::{lock, parallel, unlock},
+    bullet_threads::{lock, ranges, unlock},
     dynamics::bodies::State,
     manifold::{
         algorithms::Info,
@@ -147,11 +147,11 @@ unsafe fn remove(p: Owner, m: Cache, batch: bool) {
         lich_bt_pool_return(&pool((*p).contacts), m.cast())
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher13clearManifoldEP20btPersistentManifold")]
+
 unsafe extern "C" fn clear(_: Owner, m: Cache) {
     unsafe { Manifold::clear(m) }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher13findAlgorithmEPK24btCollisionObjectWrapperS2_P20btPersistentManifold22ebtDispatcherQueryType")]
+
 unsafe extern "C" fn find(p: Owner, a: Body, b: Body, m: Cache, query: i32) -> Raw {
     unsafe {
         let f = lich_bt_lookup(
@@ -171,11 +171,11 @@ unsafe extern "C" fn find(p: Owner, a: Body, b: Body, m: Cache, query: i32) -> R
         method::<extern "C" fn(Raw, &Info, Body, Body) -> Raw>(f, 2)(f, &ci, a, b)
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher13needsResponseEPK17btCollisionObjectS2_")]
+
 unsafe extern "C" fn response(_: Owner, a: *const State, b: *const State) -> bool {
     unsafe { lich_bt_response((*a).flags, (*b).flags) != 0 }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher14getNewManifoldEPK17btCollisionObjectS2_")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btCollisionDispatcher14getNewManifoldEPK17btCollisionObjectS2_"))]
 unsafe extern "C" fn create(p: Owner, a: *const State, b: *const State) -> Cache {
     unsafe { acquire(p, a, b, false) }
 }
@@ -187,14 +187,14 @@ extern "C" fn accepts(x: Raw, y: Raw) -> i32 {
         )
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher14needsCollisionEPK17btCollisionObjectS2_")]
+
 unsafe extern "C" fn needs(_: Owner, a: *mut State, b: *mut State) -> bool {
     unsafe {
         let [x, y] = [a, b].map(|p| !matches!((*p).activation, 2 | 5));
         lich_bt_needs_pair(a.cast(), b.cast(), x, y, accepts) != 0
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher15releaseManifoldEP20btPersistentManifold")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btCollisionDispatcher15releaseManifoldEP20btPersistentManifold"))]
 unsafe extern "C" fn release(p: Owner, m: Cache) {
     unsafe { remove(p, m, false) }
 }
@@ -240,7 +240,7 @@ extern "C" fn sweep(ctx: Raw) -> f32 {
         )
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher19defaultNearCallbackER16btBroadphasePairRS_RK16btDispatcherInfo")]
+
 unsafe extern "C" fn near(pair: *mut Pair, d: Owner, info: Raw) {
     unsafe {
         let [a, b] = [(*pair).a, (*pair).b].map(|p| (*p).client.cast::<State>());
@@ -273,7 +273,7 @@ unsafe extern "C" fn near(pair: *mut Pair, d: Owner, info: Raw) {
         )
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher22freeCollisionAlgorithmEPv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btCollisionDispatcher22freeCollisionAlgorithmEPv"))]
 unsafe extern "C" fn deallocate(p: Owner, a: Raw) {
     unsafe { lich_bt_pool_return(&pool((*p).algorithms), a) }
 }
@@ -289,7 +289,7 @@ unsafe extern "C" fn visit(cb: &PairCallback, pair: *mut Pair) -> bool {
     false
 }
 static VISIT: Pointers<3> = Pointers([noop as *const (), noop as *const (), visit as *const ()]);
-#[unsafe(export_name = "_ZN21btCollisionDispatcher25dispatchAllCollisionPairsEP22btOverlappingPairCacheRK16btDispatcherInfoP12btDispatcher")]
+
 unsafe extern "C" fn dispatch(d: Owner, cache: Raw, info: Raw, dispatcher: Raw) {
     let mut cb = PairCallback {
         table: VISIT.0.as_ptr().cast(),
@@ -302,11 +302,11 @@ unsafe extern "C" fn dispatch(d: Owner, cache: Raw, info: Raw, dispatcher: Raw) 
         )
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher26allocateCollisionAlgorithmEi")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btCollisionDispatcher26allocateCollisionAlgorithmEi"))]
 unsafe extern "C" fn allocate(p: Owner, n: i32) -> Raw {
     unsafe { lich_bt_pool_acquire(&pool((*p).algorithms), n, true) }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcher27registerCollisionCreateFuncEiiP30btCollisionAlgorithmCreateFunc")]
+
 pub(in super::super) unsafe extern "C" fn set_contact(p: Raw, a: i32, b: i32, f: Raw) {
     unsafe {
         lich_bt_register_factory(
@@ -317,6 +317,7 @@ pub(in super::super) unsafe extern "C" fn set_contact(p: Raw, a: i32, b: i32, f:
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btCollisionDispatcher31registerClosestPointsCreateFuncEiiP30btCollisionAlgorithmCreateFunc")]
 unsafe extern "C" fn set_closest(p: Owner, a: i32, b: i32, f: Raw) {
     unsafe { lich_bt_register_factory((&raw mut (*p).distance).cast(), a, b, f) }
@@ -326,7 +327,7 @@ extern "C" fn lookup(config: Raw, a: i32, b: i32, distance: bool) -> Raw {
         method::<extern "C" fn(Raw, i32, i32) -> Raw>(config, 4 + distance as usize)(config, a, b)
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcherC1EP24btCollisionConfiguration")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btCollisionDispatcherC1EP24btCollisionConfiguration"))]
 pub(in crate::physics) unsafe extern "C" fn init(p: Owner, config: Raw) {
     unsafe {
         (*p).table = VIRTUALS;
@@ -345,21 +346,23 @@ pub(in crate::physics) unsafe extern "C" fn init(p: Owner, config: Raw) {
         )
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btCollisionDispatcherC2EP24btCollisionConfiguration")]
 unsafe extern "C" fn base(p: Owner, c: Raw) {
     unsafe { init(p, c) }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcherD0Ev")]
+
 unsafe extern "C" fn dispose(p: Owner) {
     unsafe {
         destroy(p);
         bt_abi::delete(p.cast(), 20872)
     }
 }
-#[unsafe(export_name = "_ZN21btCollisionDispatcherD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN21btCollisionDispatcherD1Ev"))]
 unsafe extern "C" fn destroy(p: Owner) {
     unsafe { (*p).manifolds.clear() }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN21btCollisionDispatcherD2Ev")]
 unsafe extern "C" fn destroy_base(p: Owner) {
     unsafe { destroy(p) }
@@ -382,106 +385,58 @@ unsafe extern "C" fn data(p: Owner) -> *mut Cache {
 unsafe extern "C" fn allocator(p: Owner) -> *mut Pool {
     unsafe { (*p).contacts }
 }
-bt_class!("21btCollisionDispatcher","12btDispatcher";16,[];0=>destroy,1=>dispose,2=>find,3=>create,4=>release,5=>clear,6=>needs,7=>response,8=>dispatch,
+bt_class!("21btCollisionDispatcher", super::super::bullet_callbacks::dispatcher::INFO;16,[];0=>destroy,1=>dispose,2=>find,3=>create,4=>release,5=>clear,6=>needs,7=>response,8=>dispatch,
     9=>count,10=>get,11=>data,12=>allocator,13=>allocator,14=>allocate,15=>deallocate);
 
 pub(in crate::physics) mod multi {
     use super::*;
     type D = *mut Multi;
-    #[unsafe(export_name = "_ZN23btCollisionDispatcherMt14getNewManifoldEPK17btCollisionObjectS2_")]
     unsafe extern "C" fn create(d: D, a: *const State, b: *const State) -> Cache {
         unsafe { acquire(d.cast(), a, b, (*d).batch) }
     }
-    #[unsafe(export_name = "_ZN23btCollisionDispatcherMt15releaseManifoldEP20btPersistentManifold")]
     unsafe extern "C" fn release(d: D, m: Cache) {
         unsafe { remove(d.cast(), m, (*d).batch) }
     }
-    #[repr(C)]
-    struct Batch {
-        table: *const (),
-        d: D,
-        callback: Near,
-        cache: Raw,
-        info: Raw,
-        n: i32,
-        pairs: *mut Pair,
-    }
-    extern "C" fn visit(ctx: Raw, i: i32) {
-        unsafe {
-            let w = &*ctx.cast::<Batch>();
-            (w.callback)(w.pairs.add(i as usize), w.d.cast(), w.info)
-        }
-    }
-    extern "C" fn range(ctx: Raw, a: i32, b: i32) {
-        lich_bt_dispatch_range(ctx, a, b, visit)
-    }
-    static RUN: Pointers<3> = Pointers([noop as *const (), noop as *const (), range as *const ()]);
     unsafe fn pairs(c: Raw) -> *mut Pair {
         unsafe { method::<extern "C" fn(Raw) -> *mut Pair>(c, 5)(c) }
     }
-    extern "C" fn run(ctx: Raw, concurrent: bool) {
-        unsafe {
-            let w = ctx.cast::<Batch>();
-            let d = (*w).d;
-            (*d).batch = true;
-            if concurrent {
-                parallel(0, (*w).n, (*d).grain, ctx)
-            } else {
-                range(ctx, 0, (*w).n)
-            }
-            (*d).batch = false;
-            (*d).base.manifolds.len = 0;
-            (*w).pairs = pairs((*w).cache)
-        }
-    }
-    extern "C" fn collect(ctx: Raw, i: i32) {
-        unsafe {
-            let w = &*ctx.cast::<Batch>();
-            let a = (*w.pairs.add(i as usize)).algorithm;
-            if !a.is_null() {
-                method::<extern "C" fn(Raw, *mut List)>(a, 4)(a, &raw mut (*w.d).base.manifolds)
-            }
-        }
-    }
-    extern "C" fn size(ctx: Raw) -> i32 {
-        unsafe { (*(*ctx.cast::<Batch>()).d).base.manifolds.len }
-    }
-    extern "C" fn index(ctx: Raw, i: i32) {
-        unsafe {
-            let d = (*ctx.cast::<Batch>()).d;
-            (**(*d).base.manifolds.data.add(i as usize)).index = i
-        }
-    }
-    #[unsafe(export_name = "_ZN23btCollisionDispatcherMt25dispatchAllCollisionPairsEP22btOverlappingPairCacheRK16btDispatcherInfoP12btDispatcher")]
     unsafe extern "C" fn dispatch(d: D, cache: Raw, info: Raw, _: Raw) {
         unsafe {
             let n = method::<extern "C" fn(Raw) -> i32>(cache, 9)(cache);
-            if n == 0 {
+            if n <= 0 {
                 return;
             }
             let callback = (*d).base.callback;
-            let mut w = Batch {
-                table: RUN.0.as_ptr().cast(),
-                d,
-                callback,
-                cache,
-                info,
-                n,
-                pairs: pairs(cache),
+            let entries = pairs(cache);
+            let process = move |start: i32, end: i32| {
+                for i in start..end {
+                    callback(entries.add(i as usize), d.cast(), info);
+                }
             };
-            lich_bt_dispatch_batch(
-                (&raw mut w).cast(),
-                n,
-                read::<i32>(info, 8) == 1,
-                ptr::fn_addr_eq(callback, near as Near),
-                run,
-                collect,
-                size,
-                index,
-            )
+            (*d).batch = true;
+            // Sweeps share the earliest hit fraction. Custom callbacks may
+            // depend on visitation order. Only discrete default pairs may
+            // run independently. The range scheduler joins before rebuild.
+            if read::<i32>(info, 8) == 1 && ptr::fn_addr_eq(callback, near as Near) {
+                ranges(0, n, (*d).grain, process);
+            } else {
+                process(0, n);
+            }
+            (*d).batch = false;
+            (*d).base.manifolds.len = 0;
+            let entries = pairs(cache);
+            for i in 0..n as usize {
+                let a = (*entries.add(i)).algorithm;
+                if !a.is_null() {
+                    method::<extern "C" fn(Raw, *mut List)>(a, 4)(a, &raw mut (*d).base.manifolds);
+                }
+            }
+            for i in 0..(*d).base.manifolds.len {
+                (**(*d).base.manifolds.data.add(i as usize)).index = i;
+            }
         }
     }
-    #[unsafe(export_name = "_ZN23btCollisionDispatcherMtC1EP24btCollisionConfigurationi")]
+    #[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN23btCollisionDispatcherMtC1EP24btCollisionConfigurationi"))]
     pub(in crate::physics) unsafe extern "C" fn init(d: D, c: Raw, grain: i32) {
         unsafe {
             super::init(d.cast(), c);
@@ -490,6 +445,7 @@ pub(in crate::physics) mod multi {
             (*d).grain = grain
         }
     }
+    #[cfg(not(feature = "game"))]
     #[unsafe(export_name = "_ZN23btCollisionDispatcherMtC2EP24btCollisionConfigurationi")]
     unsafe extern "C" fn base(d: D, c: Raw, grain: i32) {
         unsafe { init(d, c, grain) }
@@ -500,7 +456,7 @@ pub(in crate::physics) mod multi {
             bt_abi::delete(d.cast(), 20880)
         }
     }
-    bt_class!("23btCollisionDispatcherMt","21btCollisionDispatcher";16,super::SLOTS;1=>dispose,3=>create,4=>release,8=>dispatch);
+    bt_class!("23btCollisionDispatcherMt", super::INFO;16,super::SLOTS;1=>dispose,3=>create,4=>release,8=>dispatch);
 }
 
 #[cfg(all(test, feature = "game"))]

@@ -223,7 +223,7 @@ const K_IN_GAME: u32 = 0u32;
 
 // ArmorProtection::MaterialName
 pub(crate) unsafe extern "C" fn armor_protection_material_name(m: i32) -> Ptr {
-    unsafe { ffi::armor_protection_lich_material_name(m) }
+    ffi::armor_protection_lich_material_name(m).cast_mut().cast()
 }
 
 // ProgressionUI::(anonymous namespace)::Box::min

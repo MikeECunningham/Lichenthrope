@@ -33,17 +33,17 @@ const K_NUM_LABELS: u32 = 52u32;
 const WARNING: u32 = 8u32;
 
 // (anonymous namespace)::Down
-pub(crate) unsafe extern "C" fn anonymous_namespace_down(keys: Ptr, sc: i32) -> bool {
+unsafe fn down(keys: Ptr, sc: i32) -> bool {
     unsafe { ffi::keyboard_is_scancode_down(keys, sc as u32, KIMF_ANY) }
 }
 
 // (anonymous namespace)::KeyCode
-pub(crate) unsafe extern "C" fn anonymous_namespace_key_code(s: Ptr, n: u64) -> i32 {
+fn key_code(s: &[u8]) -> i32 {
     unsafe {
         let key_value: u32 = {
             let tmp = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
             ffi::string_to_sdl_scancode(tmp.create(|dst| {
-                ffi::init_basic_string(dst, s, n);
+                ffi::init_basic_string(dst, s.as_ptr().cast_mut(), s.len() as u64);
             }))
         };
         if (key_value as i32) == (SDL_SCANCODE_SYSREQ as i32) {
@@ -56,16 +56,16 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_key_code(s: Ptr, n: u64) -> 
 
 // KeyCommand::Initialize
 pub(crate) unsafe extern "C" fn key_command_initialize() {
-    unsafe { ffi::clear(true) }
+    ffi::clear(true)
 }
 
 pub(crate) unsafe extern "C" fn key_command_finalize_bindings() {
-    unsafe { ffi::order() }
+    ffi::order()
 }
 
 pub(crate) unsafe extern "C" fn key_command_bind_string(bind: Ptr) {
     unsafe {
-        let status = ffi::bind(bind, anonymous_namespace_key_code);
+        let status = ffi::bind(std::ffi::CStr::from_ptr(bind.cast()), key_code);
         if status < 0i32 {
             ffi::fatal_error(c_text(c"Error"), c_text(c"Invalid key binding: %s"), bind);
         }
@@ -92,7 +92,7 @@ pub(crate) struct Keysym {
 const _: () = assert!(size_of::<Keysym>() == 16);
 
 pub(crate) unsafe fn key_command_handle_key_down_event(keyboard: Ptr, key: Ptr) {
-    unsafe { ffi::press(key.cast::<i32>().read(), keyboard, anonymous_namespace_down) }
+    unsafe { ffi::press(key.cast::<i32>().read(), |sc| down(keyboard, sc)) }
 }
 
 unsafe fn check(keyboard: Ptr, label: i32, pressed: bool, modes: u32) -> bool {
@@ -103,8 +103,7 @@ unsafe fn check(keyboard: Ptr, label: i32, pressed: bool, modes: u32) -> bool {
                 pressed,
                 ffi::keyboard_get_modes(keyboard),
                 modes,
-                keyboard,
-                anonymous_namespace_down,
+                |sc| down(keyboard, sc),
             )
     }
 }
@@ -126,9 +125,9 @@ pub(crate) unsafe extern "C" fn key_command_check_down(
 }
 
 pub(crate) unsafe extern "C" fn key_command_get_display_text(label: i32) -> Ptr {
-    unsafe { ffi::display(label) }
+    ffi::display(label).cast_mut().cast()
 }
 
 pub(crate) unsafe extern "C" fn key_command_clear_key_presses() {
-    unsafe { ffi::clear(false) }
+    ffi::clear(false)
 }

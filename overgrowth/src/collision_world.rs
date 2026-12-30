@@ -80,7 +80,7 @@ impl World {
 }
 use super::{
     bullet_abi::{self as bt_abi, Object, Pointers, read},
-    bullet_threads::Floating,
+    Floating,
     dbvt, dispatcher,
     dynamics::bodies,
     manifold::api::{self as contacts, Manifold},
@@ -95,7 +95,7 @@ const ZERO: Vector = vector([0.; 3]);
 
 bt_class!("16btCollisionWorld";14,[];0=>destroy,1=>dispose,2=>update,3=>compute,4=>set_debug,5=>debug,
  6=>draw,7=>draw_object,8=>ray,9=>add,10=>refresh,11=>remove,12=>detect,13=>serialize);
-#[unsafe(export_name = "_ZN16btCollisionWorldC1EP12btDispatcherP21btBroadphaseInterfaceP24btCollisionConfiguration")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btCollisionWorldC1EP12btDispatcherP21btBroadphaseInterfaceP24btCollisionConfiguration"))]
 pub(super) unsafe extern "C" fn init(w: W, d: Raw, bp: Raw, _config: Raw) {
     unsafe {
         w.write(World {
@@ -124,18 +124,19 @@ pub(super) unsafe extern "C" fn init(w: W, d: Raw, bp: Raw, _config: Raw) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btCollisionWorldC2EP12btDispatcherP21btBroadphaseInterfaceP24btCollisionConfiguration")]
 unsafe extern "C" fn base(w: W, d: Raw, bp: Raw, c: Raw) {
     unsafe { init(w, d, bp, c) }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorldD0Ev")]
+
 unsafe extern "C" fn dispose(w: W) {
     unsafe {
         destroy(w);
         bt_abi::delete(w.cast(), size_of::<World>())
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorldD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btCollisionWorldD1Ev"))]
 pub(super) unsafe extern "C" fn destroy(w: W) {
     unsafe {
         (*w).table = VIRTUALS;
@@ -143,6 +144,7 @@ pub(super) unsafe extern "C" fn destroy(w: W) {
         (*w).objects.clear()
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btCollisionWorldD2Ev")]
 unsafe extern "C" fn destroy_base(w: W) {
     unsafe { destroy(w) }
@@ -228,11 +230,11 @@ static HOOKS: ProxyHooks = ProxyHooks {
     create,
     set,
 };
-#[unsafe(export_name = "_ZN16btCollisionWorld22refreshBroadphaseProxyEP17btCollisionObject")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btCollisionWorld22refreshBroadphaseProxyEP17btCollisionObject"))]
 unsafe extern "C" fn refresh(w: W, b: Body) {
     unsafe { lich_bt_proxy_create(w.cast(), &HOOKS, b.cast(), (*w).objects.len, 0, 0, true) }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld18addCollisionObjectEP17btCollisionObjectii")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btCollisionWorld18addCollisionObjectEP17btCollisionObjectii"))]
 pub(super) unsafe extern "C" fn add(w: W, b: Body, group: i32, mask: i32) {
     unsafe {
         lich_bt_proxy_create(
@@ -246,7 +248,7 @@ pub(super) unsafe extern "C" fn add(w: W, b: Body, group: i32, mask: i32) {
         )
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld21removeCollisionObjectEP17btCollisionObject")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btCollisionWorld21removeCollisionObjectEP17btCollisionObject"))]
 pub(super) unsafe extern "C" fn remove(w: W, b: Body) {
     unsafe {
         // Swap removal can move an active object into the sleeping run.
@@ -261,8 +263,8 @@ pub(super) unsafe extern "C" fn remove(w: W, b: Body) {
         )
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld16updateSingleAabbEP17btCollisionObject")]
-unsafe extern "C" fn update_aabb(w: W, b: Body) {
+
+pub(in crate::physics) unsafe extern "C" fn update_aabb(w: W, b: Body) {
     unsafe {
         let [mut lo, mut hi] = bounds(b);
         let continuous = (*w).info.continuous && (*b).kind == 2 && (*b).flags & 3 == 0;
@@ -308,7 +310,7 @@ extern "C" fn active(w: Raw, i: i32) -> i32 {
 extern "C" fn visit(w: Raw, i: i32) {
     unsafe { update_aabb(w.cast(), entry(w, i).cast()) }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld11updateAabbsEv")]
+
 unsafe extern "C" fn update(w: W) {
     unsafe {
         (*w).check_passive();
@@ -353,7 +355,7 @@ fn a_woken_or_modified_body_ends_the_sleeping_run_immediately() {
     world.force = true;
     assert_eq!(unsafe { world.passive_prefix() }, 0);
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld23computeOverlappingPairsEv")]
+
 unsafe extern "C" fn compute(w: W) {
     unsafe {
         let bp = (*w).broadphase;
@@ -380,12 +382,12 @@ extern "C" fn dispatch(w: Raw) {
         }
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld33performDiscreteCollisionDetectionEv")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN16btCollisionWorld33performDiscreteCollisionDetectionEv"))]
 unsafe extern "C" fn detect(w: W) {
     let _env = Floating::canonical();
     dispatcher::lich_bt_detect(w.cast(), update_all, compute_all, dispatch)
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld25serializeCollisionObjectsEP12btSerializer")]
+
 pub(super) unsafe extern "C" fn save_objects(w: W, s: Raw) {
     unsafe {
         let mut seen = std::collections::BTreeSet::new();
@@ -403,7 +405,7 @@ pub(super) unsafe extern "C" fn save_objects(w: W, s: Raw) {
         }
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld25serializeContactManifoldsEP12btSerializer")]
+
 pub(super) unsafe extern "C" fn save_manifolds(w: W, s: Raw) {
     unsafe {
         if method::<extern "C" fn(Raw) -> i32>(s, 13)(s) & 8 == 0 {
@@ -419,7 +421,7 @@ pub(super) unsafe extern "C" fn save_manifolds(w: W, s: Raw) {
         }
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld9serializeEP12btSerializer")]
+
 unsafe extern "C" fn serialize(w: W, s: Raw) {
     unsafe {
         method::<extern "C" fn(Raw)>(s, 8)(s);

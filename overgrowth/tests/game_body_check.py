@@ -1,5 +1,6 @@
 """Exercise game rigid-body setup against exact Overdone formulas without a client."""
 import argparse
+from hashlib import sha256
 from pathlib import Path
 import shlex
 import subprocess
@@ -8,7 +9,6 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from retarget import BUILD, HERE, PROJECT, ROOT
 from test_libm import physics_dependencies
-import contacts
 
 OUT = PROJECT / "target" / "game-body-check"
 
@@ -21,8 +21,7 @@ def main():
     if args.libm:
         libm = args.libm.resolve()
     OUT.mkdir(parents=True, exist_ok=True)
-    source = (ROOT / contacts.SOURCE).read_text()
-    contacts.patch(source)
+    source = (ROOT / "Source/Physics/bulletworld.cpp").read_text()
 
     def excerpt(after, start, end):
         i = source.index(start, source.index(after))
@@ -30,7 +29,7 @@ def main():
 
     fragment = excerpt("mat4 GetBoneMat(", "mat4 GetBoneMat(", "BulletObject *BulletWorld::CreateCapsule")
     fragment = fragment.replace("BulletWorld::GetCapsuleTransform", "GetCapsuleTransform")
-    fragment += excerpt("void CenterAtCOMTri", "void CenterAtCOMTri", "btConvexHullShape *CreateConvex")
+    fragment += excerpt("void CenterAtCOMTri", "void CenterAtCOMTri", "\n}\n") + "\n}\n"
     fragment += "void filters(float mass, BWFlags flags, short& collision_group, short& collision_flags) {\n"
     fragment += excerpt("short &collision_flags = object->collision_flags;", "if (mass", "dynamics_world_->addRigidBody") + "}\n"
     fragment += "void capsule(vec3 start,vec3 end,float radius,BoneCapsule& out) {\n"
@@ -43,6 +42,10 @@ btTransform slide(const vec3& from,const vec3& to,const vec3& pos,const btTransf
 """
     fragment += excerpt("BulletWorld::CreateSpikeConstraint(", "vec3 axis =", "btRigidBody *pBodyB")
     fragment += "return body.inverse() * frameInW;\n}\n"
+    # Pin the exact operations compiled below. The full contact adapter
+    # also depends on unrelated world allocation and mesh caching code.
+    if sha256(fragment.encode()).hexdigest() != "9e15cd57d0db01e412f7ab135334ba014dff07f4b2e6de0f21d19e03267001da":
+        raise RuntimeError("Bullet body formulas changed. Review the corresponding Rust setup functions.")
     (OUT / "formulas.inc").write_text(fragment)
     declarations = (HERE / "native/game_bodies.inc").read_text()
     (OUT / "layout.inc").write_text(declarations[declarations.index("struct BodySettings"):declarations.index("static_assert")])

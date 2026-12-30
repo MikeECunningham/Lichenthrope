@@ -107,7 +107,7 @@ pub(crate) unsafe extern "C" fn ambient_sound_get_occlusion_position(
 }
 
 use super::al_audio::{audio_emitter_unsubscribe, emitter};
-crate::class::derived_class!("12ambientSound","12AudioEmitter";
+crate::class::derived_class!("12ambientSound", crate::sound::al_audio::emitter::INFO;
     emitter::release,delete,ambient_sound_keep_playing,ambient_sound_get_position,ambient_sound_get_direction,
     ambient_sound_get_velocity,ambient_sound_get_position_2,ambient_sound_get_occlusion_position,
     emitter::zero,ambient_sound_get_pitch_multiplier,ambient_sound_get_volume,audio_emitter_unsubscribe,

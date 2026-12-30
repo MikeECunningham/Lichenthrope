@@ -87,7 +87,7 @@ unsafe fn poly(d: Raw, s: Object, t: &Transform, c: &Vector) {
 }
 type Draw = extern "C" fn(W, &Transform, Object, &Vector);
 type Solid = extern "C" fn(Raw, f32, f32, i32, &Transform, &Vector);
-#[unsafe(export_name = "_ZN16btCollisionWorld15debugDrawObjectERK11btTransformPK16btCollisionShapeRK9btVector3")]
+
 pub(super) unsafe extern "C" fn draw_object(w: W, t: &Transform, s: Object, c: &Vector) {
     unsafe {
         let d = method::<extern "C" fn(W) -> Raw>(w.cast(), 5)(w);
@@ -174,7 +174,7 @@ pub(super) unsafe extern "C" fn draw_object(w: W, t: &Transform, s: Object, c: &
 }
 #[repr(C)]
 struct Colors([Vector; 7]);
-#[unsafe(export_name = "_ZN16btCollisionWorld14debugDrawWorldEv")]
+
 pub(in super::super) unsafe extern "C" fn draw(w: W) {
     unsafe {
         let d = method::<extern "C" fn(W) -> Raw>(w.cast(), 5)(w);

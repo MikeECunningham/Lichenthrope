@@ -251,7 +251,7 @@ mod context {
 
 mod build {
     use super::*;
-    crate::class::derived_class!("12BuildContext","9rcContext";
+    crate::class::derived_class!("12BuildContext", crate::ai::sample_interfaces::context::INFO;
         release,delete,build_context_do_reset_log,build_context_do_log,build_context_do_reset_timers,
         build_context_do_start_timer,build_context_do_stop_timer,build_context_do_get_accumulated_time);
     unsafe extern "C" fn release(_: Ptr) {}
@@ -261,7 +261,7 @@ mod build {
 }
 mod file {
     use super::*;
-    crate::class::derived_class!("6FileIO","8duFileIO";
+    crate::class::derived_class!("6FileIO", crate::ai::recast_dump::IO_CLASS;
         destroy_file_io_file_io,delete,file_io_is_writing,file_io_is_reading,file_io_write,file_io_read);
     unsafe extern "C" fn delete(p: Ptr) {
         unsafe {

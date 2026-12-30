@@ -15,6 +15,22 @@ use std::ffi::CStr;
 
 const NPOS: u64 = u64::MAX;
 
+/// Read a fixed-width metadata field without exposing its unused tail.
+/// The field need not be UTF-8 or end in a terminator if completely full.
+///
+/// # Safety
+/// The owner keeps a field of N bytes live during the call. Bytes up to
+/// and including the first zero, or all N bytes if full, are initialized.
+#[inline]
+pub(crate) unsafe fn with_fixed<const N: usize, R>(p: Ptr, f: impl FnOnce(&[u8]) -> R) -> R {
+    // SAFETY: the bounded scan stops at the first NUL. Only the initialized
+    // prefix is borrowed and its lifetime cannot escape through the result.
+    unsafe {
+        let len = libc::strnlen(p.cast(), N);
+        f(std::slice::from_raw_parts(p, len))
+    }
+}
+
 // Match the engine's byte-oriented numeric parser, including EOF.
 pub(crate) fn digit(byte: i32) -> i32 {
     i32::from((48..=57).contains(&byte))
@@ -256,6 +272,17 @@ pub(crate) unsafe fn assign_part(out: Ptr, s: Ptr, start: u64, n: u64) -> Ptr {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fixed_field_respects_its_boundary_and_short_names() {
+        let mut data = *b"abc!\0";
+        // SAFETY: three fully initialized bytes followed by a separate field.
+        unsafe {
+            assert_eq!(with_fixed::<3, _>(data.as_mut_ptr(), <[u8]>::to_vec), b"abc");
+            data[1] = 0;
+            assert_eq!(with_fixed::<3, _>(data.as_mut_ptr(), <[u8]>::to_vec), b"a");
+        }
+    }
+
     #[test]
     fn script_folder_draft_works_at_odd_word_offsets() {
         // A 32-bit argument can precede a string on the script stack.

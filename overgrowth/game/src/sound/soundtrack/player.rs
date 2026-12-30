@@ -4,10 +4,7 @@
 use super::*;
 use crate::{
     class::{derived_class, root_class},
-    sound::{
-        al_audio::{audio_emitter_unsubscribe, emitter},
-        loader::void_loader,
-    },
+    sound::al_audio::{audio_emitter_unsubscribe, emitter},
     view::{
         allocations, counted,
         handles::soundtrack,
@@ -17,30 +14,13 @@ use crate::{
     xml::parsers::musicxmlparser::{self as music, library},
 };
 
-unsafe extern "C" {
-
-    #[link_name = "_ZN15TransitionMixerC1ENS_14TransitionTypeEf"]
-    fn mixer(p: Ptr, curve: i32, seconds: f32);
-    #[link_name = "_ZN18LimiterAudioFilterC1Ev"]
-    fn limiter(p: Ptr);
-}
+use crate::audio::mixer;
+use crate::audio::limiter;
 
 macro_rules! destructor {
-    ($class:literal,$size:literal, $p:ident $body:block) => {
-        #[unsafe(export_name=concat!("_ZN",$class,"D1Ev"))]
+    ($size:literal, $p:ident $body:block) => {
         pub(crate) unsafe extern "C" fn complete($p:Ptr) $body
-        #[unsafe(export_name=concat!("_ZN",$class,"D2Ev"))]
-        unsafe extern "C" fn base_release(p:Ptr){ unsafe { complete(p) } }
-        #[unsafe(export_name=concat!("_ZN",$class,"D0Ev"))]
         unsafe extern "C" fn delete(p:Ptr){ unsafe { complete(p); allocations::delete_scalar::<$size>(p); } }
-    }
-}
-
-unsafe fn silent_loader(p: Ptr) {
-    unsafe {
-        let loader = allocations::new_scalar::<8>();
-        void_loader::init(loader);
-        counted::adopt(p, loader);
     }
 }
 
@@ -62,7 +42,7 @@ mod played {
 
 mod song {
     use super::*;
-    derived_class!("19PlayedSongInterface","15PlayedInterface";std::ptr::null::<()>(), std::ptr::null::<()>(),
+    derived_class!("19PlayedSongInterface", crate::sound::soundtrack::player::played::INFO;std::ptr::null::<()>(), std::ptr::null::<()>(),
         lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,
         lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,
         lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method);
@@ -91,12 +71,12 @@ mod song {
 
 mod segment {
     use super::*;
-    derived_class!("N10Soundtrack13PlayedSegmentE","15PlayedInterface";complete,delete,played_segment_update,played_segment_get_pcm_pos,played_segment_set_pcm_pos,played_segment_get_pcm_count,played_segment_sample_rate,played_segment_channels);
+    derived_class!("N10Soundtrack13PlayedSegmentE", crate::sound::soundtrack::player::played::INFO;complete,delete,played_segment_update,played_segment_get_pcm_pos,played_segment_set_pcm_pos,played_segment_get_pcm_count,played_segment_sample_rate,played_segment_channels);
     unsafe fn prepare(p: Ptr, owner: Ptr) {
         unsafe {
             played::create(p, owner);
             p.cast::<*const ()>().write(VIRTUALS);
-            silent_loader(p.add(PLAYED_SEGMENT_DATA));
+            p.add(PLAYED_SEGMENT_DATA).cast::<Decoder>().write(Decoder::Silent);
         }
     }
     pub(crate) unsafe fn create(p: Ptr, owner: Ptr) {
@@ -114,9 +94,9 @@ mod segment {
             initialize_played_segment_played_segment_2(p, owner, data, overlap);
         }
     }
-    destructor!("10Soundtrack13PlayedSegment",328,p {
+    destructor!(328,p {
         unsafe {
-            soundtrack::destroy(p.add(PLAYED_SEGMENT_DATA));
+            p.add(PLAYED_SEGMENT_DATA).cast::<Decoder>().drop_in_place();
             played::release(p);
         }
     });
@@ -124,7 +104,7 @@ mod segment {
 
 mod segmented {
     use super::*;
-    derived_class!("N10Soundtrack19PlayedSegmentedSongE","19PlayedSongInterface";complete,delete,played_segmented_song_update,played_segmented_song_get_pcm_pos,played_segmented_song_set_pcm_pos,played_segmented_song_get_pcm_count,played_segmented_song_sample_rate,played_segmented_song_channels,played_segmented_song_rewind,played_segmented_song_is_at_end,played_segmented_song_set_gain,played_segmented_song_get_gain);
+    derived_class!("N10Soundtrack19PlayedSegmentedSongE", crate::sound::soundtrack::player::song::INFO;complete,delete,played_segmented_song_update,played_segmented_song_get_pcm_pos,played_segmented_song_set_pcm_pos,played_segmented_song_get_pcm_count,played_segmented_song_sample_rate,played_segmented_song_channels,played_segmented_song_rewind,played_segmented_song_is_at_end,played_segmented_song_set_gain,played_segmented_song_get_gain);
     pub(crate) unsafe fn load(p: Ptr, owner: Ptr, data: Ptr) {
         unsafe {
             song::load(p, owner, data);
@@ -138,10 +118,10 @@ mod segmented {
                 false,
             );
             SEGMENTS.deque_init(p.add(PLAYED_SEGMENTED_SONG_SEGMENT_QUEUE));
-            mixer(p.add(PLAYED_SEGMENTED_SONG_MIXER), 0, 1.0);
+            mixer(&mut *p.add(PLAYED_SEGMENTED_SONG_MIXER).cast(), 0, 1.0);
         }
     }
-    destructor!("10Soundtrack19PlayedSegmentedSong",840,p {
+    destructor!(840,p {
         unsafe {
             SEGMENTS.deque_release(p.add(PLAYED_SEGMENTED_SONG_SEGMENT_QUEUE));
             segment::complete(p.add(PLAYED_SEGMENTED_SONG_CURRENT_SEGMENT));
@@ -152,12 +132,12 @@ mod segmented {
 
 mod single {
     use super::*;
-    derived_class!("N10Soundtrack16PlayedSingleSongE","19PlayedSongInterface";complete,delete,played_single_song_update,played_single_song_get_pcm_pos,played_single_song_set_pcm_pos,played_single_song_get_pcm_count,played_single_song_sample_rate,played_single_song_channels,played_single_song_rewind,played_single_song_is_at_end,played_single_song_set_gain,played_single_song_get_gain);
+    derived_class!("N10Soundtrack16PlayedSingleSongE", crate::sound::soundtrack::player::song::INFO;complete,delete,played_single_song_update,played_single_song_get_pcm_pos,played_single_song_set_pcm_pos,played_single_song_get_pcm_count,played_single_song_sample_rate,played_single_song_channels,played_single_song_rewind,played_single_song_is_at_end,played_single_song_set_gain,played_single_song_get_gain);
     pub(crate) unsafe fn create(p: Ptr, owner: Ptr) {
         unsafe {
             song::create(p, owner);
             p.cast::<*const ()>().write(VIRTUALS);
-            silent_loader(p.add(PLAYED_SINGLE_SONG_DATA));
+            p.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>().write(Decoder::Silent);
             initialize_played_single_song_played_single_song(p, owner);
         }
     }
@@ -165,13 +145,13 @@ mod single {
         unsafe {
             song::load(p, owner, data);
             p.cast::<*const ()>().write(VIRTUALS);
-            silent_loader(p.add(PLAYED_SINGLE_SONG_DATA));
+            p.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>().write(Decoder::Silent);
             initialize_played_single_song_played_single_song_2(p, owner, data);
         }
     }
-    destructor!("10Soundtrack16PlayedSingleSong",456,p {
+    destructor!(456,p {
         unsafe {
-            soundtrack::destroy(p.add(PLAYED_SINGLE_SONG_DATA));
+            p.add(PLAYED_SINGLE_SONG_DATA).cast::<Decoder>().drop_in_place();
             song::release(p);
         }
     });
@@ -179,7 +159,7 @@ mod single {
 
 mod layered {
     use super::*;
-    derived_class!("N10Soundtrack17PlayedLayeredSongE","19PlayedSongInterface";complete,delete,played_layered_song_update,played_layered_song_get_pcm_pos,played_layered_song_set_pcm_pos,played_layered_song_get_pcm_count,played_layered_song_sample_rate,played_layered_song_channels,played_layered_song_rewind,played_layered_song_is_at_end,played_layered_song_set_gain,played_layered_song_get_gain);
+    derived_class!("N10Soundtrack17PlayedLayeredSongE", crate::sound::soundtrack::player::song::INFO;complete,delete,played_layered_song_update,played_layered_song_get_pcm_pos,played_layered_song_set_pcm_pos,played_layered_song_get_pcm_count,played_layered_song_sample_rate,played_layered_song_channels,played_layered_song_rewind,played_layered_song_is_at_end,played_layered_song_set_gain,played_layered_song_get_gain);
     pub(crate) unsafe fn create(p: Ptr, owner: Ptr) {
         unsafe {
             song::create(p, owner);
@@ -196,7 +176,7 @@ mod layered {
             initialize_played_layered_song_played_layered_song_2(p, owner, data);
         }
     }
-    destructor!("10Soundtrack17PlayedLayeredSong",472,p {
+    destructor!(472,p {
         unsafe {
             SONGS.free(p.add(PLAYED_LAYERED_SONG_SUBSONGS));
             song::release(p);
@@ -206,13 +186,13 @@ mod layered {
 
 mod transition {
     use super::*;
-    derived_class!("N10Soundtrack16TransitionPlayerE","15PlayedInterface";complete,delete,transition_player_update,transition_player_get_pcm_pos,transition_player_set_pcm_pos,transition_player_get_pcm_count,transition_player_sample_rate,transition_player_channels);
+    derived_class!("N10Soundtrack16TransitionPlayerE", crate::sound::soundtrack::player::played::INFO;complete,delete,transition_player_update,transition_player_get_pcm_pos,transition_player_set_pcm_pos,transition_player_get_pcm_count,transition_player_sample_rate,transition_player_channels);
     pub(crate) unsafe fn create(p: Ptr, owner: Ptr) {
         unsafe {
             played::create(p, owner);
             p.cast::<*const ()>().write(VIRTUALS);
             Ordered::<Text, Word>::init(p.add(TRANSITION_PLAYER_STORED_PCM_POS));
-            mixer(p.add(TRANSITION_PLAYER_MIXER), 1, 2.0);
+            mixer(&mut *p.add(TRANSITION_PLAYER_MIXER).cast(), 1, 2.0);
             let silent = allocations::new_scalar::<456>();
             single::create(silent, owner);
             counted::adopt(p.add(TRANSITION_PLAYER_CURRENT_SONG), silent);
@@ -220,7 +200,7 @@ mod transition {
             initialize_transition_player_transition_player(p, owner);
         }
     }
-    destructor!("10Soundtrack16TransitionPlayer",184,p {
+    destructor!(184,p {
         unsafe {
             SONGS.deque_release(p.add(TRANSITION_PLAYER_SONG_QUEUE));
             soundtrack::destroy(p.add(TRANSITION_PLAYER_CURRENT_SONG));
@@ -230,7 +210,7 @@ mod transition {
     });
 }
 
-derived_class!("10Soundtrack","13audioStreamer";
+derived_class!("10Soundtrack", crate::sound::al_audio::emitter::streamed::INFO;
     complete,delete,soundtrack_keep_playing,soundtrack_get_position,soundtrack_get_direction,
     soundtrack_get_velocity,soundtrack_get_position_2,soundtrack_get_occlusion_position,
     emitter::zero,emitter::one,emitter::one,audio_emitter_unsubscribe,soundtrack_get_priority,
@@ -242,12 +222,12 @@ pub(crate) unsafe fn create(p: Ptr, volume: f32) {
         emitter::streamed::create(p);
         p.cast::<*const ()>().write(VIRTUALS);
         view::owners::tree(p.add(SOUNDTRACK_MUSIC));
-        limiter(p.add(SOUNDTRACK_LIMITER));
+        limiter(p.add(SOUNDTRACK_LIMITER).cast());
         transition::create(p.add(SOUNDTRACK_TRANSITION_PLAYER), p);
         initialize_soundtrack_soundtrack(p, volume);
     }
 }
-destructor!("10Soundtrack",65928,p {
+destructor!(65928,p {
     unsafe {
         p.cast::<*const ()>().write(VIRTUALS);
         transition::complete(p.add(SOUNDTRACK_TRANSITION_PLAYER));

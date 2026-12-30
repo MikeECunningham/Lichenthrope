@@ -15,6 +15,7 @@ mod tests;
 pub use super::campaign_difficulty::checkpoint::director;
 pub use super::campaign_factions::visit as factions;
 pub use super::friendly_progression::checkpoint::{accounts, progression};
+pub use super::regroup::with_regroup;
 pub use super::match_score::checkpoint::{points, score};
 pub use super::pvp_rules::runtime::{Runtime as Traits, with_traits};
 pub(crate) use sequence::List;

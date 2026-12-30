@@ -16,6 +16,29 @@ class InputEvent {
 }
 InputEvent@ lich_sync_current;
 array<vec3> lich_sync_history;
+// Like an actor recipe, these values must be available while preparing a
+// save. The live level and actor must be identical on all peers afterwards.
+void BeforeSessionSave() {
+    if (GetNumCharacters() == 0) return;
+    ScriptParams@ actor = ReadObjectFromID(ReadCharacter(0).GetID()).GetScriptParams();
+    level.GetScriptParams().SetInt("Test export marker", 41);
+    actor.SetString("Test export recipe", "ephemeral actor metadata");
+    actor.SetInt("Test export item", 1);
+    actor.Remove("Test export item");
+    if (level.GetScriptParams().GetInt("Test export marker") == 41 &&
+        actor.GetString("Test export recipe") == "ephemeral actor metadata" &&
+        !actor.HasParam("Test export item"))
+        Log(info,"Test metadata visible during save");
+}
+bool ExportLeaked() {
+    if (level.GetScriptParams().HasParam("Test export marker")) return true;
+    for (int i = 0; i < GetNumCharacters(); ++i) {
+        if (ReadObjectFromID(ReadCharacter(i).GetID()).GetScriptParams().HasParam("Test export recipe"))
+            return true;
+    }
+    return false;
+}
+
 void ProcessInputs() {
     const string topic = "session-rules.test";
     uint count = SessionInputCount(topic);

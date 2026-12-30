@@ -2,7 +2,7 @@
 //! EditorCameraObject construction and virtual overrides. See objects/prototype.rs.
 use crate::Ptr;
 
-crate::objects::prototype::scene_class!("18EditorCameraObject", 728, 2, "12CameraObject", crate::objects::cameraobject::lifetime, 78, 78;
+crate::objects::prototype::scene_class!("18EditorCameraObject", 728, 2, crate::objects::cameraobject::lifetime, 78, 78;
     5=>super::editor_camera_object_get_display_name,
     76=>super::editor_camera_object_ignore_input,
     77=>super::editor_camera_object_ignore_mouse_input,

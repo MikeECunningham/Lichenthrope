@@ -102,11 +102,6 @@ initial!(draw_state, 76,
     LINE_WIDTH @ 36 => set(1.0_f32),
 );
 initial!(entry, 40, BYTES @ 8 => string);
-initial!(factors, 16,
-    VITALITY @ 0 => set(1.0_f32),
-    DAMAGE @ 4 => set(1.0_f32),
-    ARMOR @ 8 => set(1.0_f32),
-);
 initial!(frame, 328, AO_RANGE @ 276 => set(1.5_f32), DENOISING_RANGE @ 288 => set(100000.0_f32));
 initial!(generator, 40, GENERATOR @ 8 => string);
 initial!(hud_context, 48, HUMANS @ 16 => set(1_i32), AI_RATE @ 24 => set(2_i32));
@@ -248,16 +243,6 @@ initial!(skin, 136,
     PATH @ 96 => string,
 );
 initial!(skinned_blas, 296, PATH @ 0 => string);
-initial!(slide_joint, 144);
-initial!(sound_data_copy, 280,
-    CURRENT_SEGMENT @ 0 => string,
-    CURRENT_SONG_NAME @ 32 => string,
-    CURRENT_SONG_TYPE @ 64 => string,
-    NEXT_SONG_NAME @ 96 => string,
-    NEXT_SONG_TYPE @ 128 => string,
-    CURRENT_LAYER_GAINS @ 184 => tree,
-);
-initial!(sound_source_info, 140);
 initial!(team_tier, 16, RECIPIENT @ 12 => set(-1_i32));
 initial!(temp_model, 256);
 initial!(terrain_bins, 1728);

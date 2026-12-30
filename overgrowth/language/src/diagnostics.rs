@@ -12,8 +12,7 @@ unsafe fn send(engine: Ptr, kind: u32, text: Ptr) {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_as_prepare_failure(engine: Ptr, function: Ptr, code: i32) -> i32 {
+pub(crate) unsafe fn lich_as_prepare_failure(engine: Ptr, function: Ptr, code: i32) -> i32 {
     unsafe {
         let mut storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let message = storage.create(|dst| as_string::init(dst));
@@ -34,8 +33,7 @@ unsafe extern "C" fn lich_as_prepare_failure(engine: Ptr, function: Ptr, code: i
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_as_unprepared(engine: Ptr) {
+pub(crate) unsafe fn lich_as_unprepared(engine: Ptr) {
     unsafe {
         let mut storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let message = storage.create(|dst| as_string::init(dst));
@@ -53,8 +51,7 @@ unsafe fn type_name(info: Ptr) -> Ptr {
     unsafe { as_string::address(info.add(as_typeinfo::AS_C_TYPE_INFO_NAME)) }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_as_resurrection(info: Ptr) {
+pub(crate) unsafe fn lich_as_resurrection(info: Ptr) {
     unsafe {
         let mut storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));
         let message = storage.create(|dst| as_string::init(dst));
@@ -75,8 +72,7 @@ unsafe extern "C" fn lich_as_resurrection(info: Ptr) {
     }
 }
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn lich_as_registration_error(function: Ptr, desc: Ptr, engine: Ptr, cause: i32) {
+pub(crate) unsafe fn lich_as_registration_error(function: Ptr, desc: Ptr, engine: Ptr, cause: i32) {
     unsafe {
         {
             let mut storage = std::pin::pin!(Storage::<24>::new(Some(as_string::destroy)));

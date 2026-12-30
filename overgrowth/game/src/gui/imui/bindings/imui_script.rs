@@ -4,7 +4,6 @@ pub(super) use crate::scripting::angelscript::registration::global_property as a
 pub(super) use crate::scripting::angelscript::registration::object_property as as_context_register_object_property;
 pub(super) use crate::scripting::angelscript::registration::funcdef as as_context_register_funcdef;
 // Imports for GUI/IMUI/imui_script. Keep the C ABI signatures in sync with the storage bindings.
-use crate::Ptr;
 
 pub(super) use crate::gui::imui::im_divider::im_divider_get_container_count as im_divider_get_container_count;
 pub(super) use crate::gui::imui::im_divider::im_divider_get_container_at as im_divider_get_container_at;
@@ -22,9 +21,7 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
     push as c_script_array_insert_last,
 };
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::reserve as c_script_array_reserve;
-unsafe extern "C" {
-    #[link_name = "asGetActiveContext"] pub(super) fn as_get_active_context() -> Ptr;
-}
+pub(super) use lichenthrope_language::host::current as as_get_active_context;
 pub(super) use crate::view::owners::free as drop_vector;
 pub(super) use crate::dispatch::script::context_get_engine as as_i_script_context_get_engine;
 pub(super) use crate::dispatch::script::engine_get_type_id_by_decl as as_i_script_engine_get_type_id_by_decl;

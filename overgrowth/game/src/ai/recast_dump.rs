@@ -22,6 +22,7 @@ pub(crate) unsafe fn reset_timers(context: Ptr) {
     }
 }
 
+pub(super) use io::INFO as IO_CLASS;
 mod io {
     crate::class::abstract_interface!("8duFileIO"; is_writing,is_reading,write,read);
 }

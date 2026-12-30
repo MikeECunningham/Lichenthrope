@@ -7,7 +7,7 @@
 //! A dispatched method can recursively enter this VM or throw through it.
 use super::{Ptr, Word, host::lich_as_free};
 
-use lichenthrope_language::binding::{Parameter, Plan};
+use crate::binding::{Parameter, Plan};
 
 #[cfg(windows)]
 mod win64;

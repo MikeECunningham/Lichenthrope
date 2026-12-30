@@ -176,24 +176,41 @@ impl Stream {
         self.next += self.channels * frames;
         self.pos += frames as u64;
     }
-    pub fn read(&mut self, mut out: &mut [u8]) -> io::Result<usize> {
-        let bytes = self.channels * 2;
-        let length = out.len();
-        while out.len() >= bytes && self.pos < self.frames {
+    /// Deliver complete interleaved frames directly to the destination.
+    /// A short read returns the last samples. The next read reports EOF.
+    pub(super) fn read_samples(
+        &mut self,
+        limit: usize,
+        mut accept: impl FnMut(&[i16]),
+    ) -> io::Result<usize> {
+        let mut written = 0;
+        while limit - written >= self.channels && self.pos < self.frames {
             if !self.ensure_packet()? {
                 return Err(invalid());
             }
-            let n = ((self.packet.len() - self.next) / self.channels)
-                .min(out.len() / bytes)
+            let frames = ((self.packet.len() - self.next) / self.channels)
+                .min((limit - written) / self.channels)
                 .min((self.frames - self.pos) as usize);
-            let samples = &self.packet[self.next..self.next + n * self.channels];
-            out[..n * bytes].copy_from_slice(bytemuck::cast_slice(samples));
-            out = &mut out[n * bytes..];
-            self.advance(n);
+            if frames == 0 {
+                return Err(invalid());
+            }
+            let count = frames * self.channels;
+            accept(&self.packet[self.next..self.next + count]);
+            written += count;
+            self.advance(frames);
         }
-        let written = length - out.len();
         self.ended = written == 0 && self.pos == self.frames;
         Ok(written)
+    }
+
+    pub fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let mut offset = 0;
+        self.read_samples(out.len() / 2, |packet| {
+            let bytes = bytemuck::cast_slice(packet);
+            out[offset..offset + bytes.len()].copy_from_slice(bytes);
+            offset += bytes.len();
+        })?;
+        Ok(offset)
     }
 
     // Ogg granules can be early or late by half a window at block size

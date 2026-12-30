@@ -50,7 +50,7 @@ pub(crate) mod streamed {
         Ptr, audio_emitter_unsubscribe, ignore_position, ignore_scalar, one, set_flags, transient,
         zero,
     };
-    crate::class::derived_class!("13audioStreamer","12AudioEmitter";
+    crate::class::derived_class!("13audioStreamer", crate::sound::al_audio::emitter::INFO;
     std::ptr::null::<()>(),std::ptr::null::<()>(),
     lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,lichenthrope_storage::abstract_method,
     zero,one,one,audio_emitter_unsubscribe,lichenthrope_storage::abstract_method,ignore_scalar,ignore_scalar,ignore_scalar,
@@ -67,7 +67,7 @@ pub(crate) mod streamed {
 pub(crate) mod fixed {
     use super::super::*;
     use super::{set_flags, transient};
-    crate::class::derived_class!("13StaticEmitter","12AudioEmitter";
+    crate::class::derived_class!("13StaticEmitter", crate::sound::al_audio::emitter::INFO;
         super::release,delete,
         static_emitter_keep_playing,static_emitter_get_position,static_emitter_get_direction,static_emitter_get_velocity,
         position,occlusion,static_emitter_get_max_distance,static_emitter_get_pitch_multiplier,static_emitter_get_volume,

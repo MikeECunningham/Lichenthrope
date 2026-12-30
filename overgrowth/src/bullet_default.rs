@@ -5,7 +5,7 @@
 use super::*;
 use bevy_tasks::{TaskPool, TaskPoolBuilder};
 
-bt_table!("17LichTaskScheduler","16btITaskScheduler";drop_in_place,destroy,maximum,count,resize,run,reduce_sum,hint,activate,deactivate);
+bt_table!("17LichTaskScheduler", super::abstract_class::INFO;drop_in_place,destroy,maximum,count,resize,run,reduce_sum,hint,activate,deactivate);
 #[repr(C)]
 struct DefaultPool {
     header: Scheduler,
@@ -68,7 +68,9 @@ unsafe extern "C" fn run(p: &DefaultPool, start: i32, end: i32, grain: i32, body
     if start >= end {
         return;
     }
-    let work = unsafe { Work::borrow(body) };
+    let invoke: Run = unsafe { method(body, 2) };
+    let apply = |a, b| unsafe { invoke(body, a, b) };
+    let work = unsafe { Work::new(&apply) };
     let grain = i64::from(grain.max(1));
     let blocks = (i64::from(end) - i64::from(start) - 1) / grain + 1;
     let n = i64::from(count(p)).min(blocks);

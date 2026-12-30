@@ -26,6 +26,23 @@ pub(crate) fn seconds() -> Option<f32> {
     TICK.get().map(|tick| (tick as f64 / 120.0) as f32)
 }
 
+/// SDL wraps at 32 bits. Compute from the same whole tick as the VM
+/// stopwatch, avoiding cumulative rounding or a second host clock.
+pub(crate) fn millis() -> Option<u32> {
+    TICK.get().map(|tick| (u128::from(tick) * 1000 / 120) as u32)
+}
+
+#[test]
+fn milliseconds_follow_rewinds_and_wrap_like_the_platform_clock() {
+    reset();
+    for tick in [1, 120, 2, 0, 515_396_076, u64::MAX] {
+        enter(Some(tick));
+        assert_eq!(millis(), Some((u128::from(tick) * 25 / 3) as u32));
+        leave();
+        assert_eq!(millis(), None);
+    }
+}
+
 pub fn reset() {
     leave();
     ORIGIN.set(None);

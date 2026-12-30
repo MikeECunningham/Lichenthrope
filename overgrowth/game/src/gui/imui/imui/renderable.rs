@@ -31,7 +31,7 @@ mod image_table {
             crate::view::allocations::delete_scalar::<IMAGE_BYTES>(ptr)
         }
     }
-    crate::class::derived_class!("9IMUIImage","14IMUIRenderable";destroy_image,delete);
+    crate::class::derived_class!("9IMUIImage", crate::gui::imui::imui::renderable::renderable::INFO;destroy_image,delete);
 }
 mod text_table {
     use super::{TEXT_BYTES, destroy_text};
@@ -41,7 +41,7 @@ mod text_table {
             crate::view::allocations::delete_scalar::<TEXT_BYTES>(ptr)
         }
     }
-    crate::class::derived_class!("8IMUIText","14IMUIRenderable";destroy_text,delete);
+    crate::class::derived_class!("8IMUIText", crate::gui::imui::imui::renderable::renderable::INFO;destroy_text,delete);
 }
 pub(crate) unsafe extern "C" fn destroy_image(ptr: Ptr) {
     unsafe {

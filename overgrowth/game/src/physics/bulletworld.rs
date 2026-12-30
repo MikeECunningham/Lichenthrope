@@ -5,7 +5,10 @@
 #[rustfmt::skip]
 #[path = "bindings/bulletworld.rs"]
 mod ffi;
-use crate::physics::body;
+use super::{
+    body::{self, setup},
+    input,
+};
 use lichenthrope_physics::physics::contacts;
 
 type Vec3 = [f32; 3];
@@ -33,7 +36,7 @@ unsafe fn slide(pos: Ptr, radius: f32, scale: Option<&Vec3>, info: Ptr) -> view:
     }
 }
 
-use crate::{NULL, Ptr, Storage, array_element, c_text, view, zero_bytes};
+use crate::{NULL, Ptr, Storage, array_element, c_text, view};
 
 const VEC3_ENTRIES: usize = 0;
 const BT_MANIFOLD_POINT_M_NORMAL_WORLD_ON_B: usize = 64;
@@ -89,18 +92,10 @@ const BULLET_WORLD_FIXED_CONSTRAINTS: usize = 240;
 const BULLET_WORLD_STATIC_ENTRIES: usize = 264;
 const BULLET_WORLD_VERT_INDICES: usize = 288;
 const BULLET_WORLD_VERTICES: usize = 312;
-const QUEUE_VIEW_WORLD: usize = 0;
-const QUEUE_VIEW_ENTRIES: usize = 8;
 const PAIR_FIRST: usize = 0;
 const PAIR_SECOND_3: usize = 8;
-const BODY_SETTINGS_FRICTION: usize = 0;
-const BODY_SETTINGS_RESTITUTION: usize = 4;
-const BODY_SETTINGS_SLEEP_LINEAR: usize = 8;
-const BODY_SETTINGS_SLEEP_ANGULAR: usize = 12;
 const BULLET_OBJECT_VISIBLE: usize = 184;
-const BODY_SETTINGS_GROUP: usize = 16;
 const BULLET_OBJECT_COLLISION_GROUP: usize = 200;
-const BODY_SETTINGS_MASK: usize = 18;
 const BULLET_OBJECT_COLLISION_FLAGS: usize = 202;
 pub(crate) const BULLET_OBJECT_LINKED: usize = 228;
 // Temporary unlink preserves the rig's "linked" setting. Keep actual list
@@ -109,14 +104,8 @@ const BULLET_OBJECT_MEMBERSHIP: usize = 230;
 const DETACHED: u8 = 0;
 const DYNAMIC: u8 = 1;
 const FIXED: u8 = 2;
-const BONE_CAPSULE_POINTS: usize = 76;
-const BONE_CAPSULE_RADII: usize = 108;
-const BONE_CAPSULE_CENTER: usize = 64;
-const BONE_CAPSULE_TRANSFORM: usize = 0;
 const RAY_RESULT_CALLBACK_M_COLLISION_FILTER_MASK: usize = 28;
 const RAY_RESULT_CALLBACK_M_CLOSEST_HIT_FRACTION: usize = 8;
-const SIMPLE_RAY_RESULT_CALLBACK_M_HIT_NORMAL: usize = 36;
-const RAY_RESULT_CALLBACK_M_COLLISION_OBJECT: usize = 16;
 const RAY_RESULT_CALLBACK_M_FLAGS: usize = 32;
 const BULLET_OBJECT_SHAPE: usize = 160;
 const SIMPLE_RAY_TRI_RESULT_CALLBACK_M_HIT_NORMAL: usize = 36;
@@ -134,14 +123,8 @@ const SIMPLE_RAY_RESULT_CALLBACK_INFO_CONTACT_INFO: usize = 40;
 const RAY_CONTACT_INFO_POINT: usize = 8;
 const RAY_CONTACT_INFO_HIT_FRACTION: usize = 32;
 const SIMPLE_RAY_TRI_RESULT_CALLBACK_M_HIT_POS: usize = 52;
-const SLIDE_JOINT_FRAME: usize = 0;
-const SLIDE_JOINT_BOUNDS: usize = 64;
-const SLIDE_JOINT_ERP: usize = 128;
-const SLIDE_JOINT_CFM: usize = 132;
 const BT_TRANSLATIONAL_LIMIT_MOTOR_M_ENABLE_MOTOR: usize = 108;
-const SLIDE_JOINT_TARGET: usize = 136;
 const BT_TRANSLATIONAL_LIMIT_MOTOR_M_TARGET_VELOCITY: usize = 112;
-const SLIDE_JOINT_FORCE: usize = 140;
 const BT_TRANSLATIONAL_LIMIT_MOTOR_M_MAX_MOTOR_FORCE: usize = 128;
 const BT_ROTATIONAL_LIMIT_MOTOR_M_ENABLE_MOTOR: usize = 44;
 const BT_ROTATIONAL_LIMIT_MOTOR_M_TARGET_VELOCITY: usize = 8;
@@ -249,7 +232,7 @@ unsafe fn initialize(this: Ptr, mut parallel: bool, config: fn() -> Ptr) {
             *this.add(BULLET_WORLD_BROADPHASE_INTERFACE).cast::<Ptr>() =
                 ffi::new_bt_dbvt_broadphase();
             let solver_pool: Ptr = ffi::new_bt_constraint_solver_pool_mt(
-                ffi::bt_i_task_scheduler_get_num_threads(ffi::bt_get_task_scheduler()),
+                lichenthrope_physics::physics::thread_count(),
             );
             *this.add(BULLET_WORLD_CONSTRAINT_SOLVER).cast::<Ptr>() = solver_pool;
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>() =
@@ -579,7 +562,6 @@ pub(crate) unsafe extern "C" fn bullet_world_get_shape_collisions(
             ffi::init_bt_collision_object(dst);
         });
         ffi::bt_collision_object_set_collision_shape(temp_object, shape);
-        ffi::validate_transform(transform);
         ffi::bt_collision_object_set_world_transform(temp_object, transform);
         ffi::bt_collision_world_contact_test(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
@@ -608,7 +590,6 @@ pub(crate) unsafe extern "C" fn bullet_world_get_shape_collisions_2(
             ffi::init_bt_collision_object(dst);
         });
         ffi::bt_collision_object_set_collision_shape(temp_object, shape);
-        ffi::validate_transform(bt_transform);
         ffi::bt_collision_object_set_world_transform(temp_object, bt_transform);
         ffi::bt_collision_world_contact_test(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
@@ -1078,11 +1059,7 @@ pub(crate) unsafe extern "C" fn draw_bullet_object(object: Ptr) {
             );
         }
         {
-            ffi::shaders_set_uniform_mat4(
-                shaders,
-                c"model_mat",
-                ffi::mat4_as_const_float(interp),
-            );
+            ffi::shaders_set_uniform_mat4(shaders, c"model_mat", ffi::mat4_as_const_float(interp));
         }
         {
             let tmp_29 = std::pin::pin!(Storage::<64>::new(None));
@@ -1185,9 +1162,7 @@ pub(crate) unsafe extern "C" fn bullet_world_draw(this: Ptr, light_cube: Ptr) {
                 i = i.wrapping_add(1i32);
             }
         }
-        if crate::globals::SIMPLE_SHADOWS.get()
-            || !(crate::globals::LEVEL_SHADOWS.get())
-        {
+        if crate::globals::SIMPLE_SHADOWS.get() || !(crate::globals::LEVEL_SHADOWS.get()) {
             {
                 let tmp_9 = std::pin::pin!(Storage::<64>::new(None));
                 ffi::mat4_assign(
@@ -1486,7 +1461,6 @@ pub(crate) unsafe fn initialize_bullet_world_bullet_world(this: Ptr) {
 }
 
 // BulletWorld::~BulletWorld
-#[unsafe(export_name = "_ZN11BulletWorldD1Ev")]
 pub(crate) unsafe extern "C" fn destroy_bullet_world_bullet_world(this: Ptr) {
     unsafe {
         ffi::bullet_world_dispose(this);
@@ -1509,7 +1483,6 @@ pub(crate) unsafe extern "C" fn destroy_bullet_world_bullet_world(this: Ptr) {
         crate::physics::body::drop_soft_info(this.add(BULLET_WORLD_SOFT_BODY_WORLD_INFO));
     }
 }
-#[unsafe(export_name = "_ZN11BulletWorldD2Ev")]
 pub(crate) unsafe extern "C" fn base_destroy_bullet_world_bullet_world(this: Ptr) {
     unsafe {
         destroy_bullet_world_bullet_world(this);
@@ -1523,49 +1496,16 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_release_joints(
     owner: Ptr,
 ) {
     unsafe {
-        let queue_storage = std::pin::pin!(Storage::<16>::new(None));
-        let queue = queue_storage.create(|dst| {
-            {
-                zero_bytes(dst, 16);
-                *dst.add(QUEUE_VIEW_WORLD).cast::<Ptr>() = world;
-                *dst.add(QUEUE_VIEW_ENTRIES).cast::<Ptr>() = entries;
-            };
-        });
-        {
-            let _tmp = std::pin::pin!(Storage::<1>::new(None));
-            let _tmp_2 = std::pin::pin!(Storage::<1>::new(None));
-            ffi::anonymous_namespace_lich_game_constraints(
-                queue,
-                owner,
-                view::elements::<16>(entries).len(),
-                anonymous_namespace_release_joints_callback as *const () as Ptr,
-                anonymous_namespace_release_joints_callback_2 as *const () as Ptr,
-            );
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn anonymous_namespace_release_joints_callback(q: Ptr, i: u64) -> Ptr {
-    unsafe {
-        {
-            *((view::elements::<16>(*q.add(QUEUE_VIEW_ENTRIES).cast::<Ptr>()).get(i))
-                .add(PAIR_FIRST))
-            .cast::<Ptr>()
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn anonymous_namespace_release_joints_callback_2(q: Ptr, i: u64) {
-    unsafe {
-        {
-            let joint: Ptr = (view::elements::<16>(*q.add(QUEUE_VIEW_ENTRIES).cast::<Ptr>())
-                .get(i))
-            .add(PAIR_SECOND_3);
-            if !(*joint.cast::<Ptr>()).is_null() {
-                ffi::bt_discrete_dynamics_world_remove_constraint(
-                    *q.add(QUEUE_VIEW_WORLD).cast::<Ptr>(),
-                    *joint.cast::<Ptr>(),
-                );
-                ffi::delete_bt_typed_constraint(*joint.cast::<Ptr>());
-                *joint.cast::<Ptr>() = NULL;
+        // The order and empty slots must survive until both joint queues are purged.
+        for entry in view::elements::<16>(entries).iter() {
+            if owner.is_null() || entry.add(PAIR_FIRST).cast::<Ptr>().read() == owner {
+                let slot = entry.add(PAIR_SECOND_3).cast::<Ptr>();
+                let joint = slot.read();
+                if !joint.is_null() {
+                    ffi::bt_discrete_dynamics_world_remove_constraint(world, joint);
+                    ffi::delete_bt_typed_constraint(joint);
+                    slot.write(NULL);
+                }
             }
         }
     }
@@ -1580,25 +1520,9 @@ pub(crate) unsafe extern "C" fn bullet_world_create_rigid_body(
     _com: Ptr,
 ) -> Ptr {
     unsafe {
-        let settings_storage = std::pin::pin!(Storage::<20>::new(None));
-        let settings = settings_storage.create(|dst| {
-            zero_bytes(dst, 20);
-        });
-        let dynamic: bool = ffi::anonymous_namespace_lich_game_body(mass, flags, settings);
-        let inertia_storage = std::pin::pin!(Storage::<16>::new(None));
-        let inertia = {
-            let tmp = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
-            inertia_storage.create(|dst| {
-                ffi::init_bt_vector3(
-                    dst,
-                    tmp.put(0i32 as f32),
-                    tmp_2.put(0i32 as f32),
-                    tmp_3.put(0i32 as f32),
-                );
-            })
-        };
+        let (settings, dynamic) = setup::body_settings(mass, flags);
+        let mut inertia = setup::Vector::new([0.; 3]);
+        let inertia = input(&mut inertia);
         if dynamic {
             ffi::bt_collision_shape_calculate_local_inertia(
                 ffi::shared_ptr_access_get(shape),
@@ -1618,18 +1542,12 @@ pub(crate) unsafe extern "C" fn bullet_world_create_rigid_body(
             );
         });
         let body: Ptr = ffi::new_bt_rigid_body(info);
-        ffi::bt_collision_object_set_friction(
-            body,
-            *settings.add(BODY_SETTINGS_FRICTION).cast::<f32>(),
-        );
-        ffi::bt_collision_object_set_restitution(
-            body,
-            *settings.add(BODY_SETTINGS_RESTITUTION).cast::<f32>(),
-        );
+        ffi::bt_collision_object_set_friction(body, settings.friction);
+        ffi::bt_collision_object_set_restitution(body, settings.restitution);
         ffi::bt_rigid_body_set_sleeping_thresholds(
             body,
-            *settings.add(BODY_SETTINGS_SLEEP_LINEAR).cast::<f32>(),
-            *settings.add(BODY_SETTINGS_SLEEP_ANGULAR).cast::<f32>(),
+            settings.sleep_linear,
+            settings.sleep_angular,
         );
         let object: Ptr = ffi::new_bullet_object();
         add_to_list(this, object, dynamic);
@@ -1644,15 +1562,13 @@ pub(crate) unsafe extern "C" fn bullet_world_create_rigid_body(
             );
         }
         *object.add(BULLET_OBJECT_VISIBLE).cast::<bool>() = true;
-        *object.add(BULLET_OBJECT_COLLISION_GROUP).cast::<i16>() =
-            *settings.add(BODY_SETTINGS_GROUP).cast::<i16>();
-        *object.add(BULLET_OBJECT_COLLISION_FLAGS).cast::<i16>() =
-            *settings.add(BODY_SETTINGS_MASK).cast::<i16>();
+        *object.add(BULLET_OBJECT_COLLISION_GROUP).cast::<i16>() = settings.group;
+        *object.add(BULLET_OBJECT_COLLISION_FLAGS).cast::<i16>() = settings.mask;
         ffi::bt_discrete_dynamics_world_add_rigid_body(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
             body,
-            *settings.add(BODY_SETTINGS_GROUP).cast::<i16>() as i32,
-            *settings.add(BODY_SETTINGS_MASK).cast::<i16>() as i32,
+            settings.group as i32,
+            settings.mask as i32,
         );
         *object.add(BULLET_OBJECT_LINKED).cast::<bool>() = true;
         ffi::bt_collision_object_set_user_pointer(body, object);
@@ -1660,66 +1576,39 @@ pub(crate) unsafe extern "C" fn bullet_world_create_rigid_body(
     }
 }
 
-// GetBoneMat
-pub(crate) unsafe extern "C" fn get_bone_mat(output: Ptr, start: Ptr, end: Ptr) -> Ptr {
-    unsafe {
-        let out_value_storage = std::pin::pin!(Storage::<64>::new(None));
-        let out_value = out_value_storage.create(|dst| {
-            ffi::init_mat4_2(dst);
-        });
-        ffi::anonymous_namespace_lich_game_bone_matrix(
-            start.add(VEC3_ENTRIES),
-            end.add(VEC3_ENTRIES),
-            out_value.add(MAT4_ENTRIES),
-        );
-        ffi::init_mat4(output, out_value);
-        output
-    }
-}
-
 // BulletWorld::GetCapsuleTransform
 pub(crate) unsafe extern "C" fn bullet_world_get_capsule_transform(
     output: Ptr,
-    mut start: crate::view::Components<3>,
-    mut end: crate::view::Components<3>,
+    start: view::Components<3>,
+    end: view::Components<3>,
 ) -> Ptr {
-    let start = (&raw mut start).cast::<u8>();
-    let end = (&raw mut end).cast::<u8>();
     unsafe {
-        ffi::get_bone_mat(output, start, end);
         output
+            .cast::<setup::Mat4>()
+            .write(setup::bone_matrix(&start.0, &end.0));
     }
+    output
 }
 
 // BulletWorld::CreateCapsule
 pub(crate) unsafe extern "C" fn bullet_world_create_capsule(
     this: Ptr,
-    mut start: crate::view::Components<3>,
-    mut end: crate::view::Components<3>,
+    start: view::Components<3>,
+    end: view::Components<3>,
     radius: f32,
     mass: f32,
     flags: u8,
     _com: Ptr,
 ) -> Ptr {
-    let start = (&raw mut start).cast::<u8>();
-    let end = (&raw mut end).cast::<u8>();
     unsafe {
-        let params_storage = std::pin::pin!(Storage::<116>::new(None));
-        let params = params_storage.create(|dst| {
-            ffi::anonymous_namespace_lich_game_capsule(
-                start.add(VEC3_ENTRIES),
-                end.add(VEC3_ENTRIES),
-                radius,
-                dst,
-            );
-        });
+        let mut params = setup::capsule(&start.0, &end.0, radius);
         let shape_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_shared_ptr)));
         let shape = shape_storage.create(|dst| {
             ffi::init_shared_ptr_4(
                 dst,
                 ffi::new_bt_multi_sphere_shape(
-                    params.add(BONE_CAPSULE_POINTS),
-                    params.add(BONE_CAPSULE_RADII),
+                    input(&mut params.points),
+                    input(&mut params.radii),
                     2i32,
                 ),
             );
@@ -1740,24 +1629,13 @@ pub(crate) unsafe extern "C" fn bullet_world_create_capsule(
                 offset,
             )
         };
-        {
-            let tmp_2 = std::pin::pin!(Storage::<16>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bullet_object_set_transform(
-                object,
-                tmp_2.create(|dst| {
-                    ({
-                        let v = view::Components::<3>::load(params.add(BONE_CAPSULE_CENTER)).0;
-                        view::Components::<4>([v[0], v[1], v[2], 1.0])
-                    })
-                    .store(dst);
-                }),
-                params.add(BONE_CAPSULE_TRANSFORM),
-                tmp_3.create(|dst| {
-                    (view::Components::<4>::splat(1.0f32)).store(dst);
-                }),
-            );
-        }
+        let [x, y, z] = params.center;
+        ffi::bullet_object_set_transform(
+            object,
+            input(&mut [x, y, z, 1.0]),
+            input(&mut params.matrix),
+            input(&mut [1.0f32; 4]),
+        );
         object
     }
 }
@@ -1770,15 +1648,11 @@ pub(crate) unsafe extern "C" fn bullet_world_create_box(
     flags: u8,
 ) -> Ptr {
     unsafe {
-        let half_storage = std::pin::pin!(Storage::<16>::new(None));
-        let half = half_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let mass: f32 =
-            ffi::anonymous_namespace_lich_game_primitive(flags, dimensions.add(VEC3_ENTRIES), half);
+        let mut half = setup::half_extents(xyz(dimensions));
+        let mass = setup::primitive_mass(flags);
         let shape_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_shared_ptr)));
         let shape = shape_storage.create(|dst| {
-            ffi::init_shared_ptr_5(dst, ffi::new_bt_box_shape(half));
+            ffi::init_shared_ptr_5(dst, ffi::new_bt_box_shape(input(&mut half)));
         });
         let object: Ptr = {
             let tmp = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_shared_ptr)));
@@ -1804,7 +1678,7 @@ pub(crate) unsafe extern "C" fn bullet_world_create_sphere(
     flags: u8,
 ) -> Ptr {
     unsafe {
-        let mass: f32 = ffi::anonymous_namespace_lich_game_primitive(flags, NULL, NULL);
+        let mass: f32 = setup::primitive_mass(flags);
         let shape_storage = std::pin::pin!(Storage::<16>::new(Some(ffi::drop_shared_ptr)));
         let shape = shape_storage.create(|dst| {
             ffi::init_shared_ptr_6(dst, ffi::new_bt_sphere_shape(radius));
@@ -1975,27 +1849,15 @@ pub(crate) unsafe extern "C" fn bullet_world_unlink_constraint(this: Ptr, constr
 // BulletWorld::LinkConstraint
 pub(crate) unsafe extern "C" fn bullet_world_link_constraint(this: Ptr, constraint: Ptr) {
     unsafe {
-        if {
-            let _tmp = std::pin::pin!(Storage::<1>::new(None));
-            ffi::anonymous_namespace_lich_game_link_joint(
-                *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
-                constraint,
-                ffi::bt_discrete_dynamics_world_get_num_constraints(
-                    *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
-                ),
-                bullet_world_link_constraint_callback as *const () as Ptr,
-            )
-        } {
-            ffi::bt_discrete_dynamics_world_add_constraint(
-                *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
-                constraint,
-                true,
-            );
+        let world = *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>();
+        let count = ffi::bt_discrete_dynamics_world_get_num_constraints(world);
+        if !(0..count)
+            .rev()
+            .any(|i| ffi::bt_discrete_dynamics_world_get_constraint(world, i) == constraint)
+        {
+            ffi::bt_discrete_dynamics_world_add_constraint(world, constraint, true);
         }
     }
-}
-pub(crate) unsafe extern "C" fn bullet_world_link_constraint_callback(world: Ptr, i: i32) -> Ptr {
-    unsafe { ffi::bt_discrete_dynamics_world_get_constraint(world, i) }
 }
 
 // BulletWorld::RemoveStaticObject
@@ -2119,14 +1981,62 @@ pub(crate) unsafe extern "C" fn bullet_world_remove_static_object(this: Ptr, bul
     }
 }
 
-// BulletWorld::RayMayHit
-pub(crate) unsafe extern "C" fn bullet_world_ray_may_hit(this: Ptr, start: Ptr, end: Ptr) -> bool {
+pub(crate) struct RayContact {
+    pub object: Ptr,
+    pub point: Vec3,
+    pub normal: Vec3,
+}
+
+/// A degenerate segment leaves all outputs untouched. An ordinary miss
+/// supplies the endpoint and zero normal, as required by the script API.
+/// The world and its broadphase must remain immutable during the query.
+#[inline]
+pub(crate) unsafe fn cast_ray(
+    world: Ptr,
+    start: Vec3,
+    end: Vec3,
+    static_only: bool,
+) -> Option<RayContact> {
+    if !contacts::valid_sweep(start, end) {
+        warn_empty_ray();
+        return None;
+    }
     unsafe {
-        let phase = this
+        let phase = world
             .add(BULLET_WORLD_BROADPHASE_INTERFACE)
             .cast::<Ptr>()
             .read();
-        contacts::ray_may_hit(phase, xyz(start), xyz(end))
+        if !contacts::ray_may_hit(phase, start, end) {
+            return Some(RayContact {
+                object: NULL,
+                point: contacts::ray_point(start, end, 1.),
+                normal: [0.; 3],
+            });
+        }
+        let mut hit = super::bulletcollision::query::Closest::new(if static_only {
+            STATIC_FILTER
+        } else {
+            -1
+        });
+        let dynamics = world.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>().read();
+        body::ray_between(dynamics, start, end, (&raw mut hit).cast());
+        Some(RayContact {
+            object: hit.object,
+            point: contacts::ray_point(start, end, hit.fraction),
+            normal: hit.normal,
+        })
+    }
+}
+
+#[cold]
+fn warn_empty_ray() {
+    static WARNED: crate::switch::Switch = crate::switch::Switch::new(false);
+    if !WARNED.get() && !WARNED.replace(true) {
+        crate::logging::Line::new(WARNING, b"__", b"contacts.cpp", 1001)
+            .bytes(
+                b"Tried to do a ray-cast with a zero-length ray, skipping test and returning null",
+            )
+            .newline();
     }
 }
 
@@ -2140,84 +2050,16 @@ pub(crate) unsafe extern "C" fn bullet_world_check_ray_collision(
     static_col: bool,
 ) -> Ptr {
     unsafe {
-        let btstart_storage = std::pin::pin!(Storage::<16>::new(None));
-        let btstart = btstart_storage.create(|dst| {
-            ffi::init_bt_vector3(
-                dst,
-                start.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                start.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                start.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-            );
-        });
-        let btend_storage = std::pin::pin!(Storage::<16>::new(None));
-        let btend = btend_storage.create(|dst| {
-            ffi::init_bt_vector3(
-                dst,
-                end.wrapping_offset((0i32 as isize).wrapping_mul(4)),
-                end.wrapping_offset((1i32 as isize).wrapping_mul(4)),
-                end.wrapping_offset((2i32 as isize).wrapping_mul(4)),
-            );
-        });
-        let callback_storage = std::pin::pin!(Storage::<48>::new(Some(
-            ffi::drop_simple_ray_result_callback
-        )));
-        let callback = callback_storage.create(|dst| {
-            ffi::init_simple_ray_result_callback(dst);
-        });
-        if static_col {
-            *callback
-                .add(RAY_RESULT_CALLBACK_M_COLLISION_FILTER_MASK)
-                .cast::<i32>() = STATIC_FILTER;
+        let Some(hit) = cast_ray(this, xyz(start), xyz(end), static_col) else {
+            return NULL;
+        };
+        if !point.is_null() {
+            point.cast::<Vec3>().write(hit.point);
         }
-        if contacts::valid_sweep(xyz(start), xyz(end)) {
-            if ffi::bullet_world_ray_may_hit(this, start, end) {
-                ffi::bt_collision_world_ray_test(
-                    *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
-                    btstart,
-                    btend,
-                    callback,
-                );
-            }
-            if !point.is_null() {
-                {
-                    let tmp = std::pin::pin!(Storage::<12>::new(None));
-                    view::Components::<3>::load(tmp.create(|dst| {
-                        ffi::ray_contact_point(
-                            start,
-                            end,
-                            *callback
-                                .add(RAY_RESULT_CALLBACK_M_CLOSEST_HIT_FRACTION)
-                                .cast::<f32>(),
-                        )
-                        .store(dst);
-                    }))
-                    .store(point);
-                }
-            }
-            if !normal.is_null() {
-                view::Components::<3>::load(callback.add(SIMPLE_RAY_RESULT_CALLBACK_M_HIT_NORMAL))
-                    .store(normal);
-            }
-        } else {
-            loop {
-                {
-                    static WARNED: crate::switch::Switch = crate::switch::Switch::new(false);
-                    if !WARNED.get() && !WARNED.replace(true) {
-                        {
-                            crate::logging::Line::new(WARNING, b"__", b"contacts.cpp", 1001)
-                                .bytes(b"Tried to do a ray-cast with a zero-length ray, skipping test and returning null")
-                                .newline();
-                        }
-                    }
-                }
-                if !false {
-                    break;
-                }
-            }
+        if !normal.is_null() {
+            normal.cast::<Vec3>().write(hit.normal);
         }
-        *callback
-            .add(RAY_RESULT_CALLBACK_M_COLLISION_OBJECT)
-            .cast::<Ptr>()
+        hit.object
     }
 }
 
@@ -2306,30 +2148,6 @@ pub(crate) unsafe extern "C" fn bullet_world_check_ray_collision_obj(
     }
 }
 
-// (anonymous namespace)::WriteJointLimits
-pub(crate) unsafe extern "C" fn anonymous_namespace_write_joint_limits(joint: Ptr, bounds: Ptr) {
-    unsafe {
-        // The Rust setup functions have already run btNormalizeAngle.
-        {
-            let mut i: i32 = 0i32;
-            while i < 3i32 {
-                {
-                    let motor: Ptr =
-                        ffi::bt_generic6_dof_constraint_get_rotational_limit_motor(joint, i);
-                    *motor
-                        .add(BT_ROTATIONAL_LIMIT_MOTOR_M_LO_LIMIT)
-                        .cast::<f32>() = *(array_element::<4>(bounds, i as isize)).cast::<f32>();
-                    *motor
-                        .add(BT_ROTATIONAL_LIMIT_MOTOR_M_HI_LIMIT)
-                        .cast::<f32>() =
-                        *(array_element::<4>(bounds.wrapping_add(12), i as isize)).cast::<f32>();
-                }
-                i = i.wrapping_add(1i32);
-            }
-        }
-    }
-}
-
 // (anonymous namespace)::CreateJointFrames
 pub(crate) unsafe extern "C" fn anonymous_namespace_create_joint_frames(
     a: Ptr,
@@ -2341,76 +2159,35 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_create_joint_frames(
     upper: f32,
 ) -> Ptr {
     unsafe {
-        let frame_a_storage = std::pin::pin!(Storage::<64>::new(None));
-        let frame_a = frame_a_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        let frame_b_storage = std::pin::pin!(Storage::<64>::new(None));
-        let frame_b = frame_b_storage.create(|dst| {
-            ffi::init_bt_transform(dst);
-        });
-        ffi::lich_joint_frames(
-            ffi::bt_rigid_body_get_center_of_mass_transform(a),
-            ffi::bt_rigid_body_get_center_of_mass_transform(b),
-            anchor.add(VEC3_ENTRIES),
-            axis1,
-            axis2,
-            frame_a,
-            frame_b,
+        let (mut frame_a, mut frame_b) = setup::joint_frames(
+            &*ffi::bt_rigid_body_get_center_of_mass_transform(a).cast(),
+            &*ffi::bt_rigid_body_get_center_of_mass_transform(b).cast(),
+            &xyz(anchor),
+            axis1.cast::<Vec3>().as_ref(),
+            axis2.cast::<Vec3>().as_ref(),
         );
-        let joint: Ptr = ffi::new_bt_generic6_dof_constraint(a, b, frame_a, frame_b, true);
-        {
-            let tmp = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_4 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_generic6_dof_constraint_set_linear_lower_limit(
-                joint,
-                tmp_4.create(|dst| {
-                    ffi::init_bt_vector3(
-                        dst,
-                        tmp.put(0i32 as f32),
-                        tmp_2.put(0i32 as f32),
-                        tmp_3.put(0i32 as f32),
-                    );
-                }),
-            );
+        let joint = ffi::new_bt_generic6_dof_constraint(
+            a,
+            b,
+            input(&mut frame_a),
+            input(&mut frame_b),
+            true,
+        );
+        let mut zero = setup::Vector::new([0.; 3]);
+        ffi::bt_generic6_dof_constraint_set_linear_lower_limit(joint, input(&mut zero));
+        ffi::bt_generic6_dof_constraint_set_linear_upper_limit(joint, input(&mut zero));
+        let [low, high] = setup::angular_limits(&[lower; 3], &[upper; 3]);
+        for (i, (lo, hi)) in low.into_iter().zip(high).enumerate() {
+            let motor = ffi::bt_generic6_dof_constraint_get_rotational_limit_motor(joint, i as i32);
+            motor
+                .add(BT_ROTATIONAL_LIMIT_MOTOR_M_LO_LIMIT)
+                .cast::<f32>()
+                .write(lo);
+            motor
+                .add(BT_ROTATIONAL_LIMIT_MOTOR_M_HI_LIMIT)
+                .cast::<f32>()
+                .write(hi);
         }
-        {
-            let tmp_5 = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_6 = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_7 = std::pin::pin!(Storage::<4>::new(None));
-            let tmp_8 = std::pin::pin!(Storage::<16>::new(None));
-            ffi::bt_generic6_dof_constraint_set_linear_upper_limit(
-                joint,
-                tmp_8.create(|dst| {
-                    ffi::init_bt_vector3(
-                        dst,
-                        tmp_5.put(0i32 as f32),
-                        tmp_6.put(0i32 as f32),
-                        tmp_7.put(0i32 as f32),
-                    );
-                }),
-            );
-        }
-        let bounds_storage = std::pin::pin!(Storage::<24>::new(None));
-        let bounds = bounds_storage.zeroed();
-        {
-            let tmp_9 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_10 = std::pin::pin!(Storage::<12>::new(None));
-            ffi::lich_joint_limits(
-                (tmp_9.create(|dst| {
-                    (view::Components::<3>::splat(lower)).store(dst);
-                }))
-                .add(VEC3_ENTRIES),
-                (tmp_10.create(|dst| {
-                    (view::Components::<3>::splat(upper)).store(dst);
-                }))
-                .add(VEC3_ENTRIES),
-                bounds,
-            );
-        }
-        ffi::anonymous_namespace_write_joint_limits(joint, bounds);
         joint
     }
 }
@@ -2424,36 +2201,23 @@ pub(crate) unsafe extern "C" fn anonymous_namespace_create_drag_joint(
 ) -> Ptr {
     unsafe {
         ffi::bt_collision_object_activate(body);
-        let local_storage = std::pin::pin!(Storage::<16>::new(None));
-        let local = local_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let target_storage = std::pin::pin!(Storage::<16>::new(None));
-        let target = target_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let settings_storage = std::pin::pin!(Storage::<8>::new(None));
-        let settings = settings_storage.zeroed();
-        ffi::lich_joint_drag(
-            ffi::bt_rigid_body_get_center_of_mass_transform(body),
-            from.add(VEC3_ENTRIES),
-            to.add(VEC3_ENTRIES),
-            temporary as i32,
-            local,
-            target,
-            settings,
+        let (mut local, mut target, [clamp, tau]) = setup::drag_joint(
+            &*ffi::bt_rigid_body_get_center_of_mass_transform(body).cast(),
+            &xyz(from),
+            &xyz(to),
+            temporary,
         );
-        let joint: Ptr = ffi::new_bt_point2_point_constraint(body, local);
-        ffi::bt_point2_point_constraint_set_pivot_b(joint, target);
+        let joint = ffi::new_bt_point2_point_constraint(body, input(&mut local));
+        ffi::bt_point2_point_constraint_set_pivot_b(joint, input(&mut target));
         *joint
             .add(BT_POINT2_POINT_CONSTRAINT_M_SETTING)
             .add(BT_CONSTRAINT_SETTING_M_IMPULSE_CLAMP)
-            .cast::<f32>() = *settings.cast::<f32>();
+            .cast::<f32>() = clamp;
         if temporary {
             *joint
                 .add(BT_POINT2_POINT_CONSTRAINT_M_SETTING)
                 .add(BT_CONSTRAINT_SETTING_M_TAU)
-                .cast::<f32>() = *settings.wrapping_add(4).cast::<f32>();
+                .cast::<f32>() = tau;
         }
         joint
     }
@@ -2467,31 +2231,15 @@ pub(crate) unsafe extern "C" fn bullet_world_add_ball_joint(
     world_point: Ptr,
 ) -> Ptr {
     unsafe {
-        let a_storage = std::pin::pin!(Storage::<16>::new(None));
-        let a = a_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let b_storage = std::pin::pin!(Storage::<16>::new(None));
-        let b = b_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        ffi::lich_joint_ball(
-            ffi::bt_collision_object_get_world_transform(
-                *obj_a.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ),
-            ffi::bt_collision_object_get_world_transform(
-                *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ),
-            world_point.add(VEC3_ENTRIES),
-            a,
-            b,
+        let body_a = *obj_a.add(BULLET_OBJECT_BODY).cast::<Ptr>();
+        let body_b = *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>();
+        let (mut a, mut b, _) = setup::ball_joint(
+            &*ffi::bt_collision_object_get_world_transform(body_a).cast(),
+            &*ffi::bt_collision_object_get_world_transform(body_b).cast(),
+            Some(&xyz(world_point)),
         );
-        let joint: Ptr = ffi::new_bt_point2_point_constraint_2(
-            *obj_a.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            a,
-            b,
-        );
+        let joint =
+            ffi::new_bt_point2_point_constraint_2(body_a, body_b, input(&mut a), input(&mut b));
         ffi::bt_discrete_dynamics_world_add_constraint(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
             joint,
@@ -2509,18 +2257,22 @@ pub(crate) unsafe extern "C" fn bullet_world_update_fixed_joint(
 ) {
     unsafe {
         let joint: Ptr = constraint;
-        ffi::lich_joint_fixed_update(
-            mat_a.add(MAT4_ENTRIES),
-            ffi::bt_transform_get_basis_2(ffi::bt_generic6_dof_constraint_get_frame_offset_a(
-                joint,
-            )),
-        );
-        ffi::lich_joint_fixed_update(
-            mat_b.add(MAT4_ENTRIES),
-            ffi::bt_transform_get_basis_2(ffi::bt_generic6_dof_constraint_get_frame_offset_b(
-                joint,
-            )),
-        );
+
+        for (matrix, frame) in [
+            (
+                mat_a,
+                ffi::bt_generic6_dof_constraint_get_frame_offset_a(joint),
+            ),
+            (
+                mat_b,
+                ffi::bt_generic6_dof_constraint_get_frame_offset_b(joint),
+            ),
+        ] {
+            let basis = setup::fixed_basis(&*matrix.cast());
+            ffi::bt_transform_get_basis_2(frame)
+                .cast::<[setup::Vector; 3]>()
+                .write(basis);
+        }
     }
 }
 
@@ -2557,31 +2309,15 @@ pub(crate) unsafe extern "C" fn bullet_world_add_null_constraint(
     obj_b: Ptr,
 ) -> Ptr {
     unsafe {
-        let a_storage = std::pin::pin!(Storage::<16>::new(None));
-        let a = a_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let b_storage = std::pin::pin!(Storage::<16>::new(None));
-        let b = b_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let clamp: f32 = ffi::lich_joint_ball(
-            ffi::bt_collision_object_get_world_transform(
-                *obj_a.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ),
-            ffi::bt_collision_object_get_world_transform(
-                *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ),
-            NULL,
-            a,
-            b,
+        let body_a = *obj_a.add(BULLET_OBJECT_BODY).cast::<Ptr>();
+        let body_b = *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>();
+        let (mut a, mut b, clamp) = setup::ball_joint(
+            &*ffi::bt_collision_object_get_world_transform(body_a).cast(),
+            &*ffi::bt_collision_object_get_world_transform(body_b).cast(),
+            None,
         );
-        let joint: Ptr = ffi::new_bt_point2_point_constraint_2(
-            *obj_a.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            a,
-            b,
-        );
+        let joint =
+            ffi::new_bt_point2_point_constraint_2(body_a, body_b, input(&mut a), input(&mut b));
         *joint
             .add(BT_POINT2_POINT_CONSTRAINT_M_SETTING)
             .add(BT_CONSTRAINT_SETTING_M_IMPULSE_CLAMP)
@@ -2679,53 +2415,21 @@ pub(crate) unsafe extern "C" fn bullet_world_add_hinge_joint(
         let b: Ptr = ffi::bt_collision_object_get_world_transform(
             *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
         );
-        let point_a_storage = std::pin::pin!(Storage::<16>::new(None));
-        let point_a = point_a_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let point_b_storage = std::pin::pin!(Storage::<16>::new(None));
-        let point_b = point_b_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let axis_a_storage = std::pin::pin!(Storage::<16>::new(None));
-        let axis_a = axis_a_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        let axis_b_storage = std::pin::pin!(Storage::<16>::new(None));
-        let axis_b = axis_b_storage.create(|dst| {
-            ffi::init_bt_vector3_2(dst);
-        });
-        ffi::lich_joint_hinge(
-            a,
-            anchor.add(VEC3_ENTRIES),
-            axis.add(VEC3_ENTRIES),
-            point_a,
-            axis_a,
-        );
-        ffi::lich_joint_hinge(
-            b,
-            anchor.add(VEC3_ENTRIES),
-            axis.add(VEC3_ENTRIES),
-            point_b,
-            axis_b,
-        );
-        let joint: Ptr = ffi::new_bt_hinge_constraint(
+        let anchor = xyz(anchor);
+        let axis = xyz(axis);
+        let (mut point_a, mut axis_a) = setup::hinge_joint(&*a.cast(), &anchor, &axis);
+        let (mut point_b, mut axis_b) = setup::hinge_joint(&*b.cast(), &anchor, &axis);
+        let joint = ffi::new_bt_hinge_constraint(
             *obj_a.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
             *obj_b.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            point_a,
-            point_b,
-            axis_a,
-            axis_b,
+            input(&mut point_a),
+            input(&mut point_b),
+            input(&mut axis_a),
+            input(&mut axis_b),
         );
         let angle: f32 = ffi::bt_hinge_constraint_get_hinge_angle(joint, a, b);
-        let range_storage = std::pin::pin!(Storage::<8>::new(None));
-        let range = range_storage.zeroed();
-        ffi::lich_joint_hinge_range(angle, low_limit, high_limit, range);
-        ffi::bt_hinge_constraint_set_limit(
-            joint,
-            *range.cast::<f32>(),
-            *range.wrapping_add(4).cast::<f32>(),
-        );
+        let [low, high] = setup::hinge_range(angle, low_limit, high_limit);
+        ffi::bt_hinge_constraint_set_limit(joint, low, high);
         if !initial_angle_ptr.is_null() {
             *initial_angle_ptr.cast::<f32>() = angle;
         }
@@ -2783,60 +2487,19 @@ pub(crate) unsafe extern "C" fn bullet_world_add_angle_constraints(
             ffi::init_bt_transform(dst);
         });
         ffi::bullet_object_get_display_transform(obj_a, display);
-        let axes_storage = std::pin::pin!(Storage::<36>::new(None));
-        let axes = axes_storage.zeroed();
-        ffi::lich_joint_angle_axes(
-            ffi::bt_vector3_as_float(ffi::bt_transform_get_origin(display)),
-            anchor.add(VEC3_ENTRIES),
-            axes,
-        );
-        let axis_storage = std::pin::pin!(Storage::<8>::new(None));
-        let axis = axis_storage.create(|dst| {
-            {
-                zero_bytes(dst, 8);
-                *dst.add(0).cast::<Ptr>() = axes;
-            };
-        });
-        {
-            let tmp = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_2 = std::pin::pin!(Storage::<12>::new(None));
-            let tmp_3 = std::pin::pin!(Storage::<12>::new(None));
-            ffi::bullet_world_add_angular_stop(
-                this,
-                obj_a,
-                obj_b,
-                anchor,
-                tmp.create(|dst| {
-                    bullet_world_add_angle_constraints_axis(dst, axis, 0i32);
-                }),
-                tmp_2.create(|dst| {
-                    bullet_world_add_angle_constraints_axis(dst, axis, 1i32);
-                }),
-                tmp_3.create(|dst| {
-                    bullet_world_add_angle_constraints_axis(dst, axis, 2i32);
-                }),
-                -limit,
-                limit,
-            )
-        }
-    }
-}
-pub(crate) unsafe extern "C" fn bullet_world_add_angle_constraints_axis(
-    output: Ptr,
-    environment: Ptr,
-    i: i32,
-) -> Ptr {
-    unsafe {
-        let axes = *environment.add(0).cast::<Ptr>();
-        {
-            (view::Components::<3>([
-                *(array_element::<12>(axes, i as isize)).cast::<f32>(),
-                *((array_element::<12>(axes, i as isize)).wrapping_add(4)).cast::<f32>(),
-                *((array_element::<12>(axes, i as isize)).wrapping_add(8)).cast::<f32>(),
-            ]))
-            .store(output);
-            output
-        }
+        let [mut axis, mut right, mut up] =
+            setup::angle_axes(&xyz(ffi::bt_transform_get_origin(display)), &xyz(anchor));
+        ffi::bullet_world_add_angular_stop(
+            this,
+            obj_a,
+            obj_b,
+            anchor,
+            input(&mut axis),
+            input(&mut right),
+            input(&mut up),
+            -limit,
+            limit,
+        )
     }
 }
 
@@ -2933,17 +2596,11 @@ pub(crate) unsafe extern "C" fn bullet_world_remove_temp_constraints(this: Ptr) 
 // CenterAtCOMTri
 pub(crate) unsafe extern "C" fn center_at_com_tri(mesh: Ptr) {
     unsafe {
-        let remaining: u64 = ffi::anonymous_namespace_lich_game_center_hull(
-            view::elements::<4>(mesh.add(MODEL_VERTICES)).first,
-            (view::elements::<4>(mesh.add(MODEL_VERTICES)).len()).wrapping_div(3i32 as u64),
-            view::elements::<4>(mesh.add(MODEL_FACES)).first,
-            view::elements::<4>(mesh.add(MODEL_FACES)).len(),
-            mesh.add(MODEL_OLD_CENTER).add(VEC3_ENTRIES),
-        );
-        ffi::vector_resize_3(
-            mesh.add(MODEL_VERTICES),
-            remaining.wrapping_mul(3i32 as u64),
-        );
+        let vertices = view::elements::<4>(mesh.add(MODEL_VERTICES)).write_slice::<f32>();
+        let faces = view::elements::<4>(mesh.add(MODEL_FACES)).read_slice::<u32>();
+        let (points, _) = vertices.as_chunks_mut::<3>();
+        let remaining = setup::center_hull(points, faces, &mut *mesh.add(MODEL_OLD_CENTER).cast());
+        ffi::vector_resize_3(mesh.add(MODEL_VERTICES), (remaining * 3) as u64);
     }
 }
 
@@ -3246,34 +2903,11 @@ pub(crate) unsafe extern "C" fn bullet_world_set_joint_strength(
         {
             return;
         }
-        let params_storage = std::pin::pin!(Storage::<8>::new(None));
-        let params = params_storage.zeroed();
-        ffi::lich_joint_strength(strength, params);
-        {
-            let mut i: i32 = 3i32;
-            while i < 6i32 {
-                {
-                    ffi::bt_typed_constraint_set_param(
-                        joint,
-                        BT_CONSTRAINT_STOP_ERP as i32,
-                        *params.cast::<f32>(),
-                        i,
-                    );
-                    ffi::bt_typed_constraint_set_param(
-                        joint,
-                        BT_CONSTRAINT_STOP_CFM as i32,
-                        *params.wrapping_add(4).cast::<f32>(),
-                        i,
-                    );
-                    ffi::bt_typed_constraint_set_param(
-                        joint,
-                        BT_CONSTRAINT_CFM as i32,
-                        *params.wrapping_add(4).cast::<f32>(),
-                        i,
-                    );
-                }
-                i = i.wrapping_add(1i32);
-            }
+        let [erp, cfm] = setup::joint_strength(strength);
+        for i in 3..6 {
+            ffi::bt_typed_constraint_set_param(joint, BT_CONSTRAINT_STOP_ERP as i32, erp, i);
+            ffi::bt_typed_constraint_set_param(joint, BT_CONSTRAINT_STOP_CFM as i32, cfm, i);
+            ffi::bt_typed_constraint_set_param(joint, BT_CONSTRAINT_CFM as i32, cfm, i);
         }
     }
 }
@@ -3558,56 +3192,31 @@ pub(crate) unsafe extern "C" fn bullet_world_create_spike_constraint(
     pos: Ptr,
 ) {
     unsafe {
-        let p_storage = std::pin::pin!(Storage::<144>::new(None));
-        let p = p_storage.create(|dst| {
-            ffi::init_slide_joint(dst);
-        });
-        ffi::anonymous_namespace_lich_game_slide_joint(
-            ffi::bt_rigid_body_get_center_of_mass_transform(
-                *obj.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            ),
-            from.add(VEC3_ENTRIES),
-            to.add(VEC3_ENTRIES),
-            pos.add(VEC3_ENTRIES),
-            p,
+        let body = *obj.add(BULLET_OBJECT_BODY).cast::<Ptr>();
+        let mut p = setup::slide_joint(
+            &*ffi::bt_rigid_body_get_center_of_mass_transform(body).cast(),
+            &xyz(from),
+            &xyz(to),
+            &xyz(pos),
         );
-        let mut joint: Ptr = ffi::new_bt_generic6_dof_constraint_2(
-            *obj.add(BULLET_OBJECT_BODY).cast::<Ptr>(),
-            p.add(SLIDE_JOINT_FRAME),
-            true,
-        );
-        ffi::bt_generic6_dof_constraint_set_linear_lower_limit(joint, p.add(SLIDE_JOINT_BOUNDS));
-        ffi::bt_generic6_dof_constraint_set_linear_upper_limit(
-            joint,
-            p.add(SLIDE_JOINT_BOUNDS).wrapping_add(16),
-        );
-        ffi::bt_generic6_dof_constraint_set_angular_lower_limit(
-            joint,
-            p.add(SLIDE_JOINT_BOUNDS).wrapping_add(32),
-        );
-        ffi::bt_generic6_dof_constraint_set_angular_upper_limit(
-            joint,
-            p.add(SLIDE_JOINT_BOUNDS).wrapping_add(48),
-        );
-        {
-            let mut i: i32 = 0i32;
-            while i < 6i32 {
-                {
-                    ffi::bt_generic6_dof_constraint_set_param(
-                        joint,
-                        BT_CONSTRAINT_STOP_ERP as i32,
-                        *p.add(SLIDE_JOINT_ERP).cast::<f32>(),
-                        i,
-                    );
-                    ffi::bt_generic6_dof_constraint_set_param(
-                        joint,
-                        BT_CONSTRAINT_STOP_CFM as i32,
-                        *p.add(SLIDE_JOINT_CFM).cast::<f32>(),
-                        i,
-                    );
-                }
-                i = i.wrapping_add(1i32);
-            }
+        let mut joint = ffi::new_bt_generic6_dof_constraint_2(body, input(&mut p.local), true);
+        ffi::bt_generic6_dof_constraint_set_linear_lower_limit(joint, input(&mut p.bounds[0]));
+        ffi::bt_generic6_dof_constraint_set_linear_upper_limit(joint, input(&mut p.bounds[1]));
+        ffi::bt_generic6_dof_constraint_set_angular_lower_limit(joint, input(&mut p.bounds[2]));
+        ffi::bt_generic6_dof_constraint_set_angular_upper_limit(joint, input(&mut p.bounds[3]));
+        for i in 0..6 {
+            ffi::bt_generic6_dof_constraint_set_param(
+                joint,
+                BT_CONSTRAINT_STOP_ERP as i32,
+                p.erp,
+                i,
+            );
+            ffi::bt_generic6_dof_constraint_set_param(
+                joint,
+                BT_CONSTRAINT_STOP_CFM as i32,
+                p.cfm,
+                i,
+            );
         }
         let lin: Ptr = ffi::bt_generic6_dof_constraint_get_translational_limit_motor(joint);
         *lin.add(BT_TRANSLATIONAL_LIMIT_MOTOR_M_ENABLE_MOTOR)
@@ -3615,17 +3224,17 @@ pub(crate) unsafe extern "C" fn bullet_world_create_spike_constraint(
             .cast::<bool>() = true;
         *((ffi::bt_vector3_as_float(lin.add(BT_TRANSLATIONAL_LIMIT_MOTOR_M_TARGET_VELOCITY)))
             .wrapping_add(8))
-        .cast::<f32>() = *p.add(SLIDE_JOINT_TARGET).cast::<f32>();
+        .cast::<f32>() = p.target;
         *((ffi::bt_vector3_as_float(lin.add(BT_TRANSLATIONAL_LIMIT_MOTOR_M_MAX_MOTOR_FORCE)))
             .wrapping_add(8))
-        .cast::<f32>() = *p.add(SLIDE_JOINT_FORCE).cast::<f32>();
+        .cast::<f32>() = p.force;
         let ang: Ptr = ffi::bt_generic6_dof_constraint_get_rotational_limit_motor(joint, 2i32);
         *ang.add(BT_ROTATIONAL_LIMIT_MOTOR_M_ENABLE_MOTOR)
             .cast::<bool>() = true;
         *ang.add(BT_ROTATIONAL_LIMIT_MOTOR_M_TARGET_VELOCITY)
-            .cast::<f32>() = *p.add(SLIDE_JOINT_TARGET).cast::<f32>();
+            .cast::<f32>() = p.target;
         *ang.add(BT_ROTATIONAL_LIMIT_MOTOR_M_MAX_MOTOR_FORCE)
-            .cast::<f32>() = *p.add(SLIDE_JOINT_FORCE).cast::<f32>();
+            .cast::<f32>() = p.force;
         ffi::bt_discrete_dynamics_world_add_constraint_2(
             *this.add(BULLET_WORLD_DYNAMICS_WORLD).cast::<Ptr>(),
             joint,

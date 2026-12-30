@@ -17,8 +17,10 @@ type V = [f32; 3];
 
 // These base destructors have no state or owned members. Export the same
 // entries even when the SDK emits a reference from a derived class vtable.
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btCollisionWorld17RayResultCallbackD2Ev")]
 extern "C" fn drop_ray_base(_this: Raw) {}
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btCollisionWorld21ContactResultCallbackD2Ev")]
 extern "C" fn drop_contact_base(_this: Raw) {}
 
@@ -26,11 +28,13 @@ extern "C" fn drop_contact_base(_this: Raw) {}
 // pair. Keep their overrides dispatchable for game-specific sweep queries.
 macro_rules! query_filter {
     ($name:ident, $class:literal, $offset:literal) => {
-        #[unsafe(export_name = concat!("_ZNK16btCollisionWorld", $class, "14needsCollisionEP17btBroadphaseProxy"))]
-        unsafe extern "C" fn $name(this: *const u8, proxy: *const pair_cache::Proxy) -> bool {
+        #[cfg_attr(not(feature = "game"), unsafe(export_name = concat!("_ZNK16btCollisionWorld", $class, "14needsCollisionEP17btBroadphaseProxy")))]
+        /// # Safety
+        /// Pass a live callback of this kind and the broadphase proxy it is testing.
+        pub unsafe extern "C" fn $name(this: *const u8, proxy: *const u8) -> bool {
             unsafe {
                 let [group, mask] = this.add($offset).cast::<[i32;2]>().read();
-                (*proxy).admits(group, mask)
+                (*proxy.cast::<pair_cache::Proxy>()).admits(group, mask)
             }
         }
     }
@@ -59,16 +63,16 @@ fn query_masks_are_mutual_and_use_the_callback_specific_layout() {
         proxy.mask = 1;
         values[offset] = 1;
         values[offset + 1] = -1;
-        assert!(unsafe { check(values.as_ptr().cast(), &proxy) });
+        assert!(unsafe { check(values.as_ptr().cast(), (&raw const proxy).cast()) });
         values[offset + 1] = 4;
-        assert!(!unsafe { check(values.as_ptr().cast(), &proxy) });
+        assert!(!unsafe { check(values.as_ptr().cast(), (&raw const proxy).cast()) });
         values[offset + 1] = 2;
         proxy.mask = 8;
-        assert!(!unsafe { check(values.as_ptr().cast(), &proxy) });
+        assert!(!unsafe { check(values.as_ptr().cast(), (&raw const proxy).cast()) });
         proxy.group = i32::MIN;
         proxy.mask = -1;
         values[offset + 1] = i32::MIN;
-        assert!(unsafe { check(values.as_ptr().cast(), &proxy) });
+        assert!(unsafe { check(values.as_ptr().cast(), (&raw const proxy).cast()) });
     }
 }
 fn as_pose(t: &T) -> &dynamics::Transform {
@@ -147,7 +151,7 @@ impl Cast<'_> {
     unsafe fn test(&self, shape: Object, t: &T, child: Option<i32>) {
         unsafe {
             let ray = self.shape.is_null();
-            let route = lich_bt_world_route(read(shape, 8), ray, self.flags);
+            let route = world_route(read(shape, 8), ray, self.flags);
             match route {
                 Route::Skip => return,
                 Route::Compound => {
@@ -209,7 +213,7 @@ impl Cast<'_> {
                 compound::lich_world_cast_rotation(t, self.to, &mut rotation);
                 Some(shape::aabb(self.shape, rotation.assume_init_ref()))
             };
-            lich_bt_world_segment(
+            world_segment(
                 frame(t),
                 &self.from.origin.0,
                 &self.to.origin.0,
@@ -283,7 +287,7 @@ unsafe fn mesh_hit(ctx: Raw, normal: V, point: V, fraction: f32, part: i32, inde
         let m = &*ctx.cast::<Mesh>();
         let mut n = normal;
         if m.cast.shape.is_null() {
-            lich_bt_world_normal(frame(m.world), &normal, &mut n)
+            world_normal(frame(m.world), &normal, &mut n)
         } else if !matches!(
             fraction.partial_cmp(&m.cast.limit()),
             Some(std::cmp::Ordering::Less | std::cmp::Ordering::Equal)
@@ -293,8 +297,15 @@ unsafe fn mesh_hit(ctx: Raw, normal: V, point: V, fraction: f32, part: i32, inde
         m.cast.hit(Some([part, index]), n, point, fraction)
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld13rayTestSingleERK11btTransformS2_P17btCollisionObjectPK16btCollisionShapeS2_RNS_17RayResultCallbackE")]
-unsafe extern "C" fn ray_single(a: &T, b: &T, body: Body, shape: Object, t: &T, cb: Raw) {
+
+pub(in crate::physics) unsafe extern "C" fn ray_single(
+    a: &T,
+    b: &T,
+    body: Body,
+    shape: Object,
+    t: &T,
+    cb: Raw,
+) {
     unsafe {
         Cast {
             from: a,
@@ -308,11 +319,12 @@ unsafe extern "C" fn ray_single(a: &T, b: &T, body: Body, shape: Object, t: &T, 
         .test(shape, t, None)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btCollisionWorld21rayTestSingleInternalERK11btTransformS2_PK24btCollisionObjectWrapperRNS_17RayResultCallbackE")]
 unsafe extern "C" fn ray_internal(a: &T, b: &T, w: &Wrapper, cb: Raw) {
     unsafe { ray_single(a, b, w.body.cast_mut(), w.shape, &*w.world.cast(), cb) }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld17objectQuerySingleEPK13btConvexShapeRK11btTransformS5_P17btCollisionObjectPK16btCollisionShapeS5_RNS_20ConvexResultCallbackEf")]
+
 unsafe extern "C" fn convex_single(
     cast: Object,
     a: &T,
@@ -336,6 +348,7 @@ unsafe extern "C" fn convex_single(
         .test(shape, t, None)
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN16btCollisionWorld25objectQuerySingleInternalEPK13btConvexShapeRK11btTransformS5_PK24btCollisionObjectWrapperRNS_20ConvexResultCallbackEf")]
 unsafe extern "C" fn convex_internal(
     cast: Object,
@@ -376,15 +389,14 @@ struct Query {
 }
 extern "C" fn nop(_: Raw) {}
 static TABLE: Pointers<3> = Pointers([nop as *const (), nop as *const (), candidate as *const ()]);
-extern "C" fn accept(ctx: Raw, b: Raw) -> bool {
+unsafe fn accept(q: &Query, b: Raw) -> bool {
     unsafe {
-        let cb = (*ctx.cast::<Query>()).cb;
+        let cb = q.cb;
         method::<extern "C" fn(Raw, Raw) -> bool>(cb, 2)(cb, (*b.cast::<State>()).proxy)
     }
 }
-extern "C" fn visit(ctx: Raw, b: Raw) {
+unsafe fn visit(q: &Query, b: Raw) {
     unsafe {
-        let q = &*ctx.cast::<Query>();
         let b = b.cast::<State>();
         if !q.exclude.is_null() {
             test_pair(q.world, q.exclude, b, q.cb, false)
@@ -411,7 +423,13 @@ extern "C" fn candidate(q: *mut Query, p: *const pair_cache::Proxy) -> bool {
         } else {
             1.
         };
-        lich_bt_candidate(q.cast(), (*p).client, (*q).exclude.cast(), f, accept, visit)
+        visit_candidate(
+            (*p).client,
+            (*q).exclude.cast(),
+            f,
+            |b| accept(&*q, b),
+            |b| visit(&*q, b),
+        )
     }
 }
 unsafe fn trace(w: W, from: T, to: T, shape: Object, cb: Raw, allowed: f32, [lo, hi]: Bounds) {
@@ -438,12 +456,20 @@ unsafe fn trace(w: W, from: T, to: T, shape: Object, cb: Raw, allowed: f32, [lo,
         method::<Ray>(bp, 6)(bp, &from.origin, &to.origin, &raw mut q, &lo, &hi)
     }
 }
-#[unsafe(export_name = "_ZNK16btCollisionWorld7rayTestERK9btVector3S2_RNS_17RayResultCallbackE")]
+#[cfg_attr(
+    not(feature = "game"),
+    unsafe(export_name = "_ZNK16btCollisionWorld7rayTestERK9btVector3S2_RNS_17RayResultCallbackE")
+)]
 pub(super) unsafe extern "C" fn ray(w: W, a: &Vector, b: &Vector, cb: Raw) {
     let _env = Floating::canonical();
     unsafe { trace(w, at(*a), at(*b), null(), cb, 0., [ZERO; 2]) }
 }
-#[unsafe(export_name = "_ZNK16btCollisionWorld15convexSweepTestEPK13btConvexShapeRK11btTransformS5_RNS_20ConvexResultCallbackEf")]
+#[cfg_attr(
+    not(feature = "game"),
+    unsafe(
+        export_name = "_ZNK16btCollisionWorld15convexSweepTestEPK13btConvexShapeRK11btTransformS5_RNS_20ConvexResultCallbackEf"
+    )
+)]
 pub(in super::super) unsafe extern "C" fn sweep(
     w: W,
     shape: Object,
@@ -494,13 +520,13 @@ unsafe extern "C" fn report(p: *mut Bridge, normal: &Vector, point: &Vector, dep
             part: out.features[i].assume_init(),
             index: out.features[i + 2].assume_init(),
         });
-        lich_bt_contact_order(&mut tags, swapped);
+        contact_order(&mut tags, swapped);
         let mut c = casts::world_query::Contact {
             point: [0.; 3],
             local_a: [0.; 3],
             local_b: [0.; 3],
         };
-        lich_bt_world_contact(
+        world_contact(
             frame(pose(a)),
             frame(pose(b)),
             swapped,
@@ -536,33 +562,50 @@ struct Pair {
     cb: Raw,
     wrap: [Wrapper; 2],
 }
-extern "C" fn find(pair: Raw) -> Raw {
-    unsafe {
-        let c = &*pair.cast::<Pair>();
-        let d = (*c.w).dispatcher;
+// Bullet owns the allocation. Keep the algorithm paired with the
+// dispatcher and the exact wrappers that selected it.
+struct Algorithm<'a> {
+    pair: &'a Pair,
+    instance: std::ptr::NonNull<std::ffi::c_void>,
+}
+
+impl<'a> Algorithm<'a> {
+    unsafe fn find(pair: &'a Pair) -> Option<Self> {
         type Find = extern "C" fn(Raw, &Wrapper, &Wrapper, Raw, i32) -> Raw;
-        method::<Find>(d, 2)(d, &c.wrap[0], &c.wrap[1], null_mut(), 2)
-    }
-}
-extern "C" fn collide(pair: Raw, alg: Raw, threshold: f32) {
-    unsafe {
-        let c = &*pair.cast::<Pair>();
-        let [a, b] = &c.wrap;
-        let mut out = Bridge {
-            base: Output::new(a, b),
-            cb: c.cb,
+        let instance = unsafe {
+            let d = (*pair.w).dispatcher;
+            method::<Find>(d, 2)(d, &pair.wrap[0], &pair.wrap[1], null_mut(), 2)
         };
-        out.base.table = CONTACTS.0.as_ptr().cast();
-        out.base.threshold = threshold;
-        type Process = extern "C" fn(Raw, &Wrapper, &Wrapper, *const DispatchInfo, *mut Bridge);
-        method::<Process>(alg, 2)(alg, a, b, &raw const (*c.w).info, &raw mut out);
+        Some(Self {
+            pair,
+            instance: std::ptr::NonNull::new(instance)?,
+        })
+    }
+
+    fn collide(&self, threshold: f32) {
+        let c = self.pair;
+        let alg = self.instance.as_ptr();
+        unsafe {
+            let [a, b] = &c.wrap;
+            let mut out = Bridge {
+                base: Output::new(a, b),
+                cb: c.cb,
+            };
+            out.base.table = CONTACTS.0.as_ptr().cast();
+            out.base.threshold = threshold;
+            type Process = extern "C" fn(Raw, &Wrapper, &Wrapper, *const DispatchInfo, *mut Bridge);
+            method::<Process>(alg, 2)(alg, a, b, &raw const (*c.w).info, &raw mut out);
+        }
     }
 }
-extern "C" fn release(pair: Raw, alg: Raw) {
-    unsafe {
-        let d = (*(*pair.cast::<Pair>()).w).dispatcher;
-        method::<extern "C" fn(Raw)>(alg, 0)(alg);
-        method::<extern "C" fn(Raw, Raw)>(d, 15)(d, alg);
+impl Drop for Algorithm<'_> {
+    fn drop(&mut self) {
+        let alg = self.instance.as_ptr();
+        unsafe {
+            let d = (*self.pair.w).dispatcher;
+            method::<extern "C" fn(Raw)>(alg, 0)(alg);
+            method::<extern "C" fn(Raw, Raw)>(d, 15)(d, alg);
+        }
     }
 }
 unsafe fn test_pair(w: W, a: Body, b: Body, cb: Raw, direct: bool) {
@@ -576,19 +619,18 @@ unsafe fn test_pair(w: W, a: Body, b: Body, cb: Raw, direct: bool) {
             part: -1,
             index: -1,
         });
-        let mut pair = Pair { w, cb, wrap };
-        lich_bt_contact_pair(
-            (&raw mut pair).cast(),
-            direct,
-            read(cb, 16),
-            find,
-            collide,
-            release,
-        )
+        let pair = Pair { w, cb, wrap };
+        let distance = read(cb, 16);
+        dispatch_pair(Algorithm::find(&pair), direct, distance, Algorithm::collide);
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld11contactTestEP17btCollisionObjectRNS_21ContactResultCallbackE")]
-unsafe extern "C" fn contact_test(w: W, b: Body, cb: Raw) {
+#[cfg_attr(
+    not(feature = "game"),
+    unsafe(
+        export_name = "_ZN16btCollisionWorld11contactTestEP17btCollisionObjectRNS_21ContactResultCallbackE"
+    )
+)]
+pub(in crate::physics) unsafe extern "C" fn contact_test(w: W, b: Body, cb: Raw) {
     let _env = Floating::canonical();
     unsafe {
         let [lo, hi] = bounds(b);
@@ -609,8 +651,13 @@ unsafe extern "C" fn contact_test(w: W, b: Body, cb: Raw) {
         method::<extern "C" fn(Raw, &Vector, &Vector, *mut Query)>(bp, 7)(bp, &lo, &hi, &raw mut q)
     }
 }
-#[unsafe(export_name = "_ZN16btCollisionWorld15contactPairTestEP17btCollisionObjectS1_RNS_21ContactResultCallbackE")]
-unsafe extern "C" fn contact_pair(w: W, a: Body, b: Body, cb: Raw) {
+#[cfg_attr(
+    not(feature = "game"),
+    unsafe(
+        export_name = "_ZN16btCollisionWorld15contactPairTestEP17btCollisionObjectS1_RNS_21ContactResultCallbackE"
+    )
+)]
+pub(in crate::physics) unsafe extern "C" fn contact_pair(w: W, a: Body, b: Body, cb: Raw) {
     let _env = Floating::canonical();
     unsafe { test_pair(w, a, b, cb, true) }
 }

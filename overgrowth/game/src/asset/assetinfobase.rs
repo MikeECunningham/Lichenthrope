@@ -25,8 +25,7 @@
 
 use super::assetbase as base;
 pub(crate) unsafe extern "C" fn no_paths(_: crate::Ptr, _: crate::Ptr) {}
-crate::class::derived_class!("9AssetInfo","5Asset";
+crate::class::derived_class!("9AssetInfo", crate::asset::assetbase::INFO;
     base::loaded,base::valid,base::name,std::ptr::null::<()>(),std::ptr::null::<()>(),
     lichenthrope_storage::abstract_method,base::loaded,base::loaded,no_paths
 );
-base::base_lifetime!("9AssetInfo");

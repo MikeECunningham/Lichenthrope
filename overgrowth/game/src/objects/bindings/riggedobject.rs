@@ -324,16 +324,13 @@ pub(super) use crate::text::replace as basic_string_assign_3;
 pub(super) use crate::text::substring as basic_string_substr;
 pub(super) use crate::view::first_component as mat4_as_const_float;
 pub(super) use crate::view::first_component as bt_vector3_as_float;
+pub(super) use lichenthrope_physics::physics::scalar::pow as std_pow;
+pub(super) use lichenthrope_language::host::current as as_get_active_context;
+pub(super) use crate::engine_math::spatial_length as length;
 unsafe extern "C" {
 
-    #[link_name = "_Z6lengthRK4vec3"]
-    pub(super) fn length(a0: Ptr) -> f32;
     #[link_name = "memalign"]
     pub(super) fn memalign(a0: u64, a1: u64) -> Ptr;
-    #[link_name = "lich_bt_powf"]
-    pub(super) fn std_pow(a0: f32, a1: f32) -> f32;
-    #[link_name = "asGetActiveContext"]
-    pub(super) fn as_get_active_context() -> Ptr;
 }
 pub(super) use crate::asset::assetmanager::sync::animation::open as asset_manager_load_sync_7;
 pub(super) use crate::asset::assetmanager::sync::attachment::copy as init_asset_ref_6;

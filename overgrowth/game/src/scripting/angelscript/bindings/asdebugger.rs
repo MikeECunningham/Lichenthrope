@@ -80,11 +80,11 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
     at as c_script_array_at,
     len as c_script_array_get_size,
 };
+pub(super) use crate::host_time::ticks as sdl_ts_get_ticks;
 unsafe extern "C" {
     #[link_name = "strcmp"] pub(super) fn strcmp(a0: Ptr, a1: Ptr) -> i32;
 
 
-    #[link_name = "_Z15SDL_TS_GetTicksv"] pub(super) fn sdl_ts_get_ticks() -> u32;
 
 
 

@@ -75,9 +75,7 @@ pub(super) use crate::xml::nodes::{
     link as ti_xml_node_link_end_child,
     set_number as ti_xml_element_set_double_attribute,
 };
-unsafe extern "C" {
-    #[link_name = "_Z6lengthRK4vec3"] pub(super) fn length(a0: Ptr) -> f32;
-}
+pub(super) use crate::engine_math::spatial_length as length;
 pub(super) use crate::calls::shaders_return_program as shaders_return_program;
 pub(super) use crate::view::factory::ti_xml_element as new_ti_xml_element;
 pub(super) const new_ti_xml_text: unsafe fn(Ptr) -> Ptr = crate::view::factory::xml_text::<false>;

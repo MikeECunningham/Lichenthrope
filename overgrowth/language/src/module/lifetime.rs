@@ -54,8 +54,7 @@ pub(crate) const METHODS: [*const (); 47] = [
     drop_members as *const (),
     delete as *const (),
 ];
-crate::class::derived_class!("9asCModule","15asIScriptModule"; @table 47, METHODS);
-#[unsafe(export_name = "_ZN9asCModuleC1EPKcP15asCScriptEngine")]
+crate::class::derived_class!("9asCModule", crate::interfaces::module::INFO; @table 47, METHODS);
 pub(crate) unsafe extern "C" fn new(this: Ptr, name: Ptr, engine: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -75,11 +74,6 @@ pub(crate) unsafe extern "C" fn new(this: Ptr, name: Ptr, engine: Ptr) {
         initialize_as_c_module_as_c_module(this, name, engine);
     }
 }
-#[unsafe(export_name = "_ZN9asCModuleC2EPKcP15asCScriptEngine")]
-unsafe extern "C" fn new_base(this: Ptr, name: Ptr, engine: Ptr) {
-    unsafe { new(this, name, engine) }
-}
-#[unsafe(export_name = "_ZN9asCModuleD1Ev")]
 pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -99,11 +93,6 @@ pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
         as_string::destroy(this.add(AS_C_MODULE_NAME));
     }
 }
-#[unsafe(export_name = "_ZN9asCModuleD2Ev")]
-unsafe extern "C" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN9asCModuleD0Ev")]
 unsafe extern "C" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

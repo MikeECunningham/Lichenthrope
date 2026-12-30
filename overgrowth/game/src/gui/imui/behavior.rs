@@ -83,9 +83,9 @@ unsafe fn release_message(p: Ptr) {
 }
 
 macro_rules! leaf {
-    ($class:literal, $parent:literal, $family:ident, $width:literal,
+    ($class:literal, $family:ident, $width:literal,
         $destroy:ident $release:block, $($slot:ident),+ $(,)?)=>{
-        crate::class::derived_class!($class,$parent;$($slot,)+copy,complete,delete);
+        crate::class::derived_class!($class,$family::INFO;$($slot,)+copy,complete,delete);
         pub(super) const ID:*const ()=VIRTUALS;
         unsafe fn begin(p:Ptr){
             unsafe{
@@ -94,14 +94,10 @@ macro_rules! leaf {
                 p.cast::<*const ()>().write(VIRTUALS);
             }
         }
-        #[unsafe(export_name=concat!("_ZN",$class,"D1Ev"))]
         unsafe extern "C" fn complete($destroy:Ptr){
             $release
             unsafe{$family::complete($destroy)}
         }
-        #[unsafe(export_name=concat!("_ZN",$class,"D2Ev"))]
-        unsafe extern "C" fn destroy_base(p:Ptr){unsafe{complete(p)}}
-        #[unsafe(export_name=concat!("_ZN",$class,"D0Ev"))]
         unsafe extern "C" fn delete(p:Ptr){
             unsafe{complete(p);style::delete(p,$width)}
         }
@@ -116,7 +112,6 @@ pub(super) mod fade_in {
     use super::*;
     leaf!(
         "8IMFadeIn",
-        "16IMUpdateBehavior",
         update,
         56,
         _p {},
@@ -143,7 +138,6 @@ pub(super) mod move_in {
     use super::*;
     leaf!(
         "8IMMoveIn",
-        "16IMUpdateBehavior",
         update,
         56,
         _p {},
@@ -165,7 +159,7 @@ pub(super) mod move_in {
 
 pub(super) mod change_text_fade_out_in {
     use super::*;
-    leaf!("21IMChangeTextFadeOutIn","16IMUpdateBehavior",update,104,p {unsafe{text::destroy(p.add(64));}},im_change_text_fade_out_in_initialize,im_change_text_fade_out_in_update,cleanup);
+    leaf!("21IMChangeTextFadeOutIn",update,104,p {unsafe{text::destroy(p.add(64));}},im_change_text_fade_out_in_initialize,im_change_text_fade_out_in_update,cleanup);
     pub(in crate::gui::imui) unsafe fn construct(
         p: Ptr,
         time: u64,
@@ -190,7 +184,7 @@ pub(super) mod change_text_fade_out_in {
 
 pub(super) mod change_image_fade_out_in {
     use super::*;
-    leaf!("22IMChangeImageFadeOutIn","16IMUpdateBehavior",update,104,p {unsafe{text::destroy(p.add(64));}},im_change_image_fade_out_in_initialize,im_change_image_fade_out_in_update,cleanup);
+    leaf!("22IMChangeImageFadeOutIn",update,104,p {unsafe{text::destroy(p.add(64));}},im_change_image_fade_out_in_initialize,im_change_image_fade_out_in_update,cleanup);
     pub(in crate::gui::imui) unsafe fn construct(
         p: Ptr,
         time: u64,
@@ -217,7 +211,6 @@ pub(super) mod pulse_alpha {
     use super::*;
     leaf!(
         "12IMPulseAlpha",
-        "16IMUpdateBehavior",
         update,
         40,
         _p {},
@@ -244,7 +237,6 @@ pub(super) mod pulse_border_alpha {
     use super::*;
     leaf!(
         "18IMPulseBorderAlpha",
-        "16IMUpdateBehavior",
         update,
         40,
         _p {},
@@ -271,7 +263,6 @@ pub(super) mod mouse_over_scale {
     use super::*;
     leaf!(
         "16IMMouseOverScale",
-        "19IMMouseOverBehavior",
         over,
         128,
         _p {},
@@ -300,7 +291,6 @@ pub(super) mod mouse_over_move {
     use super::*;
     leaf!(
         "15IMMouseOverMove",
-        "19IMMouseOverBehavior",
         over,
         120,
         _p {},
@@ -335,7 +325,6 @@ pub(super) mod mouse_over_show_border {
     use super::*;
     leaf!(
         "21IMMouseOverShowBorder",
-        "19IMMouseOverBehavior",
         over,
         16,
         _p {},
@@ -358,7 +347,6 @@ pub(super) mod mouse_over_pulse_color {
     use super::*;
     leaf!(
         "21IMMouseOverPulseColor",
-        "19IMMouseOverBehavior",
         over,
         80,
         _p {},
@@ -397,7 +385,6 @@ pub(super) mod mouse_over_pulse_border {
     use super::*;
     leaf!(
         "22IMMouseOverPulseBorder",
-        "19IMMouseOverBehavior",
         over,
         80,
         _p {},
@@ -436,7 +423,6 @@ pub(super) mod mouse_over_pulse_border_alpha {
     use super::*;
     leaf!(
         "27IMMouseOverPulseBorderAlpha",
-        "19IMMouseOverBehavior",
         over,
         40,
         _p {},
@@ -465,7 +451,7 @@ pub(super) mod mouse_over_pulse_border_alpha {
 
 pub(super) mod fixed_message_on_mouse_over {
     use super::*;
-    leaf!("25IMFixedMessageOnMouseOver","19IMMouseOverBehavior",over,40,p {unsafe{for i in [16,24,32]{release_message(load(p,i))}}},im_fixed_message_on_mouse_over_on_start,im_fixed_message_on_mouse_over_on_continue,im_fixed_message_on_mouse_over_on_finish,cleanup);
+    leaf!("25IMFixedMessageOnMouseOver",over,40,p {unsafe{for i in [16,24,32]{release_message(load(p,i))}}},im_fixed_message_on_mouse_over_on_start,im_fixed_message_on_mouse_over_on_continue,im_fixed_message_on_mouse_over_on_finish,cleanup);
     pub(in crate::gui::imui) unsafe fn construct(p: Ptr, enter: Ptr, over: Ptr, leave: Ptr) {
         unsafe {
             begin(p);
@@ -491,7 +477,6 @@ pub(super) mod mouse_over_fade_in {
     use super::*;
     leaf!(
         "17IMMouseOverFadeIn",
-        "19IMMouseOverBehavior",
         over,
         56,
         _p {},
@@ -513,7 +498,7 @@ pub(super) mod mouse_over_fade_in {
 
 pub(super) mod mouse_over_sound {
     use super::*;
-    leaf!("16IMMouseOverSound","19IMMouseOverBehavior",over,48,p {unsafe{text::destroy(p.add(16));}},im_mouse_over_sound_on_start,im_mouse_over_sound_on_continue,im_mouse_over_sound_on_finish,cleanup);
+    leaf!("16IMMouseOverSound",over,48,p {unsafe{text::destroy(p.add(16));}},im_mouse_over_sound_on_start,im_mouse_over_sound_on_continue,im_mouse_over_sound_on_finish,cleanup);
     pub(in crate::gui::imui) unsafe fn construct(p: Ptr, name: Ptr) {
         unsafe {
             begin(p);
@@ -528,7 +513,7 @@ pub(super) mod mouse_over_sound {
 
 pub(super) mod fixed_message_on_click {
     use super::*;
-    leaf!("21IMFixedMessageOnClick","20IMMouseClickBehavior",click,24,p {unsafe{release_message(load(p,16));}},accept,accept,im_fixed_message_on_click_on_up,cleanup);
+    leaf!("21IMFixedMessageOnClick",click,24,p {unsafe{release_message(load(p,16));}},accept,accept,im_fixed_message_on_click_on_up,cleanup);
     pub(in crate::gui::imui) unsafe fn construct(p: Ptr, name: Ptr) {
         unsafe {
             begin(p);
@@ -573,7 +558,7 @@ pub(super) mod fixed_message_on_click {
 
 pub(super) mod sound_on_click {
     use super::*;
-    leaf!("14IMSoundOnClick","20IMMouseClickBehavior",click,48,p {unsafe{text::destroy(p.add(16));}},accept,accept,im_sound_on_click_on_up,cleanup);
+    leaf!("14IMSoundOnClick",click,48,p {unsafe{text::destroy(p.add(16));}},accept,accept,im_sound_on_click_on_up,cleanup);
     pub(in crate::gui::imui) unsafe fn construct(p: Ptr, name: Ptr) {
         unsafe {
             begin(p);
@@ -588,7 +573,7 @@ pub(super) mod sound_on_click {
 
 pub(super) mod func_on_click {
     use super::*;
-    leaf!("13IMFuncOnClick","20IMMouseClickBehavior",click,24,p {unsafe{crate::dispatch::script::function_release(load(p,16));}},accept,accept,im_func_on_click_on_up,cleanup);
+    leaf!("13IMFuncOnClick",click,24,p {unsafe{crate::dispatch::script::function_release(load(p,16));}},accept,accept,im_func_on_click_on_up,cleanup);
     pub(in crate::gui::imui) unsafe fn construct(p: Ptr, callback: Ptr) {
         unsafe {
             begin(p);

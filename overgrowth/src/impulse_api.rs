@@ -12,6 +12,7 @@ use super::super::{
     manifold::api::Manifold,
 };
 use super::*;
+#[cfg(not(feature = "game"))]
 use setup::Point;
 use std::ptr::{addr_of, null_mut};
 type S = *mut Solver;
@@ -144,14 +145,14 @@ const _: () = assert!(
         && size_of::<Info>() == 116
         && std::mem::offset_of!(Solver, seed) == 368
 );
-mod base {
+pub(in crate::physics) mod base {
     use super::*;
     bt_class!("18btConstraintSolver";7,[];0=>noop,1=>noop,2=>prepare,4=>done);
     extern "C" fn noop(_: Raw) {}
     extern "C" fn prepare(_: Raw, _: i32, _: i32) {}
     extern "C" fn done(_: Raw, _: Q, _: Raw) {}
 }
-bt_class!("35btSequentialImpulseConstraintSolver","18btConstraintSolver";15,base::SLOTS;
+bt_class!("35btSequentialImpulseConstraintSolver", base::INFO;15,base::SLOTS;
  0=>destroy,1=>dispose,3=>solve,5=>reset,6=>kind,7=>convert_contacts,8=>convert_joints,9=>convert_bodies,
  10=>split_iterations,11=>finish,12=>iteration,13=>prepare,14=>iterations);
 #[unsafe(export_name = "gNumSplitImpulseRecoveries")]
@@ -159,7 +160,7 @@ static RECOVERIES: AtomicI32 = AtomicI32::new(0);
 // Only the isolated solver regression links this constructor. The
 // reference object owns its own vtable, pools and destructor.
 #[cfg(lich_solver_control)]
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverC1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverC1Ev"))]
 pub(in super::super) unsafe extern "C" fn init(p: S) {
     unsafe extern "C" {
         fn lich_differential_solver(storage: *mut u8);
@@ -167,7 +168,7 @@ pub(in super::super) unsafe extern "C" fn init(p: S) {
     unsafe { lich_differential_solver(p.cast()) }
 }
 #[cfg(not(lich_solver_control))]
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverC1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverC1Ev"))]
 pub(in super::super) unsafe extern "C" fn init(p: S) {
     unsafe {
         p.write(Solver {
@@ -201,18 +202,19 @@ pub(in super::super) unsafe extern "C" fn init(p: S) {
         })
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverC2Ev")]
 unsafe extern "C" fn init_base(p: S) {
     unsafe { init(p) }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverD0Ev")]
+
 unsafe extern "C" fn dispose(p: S) {
     unsafe {
         destroy(p);
         release(p.cast())
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverD1Ev")]
+#[cfg_attr(not(feature = "game"), unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverD1Ev"))]
 pub(in super::super) unsafe extern "C" fn destroy(p: S) {
     unsafe {
         (*p).table = VIRTUALS;
@@ -228,6 +230,7 @@ pub(in super::super) unsafe extern "C" fn destroy(p: S) {
         (*p).bodies.clear();
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolverD2Ev")]
 unsafe extern "C" fn destroy_base(p: S) {
     unsafe { destroy(p) }
@@ -235,14 +238,16 @@ unsafe extern "C" fn destroy_base(p: S) {
 extern "C" fn kind(_: S) -> i32 {
     1
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver5resetEv")]
+
 unsafe extern "C" fn reset(p: S) {
     unsafe { (*p).seed = 0 }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver7btRand2Ev")]
 unsafe extern "C" fn random_long(p: S) -> c_ulong {
     unsafe { lich_impulse_random(&mut (*p).seed, 0) as c_ulong }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver10btRandInt2Ei")]
 unsafe extern "C" fn random_int(p: S, n: i32) -> i32 {
     unsafe { lich_impulse_random(&mut (*p).seed, n as u32) as i32 }
@@ -256,7 +261,7 @@ unsafe extern "C" fn lower(a: B, b: B, r: R) -> f32 {
 unsafe extern "C" fn split(a: B, b: B, r: R) -> f32 {
     unsafe { lich_impulse_row(a, b, r, 2, &RECOVERIES) }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver20setupSolverFunctionsEb")]
+
 unsafe extern "C" fn functions(p: S, _simd: bool) {
     unsafe {
         (*p).generic = generic;
@@ -264,30 +269,37 @@ unsafe extern "C" fn functions(p: S, _simd: bool) {
         (*p).split = split;
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver35getScalarConstraintRowSolverGenericEv")]
 extern "C" fn generic_fn(_: S) -> CustomRow {
     generic
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver38getScalarConstraintRowSolverLowerLimitEv")]
 extern "C" fn lower_fn(_: S) -> CustomRow {
     lower
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver33resolveSingleConstraintRowGenericER12btSolverBodyS1_RK18btSolverConstraint")]
 unsafe extern "C" fn run_generic(p: S, a: B, b: B, r: R) -> f32 {
     unsafe { ((*p).generic)(a, b, r) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver37resolveSingleConstraintRowGenericSIMDER12btSolverBodyS1_RK18btSolverConstraint")]
 unsafe extern "C" fn run_generic_simd(p: S, a: B, b: B, r: R) -> f32 {
     unsafe { run_generic(p, a, b, r) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver36resolveSingleConstraintRowLowerLimitER12btSolverBodyS1_RK18btSolverConstraint")]
 unsafe extern "C" fn run_lower(p: S, a: B, b: B, r: R) -> f32 {
     unsafe { ((*p).lower)(a, b, r) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver40resolveSingleConstraintRowLowerLimitSIMDER12btSolverBodyS1_RK18btSolverConstraint")]
 unsafe extern "C" fn run_lower_simd(p: S, a: B, b: B, r: R) -> f32 {
     unsafe { run_lower(p, a, b, r) }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver16restitutionCurveEfff")]
 extern "C" fn restitution(_: S, v: f32, k: f32, t: f32) -> f32 {
     lich_impulse_restitution(v, k, t)
@@ -331,7 +343,7 @@ unsafe fn ends<'a>(p: S, a: i32, b: i32) -> [Endpoint<'a>; 2] {
         })
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver14initSolverBodyEP12btSolverBodyP17btCollisionObjectf")]
+
 unsafe extern "C" fn init_body(_: S, out: B, b: Obj, dt: f32) {
     unsafe {
         let r = rigid(b);
@@ -368,7 +380,7 @@ unsafe fn expand<T>(a: *mut Array<T>, n: i32) -> *mut T {
         (*a).data.add(begin as usize)
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver19getOrInitSolverBodyER17btCollisionObjectf")]
+
 unsafe extern "C" fn body_id(p: S, b: Obj, dt: f32) -> i32 {
     unsafe {
         let id = (*b).index;
@@ -428,7 +440,7 @@ unsafe fn gyro(s: B, b: Obj, q: Q) {
         }
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver13convertBodiesEPP17btCollisionObjectiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn convert_bodies(p: S, b: Bodies, n: i32, q: Q) {
     unsafe {
         for i in 0..n as usize {
@@ -482,6 +494,7 @@ unsafe fn view<'a>(
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver24applyAnisotropicFrictionEP17btCollisionObjectR9btVector3i")]
 unsafe extern "C" fn anisotropy(b: Obj, v: *mut Vector, mode: i32) {
     unsafe {
@@ -492,6 +505,7 @@ unsafe extern "C" fn anisotropy(b: Obj, v: *mut Vector, mode: i32) {
         }
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver22setupContactConstraintER18btSolverConstraintiiR15btManifoldPointRK19btContactSolverInfoRfRK9btVector3SA_")]
 unsafe extern "C" fn contact(
     p: S,
@@ -519,6 +533,7 @@ unsafe extern "C" fn contact(
         lich_impulse_contact(r, &ends(p, a, b), &(*cp).normal.0, x, y, &c, &settings);
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver23setupFrictionConstraintER18btSolverConstraintRK9btVector3iiR15btManifoldPointS4_S4_P17btCollisionObjectS8_fRK19btContactSolverInfoff")]
 unsafe extern "C" fn slide(
     p: S,
@@ -558,6 +573,7 @@ unsafe extern "C" fn slide(
         );
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver21addFrictionConstraintERK9btVector3iiiR15btManifoldPointS2_S2_P17btCollisionObjectS6_fRK19btContactSolverInfoff")]
 unsafe extern "C" fn push_slide(
     p: S,
@@ -584,6 +600,7 @@ unsafe extern "C" fn push_slide(
         r
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver32setupTorsionalFrictionConstraintER18btSolverConstraintRK9btVector3iiR15btManifoldPointfS4_S4_P17btCollisionObjectS8_fff")]
 unsafe extern "C" fn twist(
     p: S,
@@ -622,6 +639,7 @@ unsafe extern "C" fn twist(
         );
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver30addTorsionalFrictionConstraintERK9btVector3iiiR15btManifoldPointfS2_S2_P17btCollisionObjectS6_fff")]
 unsafe extern "C" fn push_twist(
     p: S,
@@ -648,6 +666,7 @@ unsafe extern "C" fn push_twist(
         r
     }
 }
+#[cfg(not(feature = "game"))]
 #[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver28setFrictionConstraintImpulseER18btSolverConstraintiiR15btManifoldPointRK19btContactSolverInfo")]
 unsafe extern "C" fn zero_slide(p: S, r: R, _a: i32, _b: i32, _cp: *mut Point, q: Q) {
     unsafe {
@@ -670,7 +689,7 @@ extern "C" fn append(p: Raw, which: i32, n: i32, first: &mut i32) -> R {
         expand(rows, n)
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver14convertContactEP20btPersistentManifoldRK19btContactSolverInfo")]
+
 unsafe extern "C" fn convert_contact(p: S, m: *mut Manifold, q: Q) {
     unsafe {
         let objects = (*m).bodies.map(|b| b.cast::<State>());
@@ -686,7 +705,7 @@ unsafe extern "C" fn convert_contact(p: S, m: *mut Manifold, q: Q) {
         );
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver15convertContactsEPP20btPersistentManifoldiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn convert_contacts(p: S, m: Contacts, n: i32, q: Q) {
     unsafe {
         for i in 0..n as usize {
@@ -716,7 +735,7 @@ extern "C" fn fill(j: Raw, info: &mut joints::RowInfo) {
 extern "C" fn breaking(j: Raw) -> f32 {
     unsafe { (*j.cast::<Joint>()).breaking }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver12convertJointEP18btSolverConstraintP17btTypedConstraintRKNS2_17btConstraintInfo1EiiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn convert_joint(
     p: S,
     r: R,
@@ -732,7 +751,7 @@ unsafe extern "C" fn convert_joint(
             endpoint(data.add(a as usize), (*j).a),
             endpoint(data.add(b as usize), (*j).b),
         ];
-        joints::lich_solver_joint_rows(
+        joints::joint_rows(
             r,
             (*size).rows,
             a,
@@ -751,88 +770,118 @@ unsafe extern "C" fn convert_joint(
         );
     }
 }
-struct JointPass {
-    p: S,
-    j: Joints,
-    q: Q,
-    resolve: unsafe fn(S, Obj, f32) -> i32,
-}
-extern "C" fn reserve(ctx: Raw, n: i32) {
-    unsafe {
-        let p = (*ctx.cast::<JointPass>()).p;
-        (*p).joints.resize_raw(n);
-    }
-}
-extern "C" fn resolve_joint(ctx: Raw, j: Raw, second: bool) -> i32 {
-    unsafe {
-        let pass = &*ctx.cast::<JointPass>();
-        let j = j.cast::<Joint>();
-        let o = if second { (*j).b } else { (*j).a };
-        (pass.resolve)(pass.p, o.cast(), (*pass.q).dt)
-    }
-}
-extern "C" fn emit(ctx: Raw, i: i32, r: i32, a: i32, b: i32) {
-    unsafe {
-        let pass = &*ctx.cast::<JointPass>();
-        let p = pass.p;
-        convert_joint(
-            p,
-            (*p).joints.data.add(r as usize),
-            *pass.j.add(i as usize),
-            (*p).sizes.data.add(i as usize),
-            a,
-            b,
-            pass.q,
-        )
-    }
-}
-extern "C" fn schedule(
-    first: i32,
+/// Prepare constraints before assigning body IDs. The serial algorithm
+/// builds every Jacobian first, including disabled constraints. Bullet's
+/// parallel solver instead builds enabled constraints as it measures them.
+unsafe fn measure_joints(
+    joints: Joints,
+    sizes: *mut joints::Size,
+    start: i32,
     end: i32,
-    grain: i32,
-    job: *const c_void,
-    work: unsafe extern "C" fn(*const c_void, i32, i32),
-) {
-    unsafe { solver_for(first, end, grain, job, work) }
-}
-unsafe fn serial_id(p: S, b: Obj, dt: f32) -> i32 {
-    unsafe { body_id(p, b, dt) }
-}
-unsafe fn joint_pass(
-    p: S,
-    j: Joints,
-    n: i32,
-    q: Q,
-    resolve: unsafe fn(S, Obj, f32) -> i32,
     parallel: bool,
 ) {
     unsafe {
-        let mut pass = JointPass { p, j, q, resolve };
-        let api = joints::Access {
-            enabled,
-            build,
-            feedback,
-            measure,
-        };
-        let set = joints::Joints {
-            objects: j.cast(),
-            sizes: (*p).sizes.resize_raw(n),
-            api: &api,
-        };
-        let convert = joints::Convert {
-            ctx: (&raw mut pass).cast(),
-            reserve,
-            body: resolve_joint,
-            emit,
-        };
-        joints::lich_solver_joints(&set, n, &convert, parallel.then_some(schedule));
+        if !parallel {
+            for i in start..end {
+                build((*joints.add(i as usize)).cast());
+            }
+        }
+        for i in start as usize..end as usize {
+            let joint = (*joints.add(i)).cast();
+            let size = sizes.add(i);
+            let active = enabled(joint);
+            if !parallel || active {
+                if parallel {
+                    build(joint);
+                }
+                let report = feedback(joint);
+                if !report.is_null() {
+                    report.write([Velocity::default(); 2]);
+                }
+            }
+            if active {
+                measure(joint, size);
+            } else {
+                size.write_bytes(0, 1);
+            }
+        }
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver13convertJointsEPP17btTypedConstraintiRK19btContactSolverInfo")]
-unsafe extern "C" fn convert_joints(p: S, j: Joints, n: i32, q: Q) {
-    unsafe { joint_pass(p, j, n, q, serial_id, false) }
+
+unsafe fn joint_pass(p: S, j: Joints, n: i32, q: Q, parallel: bool) {
+    unsafe {
+        let sizes = (*p).sizes.resize_raw(n);
+        if parallel {
+            solver_for(0, n, 40, |a, b| measure_joints(j, sizes, a, b, true));
+        } else {
+            measure_joints(j, sizes, 0, n, false);
+        }
+
+        // Body IDs follow first use in input order. Workers receive disjoint
+        // spans in a preallocated pool and cannot allocate or choose IDs.
+        let plan = |i: usize, first: i32| {
+            let joint = *j.add(i);
+            let dt = (*q).dt;
+            [
+                first,
+                body_id(p, (*joint).a.cast(), dt),
+                body_id(p, (*joint).b.cast(), dt),
+            ]
+        };
+        let emit = |i: usize, [first, a, b]: [i32; 3]| {
+            convert_joint(
+                p,
+                (*p).joints.data.add(first as usize),
+                *j.add(i),
+                sizes.add(i),
+                a,
+                b,
+                q,
+            );
+        };
+        let rows = |i: usize| (*sizes.add(i)).rows;
+        let mut total = 0;
+        if parallel {
+            let mut plans = Vec::with_capacity(n as usize);
+            for i in 0..n as usize {
+                let count = rows(i);
+                plans.push(if count > 0 {
+                    plan(i, total)
+                } else {
+                    [-1, 0, 0]
+                });
+                total += count;
+            }
+            (*p).joints.resize_raw(total);
+            solver_for(0, n, 20, |a, b| {
+                for i in a as usize..b as usize {
+                    let entry = plans[i];
+                    if entry[0] >= 0 {
+                        emit(i, entry);
+                    }
+                }
+            });
+        } else {
+            for i in 0..n as usize {
+                total += rows(i);
+            }
+            (*p).joints.resize_raw(total);
+            let mut first = 0;
+            for i in 0..n as usize {
+                let count = rows(i);
+                if count > 0 {
+                    emit(i, plan(i, first));
+                }
+                first += count;
+            }
+        }
+    }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver17writeBackContactsEiiRK19btContactSolverInfo")]
+
+unsafe extern "C" fn convert_joints(p: S, j: Joints, n: i32, q: Q) {
+    unsafe { joint_pass(p, j, n, q, false) }
+}
+
 unsafe extern "C" fn write_contacts(p: S, a: i32, b: i32, q: Q) {
     unsafe { lich_impulse_cache((*p).contacts.data, (*p).friction.data, a, b, (*q).mode & 16) }
 }
@@ -862,10 +911,10 @@ extern "C" fn set_joint(j: Raw, v: f32, broken: bool) {
         }
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver15writeBackJointsEiiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn write_joints(p: S, a: i32, b: i32, q: Q) {
     unsafe {
-        joints::lich_solver_write_joints((*p).joints.data, a, b, (*q).dt, read_joint, set_joint)
+        joints::write_joints((*p).joints.data, a, b, (*q).dt, read_joint, set_joint)
     }
 }
 extern "C" fn flags(b: Raw) -> i32 {
@@ -886,10 +935,10 @@ extern "C" fn set_body(b: Raw, v: &[Vector; 2], pose: *const dynamics::Transform
         (*r).co.companion = -1;
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver15writeBackBodiesEiiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn write_bodies(p: S, a: i32, b: i32, q: Q) {
     unsafe {
-        joints::lich_solver_write_bodies(
+        joints::write_bodies(
             (*p).bodies.data,
             a,
             b,
@@ -901,32 +950,26 @@ unsafe extern "C" fn write_bodies(p: S, a: i32, b: i32, q: Q) {
         )
     }
 }
-struct Commit {
-    p: S,
-    q: Q,
-}
-extern "C" fn write(ctx: Raw, kind: i32, a: i32, b: i32) {
-    unsafe {
-        let c = &*ctx.cast::<Commit>();
-        match kind {
-            CONTACTS => write_contacts(c.p, a, b, c.q),
-            JOINTS => write_joints(c.p, a, b, c.q),
-            _ => write_bodies(c.p, a, b, c.q),
-        }
-    }
-}
 unsafe fn commit(p: S, q: Q, mt: bool) {
     unsafe {
-        let mut c = Commit { p, q };
-        parallel::lich_solver_commit(
-            (&raw mut c).cast(),
-            write,
-            mt.then_some(schedule),
-            (*p).contacts.len,
-            (*p).joints.len,
-            (*p).bodies.len,
-            (*q).mode & 4 != 0,
-        );
+        // Contacts and dynamic bodies are independent by row. Joint rows
+        // can share a feedback buffer across a job boundary, so write them
+        // back on the submitting thread in their original order.
+        if (*q).mode & 4 != 0 {
+            let n = (*p).contacts.len;
+            if mt {
+                solver_for(0, n, 500, |a, b| write_contacts(p, a, b, q));
+            } else {
+                write_contacts(p, 0, n, q);
+            }
+        }
+        write_joints(p, 0, (*p).joints.len, q);
+        let n = (*p).bodies.len;
+        if mt {
+            solver_for(0, n, 100, |a, b| write_bodies(p, a, b, q));
+        } else {
+            write_bodies(p, 0, n, q);
+        }
         (*p).contacts.len = 0;
         (*p).joints.len = 0;
         (*p).friction.len = 0;
@@ -934,7 +977,7 @@ unsafe fn commit(p: S, q: Q, mt: bool) {
         (*p).bodies.len = 0;
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver29solveGroupCacheFriendlyFinishEPP17btCollisionObjectiRK19btContactSolverInfo")]
+
 unsafe extern "C" fn finish(p: S, _b: Bodies, _n: i32, q: Q) -> f32 {
     unsafe { commit(p, q, false) };
     0.
@@ -978,7 +1021,7 @@ unsafe fn orders(p: S, prepare: bool) -> [RowOrder; 3] {
         ]
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver28solveGroupCacheFriendlySetupEPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDraw")]
+
 unsafe extern "C" fn prepare(
     p: S,
     b: Bodies,
@@ -1008,15 +1051,8 @@ unsafe extern "C" fn prepare(
     }
     0.
 }
-struct Legacy {
-    p: S,
-    j: Joints,
-    n: i32,
-    dt: f32,
-}
-unsafe extern "C" fn legacy(ctx: Raw, update: *mut Pools) {
+unsafe fn legacy(p: S, j: Joints, n: i32, dt: f32) {
     unsafe {
-        let Legacy { p, j, n, dt } = *ctx.cast::<Legacy>();
         for i in 0..n as usize {
             let joint = *j.add(i);
             if !(*joint).enabled {
@@ -1032,10 +1068,9 @@ unsafe extern "C" fn legacy(ctx: Raw, update: *mut Pools) {
                 dt,
             )
         }
-        update.write(pools(p))
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver20solveSingleIterationEiPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDraw")]
+
 unsafe extern "C" fn iteration(
     p: S,
     i: i32,
@@ -1049,12 +1084,6 @@ unsafe extern "C" fn iteration(
     _debug: Raw,
 ) -> f32 {
     unsafe {
-        let mut ctx = Legacy {
-            p,
-            j,
-            n: nj,
-            dt: (*q).dt,
-        };
         lich_impulse_step(
             &mut pools(p),
             &orders(p, false),
@@ -1062,12 +1091,14 @@ unsafe extern "C" fn iteration(
             i,
             (*q).iterations,
             (*q).mode,
-            (&raw mut ctx).cast(),
-            (nj > 0).then_some(legacy),
+            (nj > 0).then_some(|| {
+                legacy(p, j, nj, (*q).dt);
+                pools(p)
+            }),
         )
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver45solveGroupCacheFriendlySplitImpulseIterationsEPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDraw")]
+
 unsafe extern "C" fn split_iterations(
     p: S,
     _b: Bodies,
@@ -1123,7 +1154,7 @@ unsafe extern "C" fn visit(ctx: Raw, i: i32) -> f32 {
         v
     }
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver33solveGroupCacheFriendlyIterationsEPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDraw")]
+
 unsafe extern "C" fn iterations(
     p: S,
     b: Bodies,
@@ -1168,7 +1199,7 @@ unsafe extern "C" fn iterations(
     }
     0.
 }
-#[unsafe(export_name = "_ZN35btSequentialImpulseConstraintSolver10solveGroupEPP17btCollisionObjectiPP20btPersistentManifoldiPP17btTypedConstraintiRK19btContactSolverInfoP12btIDebugDrawP12btDispatcher")]
+
 unsafe extern "C" fn solve(
     p: S,
     b: Bodies,

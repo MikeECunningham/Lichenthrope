@@ -109,10 +109,7 @@ impl Changes {
     }
 }
 
-unsafe extern "C" {
-    fn lich_team_changes() -> bool;
-    fn lich_team_submit(local: u32, target: u32, team: i32) -> bool;
-}
+use crate::timeline::events::{enabled as lich_team_changes, lich_team_submit};
 
 // All peers run a private local session with the same in-game identities.
 // A remote seat can authorize only itself. The local device leader emits

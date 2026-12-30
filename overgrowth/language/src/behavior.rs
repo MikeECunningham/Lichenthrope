@@ -11,14 +11,9 @@ use std::{
     ptr,
 };
 
-unsafe extern "C" {
-    #[link_name = "_ZN10asCGenericC1EP15asCScriptEngineP17asCScriptFunctionPvPj"]
-    fn init_generic(storage: Ptr, engine: Ptr, function: Ptr, receiver: Ptr, args: Ptr);
-    #[link_name = "_ZN10asCGenericD1Ev"]
-    fn destroy_generic(storage: Ptr);
-    #[link_name = "_ZN10asCGeneric16GetReturnPointerEv"]
-    fn generic_result(storage: Ptr) -> Ptr;
-}
+use crate::script_vm::generic::lifetime::new as init_generic;
+use crate::script_vm::generic::lifetime::drop_members as destroy_generic;
+use crate::script_vm::generic::return_pointer as generic_result;
 
 #[repr(align(8))]
 struct Frame([MaybeUninit<u8>; 56]);
@@ -73,7 +68,7 @@ impl Behavior {
         unsafe {
             let mut frame = MaybeUninit::<Frame>::uninit();
             let slot = frame.as_mut_ptr().cast();
-            init_generic(slot, self.engine, self.function, object, args);
+            init_generic(slot, self.engine, self.function, object, args.cast());
             let invoke: unsafe extern "C-unwind" fn(Ptr) = transmute(target);
             // An initialized frame stays at this address even if a host
             // callback throws. Never move it after handing out the interface.
@@ -140,8 +135,8 @@ impl Behavior {
 
 macro_rules! method {
     ($name:ident, $symbol:literal, $result:ty) => {
-        #[unsafe(export_name = $symbol)]
-        unsafe extern "C-unwind" fn $name(engine: Ptr, object: Ptr, id: i32) -> $result {
+        #[cfg_attr(lich_reference_abi, unsafe(export_name = $symbol))]
+        pub(crate) unsafe extern "C-unwind" fn $name(engine: Ptr, object: Ptr, id: i32) -> $result {
             unsafe { Behavior::registered(engine, id).no_argument(object) }
         }
     };
@@ -164,8 +159,8 @@ method!(
     Ptr
 );
 
-#[unsafe(export_name = "_ZNK15asCScriptEngine22CallObjectMethodRetPtrEPviP17asCScriptFunction")]
-unsafe extern "C-unwind" fn indexed(engine: Ptr, object: Ptr, index: i32, function: Ptr) -> Ptr {
+#[cfg_attr(lich_reference_abi, unsafe(export_name = "_ZNK15asCScriptEngine22CallObjectMethodRetPtrEPviP17asCScriptFunction"))]
+pub(crate) unsafe extern "C-unwind" fn indexed(engine: Ptr, object: Ptr, index: i32, function: Ptr) -> Ptr {
     unsafe {
         let native = field(function, NATIVE);
         Behavior {
@@ -176,23 +171,10 @@ unsafe extern "C-unwind" fn indexed(engine: Ptr, object: Ptr, index: i32, functi
         .argument(object, index)
     }
 }
-#[unsafe(export_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvS0_i")]
-unsafe extern "C-unwind" fn with_pointer(engine: Ptr, object: Ptr, param: Ptr, id: i32) {
+pub(crate) unsafe extern "C-unwind" fn with_pointer(engine: Ptr, object: Ptr, param: Ptr, id: i32) {
     unsafe { Behavior::registered(engine, id).argument(object, param) }
 }
-#[unsafe(export_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvP26asSSystemFunctionInterfaceP17asCScriptFunction")]
-unsafe extern "C-unwind" fn direct(engine: Ptr, object: Ptr, native: Ptr, function: Ptr) {
-    unsafe {
-        Behavior {
-            engine,
-            native,
-            function,
-        }
-        .no_argument(object)
-    }
-}
-#[unsafe(export_name = "_ZNK15asCScriptEngine16CallObjectMethodEPvS0_P26asSSystemFunctionInterfaceP17asCScriptFunction")]
-unsafe extern "C-unwind" fn direct_arg(
+pub(crate) unsafe extern "C-unwind" fn direct_arg(
     engine: Ptr,
     object: Ptr,
     param: Ptr,
@@ -208,65 +190,18 @@ unsafe extern "C-unwind" fn direct_arg(
         .argument(object, param)
     }
 }
-#[unsafe(export_name = "_ZNK15asCScriptEngine24CallGlobalFunctionRetPtrEi")]
-unsafe extern "C-unwind" fn global(engine: Ptr, id: i32) -> Ptr {
+pub(crate) unsafe extern "C-unwind" fn global(engine: Ptr, id: i32) -> Ptr {
     unsafe { Behavior::registered(engine, id).global(None) }
 }
-#[unsafe(export_name = "_ZNK15asCScriptEngine24CallGlobalFunctionRetPtrEiPv")]
-unsafe extern "C-unwind" fn global_arg(engine: Ptr, id: i32, param: Ptr) -> Ptr {
+pub(crate) unsafe extern "C-unwind" fn global_arg(engine: Ptr, id: i32, param: Ptr) -> Ptr {
     unsafe { Behavior::registered(engine, id).global(Some(param)) }
 }
-#[unsafe(export_name = "_ZNK15asCScriptEngine24CallGlobalFunctionRetPtrEP26asSSystemFunctionInterfaceP17asCScriptFunction")]
-unsafe extern "C-unwind" fn direct_global(engine: Ptr, native: Ptr, function: Ptr) -> Ptr {
-    unsafe {
-        Behavior {
-            engine,
-            native,
-            function,
-        }
-        .global(None)
-    }
-}
-#[unsafe(export_name = "_ZNK15asCScriptEngine24CallGlobalFunctionRetPtrEP26asSSystemFunctionInterfaceP17asCScriptFunctionPv")]
-unsafe extern "C-unwind" fn direct_global_arg(
-    engine: Ptr,
-    native: Ptr,
-    function: Ptr,
-    param: Ptr,
-) -> Ptr {
-    unsafe {
-        Behavior {
-            engine,
-            native,
-            function,
-        }
-        .global(Some(param))
-    }
-}
-
-unsafe extern "C" {
-    #[link_name = "_ZNK15asCScriptEngine9CallAllocEPK13asCObjectType"]
-    fn allocate(engine: Ptr, ty: Ptr) -> Ptr;
-    #[link_name = "_ZNK15asCScriptEngine8CallFreeEPv"]
-    fn release(engine: Ptr, dest: Ptr);
-}
-unsafe extern "C-unwind" {
-    #[link_name = "_Z19ScriptObjectFactoryPK13asCObjectTypeP15asCScriptEngine"]
-    fn script_factory(ty: Ptr, engine: Ptr) -> Ptr;
-    #[link_name = "_ZN15asCScriptEngine22CallScriptObjectMethodEPvi"]
-    fn script_constructor(engine: Ptr, object: Ptr, id: i32) -> i32;
-    #[link_name = "_ZN15asCScriptEngine18AssignScriptObjectEPvS0_PK11asITypeInfo"]
-    fn assign(engine: Ptr, dest: Ptr, source: Ptr, ty: Ptr) -> i32;
-    #[link_name = "_ZN15asCScriptEngine12WriteMessageEPKcii10asEMsgTypeS1_"]
-    fn message(
-        engine: Ptr,
-        section: *const i8,
-        row: i32,
-        col: i32,
-        kind: i32,
-        text: *const i8,
-    ) -> i32;
-}
+use crate::as_scriptengine::as_c_script_engine_call_alloc as allocate;
+use crate::as_scriptengine::as_c_script_engine_call_free as release;
+use crate::script_vm::object::invoke::factory as script_factory;
+use crate::as_scriptengine::as_c_script_engine_call_script_object_method as script_constructor;
+use crate::as_scriptengine::as_c_script_engine_assign_script_object as assign;
+use crate::as_scriptengine::as_c_script_engine_write_message as message;
 
 unsafe fn construct(engine: Ptr, ty: Ptr, id: i32, source: Ptr) -> Ptr {
     unsafe {
@@ -293,7 +228,6 @@ unsafe fn construct(engine: Ptr, ty: Ptr, id: i32, source: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptEngine18CreateScriptObjectEPK11asITypeInfo")]
 pub(crate) unsafe extern "C-unwind" fn create(engine: Ptr, ty: Ptr) -> Ptr {
     if ty.is_null() {
         return NULL;
@@ -308,11 +242,11 @@ pub(crate) unsafe extern "C-unwind" fn create(engine: Ptr, ty: Ptr) -> Ptr {
         {
             message(
                 engine,
-                c"".as_ptr(),
+                crate::c_text(c""),
                 0,
                 0,
                 0,
-                c"Failed in call to function 'CreateScriptObject' (Code: -6)".as_ptr(),
+                crate::c_text(c"Failed in call to function 'CreateScriptObject' (Code: -6)"),
             );
             return NULL;
         }
@@ -334,7 +268,6 @@ pub(crate) unsafe extern "C-unwind" fn create(engine: Ptr, ty: Ptr) -> Ptr {
     }
 }
 
-#[unsafe(export_name = "_ZN15asCScriptEngine22CreateScriptObjectCopyEPvPK11asITypeInfo")]
 pub(crate) unsafe extern "C-unwind" fn create_copy(engine: Ptr, source: Ptr, ty: Ptr) -> Ptr {
     if source.is_null() || ty.is_null() {
         return NULL;

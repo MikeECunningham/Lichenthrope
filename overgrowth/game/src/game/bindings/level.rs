@@ -77,7 +77,6 @@ pub(super) use crate::online::online::online_send_level_request as online_send_l
 pub(super) use crate::online::friendly_progression::friendly_progression_enabled as friendly_progression_enabled;
 pub(super) use crate::online::friendly_progression::friendly_progression_reset_attempt as friendly_progression_reset_attempt;
 pub(super) use crate::online::campaign_difficulty::online_refresh_progression_loadouts as online_refresh_progression_loadouts;
-pub(super) use crate::testing::test_bridge::test_bridge_instance as test_bridge_instance;
 pub(super) use crate::testing::test_bridge::test_bridge_note_level_message as test_bridge_note_level_message;
 pub(super) use crate::objects::object::object_receive_script_message as object_receive_script_message;
 pub(super) use crate::scripting::scriptparams::script_params_get_parameter_map as script_params_get_parameter_map;
@@ -136,9 +135,7 @@ pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::
     release as c_script_array_release,
 };
 pub(super) use crate::scripting::angelscript::add_on::scriptarray::scriptarray::handles::reserve as c_script_array_reserve;
-unsafe extern "C" {
-    #[link_name = "asGetActiveContext"] pub(super) fn as_get_active_context() -> Ptr;
-}
+pub(super) use lichenthrope_language::host::current as as_get_active_context;
 pub(super) use crate::view::tree::end as map_end_5;
 pub(super) use crate::view::tree::equal as std_equal_4;
 pub(super) use crate::view::tree::value as rb_tree_const_iterator_get_4;

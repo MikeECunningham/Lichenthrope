@@ -1,5 +1,6 @@
 //! Same module graph for the live physics layer and the standalone native
-//! comparison driver. C++ calls the exported functions in both builds.
+//! comparison driver. Only the standalone driver needs C++ symbols.
+//! The game calls Rust functions and uses the in-process virtual tables.
 
 #[macro_use]
 #[path = "bullet_abi.rs"]
@@ -10,6 +11,7 @@ pub mod abi_bool;
 mod bullet_array;
 #[path = "bullet_callbacks.rs"]
 mod bullet_callbacks;
+#[cfg(not(feature = "game"))]
 #[path = "bullet_clock.rs"]
 mod bullet_clock;
 #[path = "bullet_memory.rs"]
@@ -97,10 +99,15 @@ mod simple_pairs;
 #[path = "world_runtime.rs"]
 mod world_runtime;
 
-#[path = "bullet_threads.rs"]
-mod bullet_threads;
-pub use bullet_threads::Floating;
+#[path = "bullet_shared.rs"]
+mod bullet_shared;
+pub use bullet_shared::Floating;
+
 #[cfg(feature = "game")]
-pub use bullet_threads::pool::{
-    Workers, claim_main_thread, configure_workers, install_worker_pool, worker_pool_installed,
-};
+#[path = "jobs.rs"]
+pub mod jobs;
+#[cfg_attr(feature = "game", path = "bullet_jobs.rs")]
+#[cfg_attr(not(feature = "game"), path = "bullet_threads.rs")]
+mod bullet_threads;
+#[cfg(feature = "game")]
+pub use bullet_threads::{claim_main_thread, install_worker_pool, thread_count, worker_pool_installed};

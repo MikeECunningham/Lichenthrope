@@ -44,8 +44,7 @@ pub(crate) const METHODS: [*const (); 39] = [
     drop_members as *const (),
     delete as *const (),
 ];
-crate::class::derived_class!("17asCScriptFunction","17asIScriptFunction"; @table 39, METHODS);
-#[unsafe(export_name = "_ZN17asCScriptFunctionC1EP15asCScriptEngineP9asCModule11asEFuncType")]
+crate::class::derived_class!("17asCScriptFunction", crate::interfaces::function::INFO; @table 39, METHODS);
 pub(crate) unsafe extern "C" fn new(this: Ptr, engine: Ptr, module: Ptr, kind: i32) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -60,11 +59,6 @@ pub(crate) unsafe extern "C" fn new(this: Ptr, engine: Ptr, module: Ptr, kind: i
         initialize_as_c_script_function_as_c_script_function(this, engine, module, kind);
     }
 }
-#[unsafe(export_name = "_ZN17asCScriptFunctionC2EP15asCScriptEngineP9asCModule11asEFuncType")]
-unsafe extern "C" fn new_base(this: Ptr, engine: Ptr, module: Ptr, kind: i32) {
-    unsafe { new(this, engine, module, kind) }
-}
-#[unsafe(export_name = "_ZN17asCScriptFunctionD1Ev")]
 pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
     unsafe {
         this.cast::<*const ()>().write(VIRTUALS);
@@ -78,11 +72,6 @@ pub(crate) unsafe extern "C" fn drop_members(this: Ptr) {
         Array::<u64>::destroy(this.add(AS_C_SCRIPT_FUNCTION_USER_DATA));
     }
 }
-#[unsafe(export_name = "_ZN17asCScriptFunctionD2Ev")]
-unsafe extern "C" fn drop_base(this: Ptr) {
-    unsafe { drop_members(this) }
-}
-#[unsafe(export_name = "_ZN17asCScriptFunctionD0Ev")]
 unsafe extern "C" fn delete(this: Ptr) {
     unsafe {
         drop_members(this);

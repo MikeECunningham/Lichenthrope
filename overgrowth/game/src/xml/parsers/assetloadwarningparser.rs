@@ -106,16 +106,16 @@ pub(crate) unsafe extern "C" fn asset_load_warning_parser_load(this: Ptr, path: 
                     ffi::ti_xml_node_first_child_element(p_root, c_text(c"AssetWarning"));
                 while !e.is_null() {
                     let attr =
-                        |name| ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(name)));
+                        |name| ffi::null_as_empty(ffi::ti_xml_element_attribute(e, c_text(name)).cast());
                     let mut flags = 0u32;
                     ffi::string_flags_to_uint32((&raw mut flags).cast(), attr(c"load_flags"));
                     let path = std::pin::pin!(Storage::<32>::new(Some(text::destroy)));
                     record(
                         this,
-                        path.create(|dst| text::from_c(dst, attr(c"path"))),
+                        path.create(|dst| text::from_c(dst, attr(c"path").cast_mut().cast())),
                         flags,
-                        attr(c"asset_type"),
-                        attr(c"level_name"),
+                        attr(c"asset_type").cast_mut().cast(),
+                        attr(c"level_name").cast_mut().cast(),
                     );
                     e = ffi::ti_xml_node_next_sibling_element(e, c_text(c"AssetWarning"));
                 }
@@ -164,13 +164,12 @@ pub(crate) unsafe extern "C" fn asset_load_warning_parser_save(this: Ptr, path: 
                             c_text(c"level_name"),
                             view::characters(asset_warning.add(ASSET_WARNING_LEVEL_NAME)).first,
                         );
-                        let flags_storage = std::pin::pin!(Storage::<9>::new(None));
-                        let flags = flags_storage.zeroed();
+                        let mut flags = [0; 9];
                         ffi::flags_to_string(
-                            flags,
+                            &mut flags,
                             *asset_warning.add(ASSET_WARNING_LOAD_FLAGS).cast::<u32>(),
                         );
-                        ffi::ti_xml_element_set_attribute(e, c_text(c"load_flags"), flags);
+                        ffi::ti_xml_element_set_attribute(e, c_text(c"load_flags"), flags.as_mut_ptr().cast());
                         ffi::ti_xml_node_link_end_child(root, e);
                     }
                 }
@@ -274,7 +273,7 @@ pub(crate) mod interface {
         asset_load_warning_parser_clear as clear, asset_load_warning_parser_load as load,
         asset_load_warning_parser_save as save,
     };
-    crate::class::derived_class!("22AssetLoadWarningParser","13XMLParserBase";load,save,clear);
+    crate::class::derived_class!("22AssetLoadWarningParser", crate::xml::parsers::base::INFO;load,save,clear);
     pub(crate) unsafe extern "C" fn create(p: crate::Ptr) {
         unsafe {
             p.write_bytes(0, 56);
