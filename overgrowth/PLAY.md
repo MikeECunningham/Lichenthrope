@@ -36,7 +36,7 @@ On Linux, use the same option with the path to your Steam library.
 - Hold **Grab** to catch a ledge. To grab automatically, turn on **Settings → Game → Automatic Ledge Grab**.
 - **Profiles** on the main menu lets you create a profile and choose your default. In the lobby, use **…** beside a player to edit their seat.
 - **Play** opens a local lobby. Pick a game and mode, set options and choose a map. Add controllers and bots as needed. Use **Load game** to reopen a save.
-- For friends on other computers, choose **Play → Options → Hosting options → Open to online players**. Guests choose **Join** and enter your address or select a saved host. The lobby uses QUIC over UDP. Use matching Lichenthrope builds on every computer. Starting without remote players closes the listener. You can reopen it from **Pause → Open to online players**.
+- For friends on other computers, choose **Play**, then **Open to online players** below the roster. Guests choose **Join** and enter your address or select a saved host. The lobby uses QUIC over UDP. Use matching Lichenthrope builds on every computer. Starting without remote players closes the listener. You can reopen it from **Pause → Open to online players**.
 - For a fixed roster with prediction and rollback, enable **Command Link** in Hosting options, then choose **Invite players**. Guests use **Join → Command Link**. Agree on the number of seats and use matching game builds, data and gameplay mods.
 - Turn on **Settings → Game → Performance HUD** for FPS, TPS, frame time and average network traffic. **TPS** counts simulation steps per real second. **Net avg** shows total traffic on this computer with incoming and outgoing rates in kbit/s.
 
@@ -100,9 +100,11 @@ Command Link keeps its own multiplayer checks. The game checks each recording fo
 
 ## Watching together
 
-Select **Play → Game → Replay**. Pick a recording, then choose **Watch**. **Remotes** lets you open the lobby to online viewers and grant playback controls to individual players. Only the host controls the timeline by default. Every viewer can move their own camera. Lobby bots sit out playback.
+Select **Play → Game → Replay**. Choose **Open to online players** below the roster to invite friends. Pick a recording, then choose **Watch** when everyone is ready. Use **Remotes** to grant playback controls to individual players. Only the host controls the timeline by default. Every viewer can move their own camera. Lobby bots sit out playback.
 
-Each computer needs a matching recording and game data. Copy the `.lct` file into its `Replays` folder, then select **Refresh recordings**. File names can differ. The host sends playback controls and timing updates. Cameras stay local.
+Choosing a recording shares its entire `.lct` file with the lobby, including any player names and campaign or mod progress stored in it. Guests who already have it can use their own copy under any name. Other guests download it automatically and keep a verified copy in `Replays`. Everyone still needs matching game data and mods.
+
+Choose **Refresh recordings** to retry a failed download or allow another 512 MiB of automatic downloads. For a single recording larger than 512 MiB, copy it into `Replays` manually and refresh.
 
 If a recording reports a different mod list or map, check **Overgrowth → Properties → Betas** in Steam on both computers. Different branches can install different levels and built-in mods even when the Lichenthrope builds match.
 
@@ -143,7 +145,7 @@ The new branch keeps its own progress.
 
 When watching alone, pause and step to the moment you want to change. Choose **Take over** or press **T** or **View** to start a new branch. **Load game → Replays** also lets you take over from the end of a recording or host an eligible saved party.
 
-Keep the `.lct` files in `Replays` with your saves. To watch one on another computer, copy the recording to that computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.15 uses timeline revision 47. Keep the original build for older recordings and saves that use different gameplay mods or a different timeline revision. This includes recordings made with Survival 1.7.0.
+Keep the `.lct` files in `Replays` with your saves. You can also copy a recording directly into another computer’s Lichenthrope `Replays` folder. Keep the same mods available. The game caches checkpoints every ten seconds of simulation by default and rebuilds them locally when needed. Use the same game and timeline version on every computer. Version 0.1.16 uses timeline revision 47. Keep the original build for older recordings and saves that use different gameplay mods or a different timeline revision. This includes recordings made with Survival 1.7.0.
 
 If Command Link reports a mismatch, the two simulations have diverged. Recording stops at the last confirmed history. Check the game version, mod versions and data on both machines before starting another game.
 

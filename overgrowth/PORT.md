@@ -286,7 +286,7 @@ void AwardPoint(uint actor) {
 
 ### Shared replay playback
 
-The [Replay lobby](src/chronicle/watch.rs) checks recording IDs on each computer and mounts a separate local match. Its [transport](game/src/online/screening.rs) keeps the QUIC lobby alive. Only players granted a remote may submit playback commands for their own seats. When multiple controllers are enabled, the host groups competing requests into 34 ms windows. It chooses one seat by recording ID, seat and window sequence, and applies that seat's inputs in order. It broadcasts position, speed and pause state on changes and once a second. Camera transforms and the live replay simulation stay local. The original lobby and its device bindings are restored on exit.
+The [Replay lobby](src/chronicle/watch.rs) checks recording IDs on each computer and mounts a separate local match. A guest missing the selected recording [requests it](src/chronicle/watch/transfer.rs) one 128 KiB block at a time. The guest validates the content digest, header and tick stream before publishing a local copy in `Replays`. Maps, mods and checkpoints stay local. Its [transport](game/src/online/screening.rs) keeps the QUIC lobby alive. Only players granted a remote may submit playback commands for their own seats. When multiple controllers are enabled, the host groups competing requests into 34 ms windows. It chooses one seat by recording ID, seat and window sequence, and applies that seat's inputs in order. It broadcasts position, speed and pause state on changes and once a second. Camera transforms and the live replay simulation stay local. The original lobby and its device bindings are restored on exit.
 
 ### Ordinary multiplayer
 

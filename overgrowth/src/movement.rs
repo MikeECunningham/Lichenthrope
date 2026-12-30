@@ -135,7 +135,7 @@ pub struct ControlTick {
 /// The caller adds the *current* period to counter after invoking the script.
 /// A script is allowed to change its period or switch scripts mid-update.
 pub fn control_tick(
-    controlled: bool,
+    local_controller: bool,
     proxy: bool,
     split_screen: bool,
     controller: i32,
@@ -148,8 +148,8 @@ pub fn control_tick(
     ControlTick {
         counter,
         clock_step: timestep * period as f32,
-        // A remote player's virtual controller may have no camera.
-        advance_camera: controlled && !proxy && (split_screen || controller == 0),
+        // The viewport stays with its local seat across a simulation handoff.
+        advance_camera: local_controller && (split_screen || controller == 0),
         run_script: due && !proxy,
         advance_clock: due && proxy,
     }
@@ -356,8 +356,12 @@ mod tests {
 
     #[test]
     fn controller_and_remote_clock_are_independent() {
-        let proxy = control_tick(true, true, true, 2, 1, 4, 0.125);
+        let proxy = control_tick(false, true, true, 2, 1, 4, 0.125);
         assert!(proxy.advance_clock && !proxy.run_script && !proxy.advance_camera);
+        let held = control_tick(true, true, true, 2, 1, 4, 0.125);
+        assert!(held.advance_camera && held.advance_clock && !held.run_script);
+        let borrowed = control_tick(false, false, true, 4, 1, 1, 0.125);
+        assert!(!borrowed.advance_camera && borrowed.run_script);
         assert_eq!(proxy.clock_step, 0.5);
         let waiting = control_tick(true, false, true, 2, 2, 4, 0.125);
         assert!(waiting.advance_camera && !waiting.run_script && !waiting.advance_clock);

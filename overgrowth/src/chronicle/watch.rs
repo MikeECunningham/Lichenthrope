@@ -11,7 +11,9 @@ use std::{
 };
 
 mod playback;
+mod transfer;
 pub(super) use playback::Playback;
+use transfer::{Download, Upload};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub(super) struct Film {
@@ -19,6 +21,8 @@ pub(super) struct Film {
     pub name: String,
     pub map: String,
     pub ticks: u64,
+    #[serde(default)]
+    pub bytes: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -32,6 +36,15 @@ enum Message {
         id: [u8; 32],
         found: bool,
     },
+    Fetch {
+        id: [u8; 32],
+        offset: u64,
+    },
+    Failed {
+        id: [u8; 32],
+    },
+    #[serde(skip)]
+    Block(Vec<u8>),
     Start {
         run: u64,
         id: [u8; 32],
@@ -66,7 +79,14 @@ fn send(peer: u8, packet: &Message) {
 fn incoming() -> impl Iterator<Item = (u8, Message)> {
     screening::receive()
         .into_iter()
-        .filter_map(|(peer, bytes)| serde_json::from_slice(&bytes).ok().map(|msg| (peer, msg)))
+        .filter_map(|(peer, bytes)| {
+            let msg = if bytes.first() == Some(&screening::BLOCK) {
+                Message::Block(bytes)
+            } else {
+                serde_json::from_slice(&bytes).ok()?
+            };
+            Some((peer, msg))
+        })
 }
 
 #[derive(Default)]
@@ -77,6 +97,10 @@ struct Lobby {
     remotes: BTreeSet<u32>,
     present: BTreeSet<u8>,
     checked: Option<([u8; 32], bool)>,
+    download: Option<Download>,
+    upload: Upload,
+    spent: u64,
+    failed: BTreeSet<u8>,
     dirty: bool,
     launch: bool,
     serial: u64,
@@ -104,6 +128,10 @@ pub(super) fn action(operation: &str, value: &str) -> String {
         if operation == "poll" {
             return s.poll();
         }
+        if operation == "leave" {
+            s.cancel_transfer();
+            return String::new();
+        }
         let Some(room) = s.room.as_ref() else {
             return String::new();
         };
@@ -116,6 +144,7 @@ pub(super) fn action(operation: &str, value: &str) -> String {
                 s.error.clear();
                 s.launch = false;
                 if !s.active {
+                    s.cancel_transfer();
                     s.remotes.clear();
                     s.present.clear();
                     s.film = None;
@@ -134,6 +163,7 @@ pub(super) fn action(operation: &str, value: &str) -> String {
             "select" if host => {
                 if let Some(f) = value.parse().ok().and_then(library::film) {
                     if s.film.as_ref().is_none_or(|prior| prior.id != f.id) {
+                        s.cancel_transfer();
                         s.present.clear();
                     }
                     s.film = Some(f);
@@ -192,7 +222,8 @@ pub(super) fn action(operation: &str, value: &str) -> String {
             "start" if host && s.ready(room) => s.launch = true,
             "refresh" => {
                 s.error.clear();
-                s.checked = None;
+                s.cancel_transfer();
+                s.spent = 0;
                 if let Some(f) = &s.film {
                     if host && library::find_film(&f.id, false).is_none() {
                         s.film = None;
@@ -208,6 +239,80 @@ pub(super) fn action(operation: &str, value: &str) -> String {
 }
 
 impl Lobby {
+    fn cancel_transfer(&mut self) {
+        self.checked = None;
+        self.download = None;
+        self.upload = Upload::default();
+        self.failed.clear();
+    }
+
+    fn download_failed(&mut self, host: u8, reason: std::io::Error) {
+        eprintln!("Cannot download replay: {reason}");
+        self.download = None;
+        self.error = match reason.kind() {
+            std::io::ErrorKind::InvalidData => "The recording failed verification.",
+            std::io::ErrorKind::TimedOut => "The recording transfer timed out.",
+            std::io::ErrorKind::StorageFull => "Not enough space in Replays.",
+            _ => "Could not download the recording.",
+        }
+        .to_owned()
+            + " Refresh recordings to retry.";
+        if let Some(f) = &self.film {
+            send(host, &Message::Failed { id: f.id });
+        }
+    }
+
+    fn receive_film(&mut self, host: u8, confirm: bool) {
+        let Some(film) = &self.film else { return };
+        let id = film.id;
+        if self.checked.is_none() {
+            let found = library::find_film(&id, true).is_some();
+            self.checked = Some((id, found));
+            send(host, &Message::Have { id, found });
+            if !found {
+                if film.bytes == 0 || film.bytes > transfer::ALLOWANCE {
+                    self.error = if film.bytes == 0 {
+                        "The host needs a newer build to share recordings.".into()
+                    } else {
+                        "Over 512 MiB. Copy this recording to Replays and refresh.".into()
+                    };
+                    send(host, &Message::Failed { id });
+                    return;
+                }
+                if film.bytes > transfer::ALLOWANCE.saturating_sub(self.spent) {
+                    self.error =
+                        "Automatic download limit reached. Refresh recordings to continue.".into();
+                    send(host, &Message::Failed { id });
+                    return;
+                }
+                match Download::new(film, &mut self.spent) {
+                    Ok(download) => self.download = Some(download),
+                    Err(e) => return self.download_failed(host, e),
+                }
+            }
+        } else if confirm {
+            // A viewer may return to the lobby before the host.
+            send(
+                host,
+                &Message::Have {
+                    id,
+                    found: self.checked == Some((id, true)),
+                },
+            );
+        }
+        if let Some(download) = &mut self.download {
+            match download.poll(host) {
+                Ok(true) => {
+                    self.download = None;
+                    self.checked = Some((id, true));
+                    send(host, &Message::Have { id, found: true });
+                }
+                Ok(false) => (),
+                Err(e) => self.download_failed(host, e),
+            }
+        }
+    }
+
     fn ready(&self, room: &Audience) -> bool {
         // An incoming socket must finish its seat handshake first. One
         // machine can serve several viewers from the same local copy.
@@ -228,22 +333,26 @@ impl Lobby {
         }
         if room.is_host {
             if self.film.is_none() {
-                return "Choose a recording. Each computer needs a matching copy in Replays."
-                    .into();
+                return "Selecting a recording shares a copy with everyone in this lobby.".into();
             }
             if self.ready(room) {
                 return "Ready to watch. Grant playback controls in Remotes. Cameras stay local."
                     .into();
             }
+            if !self.failed.is_empty() {
+                return "A guest could not get the recording. Have them refresh recordings to retry.".into();
+            }
             format!(
-                "{} of {} other computers ready. Each needs the same .lct file in Replays.",
+                "Sharing recording. {} of {} other computers ready.",
                 self.present.len(),
                 room.peers.len()
             )
+        } else if let Some(download) = &self.download {
+            download.status()
         } else if self.checked.is_some_and(|(_, ok)| ok) {
             "Recording found. Waiting for the host to start.".into()
         } else if self.film.is_some() {
-            "Missing recording. Copy the matching .lct file into Replays, then refresh.".into()
+            "Checking local recordings…".into()
         } else {
             "The host is choosing a recording.".into()
         }
@@ -269,14 +378,25 @@ impl Lobby {
                     });
                     self.present
                         .retain(|p| room.peers.contains(p) && old.peers.contains(p));
+                    self.failed.retain(|p| room.peers.contains(p));
                     self.dirty = self.active;
+                } else if old.peers != room.peers || old.host != room.host {
+                    self.cancel_transfer();
+                    self.film = None;
+                    self.active = false;
                 }
             }
         }
         let mut start = None;
         let mut confirm = false;
+        let mut served = BTreeSet::new();
         for (from, msg) in incoming() {
-            if !room.peers.contains(&from) {
+            // A guest has exactly one upstream connection. Only accept
+            // requests from actual viewers after their roster handshake.
+            if !room.peers.contains(&from)
+                || (room.is_host && !room.seats.iter().any(|s| !s.bot && s.peer == from))
+                || (!room.is_host && room.peers.len() != 1)
+            {
                 continue;
             }
             match msg {
@@ -286,14 +406,15 @@ impl Lobby {
                     remotes,
                 } if !room.is_host => {
                     if let Some(f) = &film
-                        && (f.name.len() > 160
+                        && (f.ticks < 2
+                            || f.name.len() > 160
                             || f.map.len() > 180
                             || f.name.chars().chain(f.map.chars()).any(char::is_control))
                     {
                         continue;
                     }
                     if film != self.film || active != self.active {
-                        self.checked = None;
+                        self.cancel_transfer();
                         self.error.clear();
                     }
                     confirm = true;
@@ -306,8 +427,41 @@ impl Lobby {
                 {
                     if found {
                         self.present.insert(from);
+                        self.failed.remove(&from);
                     } else {
                         self.present.remove(&from);
+                    }
+                }
+                Message::Fetch { id, offset }
+                    if room.is_host
+                        && self.active
+                        && let Some(film) = &self.film
+                        && film.id == id
+                        && !self.present.contains(&from)
+                        && served.insert(from) =>
+                {
+                    self.failed.remove(&from);
+                    if let Err(e) = self.upload.serve(from, film, offset) {
+                        eprintln!("Cannot share selected recording: {e}");
+                        self.failed.insert(from);
+                        send(from, &Message::Failed { id });
+                    }
+                }
+                Message::Failed { id } if self.film.as_ref().is_some_and(|f| f.id == id) => {
+                    if room.is_host {
+                        self.present.remove(&from);
+                        self.failed.insert(from);
+                    } else if self.download.take().is_some() {
+                        self.error =
+                            "The host could not send this recording. Refresh recordings to retry."
+                                .into();
+                    }
+                }
+                Message::Block(bytes) if !room.is_host && self.active => {
+                    if let Some(download) = &mut self.download
+                        && let Err(e) = download.accept(&bytes)
+                    {
+                        self.download_failed(from, e);
                     }
                 }
                 Message::Start { run, id }
@@ -341,21 +495,13 @@ impl Lobby {
                 self.serial = self.serial.wrapping_add(1);
                 start = Some((self.serial, f.id));
             }
-        } else if self.active
-            && let Some(f) = &self.film
-            && (confirm || self.checked.is_none())
-        {
-            // A viewer can return to the lobby before the host. Re-ack the
-            // next menu snapshot even when the chosen recording is unchanged.
-            let found = self
-                .checked
-                .filter(|(id, _)| *id == f.id)
-                .map(|(_, ok)| ok)
-                .unwrap_or_else(|| library::find_film(&f.id, true).is_some());
-            self.checked = Some((f.id, found));
-            for &peer in &room.peers {
-                send(peer, &Message::Have { id: f.id, found });
+            if self.ready(&room) {
+                self.upload = Upload::default();
             }
+        } else if self.active
+            && let [host] = room.peers.as_slice()
+        {
+            self.receive_film(*host, confirm);
         }
         self.room = Some(room.clone());
         if let Some((run, id)) = start {

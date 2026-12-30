@@ -113,8 +113,8 @@ Both exports use an explicit list of runtime overrides. Steam assets, personal m
 
 **Play** opens a private lobby for a solo game, local split-screen, bots or a replay. Select **Game → Mode → Options → Map** to set up a match. **Join** opens saved hosts, direct connections and Command Link.
 
-- **Open to online players** in **Options → Hosting options** opens the QUIC lobby over UDP. All participants need matching Lichenthrope builds. Older GameNetworkingSockets clients cannot join. Use it for late joins, shared editing or watching a replay together. Starting a match with only local players and bots closes the listener. To invite someone during play, choose **Pause → Open to online players**.
-- **Command Link** in the same settings opens a private, deterministic session. Choose **Invite players** when the roster is ready. Guests use **Join → Command Link** and specify how many local players to bring. Each computer simulates the same match, including bots. The roster is fixed during play.
+- **Open to online players** below the roster opens the QUIC lobby over UDP. All participants need matching Lichenthrope builds. Older GameNetworkingSockets clients cannot join. Use it for late joins, shared editing or watching a replay together. Starting a match with only local players and bots closes the listener. To invite someone during play, choose **Pause → Open to online players**.
+- **Command Link** in **Options → Hosting options** opens a private, deterministic session. Choose **Invite players** when the roster is ready. Guests use **Join → Command Link** and specify how many local players to bring. Each computer simulates the same match, including bots. The roster is fixed during play.
 
 You can try a campaign or custom Play menu with a party even when the
 mod has no multiplayer declaration. Selecting a launcher queues it for
@@ -129,7 +129,7 @@ Open **Settings → Game → Performance HUD** to see FPS, TPS, frame time and a
 
 ## Replays and saves
 
-Choose **Play → Game → Replay**. Select a recording, set playback permissions in **Remotes** and choose **Watch**. For remote viewers, use **Open to online players** in Remotes. Everyone needs the same `.lct` recording in their local `Replays` folder or saved timelines. Filenames can differ. Select **Refresh recordings** after adding a file.
+Choose **Play → Game → Replay**. Select a recording, set playback permissions in **Remotes** and choose **Watch**. Use **Open to online players** below the roster for remote viewers. Guests reuse a matching recording or saved timeline, or download the selected recording to `Replays`. Select **Refresh recordings** to retry.
 
 The host has the only remote at first. Grant one to any human viewer to let them control playback for everyone. Each person has a local camera, including split-screen viewers. Lobby bots stay in their seats without entering the film. The network carries the recording ID, readiness, transport requests and periodic timing corrections. The recording, camera motion and simulated actors stay on each computer.
 
@@ -287,7 +287,7 @@ python3 overgrowth/workshop_replay.py --reference ../overgrowth-online \
 
 For mods that support ordinary multiplayer, [the shared replay test](overgrowth/replay_lobby.py)
 also accepts repeated `--workshop` and `--mod` arguments. It records a Freeplay
-match, checks that a guest needs the same recording, tries playback with
+match, checks automatic transfer and reuse under a different filename, tries playback with
 and without guest controls, and starts a live game after both viewers leave.
 Run it from the development checkout in a private network namespace with
 only loopback enabled. On Linux with unprivileged user namespaces available,

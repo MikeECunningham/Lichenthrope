@@ -65,7 +65,7 @@ void FilmCards() {
     ImGui_SameLine(0,lobby_gap);
     if(LobbyCard("mode","Recording",LichLink("replay_title",""),kLobbyArt+"sea_cliffs.png",card,
             lobby_page == lp_root,true,focus && lobby_focus_card == card_mode)) LobbyRoot(card_mode);
-    LobbyHint("Choose a recording from your saves and Replays folder.");
+    LobbyHint("The selected recording is shared automatically with everyone in this lobby.");
     ImGui_SameLine(0,lobby_gap);
     if(LobbyCard("options","Remotes","","",card,lobby_page == lp_options,true,
             focus && lobby_focus_card == card_options)) LobbyOpen(lp_options);
@@ -112,9 +112,9 @@ void FilmBrowser(float scale) {
         if(host) LichFilmCount(true);
         LichLink("replay_refresh","");
     }
-    LobbyHint("Scan this computer for complete local copies. The replay file is never sent to other players.");
+    LobbyHint(host ? "Scan your saves and Replays folder again." : "Check for a matching copy or retry the automatic download.");
     if(!host) {
-        ImGui_TextWrapped("Use Remotes to check your controls. The host starts playback for the group.");
+        ImGui_TextWrapped("Missing recordings are saved in Replays. The host starts playback for the group.");
         return;
     }
     int count = LichFilmCount(false);

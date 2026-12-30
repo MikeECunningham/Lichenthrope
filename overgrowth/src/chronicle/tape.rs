@@ -327,6 +327,11 @@ pub(super) struct Reader {
     end: u64,
 }
 impl Reader {
+    // Serve the same file handle that passed the digest and header checks.
+    pub(super) fn into_file(self) -> File {
+        self.file.into_inner()
+    }
+
     pub fn open(path: &Path) -> io::Result<Self> {
         let mut file = BufReader::new(File::open(path)?);
         let size = file.get_ref().metadata()?.len();

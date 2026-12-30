@@ -13,10 +13,22 @@ use std::{
     },
 };
 
-// Distinct from Overdone's compressed game packets. A small ceiling keeps
-// the control plane independent of arbitrary game, asset or file content.
+// Controls are small JSON messages. A leading 0xff cannot start UTF-8.
+// Only a recording block (content ID, offset, bytes) gets the larger limit.
 const MAGIC: &[u8; 8] = b"\0LTview1";
 const LIMIT: usize = 2048;
+pub const BLOCK: u8 = 0xff;
+pub const BLOCK_HEADER: usize = 1 + 32 + 8;
+pub const BLOCK_BYTES: usize = 128 * 1024;
+
+fn valid(payload: &[u8]) -> bool {
+    if payload.first() == Some(&BLOCK) {
+        !showing() && (BLOCK_HEADER + 1..=BLOCK_HEADER + BLOCK_BYTES).contains(&payload.len())
+    } else {
+        (1..=LIMIT).contains(&payload.len())
+    }
+}
+
 static QUEUE: Mutex<VecDeque<(u8, Vec<u8>)>> = Mutex::new(VecDeque::new());
 // Closing a connection normally removes a player's scene objects. While
 // watching, that cleanup has to wait for the original lobby to become
@@ -77,9 +89,19 @@ pub(super) fn reset() {
 
 pub(super) fn intercept(sender: u8, data: &[u8]) -> bool {
     if let Some(payload) = data.strip_prefix(MAGIC) {
-        if !payload.is_empty() && payload.len() <= LIMIT {
+        if valid(payload) {
             let mut q = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-            if q.len() < 512 && q.iter().filter(|(p, _)| *p == sender).count() < 32 {
+            // A viewer requests one block at a time. Bound memory even
+            // if peers send unsolicited blocks while the menu is idle.
+            let room = if payload[0] == BLOCK {
+                q.iter().filter(|(_, b)| b[0] == BLOCK).count() < 2
+            } else {
+                q.iter()
+                    .filter(|(p, b)| *p == sender && b[0] != BLOCK)
+                    .count()
+                    < 32
+            };
+            if q.len() < 512 && room {
                 q.push_back((sender, payload.to_vec()));
             }
         }
@@ -166,7 +188,7 @@ pub unsafe fn audience() -> Option<Audience> {
 /// Call from the menu or playback thread, before disposing the lobby.
 /// Peer IDs come from the transport, never from an untrusted packet.
 pub unsafe fn send(to: u8, bytes: &[u8]) {
-    if bytes.is_empty() || bytes.len() > LIMIT {
+    if !valid(bytes) {
         return;
     }
     unsafe {
@@ -277,5 +299,20 @@ mod tests {
         let q = receive();
         assert_eq!(q.len(), 33);
         assert_eq!(q.back(), Some(&(2, vec![5])));
+
+        let mut block = MAGIC.to_vec();
+        block.resize(MAGIC.len() + BLOCK_HEADER, BLOCK);
+        assert!(intercept(1, &block));
+        block.resize(block.len() + BLOCK_BYTES + 1, 0);
+        assert!(intercept(1, &block));
+        assert!(receive().is_empty());
+        block.pop();
+        for peer in 1..10 {
+            assert!(intercept(peer, &block));
+        }
+        assert!(intercept(1, &payload));
+        let q = receive();
+        assert_eq!(q.len(), 3);
+        assert_eq!(q.back(), Some(&(1, vec![5])));
     }
 }

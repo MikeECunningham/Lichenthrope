@@ -39,6 +39,7 @@ fn menu_trace(root: &Path, kind: &str, seed: u32) -> Option<BufWriter<fs::File>>
 
 struct Film {
     path: PathBuf,
+    bytes: u64,
     name: String,
     map: String,
     modified: SystemTime,
@@ -53,6 +54,15 @@ impl Film {
             return None;
         }
         let reader = Reader::open(&path).ok()?;
+        Self::from_reader(path, meta, &reader, card)
+    }
+
+    fn from_reader(
+        path: PathBuf,
+        meta: fs::Metadata,
+        reader: &Reader,
+        card: Option<(i32, [u8; 32], u64)>,
+    ) -> Option<Self> {
         let modified = meta.modified().unwrap_or(UNIX_EPOCH);
         let name = if let Some((slot, id, ticks)) = card {
             if reader.id != id || reader.count != ticks {
@@ -88,12 +98,13 @@ impl Film {
         };
         Some(Self {
             name,
+            bytes: meta.len(),
             path,
             modified,
             map: label(Path::new(&reader.header.level).file_stem()?.to_str()?, 38),
             ticks: reader.count,
             id: reader.id,
-            party: Point::for_reader(&reader),
+            party: Point::for_reader(reader),
         })
     }
 }
@@ -149,6 +160,15 @@ pub(super) fn init(root: PathBuf) {
     super::tape::recover(&root.join("Replays"));
     lichenthrope_game::timeline::slot::register(prepare_slot);
     LOCAL.with_borrow_mut(|s| s.root = root)
+}
+
+#[cfg(test)]
+pub(super) fn index_recordings(root: &Path) {
+    LOCAL.set(Library {
+        root: root.into(),
+        films: catalog(root),
+        ..Default::default()
+    });
 }
 
 fn prepare_slot(slot: i32, map: &str) -> Result<lichenthrope_game::timeline::slot::Start, String> {
@@ -268,6 +288,7 @@ pub(super) fn film(at: usize) -> Option<super::watch::Film> {
                 name: f.name.clone(),
                 map: f.map.clone(),
                 ticks: f.ticks,
+                bytes: f.bytes,
             })
     })
 }
@@ -277,6 +298,59 @@ pub(super) fn find_film(id: &[u8; 32], refresh: bool) -> Option<usize> {
         lich_film_count(true);
     }
     LOCAL.with_borrow(|s| s.films.iter().position(|f| &f.id == id && f.ticks > 1))
+}
+
+pub(super) fn replay_dir() -> io::Result<PathBuf> {
+    LOCAL.with_borrow(|s| {
+        if s.root.as_os_str().is_empty() {
+            return Err(io::Error::other("No local replay directory"));
+        }
+        Ok(s.root.join("Replays"))
+    })
+}
+
+// No path or catalog index from the wire can select a file to share.
+pub(super) fn recording(selected: &super::watch::Film) -> io::Result<fs::File> {
+    LOCAL.with_borrow(|s| {
+        let path = s
+            .films
+            .iter()
+            .find(|f| f.id == selected.id)
+            .map(|f| &f.path)
+            .ok_or(io::ErrorKind::NotFound)?;
+        let meta = path.symlink_metadata()?;
+        if !meta.is_file() || meta.len() != selected.bytes {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let reader = Reader::open(path)?;
+        if reader.id != selected.id || reader.count != selected.ticks {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(reader.into_file())
+    })
+}
+
+pub(super) fn keep_recording(part: &Path, reader: &Reader) -> io::Result<()> {
+    let dir = replay_dir()?;
+    // Use the validated map and digest, never the name sent by the host.
+    let map = Path::new(&reader.header.level)
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || *ch == '_')
+        .take(16)
+        .collect::<String>();
+    let digest = blake3::Hash::from_bytes(reader.id).to_hex();
+    let path = dir.join(format!("Shared {map} - {}.lct", &digest[..16]));
+    archive(part, &path, reader.id)?;
+    let film = Film::from_reader(path.clone(), path.symlink_metadata()?, reader, None)
+        .ok_or(io::ErrorKind::InvalidData)?;
+    LOCAL.with_borrow_mut(|s| {
+        s.films.retain(|old| old.path != path);
+        s.films.insert(0, film);
+    });
+    Ok(())
 }
 
 pub(super) fn screen(id: [u8; 32], party: super::watch::Playback) -> Result<String, String> {

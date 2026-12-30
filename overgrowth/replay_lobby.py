@@ -133,7 +133,8 @@ def exercise(out, tape, stack=()):
         assert host.capture(str(out / "games.png"))
         click(host, "##lobby_browser", .90, .23)
         assert control(host, "mode") == "1"
-        click(host, "##lobby_browser", .50, .25)
+        assert host.capture(str(out / "recordings.png"))
+        click(host, "##lobby_browser", .50, .39)
         assert control(host, "title") == "host"
         assert control(host, "ready") == "1"
         assert _probe(host, "LobbyOpenToNetwork()") == "true"
@@ -142,14 +143,23 @@ def exercise(out, tape, stack=()):
         guest.bridge.call("menu", script="multiplayer_connect.as")
         _code(guest, 'address="127.0.0.1:28721";Connect(false);')
         waiting(guest, 4)
-        guest.bridge.wait(lambda: "Missing recording" in control(guest, "status"), 15, what="missing film")
-        assert control(host, "ready") != "1"
-        install(guest, tape)
+        folder = Path(guest.writedir) / "Replays"
+        host.bridge.wait(lambda: control(host, "ready") == "1", 30, what="automatic replay transfer")
+        received, = folder.glob("*.lct")
+        assert received.read_bytes() == tape.read_bytes()
+        assert not list(folder.glob("*.part"))
+        assert "Recording found" in control(guest, "status")
+        # A matching file with a completely different name is sufficient.
+        kept = received.with_name("local name.lct")
+        received.rename(kept)
         control(guest, "refresh")
+        guest.bridge.wait(lambda: "Recording found" in control(guest, "status"), 10, what="local copy")
         host.bridge.wait(lambda: control(host, "ready") == "1", 15, what="matching film by content")
         control(host, "select", 0)
         time.sleep(.25)
         assert control(host, "ready") == "1", "reselecting the same film lost the guest"
+        assert list(folder.glob("*.lct")) == [kept]
+        print("Guest kept the verified recording and reused it under a different name", flush=True)
         remote = next(p["id"] for p in roster(host) if p["peer_id"] != 255 and not p["bot"])
         seats = {(p["id"], p["bot"], p["name"]) for p in roster(host)}
         # The file can disappear between browsing and pressing Watch.

@@ -33,7 +33,7 @@ That shared timeline powers both online play and replays. You'll want matching g
 Watch a fight from the other player's perspective, orbit a bot or fly out over the battlefield. Slow it down, step through a counter frame by frame or jump back to the start of an encounter. Local checkpoints keep the game from having to replay the whole match each time you seek.
 
 - **Take over** a paused solo replay just before the kick that killed you. Try a different move and keep both versions of the fight.
-- **Watch together** in a Replay lobby. Everyone opens the same recording and controls their own camera. The host can share playback controls so a friend can rewind a moment for the whole group.
+- **Watch together** in a Replay lobby. Guests automatically keep a copy of the selected recording in `Replays`. Everyone controls their own camera. The host can share playback controls so a friend can rewind a moment for the whole group.
 - **Resume a saved timeline** with the original match setup and player inputs. You can also watch how you got there.
 
 See the [play guide](overgrowth/PLAY.md) for controls and setup. The [technical guide](DEVELOPMENT.md) covers builds, recording formats, networking options and verification.

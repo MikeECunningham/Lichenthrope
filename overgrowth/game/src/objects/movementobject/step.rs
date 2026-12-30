@@ -97,7 +97,8 @@ unsafe fn call_update(actor: Ptr, function: i32) {
 
 unsafe fn script(actor: Ptr, online: Ptr, dt: f32) {
     unsafe {
-        let local = controlled(actor);
+        let player = controlled(actor);
+        let local_controller = player && !actor.add(MOVEMENT_OBJECT_REMOTE).cast::<bool>().read();
         let remote = proxy(actor);
         let counter = actor
             .add(MOVEMENT_OBJECT_UPDATE_SCRIPT_COUNTER)
@@ -106,9 +107,9 @@ unsafe fn script(actor: Ptr, online: Ptr, dt: f32) {
             .add(MOVEMENT_OBJECT_UPDATE_SCRIPT_PERIOD)
             .cast::<i32>();
         let tick = movement::control_tick(
-            local,
+            local_controller,
             remote,
-            local && !remote && ffi::engine_get_split_screen(ffi::engine_instance()),
+            local_controller && ffi::engine_get_split_screen(ffi::engine_instance()),
             actor
                 .add(MOVEMENT_OBJECT_CONTROLLER_ID)
                 .cast::<i32>()
@@ -134,7 +135,7 @@ unsafe fn script(actor: Ptr, online: Ptr, dt: f32) {
         if !p.is_null() && p.read() != remote {
             p.write(remote);
         }
-        if local {
+        if player {
             let solo = field(c"online_solo_cinematics").cast::<i32>();
             if !solo.is_null() {
                 solo.write(i32::from(ffi::online_allows_solo_cinematics(online)));
@@ -304,6 +305,7 @@ pub(super) unsafe fn before(actor: Ptr, dt: f32) -> bool {
         if ffi::online_is_client(online) {
             client_events(actor, dt);
         }
+        ffi::active_cameras_set(0);
         if proxy(actor) {
             let blood = rig(actor).add(RIGGED_OBJECT_BLOOD_SURFACE);
             if crate::internal::timer::GAME.time.get()
@@ -318,7 +320,6 @@ pub(super) unsafe fn before(actor: Ptr, dt: f32) -> bool {
             return false;
         }
 
-        ffi::active_cameras_set(0);
         integrate(actor, dt);
         true
     }
