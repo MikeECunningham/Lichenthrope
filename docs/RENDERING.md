@@ -26,7 +26,9 @@ export RUST_LOG=warn,lichenthrope=info
 LICHENTHROPE_RT=1 LICHENTHROPE_DLSS=balanced ./tools/linux-dlss.sh --mode Deathmatch
 ```
 
-The helper accepts an SDK with `include/nvsdk_ngx.h`, `lib/Linux_x86_64/libnvsdk_ngx.a` and the versioned DLSS shared library in `lib/Linux_x86_64/rel/`. It also accepts a flat SDK with `lib/libnvsdk_ngx.a` and `runtime/`, creating temporary symlinks for that invocation. Defaults are `~/.cache/hookshot-builder/ngx-sdk` and Vulkan headers in `../overgrowth-online/Libraries/Vulkan-Headers-1.4.350`. With those paths installed, omit both SDK exports.
+The helper looks for the Linux DLSS SDK in [Lichenthrope's local SDK cache](../DEVELOPMENT.md#local-dlss-builds) and Vulkan headers in `/usr/include/vulkan`. Only export the paths above if you installed them elsewhere. The prototype needs those headers. The standard game client builds without them.
+
+The helper accepts a DLSS SDK with `include/nvsdk_ngx.h`, `lib/Linux_x86_64/libnvsdk_ngx.a` and the versioned DLSS shared library in `lib/Linux_x86_64/rel/`. It also accepts a flat SDK with `lib/libnvsdk_ngx.a` and `runtime/`, creating temporary symlinks for that invocation.
 
 For a standard SDK layout the corresponding Cargo invocation is:
 

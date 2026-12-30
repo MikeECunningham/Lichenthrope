@@ -26,7 +26,7 @@ impl Repository {
     fn checkout(&self, dest: &Path, files: &[&str]) -> Result<()> {
         if env::var("CARGO_NET_OFFLINE").is_ok_and(|v| v == "true" || v == "1") {
             return Err(format!(
-                "{} is unavailable offline. Set DLSS_SDK or VULKAN_SDK to a local installation.",
+                "{} is unavailable offline. Set DLSS_SDK to a local installation.",
                 self.url
             )
             .into());

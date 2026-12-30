@@ -80,7 +80,12 @@ def versus_inventory(ctx):
         hands = gear(peer)
         return all(path in hands.get(roles[role]["id"], []) for role, path, _ in expected)
 
-    wait(lambda: all(map(equipped, peers)), "equipment replicated")
+    # The host issues the guest's knife. An older empty-hand snapshot can
+    # still be in flight until the guest has reported its new inventory.
+    wait(lambda: equipped(guest), "guest equipped")
+    received = host.bridge.status()["online"]["records_in"]
+    wait(lambda: host.bridge.status()["online"]["records_in"] > received and equipped(host),
+         "host received guest equipment")
     before = gear(host)
     assert before == gear(guest)
     card = Path(host.writedir, "Data", "SessionSaves", "slot2.json")

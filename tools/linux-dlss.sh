@@ -2,13 +2,13 @@
 # Run with an existing local NVIDIA DLSS SDK. Keep third-party files outside the project.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-sdk=${DLSS_SDK:-"$HOME/.cache/hookshot-builder/ngx-sdk"}
+sdk=${DLSS_SDK:-"${XDG_CACHE_HOME:-$HOME/.cache}/Lichenthrope/SDK/dlss-v310.9.16-linux"}
 if [[ ! -f "$sdk/include/nvsdk_ngx.h" ]]; then
     echo "Set DLSS_SDK to a local DLSS SDK containing include/nvsdk_ngx.h" >&2
     exit 2
 fi
 sdk=$(cd "$sdk" && pwd -P)
-export VULKAN_SDK=${VULKAN_SDK:-"$PWD/../overgrowth-online/Libraries/Vulkan-Headers-1.4.350"}
+export VULKAN_SDK=${VULKAN_SDK:-/usr}
 if [[ ! -f "$VULKAN_SDK/include/vulkan/vulkan.h" ]]; then
     echo "Set VULKAN_SDK to a directory containing include/vulkan/vulkan.h" >&2
     exit 2

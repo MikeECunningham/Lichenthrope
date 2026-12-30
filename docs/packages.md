@@ -2,7 +2,7 @@
 
 > This page covers the experimental simulation. See [the game client](../README.md) to play the Overgrowth port.
 
-Run `target/debug/lichenthrope mods` to inspect discovered manifests. Append a directory to limit the scan. The standard roots include the installed game's Mods folder, the Steam Workshop directory for app 25000 and a sibling Overdone checkout named `overgrowth-online`. Add other directories with `LICHENTHROPE_MODS`, using the platform's search-path separator. Discovery reads metadata. It never starts native code.
+Run `target/debug/lichenthrope mods` to inspect discovered manifests. Append a directory to limit the scan. The standard roots include `content/Data/Mods` in this checkout, the installed game's Mods folder and the Steam Workshop directory for app 25000. Add other directories with `LICHENTHROPE_MODS`, using the platform's search-path separator. Discovery reads metadata. It never starts native code.
 
 Use **Setup → Mods** for package selection, `--manifest` for a story campaign, `--map` for an XML level and `--rules` for a session manifest or JSON bundle. A map under a package's Data directory can resolve local objects and textures before falling back to the retail installation. A recording refers to that map by package ID. Keep a local copy to render it. A headless verifier only needs the recording.
 
