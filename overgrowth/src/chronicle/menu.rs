@@ -1,6 +1,7 @@
 //! Front-end command connections. All engine calls stay on the menu thread.
 //! A worker handles addresses, admission and the invitation, then another
 //! compares mounted data and starts the reliable command transport.
+mod party;
 use super::{
     Header,
     environment::{Environment, Scan},
@@ -8,6 +9,7 @@ use super::{
     link::{Attempt, Link, Options},
 };
 use crate::host_abi::Text;
+pub(crate) use party::frame;
 use std::{
     cell::RefCell,
     sync::Arc,
@@ -26,6 +28,7 @@ type Negotiated = (Link, Header);
 enum Work {
     Admission(Stage<Negotiated>),
     Content(Stage<Ready>),
+    Finished,
 }
 struct Pending {
     work: Work,
@@ -73,8 +76,7 @@ impl Pending {
                 if !super::library::ready_to_join() {
                     return Err("Leave the current session before resuming another.".into());
                 }
-                let point =
-                    super::library::party(index.parse().map_err(|_| "Choose a recording.")?)?;
+                let point = super::library::party(index.parse().map_err(|_| "Choose a replay.")?)?;
                 let port = port
                     .parse::<u16>()
                     .ok()
@@ -147,13 +149,58 @@ impl Pending {
                 ),
                 None => "Connecting to the host...".into(),
             },
+            Work::Finished => String::new(),
             Work::Content(_) => "Checking map, mods and gameplay data...".into(),
         }
     }
+    fn advance(&mut self) -> Result<Option<Ready>, String> {
+        let panicked = "Unable to complete the connection.";
+        match std::mem::replace(&mut self.work, Work::Finished) {
+            Work::Admission(task) => {
+                let (mut link, header) = task.join().map_err(|_| panicked)??;
+                let scan = Scan::collect(&header.level)?;
+                let prediction = self.prediction;
+                let ticket = Arc::clone(&self.attempt);
+                self.work = Work::Content(worker(move || {
+                    let (mut environment, count) = scan.finish()?;
+                    ticket.check()?;
+                    if let Some(recorded) = &header.environment {
+                        environment.compare(recorded)?;
+                        // A new connection still has to announce its controllers'
+                        // preferences. They take effect only on its arrival tick.
+                        if !link.catching_up() {
+                            environment = recorded.clone();
+                        }
+                    }
+                    link.environment(&mut environment)?;
+                    if header
+                        .environment
+                        .as_ref()
+                        .is_some_and(|e| e != &environment)
+                    {
+                        return Err("The recorded gameplay rules must match for every seat.".into());
+                    }
+                    ticket.check()?;
+                    Ok(Ready {
+                        link,
+                        header,
+                        environment,
+                        count,
+                        prediction,
+                    })
+                })?);
+                Ok(None)
+            }
+            Work::Content(task) => Ok(Some(task.join().map_err(|_| panicked)??)),
+            Work::Finished => Err(panicked.to_owned()),
+        }
+    }
+
     fn done(&self) -> bool {
         match &self.work {
             Work::Admission(h) => h.is_finished(),
             Work::Content(h) => h.is_finished(),
+            Work::Finished => true,
         }
     }
 }
@@ -186,43 +233,11 @@ impl Menu {
             return Ok(String::new());
         }
         let mut job = self.pending.take().unwrap();
-        let panicked = "Unable to complete the connection.";
-        match job.work {
-            Work::Admission(task) => {
-                let (mut link, header) = task.join().map_err(|_| panicked)??;
-                let scan = Scan::collect(&header.level)?;
-                let prediction = job.prediction;
-                let ticket = Arc::clone(&job.attempt);
-                job.work = Work::Content(worker(move || {
-                    let (mut environment, count) = scan.finish()?;
-                    ticket.check()?;
-                    if let Some(recorded) = &header.environment {
-                        environment.compare(recorded)?;
-                        environment = recorded.clone();
-                        environment.project_seats(link.local_base);
-                    }
-                    link.environment(&mut environment)?;
-                    if header
-                        .environment
-                        .as_ref()
-                        .is_some_and(|e| e != &environment)
-                    {
-                        return Err("The recorded gameplay rules must match for every seat.".into());
-                    }
-                    ticket.check()?;
-                    Ok(Ready {
-                        link,
-                        header,
-                        environment,
-                        count,
-                        prediction,
-                    })
-                })?);
-                self.pending = Some(job);
-                Ok(String::new())
-            }
-            Work::Content(task) => super::library::connect(task.join().map_err(|_| panicked)??),
+        if let Some(ready) = job.advance()? {
+            return super::library::connect(ready);
         }
+        self.pending = Some(job);
+        Ok(String::new())
     }
 
     fn action(&mut self, kind: &str, value: &str) -> Result<String, String> {
@@ -258,6 +273,47 @@ impl Menu {
                 }
                 .into()
             })),
+            "lobby_match" => Ok(if lichenthrope_game::screening::playing() {
+                "1"
+            } else {
+                "0"
+            }
+            .into()),
+            "late_join" => Ok(super::SESSION.with(|cell| {
+                let Ok(session) = cell.try_borrow() else {
+                    return String::new();
+                };
+                let Some(s) = session.as_ref() else {
+                    return String::new();
+                };
+                if s.first_mismatch.is_some()
+                    || s.writer.is_none()
+                    || s.reader.is_some()
+                    || !s.link.as_ref().is_some_and(|l| l.local_base == 0)
+                {
+                    return String::new();
+                }
+                let change = match value {
+                    "open" => Some(true),
+                    "close" => Some(false),
+                    _ => None,
+                };
+                // SAFETY: host menu action on the owner thread. Only the
+                // dormant lobby changes. No simulation state is mutated.
+                match unsafe { lichenthrope_game::screening::admission(change) } {
+                    Some(true) => "1",
+                    Some(false) => "0",
+                    None => "",
+                }
+                .into()
+            })),
+            "keep_current" if self.pending.is_none() => {
+                super::library::history::keep_current(value)
+            }
+            "autosaves" | "delete_auto" | "keep_auto" | "saved_run" if self.pending.is_none() => {
+                super::library::history::manage(kind, value)
+            }
+            "party_status" => Ok(party::status()),
             "code" => code(),
             "host" | "join" | "continue" => {
                 self.cancel();

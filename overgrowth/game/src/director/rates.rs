@@ -31,7 +31,7 @@ pub(super) fn tier(base: i32, rate: i32) -> i32 {
     1 + (2 * (base - 1) + rate - 1) / rate
 }
 pub(super) fn premium(ranks: i32, rate: i32) -> i32 {
-    ranks * (ranks - 1) / [1, 2, 6, 12, 24][rate as usize]
+    super::CREDIT * ranks * (ranks - 1) / [1, 2, 6, 12, 24][rate as usize]
 }
 pub(crate) fn crowding(planned: i32, rate: i32, battery: i32) -> i32 {
     if planned <= 0 {

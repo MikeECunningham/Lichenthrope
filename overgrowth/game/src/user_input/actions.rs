@@ -231,6 +231,7 @@ pub(super) const FIXED_BINDINGS: &[(i32, &CStr)] = &[
     (19, c"menu_shop_heal"),
     (20, c"menu_shop_ready"),
     (2, c"menu_shop_sell_floor"),
+    (3, c"menu_shop_toggle"),
     (19, c"menu_profile_category_prev"),
     (20, c"menu_profile_category_next"),
     (13, c"menu_profile_skin_prev"),

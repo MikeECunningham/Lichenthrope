@@ -1,6 +1,7 @@
 //! Local timeline library. Playback runs in the ordinary engine, with its
 //! own seed, config overlay and transient campaign save. Closing the level
 //! hands control back to the very same menu stack.
+pub(super) mod history;
 use super::{Reader, SESSION, Session, resume::Point};
 use crate::host_abi::Text;
 use std::{
@@ -41,19 +42,32 @@ struct Film {
     path: PathBuf,
     bytes: u64,
     name: String,
+    mode: String,
     map: String,
     modified: SystemTime,
     ticks: u64,
     id: [u8; 32],
     party: Option<Point>,
+    checkpoint: Option<crate::session_saves::history::Checkpoint>,
+    // During a map change an automatic run can have both its last-game
+    // name and its archive name. Keep their separate selection keys.
+    aliases: Vec<Film>,
 }
 impl Film {
     fn open(path: PathBuf, card: Option<(i32, [u8; 32], u64)>) -> Option<Self> {
+        Self::open_for(path, card, None)
+    }
+
+    fn open_for(
+        path: PathBuf,
+        card: Option<(i32, [u8; 32], u64)>,
+        chapter: Option<&[u8; 32]>,
+    ) -> Option<Self> {
         let meta = path.symlink_metadata().ok()?;
         if !meta.is_file() {
             return None;
         }
-        let reader = Reader::open(&path).ok()?;
+        let reader = Reader::open_for(&path, chapter).ok()?;
         Self::from_reader(path, meta, &reader, card)
     }
 
@@ -75,25 +89,16 @@ impl Film {
             }
         } else {
             let name = path.file_stem()?.to_string_lossy();
-            if let Some(stamp) = name
-                .strip_prefix("Branch ")
-                .and_then(|s| s.parse::<u64>().ok())
-            {
-                let time = (stamp / 1_000_000) as libc::time_t;
-                if let Some(v) = lichenthrope_storage::local_time(time) {
-                    format!(
-                        "Branch  {:04}-{:02}-{:02} {:02}:{:02}",
-                        v.tm_year + 1900,
-                        v.tm_mon + 1,
-                        v.tm_mday,
-                        v.tm_hour,
-                        v.tm_min
-                    )
-                } else {
-                    label(&name, 28)
+            match name.as_ref() {
+                "Last linked game" => "Last multiplayer game".into(),
+                "Last game" => "Last local game".into(),
+                name if name.starts_with("Branch ") => "Takeover".into(),
+                name if name.starts_with("Linked - ") => "Multiplayer".into(),
+                name if name.starts_with("Shared ") => {
+                    label(name.rsplit_once(" - ").map_or(name, |p| p.0), 32)
                 }
-            } else {
-                label(&name, 28)
+                name if name.starts_with("Game - ") => "Local game".into(),
+                name => label(name, 28),
             }
         };
         Some(Self {
@@ -101,13 +106,38 @@ impl Film {
             bytes: meta.len(),
             path,
             modified,
+            mode: label(
+                reader.header.entry.as_ref().map_or("", |e| e.mode_label()),
+                28,
+            ),
             map: label(Path::new(&reader.header.level).file_stem()?.to_str()?, 38),
             ticks: reader.count,
             id: reader.id,
             party: Point::for_reader(reader),
+            checkpoint: None,
+            aliases: Vec::new(),
         })
     }
 }
+fn date(modified: SystemTime) -> String {
+    let Some(local) = modified
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| d.as_secs().try_into().ok())
+        .and_then(lichenthrope_storage::local_time)
+    else {
+        return String::new();
+    };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        local.tm_year + 1900,
+        local.tm_mon + 1,
+        local.tm_mday,
+        local.tm_hour,
+        local.tm_min
+    )
+}
+
 fn label(text: &str, n: usize) -> String {
     let mut chars = text
         .chars()
@@ -120,24 +150,68 @@ fn label(text: &str, n: usize) -> String {
     result
 }
 fn catalog(root: &Path) -> Vec<Film> {
+    catalog_for(root, None)
+}
+
+fn catalog_for(root: &Path, chapter: Option<&[u8; 32]>) -> Vec<Film> {
     let mut films = vec![];
     for (slot, path, id, ticks) in crate::session_saves::recordings(root) {
-        if let Some(film) = Film::open(path, Some((slot, id, ticks))) {
+        if let Some(film) = Film::open_for(path, Some((slot, id, ticks)), chapter) {
             films.push(film)
+        }
+    }
+    for snapshot in crate::session_saves::history::checkpoints(root) {
+        if !snapshot.current
+            && let Some((path, id, ticks)) = snapshot.tape
+            && let Some(mut film) = Film::open_for(path, Some((0, id, ticks)), chapter)
+        {
+            film.name = "Checkpoint".into();
+            films.push(film);
         }
     }
     if let Ok(files) = fs::read_dir(root.join("Replays")) {
         for entry in files.flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|ext| ext == "lct")
-                && let Some(film) = Film::open(path, None)
+                && let Some(film) = Film::open_for(path, None, chapter)
             {
                 films.push(film);
             }
         }
     }
-    films.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
-    films
+    playable(films)
+}
+
+// A saved prefix can also be the complete match. Keep both ways of
+// identifying it on one row, including when the final autosave is exact.
+fn playable(mut films: Vec<Film>) -> Vec<Film> {
+    films.sort_by_key(|f| match f.name.as_str() {
+        "Last multiplayer game" => 0,
+        "Last local game" => 1,
+        slot if slot.starts_with("Slot ") => 2,
+        "Autosave" => 3,
+        _ => 4,
+    });
+    let mut unique = std::collections::BTreeMap::<_, Film>::new();
+    for film in films.into_iter().filter(|f| f.ticks > 1) {
+        unique
+            .entry(film.id)
+            .and_modify(|first| {
+                if matches!(
+                    first.name.as_str(),
+                    "Last multiplayer game" | "Last local game"
+                ) && (film.name == "Autosave" || film.name.starts_with("Slot "))
+                {
+                    first.name.push_str(" / ");
+                    first.name.push_str(&film.name);
+                }
+                first.modified = first.modified.max(film.modified);
+            })
+            .or_insert(film);
+    }
+    let mut rows: Vec<_> = unique.into_values().collect();
+    rows.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
+    rows
 }
 #[derive(Default)]
 struct Library {
@@ -158,6 +232,7 @@ thread_local! {
 }
 pub(super) fn init(root: PathBuf) {
     super::tape::recover(&root.join("Replays"));
+    crate::session_saves::history::install_rotation(history::trim);
     lichenthrope_game::timeline::slot::register(prepare_slot);
     LOCAL.with_borrow_mut(|s| s.root = root)
 }
@@ -195,10 +270,11 @@ fn prepare_slot(slot: i32, map: &str) -> Result<lichenthrope_game::timeline::slo
         }
         let mut session = library.read_film(path, id, true)?;
         if session.header.level != map
-            || session.header.entry.is_some()
+            || (session.header.entry.is_some()
+                && !crate::session_saves::history::is_run(&library.root, slot))
             || session.branch != Some(ticks)
         {
-            return Err("The recording does not belong to this standalone save.".into());
+            return Err("The replay does not belong to this standalone save.".into());
         }
         session.mounted(false)?;
         session.trace = menu_trace(&library.root, "resume", session.seed);
@@ -208,6 +284,14 @@ fn prepare_slot(slot: i32, map: &str) -> Result<lichenthrope_game::timeline::slo
         // Only the engine thread invokes this after disposing the old world.
         // The normal library exit restores the player's private save file.
         unsafe { lich_library_config(true) };
+        if let Some(entry) = &session.header.entry
+            && let Err(e) = entry.start(&session.header.level, None)
+        {
+            super::environment::clear();
+            unsafe { lich_library_config(false) };
+            eprintln!("Cannot start saved game in slot {slot}: {e}");
+            return;
+        }
         session.apply_slot_rules();
         LOCAL.with_borrow_mut(|library| {
             eprintln!(
@@ -236,9 +320,9 @@ pub(super) fn branch_path(root: &Path) -> Result<PathBuf, String> {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_micros();
-    let path = dir.join(format!("Branch {stamp}.lct"));
+    let path = dir.join(format!("Branch auto-{stamp}.lct"));
     if path.exists() {
-        return Err("Choose a new recording name.".into());
+        return Err("Choose a new replay name.".into());
     }
     Ok(path)
 }
@@ -267,12 +351,23 @@ pub(super) fn root() -> PathBuf {
 pub(super) fn party(index: usize) -> Result<Point, String> {
     LOCAL
         .with_borrow(|s| s.films.get(index).and_then(|f| f.party))
-        .ok_or_else(|| "This recording does not contain a multiplayer party.".into())
+        .ok_or_else(|| "This replay does not contain a multiplayer party.".into())
 }
-pub(super) fn candidates(root: &Path, point: Point) -> Vec<PathBuf> {
-    let mut found: Vec<_> = catalog(root)
+pub(super) fn candidates(
+    root: &Path,
+    point: Point,
+    prefixes: &mut super::resume::Prefixes,
+) -> Vec<PathBuf> {
+    let mut found: Vec<_> = catalog_for(root, Some(&point.header))
         .into_iter()
-        .filter(|f| f.party.is_some_and(|p| p.possible(point)))
+        .filter(|f| {
+            f.party.is_some_and(|p| {
+                if p.header == point.header && p.ticks < point.ticks {
+                    prefixes.consider(p, &f.path);
+                }
+                p.possible(point)
+            })
+        })
         .collect();
     found.sort_by_key(|f| f.ticks);
     found.into_iter().map(|f| f.path).collect()
@@ -362,7 +457,7 @@ pub(super) fn screen(id: [u8; 32], party: super::watch::Playback) -> Result<Stri
         if library.previous.is_some() || library.audience.is_some() {
             return Err("A replay is already open.".into());
         }
-        let saved = crate::profiles::suspend_seats();
+        let saved = crate::profiles::suspend_seats()?;
         // Only the menu thread can enter or leave the projection session.
         let setup = match unsafe { lichenthrope_game::screening::Setup::enter() } {
             Ok(setup) => setup,
@@ -393,6 +488,37 @@ pub(super) fn screen(id: [u8; 32], party: super::watch::Playback) -> Result<Stri
 
 pub(super) fn ready_to_join() -> bool {
     unsafe { lich_library_ready() }
+}
+
+pub(super) fn saved_party(slot: i32, level: &str) -> Result<Point, String> {
+    let (path, id, ticks) = crate::session_saves::recording(&root(), slot)
+        .ok_or("The selected save has no playable history.")?;
+    let reader = Reader::open(&path).map_err(|e| e.to_string())?;
+    if reader.header.level != level || reader.id != id || reader.count != ticks {
+        return Err("The save changed before the match started.".into());
+    }
+    Point::for_reader(&reader).ok_or("This save has no multiplayer party.".into())
+}
+
+pub(super) fn connect_party(ready: super::menu::Ready) -> Result<(), String> {
+    let saved = crate::profiles::suspend_seats()?;
+    // Keep the actual lobby (party, transport and controllers) alive while
+    // every peer runs a private copy of the exact same logical seats.
+    let setup = match unsafe { lichenthrope_game::screening::Setup::enter() } {
+        Ok(setup) => setup,
+        Err(error) => {
+            saved.restore();
+            return Err(error);
+        }
+    };
+    setup.play();
+    if let Err(error) = connect(ready) {
+        unsafe { setup.restore() };
+        saved.restore();
+        return Err(error);
+    }
+    LOCAL.with_borrow_mut(|library| library.audience = Some((setup, saved)));
+    Ok(())
 }
 
 pub(super) fn connect(ready: super::menu::Ready) -> Result<String, String> {
@@ -438,10 +564,7 @@ pub(super) fn connect(ready: super::menu::Ready) -> Result<String, String> {
             // sessions before publishing another file over the same name.
             let mut parent = None;
             if let Some(old) = Film::open(last.clone(), None) {
-                let path = dir.join(format!(
-                    "Linked - {}.lct",
-                    &blake3::Hash::from_bytes(old.id).to_hex()[..16]
-                ));
+                let path = dir.join(history::archive_name(old.id, true));
                 archive(&last, &path, old.id)
                     .map_err(|e| format!("Cannot retain the previous party: {e}"))?;
                 if launch.timeline.replay.as_ref() == Some(&last) {
@@ -463,7 +586,7 @@ pub(super) fn connect(ready: super::menu::Ready) -> Result<String, String> {
                 .as_ref()
                 .is_none_or(|r| r.id != source.source)
         {
-            return Err("The recording changed during admission. Reopen the library.".into());
+            return Err("The replay changed during admission. Reopen the library.".into());
         }
         session.header = header;
         session.rollback = super::rollback::Window::new(Some(prediction));
@@ -482,6 +605,7 @@ pub(super) fn connect(ready: super::menu::Ready) -> Result<String, String> {
         unsafe { lichenthrope_game::load_config(&cfg) };
         library.last_error.clear();
         library.push(session, false);
+        lichenthrope_game::timeline::log(false, &format!("Starting shared timeline on {level}"));
         eprintln!("Starting command match on {level}");
         Ok(level)
     })
@@ -502,7 +626,7 @@ impl Library {
         {
             return Err("Return to the main menu before opening a replay.".into());
         }
-        let film = self.films.get(at).ok_or("Select a recording.")?;
+        let film = self.films.get(at).ok_or("Select a replay.")?;
         let mut session = self.read_film(film.path.clone(), film.id, takeover)?;
         let level = session.header.level.clone();
         unsafe { lich_library_config(true) };
@@ -528,7 +652,7 @@ impl Library {
         }
         let session = super::build(&mut opts)?.ok_or("Replay unavailable")?;
         if session.reader.as_ref().is_none_or(|r| r.id != id) {
-            return Err("This recording has changed. Reopen the library.".into());
+            return Err("This replay has changed. Reopen the library.".into());
         }
         Ok(session)
     }
@@ -557,7 +681,13 @@ impl Library {
         if no_dialogues {
             launch.flags.push("no_dialogues")
         }
-        launch.timeline.record = Some(path.join("Last game.lct"));
+        let last = path.join("Last game.lct");
+        if let Some(old) = Film::open(last.clone(), None).filter(|old| old.ticks > 1) {
+            let name = history::archive_name(old.id, false);
+            archive(&last, &path.join(name), old.id)
+                .map_err(|e| format!("Cannot keep the last game: {e}"))?;
+        }
+        launch.timeline.record = Some(last);
         let mut session = super::build(&mut launch)?.ok_or("Recording unavailable")?;
         session.trace = menu_trace(&self.root, "level", seed);
         session.header.entry = super::entry::Entry::capture()?;
@@ -584,8 +714,14 @@ fn archive(last: &Path, record: &Path, id: [u8; 32]) -> std::io::Result<()> {
             let mut source = fs::File::open(last)?;
             let mut dest = fs::File::create_new(record)?;
             if let Err(e) = io::copy(&mut source, &mut dest).and_then(|_| dest.sync_all()) {
+                drop(dest);
                 let _ = fs::remove_file(record);
                 return Err(e);
+            }
+            // A copy on a filesystem without hard links has today's
+            // timestamp. Keep the original place in the autosave window.
+            if let Ok(time) = source.metadata().and_then(|m| m.modified()) {
+                let _ = dest.set_modified(time);
             }
         }
     }
@@ -620,12 +756,9 @@ fn preserve_chapter(root: &Path, prior: &mut Session, linked: bool) -> Result<()
         .filter(|v| v.is_alphanumeric() || matches!(v, '-' | '_' | ' '))
         .take(38)
         .collect();
-    let record = dir.join(format!(
-        "{} - {}.lct",
-        map,
-        &blake3::Hash::from_bytes(id).to_hex()[..16]
-    ));
+    let record = dir.join(history::archive_name(id, linked));
     archive(&last, &record, id).map_err(|e| format!("Could not preserve {map}: {e}"))?;
+    history::trim(root);
     eprintln!("Archived {} ticks of {}", prior.frame, prior.header.level);
     Ok(())
 }
@@ -706,7 +839,14 @@ impl Library {
         next.header.entry = if honour {
             prior.header.entry.clone()
         } else {
-            super::entry::Entry::capture()?
+            let mut captured = super::entry::Entry::capture()?;
+            // The live profile database belongs to the waiting room.
+            // Keep the match's frozen, public selections across chapters.
+            if let (Some(entry), Some(start)) = (&mut captured, &prior.header.entry) {
+                entry.appearance.clone_from(&start.appearance);
+                entry.upgrades.clone_from(&start.upgrades);
+            }
+            captured
         };
         let room = next
             .header
@@ -805,18 +945,22 @@ pub(super) fn leave() {
         if let Some((setup, saved)) = state.audience.take() {
             unsafe { setup.restore() };
             saved.restore();
+            unsafe { lichenthrope_game::screening::refresh_party() };
             super::watch::returned();
         }
         state.continuing = false;
         let recording = std::mem::take(&mut state.recording);
-        if let Some(s) = session
-            && let Err(error) = super::close(s, recording)
-        {
-            eprintln!("Timeline: {error}");
-            if local.is_some() {
-                super::menu::disconnected();
+        if let Some(s) = session {
+            let writing = s.writer.is_some();
+            if let Err(error) = super::close(s, recording) {
+                eprintln!("Timeline: {error}");
+                if local.is_some() {
+                    super::menu::disconnected();
+                }
+                state.last_error = error;
+            } else if writing {
+                history::trim(&state.root);
             }
-            state.last_error = error;
         }
     })
 }
@@ -838,8 +982,14 @@ extern "C" fn lich_auto_film(level: &Text, no_dialogues: bool) {
                     return Err("Recording opened a different map".into());
                 }
                 if s.header.entry.is_some() {
-                    let data = super::entry::Entry::capture()?
+                    let mut data = super::entry::Entry::capture()?
                         .ok_or("Campaign launch did not enter its story")?;
+                    if let Some(start) = &mut s.header.entry
+                        && s.link.is_some()
+                    {
+                        data.appearance = start.appearance.take();
+                        data.upgrades = start.upgrades.take();
+                    }
                     s.header.entry = Some(data);
                 }
                 s.open_writer()
@@ -901,6 +1051,9 @@ extern "C" fn lich_film_count(refresh: bool) -> i32 {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn lich_film_label(out: *mut Text, index: i32, field: i32) -> *mut Text {
     let value = LOCAL.with_borrow(|s| {
+        if field == 11 {
+            return crate::session_saves::history::WINDOW.to_string();
+        }
         if field == 3 {
             return label(&s.last_error, 80);
         }
@@ -910,8 +1063,33 @@ unsafe extern "C" fn lich_film_label(out: *mut Text, index: i32, field: i32) -> 
         match field {
             0 => film.name.clone(),
             1 => film.map.clone(),
-            2 if film.ticks < 120 => format!("{:.1} s", film.ticks as f32 / 120.0),
+            2 if film.ticks < 120 => "<1 s".into(),
+            6 => film.mode.clone(),
+            7 => film.delete_key(),
             2 => super::viewer::time(film.ticks),
+            5 => film
+                .checkpoint
+                .as_ref()
+                .map(|c| c.date.clone())
+                .unwrap_or_else(|| date(film.modified)),
+            8 => match &film.checkpoint {
+                Some(c) if c.current => "current",
+                Some(_) => "checkpoint",
+                None => "run",
+            }
+            .into(),
+            9 => {
+                if film.ticks > 1 {
+                    "1".into()
+                } else {
+                    String::new()
+                }
+            }
+            10 => film
+                .checkpoint
+                .as_ref()
+                .map(|c| c.image.clone())
+                .unwrap_or_default(),
             4 => film
                 .party
                 .map_or_else(String::new, |p| p.players.to_string()),
@@ -977,6 +1155,7 @@ mod tests {
         )
         .unwrap();
         writer.push(&[], Some([15; 16])).unwrap();
+        writer.push(&[], None).unwrap();
         fs::write(dir.join("bad.lct"), b"bad").unwrap();
         assert!(catalog(&root).is_empty());
         let id = writer.commit().unwrap();
@@ -992,6 +1171,7 @@ mod tests {
         let saved = dir.join("saved.lct");
         archive(&path, &saved, id).unwrap();
         archive(&path, &saved, id).unwrap();
+        assert_eq!(catalog(&root).len(), 1, "same history appears only once");
         assert!(archive(&path, &saved, [99; 32]).is_err());
         fs::remove_file(path.clone()).unwrap();
         assert_eq!(Reader::open(&saved).unwrap().id, id);
@@ -1000,7 +1180,69 @@ mod tests {
         assert_eq!(films.len(), 1);
         assert_eq!(films[0].id, id);
         assert_eq!(films[0].map, "Practice Room");
-        assert!(Film::open(path, Some((1, [0; 32], 1))).is_none());
+        let slot = Film::open(path.clone(), Some((0, id, 2))).unwrap();
+        let mut last = Film::open(path.clone(), None).unwrap();
+        last.name = "Last multiplayer game".into();
+        let rows = playable(vec![slot, last]);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Last multiplayer game / Autosave");
+
+        let last = dir.join("Last linked game.lct");
+        let archive_path = dir.join(history::archive_name(id, true));
+        let index = root.join("Cache/Chronicle");
+        fs::create_dir_all(&index).unwrap();
+        let cache = index.join(format!("{}.lcx", blake3::Hash::from_bytes(id)));
+        fs::write(&cache, b"test cache").unwrap();
+        archive(&path, &last, id).unwrap();
+        archive(&path, &archive_path, id).unwrap();
+        let library = Library {
+            root: root.clone(),
+            films: history::matches(&root),
+            ..Default::default()
+        };
+        assert_eq!(library.films.len(), 1);
+        assert_eq!(library.films[0].path, last);
+        assert_eq!(library.films[0].aliases[0].path, archive_path);
+        assert!(library.delete_match("../saved.lct").is_err());
+        let key = library.films[0].delete_key();
+        fs::rename(&last, dir.join("other.lct")).unwrap();
+        fs::write(&last, b"changed").unwrap();
+        assert!(library.delete_match(&key).is_err());
+        assert_eq!(fs::read(&last).unwrap(), b"changed");
+        fs::remove_file(&last).unwrap();
+        fs::rename(dir.join("other.lct"), &last).unwrap();
+        // The archived name is validated too, before either file is removed.
+        fs::rename(&archive_path, dir.join("other.lct")).unwrap();
+        fs::write(&archive_path, b"unexpected replacement").unwrap();
+        assert!(library.delete_match(&key).is_err());
+        assert_eq!(Reader::open(&last).unwrap().id, id);
+        assert_eq!(fs::read(&archive_path).unwrap(), b"unexpected replacement");
+        fs::remove_file(&archive_path).unwrap();
+        fs::rename(dir.join("other.lct"), &archive_path).unwrap();
+        library.delete_match(&key).unwrap();
+        assert!(!last.exists() && !archive_path.exists());
+        assert!(history::matches(&root).is_empty());
+        assert_eq!(Reader::open(&path).unwrap().id, id);
+        assert!(Film::open(path.clone(), Some((1, [0; 32], 1))).is_none());
+        assert!(cache.is_file());
+        let shared = dir.join(format!(
+            "Shared Practice Room - {}.lct",
+            &blake3::Hash::from_bytes(id).to_hex()[..16]
+        ));
+        fs::rename(&path, &shared).unwrap();
+        assert!(history::matches(&root).is_empty());
+        let shared_film = Film::open(shared.clone(), None).unwrap();
+        assert!(library.delete_match(&shared_film.delete_key()).is_err());
+        fs::rename(&shared, &last).unwrap();
+        let last_copy = Library {
+            root: root.clone(),
+            films: history::matches(&root),
+            ..Default::default()
+        };
+        last_copy
+            .delete_match(&last_copy.films[0].delete_key())
+            .unwrap();
+        assert!(!cache.exists());
         fs::remove_dir_all(root).unwrap()
     }
 }

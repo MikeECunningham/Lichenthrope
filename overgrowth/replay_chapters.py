@@ -13,11 +13,24 @@ import tempfile
 from replay import drive, motion_commands, pin_client, instance, PROJECT, scenarios
 
 
+def chapter_commands(branch=False):
+    # The barracks cutscene ends at the first shop. Taking over at tick 43
+    # replaces future commands, so both timelines must ready up to leave.
+    actions = motion_commands()
+    if branch:
+        actions = [a for a in actions if a["key"] == "skip_dialogue"]
+        actions.append({"tick": 291, "steps": 90, "key": "left"})
+    # Advance before the periodic checkpoint at 120 so the first map's
+    # last seek point on the branch is the takeover tick itself.
+    actions.append(dict(tick=95, actor=255, target=255, generation=1, shop="ready"))
+    return sorted(actions, key=lambda a: a["tick"])
+
+
 def record(out):
     level = "Data/Levels/og_story/21_Waterfall_Barracks.xml"
     tape = out / "barracks.lct"
     commands = out / "commands.json"
-    commands.write_text(json.dumps(motion_commands()))
+    commands.write_text(json.dumps(chapter_commands()))
     cache = ["--checkpoint-cache", out / "cache", "--checkpoint-every", "120"]
     log = drive("continuous", ["--campaign", "com-wolfire-overgrowth-campaign",
                 "--record", tape, "--follow-levels", "--commands", commands,
@@ -35,11 +48,8 @@ def fork(tape, out):
     """Take over before the first load and change the second map's actions."""
     before = tape.read_bytes()
     branch = out / "branch.lct"
-    actions = motion_commands()
-    actions = [a for a in actions if a["key"] == "skip_dialogue"]
-    actions.append({"tick": 291, "steps": 90, "key": "left"})
     changes = out / "branch.json"
-    changes.write_text(json.dumps(actions))
+    changes.write_text(json.dumps(chapter_commands(branch=True)))
     cache = ["--checkpoint-cache", out / "branch-cache", "--checkpoint-every", "120"]
     log = drive("takeover", ["--resume", tape, "--seek", 43, "--record", branch,
                 "--commands", changes, "--ticks", 480, "--step-batch", 9, *cache], 0)

@@ -103,7 +103,7 @@ pub struct Interface {
     stack: Vec<Layer>,
     ids: Vec<u32>,
     widgets: Vec<Target>,
-    groups: Vec<(Pos2, Rect, f32)>,
+    groups: Vec<layout::Group>,
     disabled: Vec<bool>,
     item_flags: Vec<i32>,
     focus_window: Layer,

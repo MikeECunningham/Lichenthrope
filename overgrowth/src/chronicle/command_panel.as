@@ -4,7 +4,7 @@ bool link_panel = false, link_host = false, link_focus = false, link_copied = fa
 string link_address = "", link_level = "", link_key = "";
 int link_port = 57123, link_computers = 1, link_seats = 1;
 int link_resume = -1, link_party = 0;
-int link_delay = 4, link_prediction = 8;
+int link_delay = 6, link_prediction = 8;
 
 void LinkOpen(bool host, const string &in level) {
     LichLink("cancel","");
@@ -111,7 +111,7 @@ void LinkDraw() {
         ImGui_PushItemWidth(min(225*scale,ImGui_GetContentRegionAvailWidth()*.44f));
         ImGui_SliderInt("Prediction",link_prediction,0,24,"%d ticks");
         ImGui_PopItemWidth();
-        if(link_resume>=0) ImGui_TextWrapped("Resume with "+link_party+" players in total. Guests can download confirmed inputs. Earlier campaign or private mod progress needs a matching local recording.");
+        if(link_resume>=0) ImGui_TextWrapped("Resume with "+link_party+" players in total. Guests can download confirmed inputs. Earlier campaign or private mod progress needs a matching local replay.");
         else ImGui_TextWrapped("Each computer simulates the match at 120 ticks per second. Use zero prediction to wait for every input.");
     }
     string status = LichLink("notice","");

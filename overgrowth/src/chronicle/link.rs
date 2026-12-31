@@ -14,7 +14,7 @@ use super::{
 use std::{
     collections::{BTreeSet, VecDeque},
     io::{Read, Write},
-    net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
     time::{Duration, Instant},
@@ -22,8 +22,10 @@ use std::{
 use wire::{Codec, HELLO, NONCE, Packet};
 
 pub(super) const PERIOD: u64 = 120;
+const LOAD_INTERVAL: u64 = PERIOD * 5;
 // Resume transfers now carry an explicit observation flag on each row.
-const ROOM_PROTOCOL: &[u8; 8] = b"LCHROOM6";
+const ROOM_PROTOCOL: &[u8; 8] = b"LCHROOM8";
+const DEFAULT_DELAY: u8 = 6;
 const MAX_DELAY: u8 = 32;
 const MAX_PREDICTION: u8 = 24;
 const LEVEL: &[u8] = b"\0L-next";
@@ -198,6 +200,8 @@ pub(super) struct Link {
     pub(super) local_base: u32,
     pub(super) local_count: u32,
     remote_count: u32,
+    catching_up: bool,
+    party: Option<Party>,
     delay: usize,
     end: u64,
     sent: u64,
@@ -216,6 +220,16 @@ pub(super) struct Link {
     return_sent: Option<u64>,
     pause: pause::Pause,
     pub(super) return_at: Option<u64>,
+}
+#[derive(Default)]
+struct Party {
+    known: BTreeSet<u8>,
+    // Only transitions reached through this fresh match can share
+    // campaign progress. Bind that grant to the agreed next header.
+    started_here: bool,
+    chapter: Option<[u8; 32]>,
+    waiting_for: u32,
+    admission: Option<(u8, u32, thread::JoinHandle<Result<(), String>>)>,
 }
 impl Link {
     pub fn start(options: &Options, header: &mut Header, end: u64) -> Result<Self, String> {
@@ -238,6 +252,15 @@ impl Link {
         if draft.is_some() != options.host.is_some() {
             return Err("Only the command host can announce a match.".into());
         }
+        let hello = Self::room_hello(
+            options.seats.unwrap_or(1),
+            options.delay.unwrap_or(DEFAULT_DELAY),
+        )?;
+        let group = transport::Group::connect(&options, secret, hello, attempt)?;
+        Self::negotiate(group, draft, root, attempt)
+    }
+
+    fn room_hello(seats: u8, delay: u8) -> Result<[u8; HELLO], String> {
         let mut random = [0u8; 4];
         getrandom::fill(&mut random).map_err(|e| e.to_string())?;
         let identity = Header {
@@ -249,21 +272,54 @@ impl Link {
             level_history: Default::default(),
             witness: super::tape::WITNESS,
         };
-        let mut hello = hello(
-            &identity,
-            u64::MAX,
-            options.seats.unwrap_or(1),
-            options.delay.unwrap_or(4),
-        )
-        .map_err(describe)?;
+        let mut hello = hello(&identity, u64::MAX, seats, delay).map_err(describe)?;
         hello[..8].copy_from_slice(ROOM_PROTOCOL);
-        let mut group = transport::Group::connect(&options, secret, hello, attempt)?;
+        Ok(hello)
+    }
+
+    pub fn lobby(
+        local: u8,
+        peers: Vec<(u8, lichenthrope_game::screening::Commands)>,
+        draft: Option<super::resume::Offer>,
+        root: &std::path::Path,
+        attempt: &Attempt,
+    ) -> Result<(Self, Header), String> {
+        let hello = Self::room_hello(local, DEFAULT_DELAY)?;
+        let group = transport::Group::lobby(hello, draft.is_some(), peers, attempt)?;
+        Self::negotiate(group, draft, root, attempt)
+    }
+
+    fn negotiate(
+        mut group: transport::Group,
+        draft: Option<super::resume::Offer>,
+        root: &std::path::Path,
+        attempt: &Attempt,
+    ) -> Result<(Self, Header), String> {
         let offer = group.manifest(draft)?;
         let seed = u32::from_le_bytes(group.challenge[8..12].try_into().unwrap());
+        let mut live = None;
         let (resume, header) = match offer {
+            super::resume::Offer::Join { point, origin } => {
+                let delay = u64::from(group.challenge[13]);
+                if group.local.base == 0
+                    || group.local.end() != group.total
+                    || group.local.base != point.players
+                    || point.ticks <= origin.saturating_add(delay)
+                    || (point.ticks - origin) % PERIOD < delay
+                {
+                    return Err("Invalid live party boundary.".into());
+                }
+                group.total = point.players;
+                let (staged, header) =
+                    group.resume(point, super::resume::Transfer::Live, root, attempt)?;
+                group.total = group.local.end();
+                live = Some(origin);
+                (Some(staged), header)
+            }
             super::resume::Offer::Start(offer) => (None, offer.header(group.total, seed)?),
             super::resume::Offer::Continue(point) => {
-                let (local, header) = group.resume(point, root, attempt)?;
+                let (local, header) =
+                    group.resume(point, super::resume::Transfer::Initial, root, attempt)?;
                 (Some(local), header)
             }
         };
@@ -271,6 +327,19 @@ impl Link {
         let mut link = Self::connected(group, u64::MAX, &header);
         link.origin = resume.as_ref().map_or(0, |r| r.ticks);
         link.sent = link.origin;
+        if let Some(origin) = live {
+            link.catching_up = true;
+            link.origin = origin;
+            // These inputs were sampled before the prefix ends but take
+            // effect after it. They precede the guest's first output row.
+            for tick in link.sent - link.delay as u64..link.sent {
+                link.pending.push_back(Pending {
+                    tick,
+                    delta: Vec::new(),
+                    checksum: None,
+                });
+            }
+        }
         link.resume = resume;
         Ok((link, header))
     }
@@ -295,6 +364,8 @@ impl Link {
             local_base,
             local_count,
             remote_count,
+            catching_up: false,
+            party: None,
             delay,
             end,
             sent: 0,
@@ -318,7 +389,12 @@ impl Link {
             .group
             .take()
             .ok_or("Command environment already bound")?;
-        self.channel = Some(group.start(env, self.end)?);
+        let first = if self.catching_up {
+            self.sent - self.origin - self.delay as u64
+        } else {
+            0
+        };
+        self.channel = Some(group.start(env, self.end, first, self.resume.is_some())?);
         Ok(())
     }
     fn channel(&self) -> Result<&transport::Transport, String> {
@@ -327,7 +403,163 @@ impl Link {
             .ok_or_else(|| "Command stream is not ready".into())
     }
     pub fn required(&self) -> u32 {
-        self.local_count + self.remote_count
+        self.remote_count
+            + if self.catching_up {
+                0
+            } else {
+                self.local_count
+            }
+    }
+    pub(super) fn catching_up(&self) -> bool {
+        self.catching_up
+    }
+    pub(super) fn admission(
+        &mut self,
+        room: &lichenthrope_game::screening::Audience,
+        roster: &[lichenthrope_game::timeline::Arrival],
+        writer: &mut super::reduce::Recording,
+    ) -> Result<(), String> {
+        let required = self.required();
+        let Some(party) = &mut self.party else {
+            return Ok(());
+        };
+        // A connection that left before passing verification never owned
+        // a seat. Its transport ID can be returned to the lobby pool.
+        party.known.retain(|id| room.peers.contains(id));
+        if let Some((_, _, thread)) = &party.admission {
+            if !thread.is_finished() {
+                return Ok(());
+            }
+            let (peer, total, job) = party.admission.take().unwrap();
+            if let Err(e) = job
+                .join()
+                .unwrap_or_else(|_| Err("Connection task stopped.".into()))
+            {
+                // SAFETY: between frames, still in the same real lobby.
+                unsafe {
+                    lichenthrope_game::screening::reject(room, peer);
+                }
+                return Err(e);
+            }
+            party.waiting_for = total;
+        }
+        if required < party.waiting_for {
+            return Ok(());
+        }
+        let Some(peer) = room
+            .peers
+            .iter()
+            .copied()
+            .find(|p| !party.known.contains(p))
+        else {
+            return Ok(());
+        };
+        // Reject failures on both sides of thread creation. Otherwise the
+        // guest is left waiting in the suspended lobby with no active stream.
+        let start = (|| -> Result<(), String> {
+            let writer = writer.ready().map_err(describe)?;
+            let Some(ticks) = writer.confirmed() else {
+                return Ok(());
+            };
+            if ticks <= self.origin + self.delay as u64
+                || (ticks - self.origin) % PERIOD < self.delay as u64
+            {
+                return Ok(());
+            }
+            let mut additions = roster
+                .iter()
+                .filter(|r| {
+                    room.seats
+                        .iter()
+                        .any(|s| s.id == r.id && s.peer == peer && !s.bot)
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            if additions.is_empty() {
+                return Ok(());
+            }
+            additions.sort_by_key(|s| s.index);
+            for (i, seat) in additions.iter_mut().enumerate() {
+                seat.index = required + i as u32;
+                if !seat.valid() {
+                    return Err("Invalid new controller.".into());
+                }
+            }
+            // SAFETY: the session owner is at the between-frames barrier.
+            let Some(commands) = (unsafe { lichenthrope_game::screening::commands(room, peer) })?
+            else {
+                return Ok(());
+            };
+            party.known.insert(peer);
+            let reader = writer.live().map_err(describe)?;
+            let hello = Self::room_hello(self.local_count as u8, self.delay as u8)?;
+            let total = required + additions.len() as u32;
+            let channel = self.channel.as_mut().ok_or("Missing command relay")?;
+            party.admission = Some((
+                peer,
+                total,
+                channel.catch_up(
+                    commands,
+                    reader,
+                    additions,
+                    self.origin,
+                    hello,
+                    party.chapter,
+                )?,
+            ));
+            lichenthrope_game::timeline::log(
+                false,
+                &format!("New party joining from confirmed tick {ticks}"),
+            );
+            Ok(())
+        })();
+        if start.is_err() {
+            party.known.insert(peer);
+            // SAFETY: the host still owns this lobby between frames.
+            unsafe {
+                lichenthrope_game::screening::reject(room, peer);
+            }
+        }
+        start
+    }
+    pub(super) fn view(&self) -> (u32, u32) {
+        if self.catching_up {
+            (0, 1)
+        } else {
+            (self.local_base, self.local_count)
+        }
+    }
+    pub(super) fn loading(&self, tick: u64) -> Result<(), String> {
+        if self.catching_up && tick < self.sent && tick.is_multiple_of(LOAD_INTERVAL) {
+            self.channel()?.publish(&[], Some(Packet::loading(tick)))?;
+        }
+        Ok(())
+    }
+    pub(super) fn prime(&mut self, keys: &Keys) -> Result<(), String> {
+        if self.catching_up {
+            self.committed.clone_from(keys);
+            self.channel()?
+                .publish(&[], Some(Packet::loading(self.sent)))?;
+        }
+        Ok(())
+    }
+    pub(super) fn joined(&mut self, count: u32) {
+        if self.catching_up {
+            self.catching_up = false;
+            lichenthrope_game::timeline::views::allocate(Some(self.view()));
+            lichenthrope_game::timeline::views::pause_policy(self.all_pause());
+            lichenthrope_game::timeline::seek_complete();
+        } else {
+            self.remote_count += count;
+        }
+    }
+    pub(super) fn party(&mut self, peers: Vec<u8>, opened: Option<[u8; 32]>) {
+        self.party = Some(Party {
+            known: peers.into_iter().collect(),
+            started_here: self.local_base == 0 && (self.resume.is_none() || opened.is_some()),
+            chapter: opened,
+            ..Default::default()
+        });
     }
     fn accept(&mut self, packet: Packet) -> Result<(), String> {
         if packet.boundary()?.is_some() {
@@ -335,10 +567,9 @@ impl Link {
         }
         let mut remote = packet.delta;
         let own = self.local_base..self.local_base + self.local_count;
-        if remote
-            .iter()
-            .any(|Change(a, _)| a.0 >= self.required() || own.contains(&a.0))
-        {
+        if remote.iter().any(|Change(a, _)| {
+            a.0 >= self.required() || own.contains(&a.0) && !super::arrivals::tagged(&a.1)
+        }) {
             return Err("Command outside a remote seat".into());
         }
         let frame = self
@@ -361,10 +592,35 @@ impl Link {
         }
         if frame.checksum != packet.checksum {
             if self.mismatch.is_none() {
-                self.mismatch = Some(frame.tick)
+                self.mismatch = Some(frame.tick);
+                let hex = |d: Option<[u8; 16]>| {
+                    d.map_or_else(
+                        || "missing".to_string(),
+                        |v| format!("{:032x}", u128::from_be_bytes(v)),
+                    )
+                };
+                lichenthrope_game::timeline::log(
+                    true,
+                    &format!(
+                        "MULTIPLAYER DESYNC at simulation tick {} (first seat {}, local {}, peer {})",
+                        frame.tick,
+                        self.local_base + 1,
+                        hex(frame.checksum),
+                        hex(packet.checksum),
+                    ),
+                );
             }
         } else if packet.checksum.is_some() {
-            self.verified += 1
+            self.verified += 1;
+            if self.verified == 1 || self.verified.is_multiple_of(30) {
+                lichenthrope_game::timeline::log(
+                    false,
+                    &format!(
+                        "Matched {} multiplayer checksums through tick {}",
+                        self.verified, frame.tick
+                    ),
+                );
+            }
         }
         self.pending.pop_front();
         Ok(())
@@ -435,6 +691,10 @@ impl Link {
     // Capture only this machine's actual devices. Restore them before the next
     // hardware poll so that hold counters never include the delayed commands.
     pub fn stage(&mut self, keys: &mut Keys) -> Vec<Change> {
+        if self.catching_up {
+            keys.clone_from(&self.proposed);
+            return Vec::new();
+        }
         keys.retain(|a, _| a.0 < self.local_count);
         self.stall.apply(keys);
         inputs::predict(&mut self.sampled);
@@ -526,6 +786,9 @@ impl Link {
         }
         if self.mismatch.is_some() {
             return Err("Cannot advance a desynchronized campaign".into());
+        }
+        if let Some(party) = self.party.as_mut() {
+            party.chapter = party.started_here.then_some(manifest);
         }
         self.pause.clear();
         self.return_sent = None;

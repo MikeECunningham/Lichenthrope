@@ -178,10 +178,22 @@ pub(crate) unsafe extern "C" fn session_mods_set_data(id: Ptr, json: Ptr) -> boo
     }
 }
 
-pub(crate) unsafe extern "C" fn set_stat_modifier(id: Ptr, slot: u32, stat: Ptr, ranks: i32) -> bool {
+pub(crate) unsafe extern "C" fn set_stat_modifier(
+    id: Ptr,
+    slot: u32,
+    stat: Ptr,
+    ranks: i32,
+) -> bool {
     unsafe {
         let id = text::bytes(id);
-        session_contracts(Some(id)).set_modifier(id, slot, text::bytes(stat), ranks, authority(), &mut Game)
+        session_contracts(Some(id)).set_modifier(
+            id,
+            slot,
+            text::bytes(stat),
+            ranks,
+            authority(),
+            &mut Game,
+        )
     }
 }
 
@@ -191,8 +203,12 @@ pub(crate) unsafe extern "C" fn stat_modifier(id: Ptr, slot: u32, stat: Ptr) -> 
 
 pub(crate) unsafe extern "C" fn stat_rank(slot: u32, stat: Ptr) -> i32 {
     unsafe {
-        let Some(index) = registry::modifiers::index(text::bytes(stat)) else { return -1; };
-        if slot == u32::MAX { return -1; }
+        let Some(index) = registry::modifiers::index(text::bytes(stat)) else {
+            return -1;
+        };
+        if slot == u32::MAX {
+            return -1;
+        }
         super::friendly_progression::effective_ranks(slot)[index]
     }
 }
@@ -214,6 +230,19 @@ unsafe fn transaction(id: Ptr, currency: Ptr, owner: Ptr, action: registry::Acti
         let (hosting, local) = authority();
         let account = [id, currency, owner].map(|v| text::bytes(v));
         session_contracts(Some(account[0])).transact(account, action, hosting, local, &mut Game)
+    }
+}
+
+pub(super) unsafe fn credit_income(id: &[u8], currency: &[u8], slot: u32, amount: f64) -> bool {
+    unsafe {
+        let (hosting, local) = authority();
+        session_contracts(Some(id)).transact(
+            [id, currency, slot.to_string().as_bytes()],
+            registry::Action::Credit(amount, false),
+            hosting,
+            local,
+            &mut Game,
+        )
     }
 }
 

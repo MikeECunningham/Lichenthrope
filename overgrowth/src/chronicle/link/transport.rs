@@ -2,7 +2,9 @@
 //! computer. The host merges a complete input row in seat order, independent
 //! of packet arrival order. Only human inputs and heartbeat digests go out.
 mod history;
+mod live;
 use super::super::environment::Environment;
+use super::connection::Stream;
 use super::pause::Pulse;
 use super::*;
 use std::sync::{
@@ -22,7 +24,7 @@ pub(super) struct Seats {
     pub count: u32,
 }
 impl Seats {
-    fn end(self) -> u32 {
+    pub(super) fn end(self) -> u32 {
         self.base + self.count
     }
     fn contains(self, id: u32) -> bool {
@@ -54,7 +56,7 @@ impl Seats {
 }
 
 struct Peer {
-    stream: TcpStream,
+    stream: Stream,
     tx: Codec,
     rx: Codec,
     seats: Seats,
@@ -78,13 +80,15 @@ fn check(local: bool, secret: &str) -> Result<(), String> {
     Ok(())
 }
 fn handshake(
-    mut stream: TcpStream,
+    mut stream: Stream,
     secret: &str,
     ours: &[u8; HELLO],
     host: bool,
     base: u32,
 ) -> Result<(Peer, [u8; HELLO]), String> {
-    stream.set_nodelay(true).map_err(describe)?;
+    if let Stream::Direct(tcp) = &stream {
+        tcp.set_nodelay(true).map_err(describe)?;
+    }
     stream
         .set_read_timeout(Some(Duration::from_secs(6)))
         .map_err(describe)?;
@@ -192,7 +196,8 @@ impl Group {
     pub fn open(opts: &Options, header: &Header, end: u64) -> Result<Self, String> {
         let secret = std::env::var("LICHENTHROPE_LINK_KEY").unwrap_or_default();
         let count = opts.seats.unwrap_or(1);
-        let ours = hello(header, end, count, opts.delay.unwrap_or(4)).map_err(describe)?;
+        let ours =
+            hello(header, end, count, opts.delay.unwrap_or(DEFAULT_DELAY)).map_err(describe)?;
         Self::connect(opts, &secret, ours, &Attempt::default())
     }
 
@@ -246,30 +251,88 @@ impl Group {
                 );
                 peers.push(peer);
             }
-            for peer in &mut peers {
-                peer.tx
-                    .send_setup(&mut peer.stream, &peer.seats.assignment(total))
-                    .map_err(describe)?;
-            }
-            Ok(Self {
-                peers,
-                local,
-                total,
-                challenge: ours,
-            })
+            Self::assign(peers, local, total, ours)
         } else {
             let stream = join(opts.join.as_deref().ok_or("Missing command peer")?, secret)?;
-            let (mut peer, challenge) =
-                attempt.admit(stream, |socket| handshake(socket, secret, &ours, false, 0))?;
-            let row = peer.rx.receive_setup(&mut peer.stream).map_err(describe)?;
-            let (local, total) = Seats::accept(&row, count, challenge[12])?;
-            Ok(Self {
-                peers: vec![peer],
-                local,
-                total,
-                challenge,
-            })
+            Self::guest(stream.into(), secret, ours, attempt)
         }
+    }
+
+    /// Join the command seats in the host lobby's connection order, never
+    /// the order in which people happen to finish loading. A peer cannot
+    /// enlarge its range by claiming an extra local split screen here.
+    pub fn lobby(
+        ours: [u8; HELLO],
+        host: bool,
+        mut connections: Vec<(u8, lichenthrope_game::screening::Commands)>,
+        attempt: &Attempt,
+    ) -> Result<Self, String> {
+        if !host {
+            if connections.len() != 1 {
+                return Err("Missing lobby host".into());
+            }
+            return Self::guest(
+                Stream::Lobby(connections.pop().unwrap().1),
+                "",
+                ours,
+                attempt,
+            );
+        }
+        let local = Seats {
+            base: 0,
+            count: ours[12].into(),
+        };
+        let mut total = local.end();
+        let mut peers = Vec::with_capacity(connections.len());
+        for (expected, command) in connections {
+            let (peer, _) = attempt.admit(Stream::Lobby(command), |socket| {
+                handshake(socket, "", &ours, true, total)
+            })?;
+            if peer.seats.count != u32::from(expected) || peer.seats.end() > MAX_PLAYERS {
+                return Err("A player's split-screen seats changed. Start the match again.".into());
+            }
+            total = peer.seats.end();
+            peers.push(peer);
+        }
+        Self::assign(peers, local, total, ours)
+    }
+
+    fn assign(
+        mut peers: Vec<Peer>,
+        local: Seats,
+        total: u32,
+        ours: [u8; HELLO],
+    ) -> Result<Self, String> {
+        for peer in &mut peers {
+            peer.tx
+                .send_setup(&mut peer.stream, &peer.seats.assignment(total))
+                .map_err(describe)?;
+        }
+        Ok(Self {
+            peers,
+            local,
+            total,
+            challenge: ours,
+        })
+    }
+
+    fn guest(
+        stream: Stream,
+        secret: &str,
+        ours: [u8; HELLO],
+        attempt: &Attempt,
+    ) -> Result<Self, String> {
+        let count = ours[12];
+        let (mut peer, challenge) =
+            attempt.admit(stream, |socket| handshake(socket, secret, &ours, false, 0))?;
+        let row = peer.rx.receive_setup(&mut peer.stream).map_err(describe)?;
+        let (local, total) = Seats::accept(&row, count, challenge[12])?;
+        Ok(Self {
+            peers: vec![peer],
+            local,
+            total,
+            challenge,
+        })
     }
 
     pub fn manifest(
@@ -292,14 +355,28 @@ impl Group {
         }
     }
 
-    pub fn start(mut self, env: &mut Environment, end: u64) -> Result<Transport, String> {
+    pub fn start(
+        mut self,
+        env: &mut Environment,
+        end: u64,
+        first: u64,
+        recorded: bool,
+    ) -> Result<Transport, String> {
         let host = self.local.base == 0;
         if host {
             // Fold per-device preferences into the host rules in the same
             // order as the assigned seats. Content must match at every hop.
             for peer in &mut self.peers {
                 let data = peer.rx.receive_setup(&mut peer.stream).map_err(describe)?;
-                env.accept(&data, true, peer.seats.base, peer.seats.count)?;
+                if recorded {
+                    // All saved seats already share the initial mask. Guest
+                    // additions are recorded on their respective join ticks.
+                    if data != env.offer() {
+                        return Err("The saved rules differ between players.".into());
+                    }
+                } else {
+                    env.accept(&data, true, peer.seats.base, peer.seats.count)?;
+                }
             }
             for peer in &mut self.peers {
                 peer.tx
@@ -311,17 +388,22 @@ impl Group {
             p.tx.send_setup(&mut p.stream, &env.offer())
                 .map_err(describe)?;
             let data = p.rx.receive_setup(&mut p.stream).map_err(describe)?;
-            env.adopt(&data, self.local.base, self.local.count)?;
+            if recorded {
+                env.adopt_recorded(&data)?;
+            } else {
+                env.adopt(&data, self.local.base, self.local.count)?;
+            }
         }
-        Transport::new(self, end)
+        Transport::new(self, end, first)
     }
 }
 
 pub(super) struct Transport {
+    requests: live::Requests,
     tx: Option<SyncSender<Packet>>,
     pub rx: Receiver<Result<Packet, String>>,
     pub control: Receiver<Pulse>,
-    sockets: Vec<TcpStream>,
+    sockets: Vec<Stream>,
     reader: Option<thread::JoinHandle<()>>,
     writer: Option<thread::JoinHandle<()>>,
     sent: Arc<AtomicU64>,
@@ -332,11 +414,12 @@ pub(super) struct Transport {
 // keeps the authenticated sequence but resets the tick within that chapter.
 fn receive(
     end: u64,
+    first: u64,
     output: SyncSender<Result<Packet, String>>,
     signal: SyncSender<Pulse>,
     mut read: impl FnMut(u64) -> Option<Result<Packet, String>>,
 ) {
-    let mut tick = 0;
+    let mut tick = first;
     while tick < end {
         let Some(result) = read(tick) else { return };
         let packet = match result.and_then(|packet| {
@@ -365,10 +448,11 @@ fn receive(
 }
 
 impl Transport {
-    fn new(group: Group, end: u64) -> Result<Self, String> {
+    fn new(group: Group, end: u64, first: u64) -> Result<Self, String> {
+        let delay = u64::from(group.challenge[13]);
         let mut peers = group.peers;
         let mut sockets = Vec::with_capacity(peers.len());
-        for p in &peers {
+        for p in &mut peers {
             p.stream.set_read_timeout(None).map_err(describe)?;
             sockets.push(p.stream.try_clone().map_err(describe)?);
         }
@@ -377,13 +461,35 @@ impl Transport {
         let (tx, local) = mpsc::sync_channel::<Packet>(QUEUE);
         let sent = Arc::new(AtomicU64::new(0));
         let counter = sent.clone();
+        let (requests, inbox) = live::channel();
         let builder = thread::Builder::new().name("command input".into());
         let (reader, writer) = if group.local.base == 0 {
             let reader = builder
                 .spawn(move || {
-                    receive(end, output, signal, |tick| {
-                        let packet = local.recv().ok()?;
-                        let row = relay(&mut peers, packet, &local, tick, end);
+                    // Direct invitations have a fixed roster. Only an open lobby
+                    // (including a solo host) needs the handover window.
+                    let lobby = peers.iter().all(|p| matches!(p.stream, Stream::Lobby(_)));
+                    let mut late = live::Relay::default();
+                    receive(end, first, output, signal, |tick| {
+                        let mut packet = local.recv().ok()?;
+                        let start = if lobby
+                            && Pulse::read(&packet).is_ok_and(|v| v.is_none())
+                            && packet.boundary().is_ok_and(|v| v.is_none())
+                        {
+                            late.begin(&inbox, tick, delay, &mut peers)
+                        } else {
+                            vec![]
+                        };
+                        let local_count = packet.delta.len();
+                        packet.delta.extend_from_slice(&start);
+                        let mut row = relay(&mut peers, &packet, &local, tick, end);
+                        if lobby && let Ok(value) = &mut row {
+                            // Move the original host inputs into the sliding
+                            // window. The return row already includes arrivals.
+                            packet.delta.truncate(local_count);
+                            value.delta.extend(start);
+                            late.remember(tick, packet.delta, value);
+                        }
                         counter.store(peers.iter().map(|p| p.tx.bytes).sum(), Ordering::Relaxed);
                         Some(row)
                     });
@@ -410,7 +516,7 @@ impl Transport {
                             eprintln!("Command output stopped: {e}");
                             // Wake the reader immediately instead of waiting for a
                             // full command timeout on an unusable connection.
-                            let _ = send.shutdown(Shutdown::Both);
+                            send.shutdown();
                             break;
                         }
                         counter.store(tx.bytes, Ordering::Relaxed);
@@ -419,7 +525,7 @@ impl Transport {
                 .map_err(describe)?;
             let reader = builder
                 .spawn(move || {
-                    receive(end, output, signal, |tick| {
+                    receive(end, first, output, signal, |tick| {
                         Some(rx.read(&mut stream, heartbeat(tick, end)).map_err(describe))
                     });
                 })
@@ -427,6 +533,7 @@ impl Transport {
             (reader, Some(writer))
         };
         Ok(Self {
+            requests,
             tx: Some(tx),
             rx,
             control,
@@ -436,7 +543,7 @@ impl Transport {
             sent,
         })
     }
-    pub fn publish(&mut self, delta: &[Change], checksum: Option<Digest>) -> Result<(), String> {
+    pub fn publish(&self, delta: &[Change], checksum: Option<Digest>) -> Result<(), String> {
         self.tx
             .as_ref()
             .ok_or("Connection ended")?
@@ -467,7 +574,7 @@ impl Drop for Transport {
         self.tx.take();
         self.rx = mpsc::channel().1;
         for s in &self.sockets {
-            let _ = s.shutdown(Shutdown::Both);
+            s.shutdown();
         }
         for w in [self.reader.take(), self.writer.take()]
             .into_iter()
@@ -500,13 +607,13 @@ fn align(
 /// input as a remote correction.
 fn relay(
     peers: &mut [Peer],
-    host: Packet,
+    host: &Packet,
     local: &Receiver<Packet>,
     tick: u64,
     end: u64,
 ) -> Result<Packet, String> {
     let checked = heartbeat(tick, end);
-    if let Some(authority) = Pulse::read(&host)? {
+    if let Some(authority) = Pulse::read(host)? {
         let mut resume = authority == Pulse::Resume;
         for peer in peers.iter_mut() {
             let row = peer.rx.read(&mut peer.stream, checked).map_err(describe)?;
@@ -547,8 +654,12 @@ fn relay(
             ready |= 1 << idx;
             continue;
         }
-        if row.delta.iter().any(|Change(a, _)| a.1 == RETURN) {
-            return Err("Only the host can end a command match.".into());
+        if row
+            .delta
+            .iter()
+            .any(|Change(a, _)| a.1 == RETURN || crate::chronicle::arrivals::tagged(&a.1))
+        {
+            return Err("Only the host can end a match or add a player.".into());
         }
         place(&mut row.delta, p.seats.count, p.seats.base)?;
         if row.checksum != host.checksum {
@@ -639,7 +750,7 @@ mod tests {
                     .send(&mut socket, &[], Some([*tag; 16]))
                     .unwrap();
                 peers.push(Peer {
-                    stream,
+                    stream: stream.into(),
                     tx: Codec::new([5; 32], true),
                     rx: Codec::new([5; 32], false),
                     seats: Seats {
@@ -654,7 +765,7 @@ mod tests {
                 checksum: Some([1; 16]),
             };
             let (_, local) = std::sync::mpsc::channel();
-            let reply = relay(&mut peers, host, &local, 0, 1).unwrap();
+            let reply = relay(&mut peers, &host, &local, 0, 1).unwrap();
             let split = guests != [1, 1];
             assert_eq!(reply.checksum.unwrap() != [1; 16], split);
             for (mut socket, tag) in sockets.into_iter().zip(guests) {
@@ -668,7 +779,7 @@ mod tests {
         let (stream, other) = pair();
         let group = Group {
             peers: vec![Peer {
-                stream,
+                stream: stream.into(),
                 tx: Codec::new([5; 32], false),
                 rx: Codec::new([5; 32], true),
                 seats: Seats { base: 0, count: 1 },
@@ -677,7 +788,7 @@ mod tests {
             total: 2,
             challenge: [0; HELLO],
         };
-        (Transport::new(group, end).unwrap(), other)
+        (Transport::new(group, end, 0).unwrap(), other)
     }
     #[test]
     fn guest_writer_works_while_input_is_blocked() {

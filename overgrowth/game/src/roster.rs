@@ -15,7 +15,7 @@ mod controls;
 pub(crate) mod engine;
 mod slots;
 pub(crate) mod snapshot;
-pub use slots::{command_slots, timeline_slots};
+pub use slots::{command_slots, occupied_slots, timeline_slots};
 
 const INVALID: u32 = u32::MAX;
 const SERVER: u8 = 255;
@@ -138,7 +138,7 @@ impl Authority {
     }
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     (3..=24).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ')
 }
 

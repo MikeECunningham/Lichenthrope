@@ -20,6 +20,7 @@ dictionary save_captions;
 int save_first_row = 0;
 int save_columns = 4;
 string save_extra;
+bool save_history = false;
 vec4 save_panel(0.038f,0.033f,0.028f,0.94f);
 vec4 save_gold(0.96f,0.74f,0.39f,1.0f);
 vec4 save_sage(0.62f,0.86f,0.73f,1.0f);
@@ -108,7 +109,8 @@ void CardPicture(IMContainer@ box, JSONValue &in data, float x, float y, float w
     if(!FileExists("Data/" + path)) {
         IMContainer missing(w,w*0.5625f);
         CardRect(missing,"bg",vec2(0),vec2(w,w*0.5625f),vec4(0.10f,0.10f,0.10f,1));
-        IMText note("No preview",save_small_font);
+        bool full = data.isMember("run") && data["run"].asBool();
+        IMText note(full ? "Full game" : "No preview",full ? save_number_font : save_small_font);
         note.setZOrdering(box.getZOrdering()+6);
         missing.setElement(note);
         box.addFloatingElement(missing,"no_preview",vec2(x,y),3);
@@ -158,7 +160,7 @@ void PinnedSaves(IMDivider@ page, float width) {
     JSONValue data = SaveCaption(0);
     bool occupied = data.isObject() && data.isMember("image") && data["image"].asString() != "";
     bool load = occupied && !saving_cards;
-    if(load) width -= 132;
+    if(load) width -= 264;
     IMContainer automatic("save_0",width,height);
     CardRect(automatic,"bg",vec2(0),vec2(width,height),save_panel);
     CardRect(automatic,"accent",vec2(0),vec2(8,height),save_gold,2);
@@ -177,7 +179,14 @@ void PinnedSaves(IMDivider@ page, float width) {
         CardLabel(automatic,"empty","No autosave yet",card_info_font,left,89,width-left-40);
     }
     header.append(automatic);
-    if(load) CardDelete(header,0,height);
+    if(load) {
+        IMContainer keep("keep_current",132,height);
+        CardRect(keep,"bg",vec2(0),vec2(132,height),vec4(.065f,.19f,.155f,1));
+        CardLabel(keep,"label","Keep",save_small_font,30,(height-40)*0.5f,85);
+        CardAction(keep,IMMessage("keep_current"));
+        header.append(keep);
+        CardDelete(header,0,height);
+    }
     page.append(header);
 }
 
@@ -193,6 +202,10 @@ void ManualCard(IMDivider@ row, int slot, float width) {
     if(occupied) {
         CardLabel(tile,"mode",data["mode"].asString(),card_date_font,title_width+36,10,width-title_width-58);
         CardPicture(tile,data,(width-464)*0.5f,61,464);
+        if(data.isMember("run") && data["run"].asBool() && FileExists("Data/"+data["image"].asString())) {
+            CardRect(tile,"run_bg",vec2((width-464)*0.5f,273),vec2(183,49),vec4(.03f,.1f,.09f,.95f),5);
+            CardLabel(tile,"run","Full game",save_small_font,(width-464)*0.5f+15,275,158);
+        }
         CardLabel(tile,"map",data["map"].asString(),card_info_font,20,326,width-40);
         CardAction(tile,IMMessage("choose_save_card",slot));
     } else {
@@ -213,16 +226,20 @@ void ManualCard(IMDivider@ row, int slot, float width) {
 
 // The grid stays visible but CardAction and scrolling are disabled while
 // confirming. Only these two buttons participate in controller navigation.
-void SaveDeletePopup() {
-    JSONValue data = SaveCaption(deleting_slot);
+void SaveDeletePanel(const string &in title, JSONValue &in data, bool preview) {
     IMContainer panel("delete_save_popup",1280,516);
     // IMUI resolves each floating child's draw order when it is added.
     CardRect(imGUI.getMain(),"delete_dim",vec2(0),imGUI.getMain().getSize(),vec4(0,0,0,.72f),40);
     imGUI.getMain().addFloatingElement(panel,"delete_save_popup",vec2(UNDEFINEDSIZE),41);
     CardRect(panel,"panel",vec2(0),vec2(1280,516),vec4(.055f,.043f,.037f,1));
     CardRect(panel,"accent",vec2(0),vec2(1280,6),save_gold,2);
-    CardLabel(panel,"question","Delete " + CardTitle(deleting_slot) + "?",button_font,52,22,1176);
-    CardPicture(panel,data,52,132,420);
+    CardLabel(panel,"question","Delete " + title + "?",button_font,52,22,1176);
+    if(preview) CardPicture(panel,data,52,132,420);
+    else {
+        CardLabel(panel,"category","Autosave",save_number_font,52,131,418);
+        CardLabel(panel,"length",data["length"].asString(),card_info_font,52,201,418);
+        CardLabel(panel,"scope","Other saves are kept.",save_small_font,52,267,418);
+    }
     CardLabel(panel,"mode",data["mode"].asString(),save_number_font,512,126,710);
     CardLabel(panel,"map",data["map"].asString(),card_info_font,512,200,710);
     CardLabel(panel,"date",data["date"].asString(),card_date_font,512,255,710);
@@ -239,6 +256,11 @@ void SaveDeletePopup() {
         CardAction(button,IMMessage(action),true);
     }
     SetCurrentControllerItem(0);
+}
+
+void SaveDeletePopup() {
+    JSONValue data = SaveCaption(deleting_slot);
+    SaveDeletePanel(CardTitle(deleting_slot), data, true);
 }
 
 void BuildSaveCards() {
@@ -316,6 +338,7 @@ void BuildSaveCards() {
         AddButton("Cancel",actions,"null",button_background_diamond,false,350,15,mouseover_scale_button,IMMessage("cancel_save"));
         AddButton("Replace " + CardTitle(overwrite_slot),actions,"null",button_background_diamond,false,800,15,mouseover_scale_button,IMMessage("confirm_save"));
     } else if(deleting_slot < 0) {
+        if(save_history) AddButton("Autosaves",actions,"null",button_background_diamond,false,465,15,mouseover_scale_button,IMMessage("autosaves"));
         if(save_extra != "") AddButton(save_extra,actions,"null",button_background_diamond,false,410,15,mouseover_scale_button,IMMessage("save_extra"));
         AddButton("Back",actions,"null",button_background_diamond,false,375,15,mouseover_scale_button,IMMessage("save_back"));
     }
@@ -329,10 +352,11 @@ void BuildSaveCards() {
     controller_wraparound = false;
 }
 
-void OpenSaveCards(bool writing, string extra = "") {
+void OpenSaveCards(bool writing, string extra = "", bool history = false) {
     save_cards_open = true;
     saving_cards = writing;
     save_extra = extra;
+    save_history = history;
     save_first_row = 0;
     active_slider = -1;
     deleting_slot = -1;
@@ -405,6 +429,14 @@ bool CancelSaveCardConfirmation() {
 void SaveCardMessage(IMMessage@ msg) {
     if(msg.name == "shift_menu" || msg.name == "controller_scroll") {
         ScrollSaveCards(msg.getInt(0), msg.name == "controller_scroll");
+        return;
+    }
+    if(msg.name == "keep_current" && !saving_cards && BrowsingSaves() && SessionCanManageSaves()) {
+        string slot = LichLink("keep_current",SaveCaption(0)["image"].asString());
+        save_notice = slot == "" ? LichLink("notice","") : "Kept in Slot " + slot;
+        ReadSaveIndex();
+        save_first_row = 0;
+        BuildSaveCards();
         return;
     }
     if(msg.name == "new_save" && saving_cards && BrowsingSaves()) {

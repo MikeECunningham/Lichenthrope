@@ -15,6 +15,20 @@ pub fn set_ledge_assist(mask: Option<u32>) {
     );
 }
 
+pub fn ledge_mask() -> Option<u32> {
+    let value = ASSIST.load(Ordering::Relaxed);
+    (value != 0).then_some(value as u32)
+}
+
+// Changes are serialized at the arrival barrier on the simulation thread.
+pub(crate) fn join_assist(index: u32, enabled: bool) {
+    if index < 32
+        && let Some(mask) = ledge_mask()
+    {
+        set_ledge_assist(Some((mask & !(1 << index)) | (u32::from(enabled) << index)));
+    }
+}
+
 fn assisted(mask: u64, seat: i32, local: bool) -> bool {
     if mask == 0 || !(0..64).contains(&seat) {
         return local;

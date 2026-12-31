@@ -236,14 +236,7 @@ impl Archive {
         lichenthrope_game::rules::with_traits(|state| self.value(state))?;
         lichenthrope_game::random::games::checkpoint(self, false)?;
         lichenthrope_game::rules::with_regroup(self.loading(), |state| self.value(state))?;
-        unsafe {
-            lichenthrope_game::rules::score(self)?;
-            lichenthrope_game::rules::loadouts(self)?;
-            lichenthrope_game::rules::progression(self, scene)?;
-            lichenthrope_game::rules::challenge(self, scene)?;
-            lichenthrope_game::rules::director(self, scene)?;
-            factions(self, scene)?;
-        }
+        self.game_rules(graph)?;
         if let Some(msg) = self.failure {
             return Err(msg);
         }
@@ -261,6 +254,19 @@ impl Archive {
         }
         sample.finish(self);
         Ok(())
+    }
+    fn game_rules(&mut self, graph: &mut CheckpointScene) -> Result<()> {
+        let scene = graph.as_ptr();
+        // SAFETY: exclusive engine barrier with the local roster in place.
+        // The visitors rebind actor IDs and scene ownership on a read.
+        unsafe {
+            lichenthrope_game::rules::score(self)?;
+            lichenthrope_game::rules::loadouts(self)?;
+            lichenthrope_game::rules::progression(self, scene)?;
+            lichenthrope_game::rules::challenge(self, scene)?;
+            lichenthrope_game::rules::director(self, scene)?;
+            factions(self, scene)
+        }
     }
     /// The MessagePack representation is internal to this executable. Use
     /// a length-delimited value so corruption cannot read into another table.
@@ -296,6 +302,7 @@ struct Visit {
     level: Vec<u8>,
     offset: u64,
     keys: super::Keys,
+    opening_rules: Option<Vec<u8>>,
 }
 #[derive(Default)]
 pub(super) struct Index {
@@ -333,6 +340,37 @@ impl Index {
                 Ok(record) => self.recording = Some(record),
                 Err(e) => eprintln!("Branch checkpoint cache unavailable: {e}"),
             }
+        }
+    }
+
+    /// The last local match, a manual save or an autosave can be a
+    /// strict prefix of a live match. Its device-authenticated anchors
+    /// remain usable after the host has advanced to a different digest.
+    pub(super) fn extend(&mut self, prefixes: &[[u8; 32]]) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        let mut best = self
+            .later
+            .as_ref()
+            .or(self.pending.as_ref())
+            .map_or(0, |e| e.tick);
+        let mut chosen = None;
+        for id in prefixes.iter().rev() {
+            if let Ok(Some(entry)) = store.nearest_after(id, best, self.target) {
+                best = entry.tick;
+                chosen = Some((entry, id));
+            }
+        }
+        if let Some((entry, id)) = chosen {
+            lichenthrope_game::timeline::log(
+                false,
+                &format!(
+                    "Reusing verified local checkpoint at tick {} of {}",
+                    entry.tick, self.target
+                ),
+            );
+            self.route(entry, 0, id);
         }
     }
 
@@ -591,10 +629,35 @@ extern "C" fn lich_chapter_begin(path: &crate::host_abi::Text, level: &crate::ho
                     level: level.bytes().to_vec(),
                     offset,
                     keys: s.current.clone(),
+                    opening_rules: None,
                 },
             );
         }
     })
+}
+
+// Replaying an earlier chapter loads the original actors again, but the
+// campaign keeps its accounts and difficulty between maps. Restore this
+// small part of the opening state before even the first verified command.
+// A fresh run through the same map creates a new Visit at its own tick.
+pub(crate) fn chapter_rules(scene: &mut CheckpointScene) {
+    super::with(|s| {
+        let Some(visit) = s.checkpoints.visited.get_mut(&s.frame) else {
+            return;
+        };
+        let mut archive = Archive {
+            reading: visit.opening_rules.is_some(),
+            bytes: visit.opening_rules.take().unwrap_or_default(),
+            ..Archive::default()
+        };
+        if let Err(e) = archive.game_rules(scene) {
+            s.error = Some(format!("Cannot rewind the chapter rules: {e}"));
+        } else if archive.cursor != archive.bytes.len() {
+            s.error = Some("Incomplete chapter rules".into());
+        } else {
+            visit.opening_rules = Some(archive.bytes);
+        }
+    });
 }
 
 pub(crate) fn confirmed_chapter_ticks() -> Option<u64> {
@@ -676,6 +739,12 @@ pub(crate) fn at_destination() -> bool {
         }
         if s.branch == Some(s.frame) && s.reader.take().is_some() {
             s.expected = None;
+            if let Some(link) = &mut s.link
+                && let Err(e) = link.prime(&s.current)
+            {
+                s.error = Some(e);
+                return false;
+            }
             s.publish_access();
             eprintln!("Control returned at tick {}", s.frame);
         }

@@ -17,7 +17,9 @@ pub(super) fn reserved(key: &[u8]) -> bool {
 pub(super) fn valid(seat: u32, key: &[u8], state: State) -> bool {
     seat < 32
         && state == PULSE
-        && (Order::decode(key).is_some() || super::events::valid(seat, key, state))
+        && (Order::decode(key).is_some()
+            || super::events::valid(seat, key, state)
+            || super::arrivals::valid(seat, key, state))
 }
 
 #[derive(Debug, Deserialize)]

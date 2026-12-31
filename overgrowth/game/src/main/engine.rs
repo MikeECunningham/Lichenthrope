@@ -134,6 +134,16 @@ const PAIR_SECOND_2: usize = 32;
 const ENGINE_FINISHED_LOADING_TIME: usize = 16432;
 const ENGINE_LOAD_SCREEN_TIP: usize = 4600;
 const ENGINE_AVATAR_CONTROL_MANAGER: usize = 20664;
+
+// A newly reconstructed player must bind the level's player script before
+// the VM restores globals. The same manager owns this transition in play.
+pub(crate) unsafe fn restore_avatar_controls() {
+    unsafe {
+        ffi::avatar_control_manager_update(
+            ffi::engine_instance().add(ENGINE_AVATAR_CONTROL_MANAGER),
+        );
+    }
+}
 const SCENE_GRAPH_FLARES: usize = 56;
 const SCENE_GRAPH_VISIBLE_STATIC_MESHES: usize = 13192;
 const SCENE_GRAPH_OBJECT_IDS_TO_DELETE: usize = 13552;
@@ -1666,6 +1676,9 @@ pub(crate) unsafe extern "C" fn engine_handle_rabbot_toggle_controls(this: Ptr) 
                                     .cast::<i32>()
                                     == 1i32))
                         } {
+                            if crate::gui::progression_ui::manual::close(actual) {
+                                break 'body_1;
+                            }
                             if !(ffi::local_player_menus_toggle(
                                 ffi::unique_ptr_get(this.add(ENGINE_PLAYER_MENUS)),
                                 actual,
@@ -6087,23 +6100,22 @@ impl EngineFrame {
                         crate::gui::local_player_menus::perform_world_action(this, action);
                     }
                     EngineOp::MenuMask => {
-                        // Talk only about seats whose physical menus are
-                        // open. Match results and shops belong to the world.
-                        if ffi::unique_ptr_as_bool(this.add(ENGINE_PLAYER_MENUS)) {
-                            let menus = ffi::unique_ptr_get(this.add(ENGINE_PLAYER_MENUS));
-                            let input = ffi::input_instance();
-                            let mut mask = 0u32;
-                            let count = crate::timeline::views::local_count()
-                                .unwrap_or_else(|| ffi::input_get_num_local_players(input));
-                            for i in 0..count.min(32) {
-                                let id = ffi::input_get_local_player_input_id(input, i);
-                                if ffi::local_player_menus_is_open(menus, id) {
-                                    mask |= 1 << i;
-                                }
+                        // Record focus for personal menus and field shopping. A
+                        // shared intermission still belongs to the world.
+                        let input = ffi::input_instance();
+                        let count = crate::timeline::views::local_count()
+                            .unwrap_or_else(|| ffi::input_get_num_local_players(input));
+                        let menus = ffi::unique_ptr_get(this.add(ENGINE_PLAYER_MENUS));
+                        let mut mask = 0u32;
+                        for i in 0..count.min(32) {
+                            let id = ffi::input_get_local_player_input_id(input, i);
+                            if crate::gui::progression_ui::manual::shopping(id)
+                                || (!menus.is_null() && ffi::local_player_menus_is_open(menus, id))
+                            {
+                                mask |= 1 << i;
                             }
-                            return mask as i32;
                         }
-                        return 0;
+                        return mask as i32;
                     }
                     EngineOp::FlushCharacters => {
                         resets::flush(*this.add(ENGINE_SCENEGRAPH).cast::<Ptr>());
@@ -15530,7 +15542,8 @@ pub(crate) unsafe extern "C" fn engine_player_has_menu(this: Ptr, input_id: i32)
                 input_id,
             ))
             .unwrap_or_else(|| {
-                ffi::unique_ptr_as_bool(this.add(ENGINE_PLAYER_MENUS))
+                crate::gui::progression_ui::manual::shopping(input_id)
+                    || ffi::unique_ptr_as_bool(this.add(ENGINE_PLAYER_MENUS))
                     && ffi::local_player_menus_is_open(
                         ffi::unique_ptr_get(this.add(ENGINE_PLAYER_MENUS)),
                         input_id,
@@ -15572,6 +15585,7 @@ pub(crate) unsafe extern "C" fn engine_gameplay_owns_mouse(this: Ptr) -> bool {
             .cast::<u32>() as i32)
                 != (K_IN_GAME as i32)))
             || ffi::friendly_progression_shop_open()
+            || crate::gui::progression_ui::manual::keyboard()
         {
             return false;
         }

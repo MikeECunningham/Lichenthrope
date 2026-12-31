@@ -44,6 +44,7 @@ thread_local! {
 
 use crate::online::races;
 use crate::json::jsoncpp::Value as Json;
+pub(crate) mod arrival;
 pub(crate) mod party;
 pub(crate) mod team_changes;
 use crate::{NULL, Ptr, Storage, c_text, copy_bytes, view, zero_bytes};
@@ -2160,6 +2161,17 @@ pub(crate) unsafe extern "C" fn online_open_lobby_to_network(this: Ptr, actor: u
         {
             return false;
         }
+        // Changing the transport of a running simulation in place would
+        // switch back to avatar replication and lose the shared timeline.
+        if crate::timeline::active()
+            && ffi::online_is_local_only_session(this)
+            && !ffi::online_lobby_waiting(this)
+            && !*this.add(ONLINE_LOBBY_BUILD).cast::<bool>()
+            && !*this.add(ONLINE_BUILD_SESSION).cast::<bool>()
+        {
+            return !*this.add(ONLINE_LOBBY_HONOUR_MODE).cast::<bool>()
+                && crate::timeline::request_online();
+        }
         ffi::online_start_hosting_multiplayer(this);
         !(*this.add(ONLINE_LOCAL_ONLY_SESSION).cast::<bool>())
     }
@@ -2363,8 +2375,17 @@ pub(crate) unsafe extern "C" fn online_begin_lobby(this: Ptr, local_only: bool) 
 
 // Online::AddLocalLobbyPlayer
 pub(crate) unsafe extern "C" fn online_add_local_lobby_player(this: Ptr, name: Ptr) -> u32 {
+    unsafe { add_controller(this, name, None, true) }
+}
+
+unsafe fn add_controller(
+    this: Ptr,
+    name: Ptr,
+    arrival: Option<&arrival::Arrival>,
+    spawn: bool,
+) -> u32 {
     unsafe {
-        if {
+        if arrival.is_none() && {
             let tmp = std::pin::pin!(Storage::<48>::new(Some(ffi::drop_roster_snapshot)));
             let tmp_2 = std::pin::pin!(Storage::<32>::new(None));
             !(ffi::anonymous_namespace_lich_lobby_local_join(
@@ -2448,6 +2469,17 @@ pub(crate) unsafe extern "C" fn online_add_local_lobby_player(this: Ptr, name: P
             view::elements::<40>(this.add(ONLINE_LOCAL_LOBBY_PROFILES)).len() as u32,
             ffi::online_is_active(this),
         );
+        if let Some(join) = arrival {
+            // The waiting lobby already assigned this slot. Do not run
+            // admission a second time using the simulated host peer ID.
+            join.install(this, name);
+            // When seeking, the checkpoint owns actor creation and IDs.
+            if spawn {
+                ffi::online_assign_peer_avatars(this, ffi::online_local_peer_id(this));
+                ffi::online_broadcast_lobby(this);
+            }
+            return join.id;
+        }
         if ffi::online_is_hosting(this) {
             {
                 let tmp_5 = std::pin::pin!(Storage::<24>::new(Some(ffi::drop_vector)));
@@ -2949,7 +2981,9 @@ pub(crate) unsafe extern "C" fn online_establish_peer_players(
                         if !ffi::online_lobby_waiting(this) {
                             party::late(id);
                         }
-                        if (peer as i32) != (ffi::online_local_peer_id(this) as i32) {
+                        if (peer as i32) != (ffi::online_local_peer_id(this) as i32)
+                            && !crate::screening::playing()
+                        {
                             ffi::online_assign_new_controller_for_player(this, id);
                         }
                     }
@@ -8430,7 +8464,7 @@ pub(crate) unsafe extern "C" fn online_set_lobby_selection(
         }
         if {
             let tmp_3 = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::std_equal(mode, c_text(c"survival"))
+            (ffi::std_equal(mode, c_text(c"survival")) || ffi::std_equal(mode, c_text(c"wolfire_survivors")))
                 && ((build || !view::characters(campaign).is_empty())
                     || !(ffi::mod_loading_has_session_feature(
                         ffi::mod_loading_instance(),
@@ -10475,11 +10509,22 @@ unsafe fn launch(
         } else {
             build
         };
-        let restoring =
-            ffi::session_saves_lobby_slot(this.add(ONLINE_LOBBY_MODE), camp, selected, building)
-                >= 0;
+        let slot =
+            ffi::session_saves_lobby_slot(this.add(ONLINE_LOBBY_MODE), camp, selected, building);
+        let restoring = slot >= 0;
         if !super::online::session_storage::prepare_launch(this, restoring) {
             return false;
+        }
+        // This is the common start barrier for the lobby button, ready vote,
+        // level launchers and scripted starts. Keep the lobby connected while
+        // the command peers agree on a single initial world and input order.
+        if source != Launch::RecordedRoom
+            && !building
+            && crate::timeline::active()
+            && !ffi::online_is_local_only_session(this)
+            && crate::timeline::start_party(this, selected, camp, slot)
+        {
+            return source != Launch::Launcher;
         }
         // A plain solo level can run its original campaign or arena script,
         // without copying the lobby's player, inventory and avatar state every
@@ -12069,6 +12114,25 @@ pub(crate) unsafe extern "C" fn online_receive_lobby_control(
             return;
         }
         if !ffi::online_is_hosting(this) {
+            return;
+        }
+        if ffi::std_equal(action, c_text(c"return_to_lobby")) {
+            // A split-screen arrival can change the host's roster while an
+            // existing guest still has the pre-game lobby suspended. Send
+            // the current view to that connection without changing seats.
+            if ffi::online_lobby_waiting(this) {
+                let peer = ffi::online_get_peer_from_id(this, from);
+                if !peer.is_null() {
+                    let payload = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                    ffi::online_send_to(
+                        this,
+                        *peer.add(PEER_CONN_ID),
+                        payload.create(|dst| {
+                            online_lobby_payload(dst, this);
+                        }),
+                    );
+                }
+            }
             return;
         }
         if ffi::std_equal(action, c_text(c"device")) {

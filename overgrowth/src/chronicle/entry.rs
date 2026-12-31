@@ -19,6 +19,8 @@ pub(super) struct Entry {
     companions: timeline::Escorts,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub appearance: Option<Appearance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrades: Option<crate::profiles::UpgradePool>,
 }
 
 fn payload(bytes: &[u8]) -> Result<Value, String> {
@@ -42,6 +44,7 @@ impl Entry {
             mods: Value::Null,
             companions: Default::default(),
             appearance: None,
+            upgrades: None,
             history: Vec::new(),
         }
     }
@@ -55,6 +58,7 @@ impl Entry {
             mods: Value::Null,
             companions: Default::default(),
             appearance: None,
+            upgrades: None,
             history: Vec::new(),
             room: None,
         }
@@ -70,6 +74,7 @@ impl Entry {
             mods: Value::Null,
             companions: Default::default(),
             appearance: None,
+            upgrades: None,
             history: vec![],
         }
     }
@@ -84,6 +89,7 @@ impl Entry {
             rules: payload(&data.rules)?,
             mods: payload(&data.mods)?,
             companions: data.companions,
+            upgrades: data.upgrades,
             appearance: if matches!(timeline::access(), timeline::Access::Live) {
                 Some(Appearance::capture(data.solo_profile))
             } else {
@@ -97,6 +103,14 @@ impl Entry {
         };
         entry.validate()?;
         Ok(Some(entry))
+    }
+
+    pub(super) fn mode_label(&self) -> &str {
+        if !self.campaign.is_empty() {
+            return "Campaign";
+        }
+        let mode = self.mode.as_deref().unwrap_or_default();
+        lichenthrope_game::timeline::mode_title(mode).unwrap_or(mode)
     }
 
     pub(super) fn profile_run(&self) -> Option<&str> {
@@ -113,7 +127,17 @@ impl Entry {
                 || lichenthrope_game::campaign_saves::new_campaign(&self.history, &self.campaign),
         )
     }
+    pub(super) fn shared_chapter(&self) -> bool {
+        lichenthrope_game::campaign_saves::shared_chapter(&self.history, &self.campaign)
+    }
     pub(super) fn validate(&self) -> Result<(), String> {
+        if self
+            .upgrades
+            .as_ref()
+            .is_some_and(|u| !u.valid() || self.appearance.is_none())
+        {
+            return Err("Invalid shared upgrade pool.".into());
+        }
         if let Some(appearance) = &self.appearance {
             appearance.validate()?;
         }

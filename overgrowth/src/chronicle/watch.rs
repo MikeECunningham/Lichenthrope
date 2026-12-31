@@ -170,7 +170,7 @@ pub(super) fn action(operation: &str, value: &str) -> String {
                     s.error.clear();
                     s.dirty = true;
                 } else {
-                    s.error = "Choose a complete recording with at least two frames.".into();
+                    s.error = "Choose a complete replay with at least two frames.".into();
                 }
             }
             "selected" => {
@@ -250,13 +250,13 @@ impl Lobby {
         eprintln!("Cannot download replay: {reason}");
         self.download = None;
         self.error = match reason.kind() {
-            std::io::ErrorKind::InvalidData => "The recording failed verification.",
-            std::io::ErrorKind::TimedOut => "The recording transfer timed out.",
+            std::io::ErrorKind::InvalidData => "The replay failed verification.",
+            std::io::ErrorKind::TimedOut => "The replay transfer timed out.",
             std::io::ErrorKind::StorageFull => "Not enough space in Replays.",
-            _ => "Could not download the recording.",
+            _ => "Could not download the replay.",
         }
         .to_owned()
-            + " Refresh recordings to retry.";
+            + " Refresh replays to retry.";
         if let Some(f) = &self.film {
             send(host, &Message::Failed { id: f.id });
         }
@@ -272,16 +272,16 @@ impl Lobby {
             if !found {
                 if film.bytes == 0 || film.bytes > transfer::ALLOWANCE {
                     self.error = if film.bytes == 0 {
-                        "The host needs a newer build to share recordings.".into()
+                        "The host needs a newer build to share replays.".into()
                     } else {
-                        "Over 512 MiB. Copy this recording to Replays and refresh.".into()
+                        "Over 512 MiB. Copy this replay to Replays and refresh.".into()
                     };
                     send(host, &Message::Failed { id });
                     return;
                 }
                 if film.bytes > transfer::ALLOWANCE.saturating_sub(self.spent) {
                     self.error =
-                        "Automatic download limit reached. Refresh recordings to continue.".into();
+                        "Automatic download limit reached. Refresh replays to continue.".into();
                     send(host, &Message::Failed { id });
                     return;
                 }
@@ -333,28 +333,30 @@ impl Lobby {
         }
         if room.is_host {
             if self.film.is_none() {
-                return "Selecting a recording shares a copy with everyone in this lobby.".into();
+                return "Choose a game to watch together. Missing replays download automatically."
+                    .into();
             }
             if self.ready(room) {
                 return "Ready to watch. Grant playback controls in Remotes. Cameras stay local."
                     .into();
             }
             if !self.failed.is_empty() {
-                return "A guest could not get the recording. Have them refresh recordings to retry.".into();
+                return "A guest could not get the replay. Have them refresh replays to retry."
+                    .into();
             }
             format!(
-                "Sharing recording. {} of {} other computers ready.",
+                "Sharing replay. {} of {} other computers ready.",
                 self.present.len(),
                 room.peers.len()
             )
         } else if let Some(download) = &self.download {
             download.status()
         } else if self.checked.is_some_and(|(_, ok)| ok) {
-            "Recording found. Waiting for the host to start.".into()
+            "Replay found. Waiting for the host to start.".into()
         } else if self.film.is_some() {
-            "Checking local recordings…".into()
+            "Checking local replays…".into()
         } else {
-            "The host is choosing a recording.".into()
+            "The host is choosing a replay.".into()
         }
     }
 
@@ -442,7 +444,7 @@ impl Lobby {
                 {
                     self.failed.remove(&from);
                     if let Err(e) = self.upload.serve(from, film, offset) {
-                        eprintln!("Cannot share selected recording: {e}");
+                        eprintln!("Cannot share selected replay: {e}");
                         self.failed.insert(from);
                         send(from, &Message::Failed { id });
                     }
@@ -453,8 +455,7 @@ impl Lobby {
                         self.failed.insert(from);
                     } else if self.download.take().is_some() {
                         self.error =
-                            "The host could not send this recording. Refresh recordings to retry."
-                                .into();
+                            "The host could not send this replay. Refresh replays to retry.".into();
                     }
                 }
                 Message::Block(bytes) if !room.is_host && self.active => {

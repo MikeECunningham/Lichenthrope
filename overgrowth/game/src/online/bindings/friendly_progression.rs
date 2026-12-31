@@ -252,7 +252,6 @@ pub(super) use crate::shop::lich_armor_rating as armor_protection_lich_armor_rat
 pub(super) use crate::shop::lich_team_tier as friendly_progression_anonymous_namespace_lich_team_tier;
 pub(super) use crate::shop::lich_assignment_fits as friendly_progression_anonymous_namespace_lich_assignment_fits;
 pub(super) use crate::shop::lich_auto_slot as friendly_progression_anonymous_namespace_lich_auto_slot;
-pub(super) use crate::shop::lich_floor_share as friendly_progression_anonymous_namespace_lich_floor_share;
 pub(super) use crate::shop::lich_team_rotate as friendly_progression_anonymous_namespace_lich_team_rotate;
 pub(super) use crate::shop::lich_team_prefer as friendly_progression_anonymous_namespace_lich_team_prefer;
 unsafe extern "C" {
@@ -501,10 +500,8 @@ pub(super) use crate::calls::movement_object_execute as movement_object_execute;
 pub(super) use crate::dispatch::object::get_type as object_get_type;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_starting_race as friendly_progression_anonymous_namespace_starting_race;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_base_bounty as friendly_progression_anonymous_namespace_base_bounty;
-pub(super) use crate::online::friendly_progression::wallet_earn as wallet_earn;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_first_category as friendly_progression_anonymous_namespace_first_category;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_legacy_first_race as friendly_progression_anonymous_namespace_legacy_first_race;
-pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_reward_recipients as friendly_progression_anonymous_namespace_reward_recipients;
 pub(super) use crate::online::friendly_progression::friendly_progression_pay_win as friendly_progression_pay_win;
 pub(super) use crate::online::friendly_progression::friendly_progression_anonymous_namespace_apply_hit as friendly_progression_anonymous_namespace_apply_hit;
 pub(super) use crate::online::friendly_progression::friendly_progression_equipment_view as friendly_progression_equipment_view;

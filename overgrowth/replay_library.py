@@ -65,6 +65,14 @@ def exercise(out, paused=False, slot=False):
         b=record.bridge
         b.wait(lambda:b.status()["level_loaded"] and b.status()["game_time"]>1,50,what="game")
         assert b.call("key",key="w")["ok"]
+        if not slot:
+            # Exercise real consecutive saves and keep the newer one for Continue.
+            current = folder / "Data/SessionSaves/slot0.json"
+            for _ in range(2):
+                previous = current.read_bytes() if current.is_file() else None
+                b.call("exec", target="level", code="SessionAutosave();")
+                b.wait(lambda:current.is_file() and current.read_bytes()!=previous, 20, what="autosave")
+                time.sleep(.25)
         b.wait(lambda:b.status()["game_time"]>6,30,what="checkpoint")
         b.call("exec",target="level",code="SessionSave(50001);")
         time.sleep(.5)
@@ -102,13 +110,55 @@ def exercise(out, paused=False, slot=False):
         message("Load game")
         assert menu.capture(str(out/"load.png"))
         assert _probe(menu, "save_slots.length() == 1 && save_slots[0] == 50001") == "true"
+        # Exercise the archive manager independently of network availability.
+        # Another link with the same contents must not delete an ordinary slot.
+        last = tape.with_name("Last linked game.lct")
+        last.write_bytes(card.read_bytes())
+        def labels():
+            return [_probe(menu, f"LichFilmLabel({i},0)") for i in range(int(_probe(menu,"LichFilmCount(false)")))]
+        message("autosaves")
+        rows = labels()
+        for title in ["Last local game","Last multiplayer game","Checkpoint","Continue"]:
+            assert title in rows, rows
+        assert menu.capture(str(out/"autosaves.png"))
+        index=rows.index("Last multiplayer game")
+        message("delete_auto",index)
+        assert menu.capture(str(out/"delete_auto.png"))
+        message("cancel_save")
+        assert last.is_file()
+        message("delete_auto",index)
+        message("confirm_delete")
+        assert not last.exists() and card.is_file() and tape.is_file()
+        assert "Last multiplayer game" not in labels()
+        current_bytes=current.read_bytes()
+        message("keep_auto",labels().index("Checkpoint"))
+        earlier = json.loads((current.parent/"slot1.json").read_bytes())
+        assert earlier["timeline"]["ticks"] < json.loads(current_bytes)["timeline"]["ticks"]
+        assert (current.parent/f"slot1-{earlier['image_id']}.lct").is_file()
+        original_full=tape.read_bytes()
+        message("keep_auto",labels().index("Last local game"))
+        assert not tape.exists()
+        permanent=json.loads((current.parent/"slot2.json").read_bytes())
+        assert permanent["timeline"]["ticks"]>earlier["timeline"]["ticks"]
+        tape=current.parent/f"slot2-{permanent['image_id']}.lct"
+        assert tape.read_bytes()==original_full
+        message("save_back")
+        message("keep_current")
+        assert current.read_bytes()==current_bytes
+        assert (current.parent/"slot3.json").read_bytes()==current_bytes
+        assert menu.capture(str(out/"kept.png"))
+        message("choose_save_card",2)
+        assert _probe(menu,"kept_run && films_open")=="true"
+        assert labels()==["Slot 2"]
+        assert menu.capture(str(out/"run.png"))
+        message("save_back")
         message("save_extra")
         count = int(_probe(menu, "LichFilmCount(false)"))
         assert "Slot 50001" in [_probe(menu, f"LichFilmLabel({i},0)") for i in range(count)]
         print("Replays", count)
         assert _probe(menu,"films_open")=="true"
         assert menu.capture(str(out/"library.png"))
-        message("watch_film",0)
+        message("watch_film",labels().index("Slot 2"))
         b.wait(lambda:b.status()["level_loaded"] and b.status()["game_time"]>1,40,what="watch")
         time.sleep(.15)
         assert menu.capture(str(out/"watch.png"))
@@ -123,7 +173,7 @@ def exercise(out, paused=False, slot=False):
             # Close a different recording early. Menu viewers used to keep
             # the old replay's session alive and reject every later watch.
             assert int(_probe(menu, "LichFilmCount(false)")) >= 2
-            message("watch_film", 1)
+            message("watch_film", labels().index("Slot 50001"))
             b.wait(lambda: b.status()["level_loaded"] and b.status()["game_time"] > .5,
                    45, what="watch save")
             assert b.call("key", key="escape")["ok"]
@@ -133,7 +183,7 @@ def exercise(out, paused=False, slot=False):
             b.wait(lambda: not b.status()["level_loaded"], 35, what="leave replay")
             time.sleep(.6)
             assert _probe(menu, "films_open") == "true"
-            message("watch_film", 0)
+            message("watch_film", labels().index("Slot 2"))
             b.wait(lambda: b.status()["level_loaded"] and b.status()["game_time"] > 1,
                    45, what="second viewing")
             assert b.call("key", key="k")["ok"]
@@ -146,7 +196,7 @@ def exercise(out, paused=False, slot=False):
             b.wait(lambda: b.status()["game_time"] > frozen + .4, 30, what="live play")
             assert "from paused replay" in (Path(menu.dir) / "console.log").read_text(errors="replace")
         else:
-            message("play_film",0)
+            message("play_film",labels().index("Slot 2"))
             b.wait(lambda:b.status()["level_loaded"] and b.status()["game_time"]>7.7,35,what="takeover")
         assert not scenarios.script_errors(menu)
         assert b.call("key",key="w")["ok"]
@@ -155,7 +205,7 @@ def exercise(out, paused=False, slot=False):
         menu.stop()
     assert original == tape.read_bytes()
     assert check_card() == card
-    branch,=list(tape.parent.glob("Branch *.lct"))
+    branch,=list((folder/"Replays").glob("Branch *.lct"))
     print("Branched",branch)
     assert "matching observations" in drive("branch-tape",["--verify",branch,"--step-batch",5],0)
     print("Verified local game, card snapshot, in-process playback and takeover.")

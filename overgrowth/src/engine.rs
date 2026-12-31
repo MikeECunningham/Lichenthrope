@@ -23,6 +23,7 @@ impl Plugin for Simulation {
 }
 
 fn run_frame(world: &mut World) {
+    crate::chronicle::menu::frame();
     // Only this exclusive system can drive a simulation. Keep the runtime
     // out of reach of other systems while its scene and clock are borrowed.
     let mut runtime = world
@@ -61,6 +62,15 @@ impl GameLoop<'_> {
     fn settle(&mut self) {
         crate::chronicle::settle(|| {
             use EngineOp::*;
+            if crate::chronicle::viewing() {
+                match &mut self.world.non_send_mut::<Frame>().dispatch {
+                    Dispatch::Live(frame) => {
+                        frame.with_checkpoint(crate::chronicle::checkpoint::chapter_rules)
+                    }
+                    #[cfg(test)]
+                    Dispatch::Test(_) => (),
+                }
+            }
             // Prop culling and script queries both consult the world transform
             // before the first per-camera skinning pass. Place groups and
             // mounts after resetting the skeleton, just as on a normal tick.

@@ -12,7 +12,7 @@ To change renderers, go to **Settings → Screen → Renderer** and restart. Use
 
 ## Wolfire Survivors
 
-Choose **Survival → Wolfire Survivors** for a continuous fight. Take a level upgrade when you have room to breathe. Bosses arrive every five minutes by default and drop instant upgrades. Enemy weapons turn into XP after 30 seconds out of enemy hands.
+Choose **Survival → Wolfire Survivors** for a continuous fight. Take a level upgrade when you have room to breathe. Bosses arrive every five minutes by default and drop instant upgrades. Enemy weapons sell for coins after 30 seconds out of enemy hands. Press **G** or controller **Y** to shop during the fight.
 
 **Levels** also works in other modes, alongside the coin shop where available. Take Luck now and your next choice benefits, even if you earned both levels in one fight. Replays and saves preserve the choice on screen, queued levels and the Director’s next order.
 
@@ -22,18 +22,18 @@ A match runs at **120 simulation ticks per second**, independently of how often 
 
 That shared timeline powers both online play and replays. You'll want matching game builds, data and gameplay mods. A change to a combat script can change the outcome of a fight.
 
-## Two ways to play online
+## Play online
 
-**Open lobby** is the flexible option. The new QUIC connection supports late arrivals, shared map editing and watching replays together. Friends can bring local split-screen players along.
+Choose **Play → Open to online players** and have friends use **Join**. Each computer runs the fight, including the bots, from a shared timeline of player inputs. The game can roll back a few ticks to correct a prediction. If the simulations disagree, a warning appears on screen.
 
-**Command Link** is for a group that wants to play a match together from the start. Each computer simulates the entire fight, including the bots. Players exchange inputs, so another fighter's position, hits and score come from the same simulation on every machine. When an input arrives late, the game can rewind a few ticks and play them forward with the correction. Regular checksums catch disagreements.
+Enable **Allow latecomers** to let a friend catch up while the match continues. Split-screen players can join together. You can also use the lobby to edit a map or watch a replay together. **Command Link** is still available for direct invitations with a fixed roster.
 
 ## Rewind a fight and change it
 
 Watch a fight from the other player's perspective, orbit a bot or fly out over the battlefield. Slow it down, step through a counter frame by frame or jump back to the start of an encounter. Local checkpoints keep the game from having to replay the whole match each time you seek.
 
 - **Take over** a paused solo replay just before the kick that killed you. Try a different move and keep both versions of the fight.
-- **Watch together** in a Replay lobby. Guests automatically keep a copy of the selected recording in `Replays`. Everyone controls their own camera. The host can share playback controls so a friend can rewind a moment for the whole group.
+- **Watch together** with **Play → Game → Replay**. Choose your last match or a save slot and press **Watch**. Guests automatically keep a copy in `Replays`. Everyone controls their own camera. The host can share playback controls so a friend can rewind a moment for the whole group.
 - **Resume a saved timeline** with the original match setup and player inputs. You can also watch how you got there.
 
 See the [play guide](overgrowth/PLAY.md) for controls and setup. The [technical guide](DEVELOPMENT.md) covers builds, recording formats, networking options and verification.

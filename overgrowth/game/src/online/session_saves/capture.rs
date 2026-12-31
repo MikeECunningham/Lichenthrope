@@ -123,6 +123,8 @@ unsafe fn mode_title(net: Ptr, hosting: bool) -> &'static [u8] {
             crate::online::pvp_settings::title(std::str::from_utf8(mode).unwrap_or_default())
                 .unwrap_or("Standard")
                 .as_bytes()
+        } else if mode == b"wolfire_survivors" {
+            b"Wolfire Survivors"
         } else if ffi::online_is_survival_mode(net) {
             b"Survival"
         } else if mode == b"freeplay" {
@@ -133,6 +135,96 @@ unsafe fn mode_title(net: Ptr, hosting: bool) -> &'static [u8] {
             b"Sandbox"
         }
     }
+}
+
+// Slot UIDs and reserved openings belong to the host. The simulation
+// intentionally replaces them with public IDs. Keep private assignments in
+// the local save card only, and exclude arrivals still catching up.
+unsafe fn party_slots(simulated: &Value) -> Value {
+    unsafe {
+        crate::screening::with_party(|room| {
+            let mut live = ffi::online_save_lobby_slots(room);
+            let mut occupied = Vec::new();
+            for slot in live.member(b"slots").elements_mut().into_iter().flatten() {
+                let Some(row) = simulated
+                    .field(b"slots")
+                    .elements()
+                    .into_iter()
+                    .flatten()
+                    .find(|r| r.field(b"id").uint() == slot.field(b"id").uint())
+                else {
+                    continue;
+                };
+                if row.field_bytes(b"kind") == b"player"
+                    && let Some(id) = slot.field(b"uid").to_serde()
+                {
+                    occupied.push(id);
+                }
+                for key in [b"team".as_slice(), b"team_reserved"] {
+                    if let Some(value) = row.lookup(key) {
+                        *slot.member(key) = value.clone();
+                    }
+                }
+            }
+            *live.member(b"occupied") = Value::from_serde(&serde_json::Value::Array(occupied));
+            live
+        })
+    }
+}
+
+// Competitive saves key the score table, objective holders, timers and
+// pending wins by slot UID. Translate only those entries in the host's
+// save. The shared timeline and the live HUD keep using public seat IDs.
+fn party_score(score: Value, slots: &Value) -> Option<Value> {
+    use serde_json::Value as Json;
+    use std::collections::BTreeMap;
+    fn translate(data: &mut Json, aliases: &BTreeMap<String, String>) -> Option<()> {
+        match data {
+            Json::Object(items) => {
+                for (key, mut child) in std::mem::take(items) {
+                    translate(&mut child, aliases)?;
+                    let key = aliases.get(&key).cloned().unwrap_or(key);
+                    if items.insert(key, child).is_some() {
+                        return None;
+                    }
+                }
+            }
+            Json::Array(items) => {
+                for child in items {
+                    translate(child, aliases)?;
+                }
+            }
+            Json::String(id) => {
+                if let Some(saved) = aliases.get(id) {
+                    id.clone_from(saved);
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+    let mut aliases = BTreeMap::new();
+    for row in slots.field(b"slots").elements()? {
+        let id = row.field(b"id").uint()?;
+        let uid = std::str::from_utf8(row.field_bytes(b"uid")).ok()?;
+        aliases.insert(format!("link-{id}"), uid.to_string());
+    }
+    let mut data = score.to_serde()?;
+    translate(&mut data, &aliases)?;
+    Some(Value::from_serde(&data))
+}
+
+#[test]
+fn party_save_keeps_pvp_references_with_their_private_slot() {
+    use serde_json::json;
+    let slots = Value::from_serde(&json!({"slots":[{"id":257,"uid":"lobby-a"}]}));
+    let score = Value::from_serde(
+        &json!({"players":{"link-257":[4,2]},"pending_winning_slot":"link-257","objectives":{"blades":[["link-257",0]]},"winner":"Blue"}),
+    );
+    assert_eq!(
+        party_score(score, &slots).unwrap().to_serde().unwrap(),
+        json!({"players":{"lobby-a":[4,2]},"pending_winning_slot":"lobby-a","objectives":{"blades":[["lobby-a",0]]},"winner":"Blue"})
+    );
 }
 
 unsafe fn record(engine: Ptr, graph: Ptr, net: Ptr) -> Option<Value> {
@@ -161,7 +253,8 @@ unsafe fn record(engine: Ptr, graph: Ptr, net: Ptr) -> Option<Value> {
         let solo =
             ffi::online_single_player_run(net) && ffi::online_local_lobby_player_count(net) == 1;
         let hosting = ffi::online_is_hosting(net);
-        let local = ffi::online_is_local_only_session(net);
+        let party = crate::screening::playing();
+        let local = !party && ffi::online_is_local_only_session(net);
         let lobby = !solo
             && hosting
             && (!local
@@ -209,7 +302,9 @@ unsafe fn record(engine: Ptr, graph: Ptr, net: Ptr) -> Option<Value> {
         *save.member(b"rules") = rules;
         if lobby || (solo && local) {
             let mut slots = ffi::online_save_lobby_slots(net);
-            if let Some(people) = Occupants::current(net) {
+            if party {
+                slots = party_slots(&slots);
+            } else if let Some(people) = Occupants::current(net) {
                 people.remember(&mut slots);
             }
             *save.member(b"slots") = slots;
@@ -218,7 +313,12 @@ unsafe fn record(engine: Ptr, graph: Ptr, net: Ptr) -> Option<Value> {
         let mut world = world::capture(graph, net);
         drop(export);
         if hosting && ffi::online_is_competitive(net) {
-            *world.member(b"match_score") = ffi::match_score_save();
+            let score = ffi::match_score_save();
+            *world.member(b"match_score") = if party {
+                party_score(score, save.field(b"slots"))?
+            } else {
+                score
+            };
         }
         *save.member(b"world") = world;
         Some(save)

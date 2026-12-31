@@ -388,7 +388,13 @@ def link_test(directory, ticks, delay, hardware=False, jitter=False, prediction=
             log = (Path(c.dir)/'console.log').read_text(errors='replace')
             assert not scenarios.script_errors(c), c.dir
             if guest_root and c is not host:
-                assert f"Adding data path {guest_root}/" in log, f"Guest did not use {guest_root}"
+                # Wine reports a Unix guest root through its Z: drive.
+                # Match the exact mount, including the directory boundary.
+                mounts = {line.split("Adding data path ", 1)[1].strip().rstrip("/")
+                          for line in log.splitlines() if "Adding data path " in line}
+                root = guest_root.as_posix().rstrip("/")
+                expected_roots = {root, "Z:" + root} if root.startswith("/") else {root}
+                assert mounts & expected_roots, f"Guest did not use {guest_root}"
             assert code == 0, log[-1600:]
             if script_tiers:
                 assert ("AngelScript native mapped" in log) == (i != 0), c.dir
@@ -481,7 +487,7 @@ if __name__ == "__main__":
     parser.add_argument("--rollback-check", metavar="START:DEPTH[:INTERVAL]",
                         help="Force corrections while verifying the confirmed recording")
     parser.add_argument("--ticks", type=int, default=1400)
-    parser.add_argument("--delay", type=int, default=4)
+    parser.add_argument("--delay", type=int, default=6)
     parser.add_argument("--pause", action="store_true", help="exercise linked personal menus and a shared pause")
     parser.add_argument("--hardware", action="store_true")
     parser.add_argument("--mod", type=Path, action="append", default=[],
@@ -506,9 +512,9 @@ if __name__ == "__main__":
                         help="Force a divergent guest via the test bridge and verify the policy")
     args = parser.parse_args()
     if args.survivors:
-        if args.shop or args.match not in (None, "survival"):
+        if args.shop or args.match not in (None, "wolfire_survivors"):
             parser.error("Use --survivors without --shop or another match type")
-        args.match = "survival"
+        args.match = "wolfire_survivors"
     if args.fault:
         if (not args.match or args.ticks < 720 or args.mod_input or args.save or args.shop
                 or args.pause or args.rollback_check or args.jitter or args.hardware

@@ -247,6 +247,7 @@ impl Runtime {
                         .is_null()
                         || ffi::engine_has_player_menus(this)
                         || ffi::friendly_progression_shop_open()
+                        || crate::gui::progression_ui::manual::keyboard()
                         || *this
                             .add(ENGINE_CHECK_SAVE_LEVEL_CHANGES_DIALOG_IS_SHOWING)
                             .cast::<bool>()));

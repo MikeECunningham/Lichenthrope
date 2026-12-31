@@ -9,6 +9,7 @@ IMGUI@ imGUI;
 string address;
 string notice;
 bool focus_connect = true;
+int join_players = 1;
 bool unconfirmed_mods = false;
 bool editing_host = false, confirm_remove = false;
 string previous_host, host_label;
@@ -38,6 +39,7 @@ void Initialize() {
     ClearControllerItems();
     unconfirmed_mods = Online_HasActiveIncompatibleMods();
     focus_connect = true;
+    join_players = 1;
     SetControllerPlayer(0);
     @imGUI = CreateIMGUI();
     imGUI.setup();
@@ -77,6 +79,14 @@ void Connect(bool keyboard_submit) {
     SetConfigValueString("last_ip", address);
     SaveConfig();
     LobbyCaptureRoleDevice(true, keyboard_submit);
+    // Send the entire split-screen party in the first handshake. A game
+    // already in progress has no pre-match roster for adding controllers.
+    for(int i = 1; i < join_players; ++i) {
+        if(!LobbyAddLocalPlayer()) {
+            notice = "Could not add all local players.";
+            return;
+        }
+    }
     Online_Connect(address);
     this_ui.SendCallback("multiplayer_menu_connecting.as");
 }
@@ -149,9 +159,24 @@ void DrawGUI() {
         ImGui_PopItemWidth();
     }
     ImGui_Text("Hostname or IP address");
-    ImGui_PushItemWidth(-1.0f);
+    float party_width = min(225.0f * scale, ImGui_GetContentRegionAvailWidth() * 0.38f);
+    ImGui_PushItemWidth(editing_host ? -1.0f : -party_width - 12.0f);
     bool enter = ImGui_InputText("##host_address", address, 260, ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui_PopItemWidth();
+    if(!editing_host) {
+        ImGui_SameLine(0, 12.0f);
+        ImGui_PushItemWidth(party_width);
+        string preview = join_players == 1 ? "1 local player" : "" + join_players + " local players";
+        if(MPBeginCombo("##join_party_size", preview)) {
+            for(int n = 1; n <= 16; ++n) {
+                if(MPComboOption(n == 1 ? "1 player" : "" + n + " players", n == join_players))
+                    join_players = n;
+                if(n == join_players) ImGui_SetItemDefaultFocus();
+            }
+            MPEndCombo();
+        }
+        ImGui_PopItemWidth();
+    }
     if(editing_host) {
         if(ImGui_Button("Save host") || enter) {
             notice = SaveHost(previous_host, host_label, address);

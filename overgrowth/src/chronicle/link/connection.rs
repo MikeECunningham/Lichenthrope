@@ -1,6 +1,74 @@
 //! Resource lifetime for one invitation. Waiting for a missing player and
 //! waiting for an admitted peer's asset digest must both be cancellable.
-use std::net::{Shutdown, TcpStream};
+use lichenthrope_game::screening::Commands;
+use std::{
+    io::{self, Read, Write},
+    net::{Shutdown, TcpStream},
+    time::Duration,
+};
+
+// The command protocol only needs ordered bytes and an interruptible read.
+// Explicit invitations use TCP. Play/Join use a stream of the lobby QUIC
+// connection and never open a second port or require a second password.
+pub(super) enum Stream {
+    Direct(TcpStream),
+    Lobby(Commands),
+}
+impl From<TcpStream> for Stream {
+    fn from(stream: TcpStream) -> Self {
+        Self::Direct(stream)
+    }
+}
+impl Stream {
+    pub fn try_clone(&self) -> io::Result<Self> {
+        match self {
+            Self::Direct(s) => s.try_clone().map(Self::Direct),
+            Self::Lobby(s) => Ok(Self::Lobby(s.clone())),
+        }
+    }
+    pub fn set_read_timeout(&mut self, duration: Option<Duration>) -> io::Result<()> {
+        match self {
+            Self::Direct(s) => s.set_read_timeout(duration),
+            Self::Lobby(s) => Ok(s.set_read_timeout(duration)),
+        }
+    }
+    pub fn set_write_timeout(&mut self, duration: Option<Duration>) -> io::Result<()> {
+        match self {
+            Self::Direct(s) => s.set_write_timeout(duration),
+            Self::Lobby(s) => Ok(s.set_write_timeout(duration)),
+        }
+    }
+    pub fn shutdown(&self) {
+        match self {
+            Self::Direct(s) => {
+                let _ = s.shutdown(Shutdown::Both);
+            }
+            Self::Lobby(s) => s.cancel(),
+        }
+    }
+}
+impl Read for Stream {
+    fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Direct(s) => s.read(dst),
+            Self::Lobby(s) => s.read(dst),
+        }
+    }
+}
+impl Write for Stream {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::Direct(s) => s.write(data),
+            Self::Lobby(s) => s.write(data),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::Direct(s) => s.flush(),
+            Self::Lobby(s) => s.flush(),
+        }
+    }
+}
 use std::sync::{
     Mutex,
     atomic::{AtomicBool, AtomicU8, Ordering},
@@ -10,7 +78,7 @@ use std::sync::{
 pub(crate) struct Attempt {
     stop: AtomicBool,
     admitted: AtomicU8,
-    sockets: Mutex<Vec<TcpStream>>,
+    sockets: Mutex<Vec<Stream>>,
 }
 
 impl Attempt {
@@ -22,7 +90,7 @@ impl Attempt {
             .unwrap_or_else(|e| e.into_inner())
             .drain(..)
         {
-            let _ = socket.shutdown(Shutdown::Both);
+            socket.shutdown();
         }
     }
     pub fn check(&self) -> Result<(), String> {
@@ -36,9 +104,10 @@ impl Attempt {
     /// any blocking reads, without counting it as an authenticated guest.
     pub(super) fn admit<T>(
         &self,
-        stream: TcpStream,
-        authenticate: impl FnOnce(TcpStream) -> Result<T, String>,
+        stream: impl Into<Stream>,
+        authenticate: impl FnOnce(Stream) -> Result<T, String>,
     ) -> Result<T, String> {
+        let stream = stream.into();
         {
             let mut sockets = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
             self.check()?;

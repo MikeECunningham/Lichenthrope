@@ -10,10 +10,15 @@ use std::path::{Path, PathBuf};
 pub(super) enum Offer {
     Start(Box<Invite>),
     Continue(Point),
+    // The wire clock carries on at its original cadence after a late join.
+    Join { point: Point, origin: u64 },
 }
 impl Offer {
     pub fn with_party(self, players: u32) -> Result<Self, String> {
         Ok(match self {
+            Self::Join { .. } => {
+                return Err("Live invitations are created only by an active host.".into());
+            }
             Self::Start(invitation) => Self::Start(Box::new(invitation.with_party(players)?)),
             Self::Continue(point) if point.players == players => self,
             Self::Continue(point) => {
@@ -35,7 +40,51 @@ pub(super) struct Point {
     pub header: [u8; 32],
     pub digest: [u8; 32],
 }
+// Only a running lobby can offer a chapter it produced itself. Continuing a
+// file from disk must never implicitly publish a user's prior progression.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Transfer {
+    Initial,
+    OpenLocal,
+    Live,
+}
+#[derive(Default)]
+pub(super) struct Prefixes {
+    pub ids: std::collections::BTreeMap<u64, Vec<[u8; 32]>>,
+    pub longest: Option<(u64, [u8; 32], PathBuf)>,
+}
+impl Prefixes {
+    pub fn consider(&mut self, point: Point, path: &Path) {
+        self.ids.entry(point.ticks).or_default().push(point.digest);
+        if self
+            .longest
+            .as_ref()
+            .is_none_or(|(ticks, _, _)| point.ticks > *ticks)
+        {
+            self.longest = Some((point.ticks, point.digest, path.to_owned()));
+        }
+    }
+    // The header and seed are shared by all branches. Check the actual
+    // commands through each candidate tick during the existing copy pass.
+    pub fn matched(&mut self, writer: &super::Writer) -> Option<[u8; 32]> {
+        let tick = writer.confirmed()?;
+        if self.ids.first_key_value()?.0 != &tick {
+            return None;
+        }
+        let id = writer.prefix_digest();
+        self.ids.pop_first()?.1.contains(&id).then_some(id)
+    }
+    pub fn earlier(&self) -> Option<Reader> {
+        let (ticks, id, path) = self.longest.as_ref()?;
+        let local = Reader::open(path).ok()?;
+        (local.count == *ticks && local.id == *id).then_some(local)
+    }
+}
 pub(super) struct Resolved {
+    // Only digests of local histories matched against the incoming byte
+    // stream. Checkpoint memory never crosses the network.
+    pub anchors: Vec<[u8; 32]>,
+    pub shorter: Prefixes,
     pub path: PathBuf,
     pub ticks: u64,
     pub source: [u8; 32],
@@ -54,8 +103,8 @@ impl Drop for Resolved {
 }
 
 impl Point {
-    pub fn validate_transfer(self, header: &Header) -> Result<(), String> {
-        initial::validate(self, header)
+    pub fn validate_transfer(self, header: &Header, scope: Transfer) -> Result<(), String> {
+        initial::validate(self, header, scope)
     }
 
     pub fn stage(self, root: &Path) -> std::io::Result<Resolved> {
@@ -75,6 +124,8 @@ impl Point {
                 Ok(()) => {
                     return Ok(Resolved {
                         path: dir.join("party.lct"),
+                        anchors: vec![],
+                        shorter: Prefixes::default(),
                         ticks: self.ticks,
                         source: self.digest,
                         temporary: true,
@@ -91,12 +142,12 @@ impl Point {
 
     pub fn for_reader(reader: &Reader) -> Option<Self> {
         let room = reader.header.entry.as_ref()?.room.as_ref()?;
-        if room.honour || room.humans < 2 || reader.count == 0 {
+        if room.honour || reader.count == 0 {
             return None;
         }
         let bytes = rmp_serde::to_vec(&reader.header).ok()?;
         Some(Self {
-            players: room.humans,
+            players: room.humans.max(reader.joined.into()),
             ticks: reader.count,
             header: *blake3::hash(&bytes).as_bytes(),
             digest: reader.id,
@@ -104,14 +155,20 @@ impl Point {
     }
 
     pub fn possible(self, wanted: Self) -> bool {
-        self.header == wanted.header && self.players == wanted.players && self.ticks >= wanted.ticks
+        self.header == wanted.header && self.players >= wanted.players && self.ticks >= wanted.ticks
     }
 
-    pub fn resolve(self, root: &Path, players: u32) -> Result<(Resolved, Header), String> {
-        if self.ticks == 0 || self.players != players || !(2..=32).contains(&players) {
+    pub fn resolve(
+        self,
+        root: &Path,
+        players: u32,
+        prefixes: &mut Prefixes,
+    ) -> Result<(Resolved, Header), String> {
+        if self.ticks == 0 || self.players != players || !(1..=32).contains(&players) {
             return Err("This save needs the original number of human seats.".into());
         }
-        for path in super::library::candidates(root, self) {
+        let mut found: Option<(Resolved, Header)> = None;
+        for path in super::library::candidates(root, self, prefixes) {
             let Ok(mut reader) = Reader::open(&path) else {
                 continue;
             };
@@ -120,19 +177,24 @@ impl Point {
             {
                 continue;
             }
-            return Ok((
-                Resolved {
-                    path,
-                    ticks: self.ticks,
-                    source: reader.id,
-                    temporary: false,
-                },
-                reader.header,
-            ));
+            // An exact copy may be a download that was never watched. A
+            // longer game played here can have newer checkpoints than it.
+            if let Some((source, _)) = &mut found {
+                source.anchors.push(reader.id);
+            } else {
+                found = Some((
+                    Resolved {
+                        path,
+                        ticks: self.ticks,
+                        source: reader.id,
+                        temporary: false,
+                        anchors: vec![],
+                        shorter: std::mem::take(prefixes),
+                    },
+                    reader.header,
+                ));
+            }
         }
-        Err(
-            "No matching game in this replay library. Use the recording from the original party."
-                .into(),
-        )
+        found.ok_or_else(|| "This computer has no matching timeline for the saved game.".into())
     }
 }

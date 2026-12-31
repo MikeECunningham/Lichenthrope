@@ -35,6 +35,7 @@ const SELECTED_VARIANT_DESCRIPTION: usize = 32;
 
 pub(super) const REROLL_WAVES: &str = "og-online-survival.randomize_retries";
 const SURVIVAL: &[u8] = b"survival";
+const SURVIVORS: &[u8] = b"wolfire_survivors";
 const ARENA: &[u8] = b"com-wolfire-arena";
 const LEGACY_FFA: &[u8] = b"og-online-deathmatch.ffa";
 const TEAM_RULE: &[u8] = b"pvp.deathmatch.teams";
@@ -66,7 +67,8 @@ unsafe fn available(online: Ptr, modes: &[u8]) -> bool {
         } else if ffi::online_is_deathmatch(online) {
             b"deathmatch"
         } else if ffi::online_is_survival_mode(online) {
-            SURVIVAL
+            let specific: &[u8] = if mode == SURVIVORS { SURVIVORS } else { b"survival_waves" };
+            return catalog::includes(modes, SURVIVAL, false) || catalog::includes(modes, specific, false);
         } else if mode == ARENA {
             b"arena"
         } else if online_is_campaign_play_mode(online) {
@@ -130,6 +132,9 @@ pub(super) unsafe fn director_rates(online: Ptr) -> i32 {
 
 pub(crate) unsafe fn get(online: Ptr, key: &[u8]) -> i32 {
     unsafe {
+        if key == b"og-online-survival.continuous" {
+            return i32::from(mode_key(online) == SURVIVORS);
+        }
         if blocked(online, key) {
             return 0;
         }
@@ -137,9 +142,14 @@ pub(crate) unsafe fn get(online: Ptr, key: &[u8]) -> i32 {
             return 0;
         };
         let mode = mode_key(online);
+        if key == b"progression_shop_anytime" && mode == SURVIVORS {
+            return 1;
+        }
+        let optional = key == b"progression" && mode != ARENA
+            && !ffi::online_is_survival_mode(online) && !online_is_campaign_play_mode(online);
         store::read(online, mode, key)
             .filter(|&value| rule.valid(value, mode))
-            .unwrap_or_else(|| initial_choice(key, rule.fallback()))
+            .unwrap_or_else(|| if optional { 0 } else { initial_choice(key, rule.fallback()) })
     }
 }
 

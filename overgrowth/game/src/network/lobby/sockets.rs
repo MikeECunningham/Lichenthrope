@@ -126,6 +126,16 @@ impl Sockets {
         }
         Ok(self.network.as_mut().unwrap())
     }
+    pub(super) fn reserve(&mut self, addr: SocketAddr) -> io::Result<Listener> {
+        self.network()?.reserve(addr)
+    }
+    pub(super) fn stage(&mut self, socket: Listener, addr: SocketAddr) -> bool {
+        if self.staging.is_some() || socket.local_addr().ok() != Some(addr) {
+            return false;
+        }
+        self.staging = Some(socket);
+        true
+    }
     pub(super) fn listen(&mut self, addr: SocketAddr) -> io::Result<u8> {
         let id = free(&self.listeners).ok_or_else(|| io::Error::other("no listener slots"))?;
         let listener = if self

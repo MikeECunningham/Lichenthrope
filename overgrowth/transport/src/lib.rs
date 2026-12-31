@@ -3,6 +3,8 @@
 //! and game sessions. No game thread calls block waiting for network I/O.
 #![forbid(unsafe_code)]
 
+mod commands;
+pub use commands::Commands;
 mod identity;
 mod session;
 #[cfg(windows)]
@@ -173,6 +175,11 @@ impl Network {
             progress: None,
             task,
         })
+    }
+    /// Bind before leaving a running offline game. Until promoted, this
+    /// endpoint accepts no game, directory or migration requests.
+    pub fn reserve(&mut self, address: SocketAddr) -> io::Result<Listener> {
+        self.bind(address, Service::Closed)
     }
     pub fn listen(&mut self, address: SocketAddr, greeting: Greeting) -> io::Result<Listener> {
         self.bind(address, Service::Lobby(greeting))

@@ -148,6 +148,11 @@ pub(crate) unsafe fn prepare_launch(this: Ptr, restoring: bool) -> bool {
             Roster::Local => {}
         }
         if online_is_local_only_session(this)
+            || crate::timeline::active()
+                && this
+                    .add(ONLINE_LOBBY_ALLOW_LATECOMERS)
+                    .cast::<bool>()
+                    .read()
             || (!restoring && !(*session.cast::<Session>()).choose_transport_on_start)
         {
             return true;

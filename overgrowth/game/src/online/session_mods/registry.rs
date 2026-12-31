@@ -8,6 +8,7 @@ mod wallets;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 pub(super) use wallets::Action;
+pub(crate) use wallets::valid_key as valid_wallet_key;
 
 pub(super) const NETWORK: i32 = 0;
 pub(super) const SAVE: i32 = 1;

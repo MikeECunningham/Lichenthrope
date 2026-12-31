@@ -25,7 +25,9 @@ use std::{
 };
 
 pub(super) const SERVER_NAME: &str = "lobby.lichenthrope.invalid";
-const ALPN: &[u8] = b"lichenthrope-lobby/1";
+// Revision two opens a dedicated ordered stream for each played match.
+// A revision-one lobby would never accept that stream and would hang at Start.
+const ALPN: &[u8] = b"lichenthrope-lobby/2";
 
 // Quinn and rcgen use the same ring backend. Keep provider choice explicit
 // even in a workspace that enables another provider for an unrelated client.
@@ -41,7 +43,8 @@ fn settings() -> Arc<TransportConfig> {
     transport
         .keep_alive_interval(Some(Duration::from_secs(3)))
         .max_idle_timeout(Some(Duration::from_secs(30).try_into().unwrap()))
-        .max_concurrent_bidi_streams(1u32.into())
+        // Keep room for a rematch while the previous stream is finishing.
+        .max_concurrent_bidi_streams(2u32.into())
         .max_concurrent_uni_streams(1u32.into())
         .send_window(8 << 20)
         .receive_window((8u32 << 20).into())

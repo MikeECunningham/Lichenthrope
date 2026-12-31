@@ -21,7 +21,11 @@ PROJECT = Path(__file__).resolve().parents[1]
 FORK = sdk.reference().resolve()
 LEVEL = "Data/Levels/og_story/01_Slaver_Camp_Landing.xml"
 sys.path.insert(0, str(FORK / "Tools"))
-os.environ["OGMP_WORKDIR"] = str(FORK)
+# Borrow the Python driver, but run the game with this checkout's lobby
+# and replay scripts. The reference lobby uses a different protocol.
+content = PROJECT / "content"
+os.environ["OGMP_WORKDIR"] = str(content)
+os.environ.setdefault("OGMP_BASE_CONFIG", str(content / "Data/defaults.txt"))
 CLIENT = Path(os.environ.get("LICH_TEST_CLIENT", PROJECT / "target/release/lichenthrope-client")).resolve()
 os.environ["OGMP_EXE"] = str(CLIENT)
 from ogmp import instance, scenarios

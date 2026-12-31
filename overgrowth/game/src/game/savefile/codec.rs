@@ -67,7 +67,7 @@ impl<'a> Reader<'a> {
         Ok(values)
     }
 
-    pub(super) fn visit(&mut self, mut emit: impl FnMut(&Level<'_>) -> Result<()>) -> Result<u16> {
+    pub(super) fn visit(&mut self, mut emit: impl FnMut(&Level<'a>) -> Result<()>) -> Result<u16> {
         if self.take(MARKER.len())? != MARKER {
             return Err(Error::Marker);
         }
@@ -199,6 +199,55 @@ pub fn new_campaign(bytes: &[u8], id: &str) -> bool {
     seen && ok == Ok(VERSION) && file.0.is_empty()
 }
 
+/// Only the linear-campaign fields the current online party can write by
+/// finishing a level. A host additionally needs a fresh, isolated game before
+/// sharing a chapter. Recognizing these fields cannot grant access to a save.
+pub fn shared_chapter(bytes: &[u8], id: &str) -> bool {
+    let token = |s: &[u8]| {
+        !s.is_empty()
+            && s.len() <= 128
+            && s.iter()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(c))
+    };
+    if !token(id.as_bytes()) || bytes.len() > 128 * 1024 {
+        return false;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut file = Reader(bytes);
+    let result = file.visit(|level| {
+        let name = level.key[2];
+        if level.key[..2] != [id.as_bytes(), b"linear_campaign"]
+            || level.digest != [0; 16]
+            || !level.integers.is_empty()
+            || !seen.insert(name)
+        {
+            return Err(Error::Output);
+        }
+        if name.is_empty() {
+            if !level.strings.iter().all(|s| {
+                matches!(s.key, b"last_level_finished" | b"last_level_played") && token(s.value)
+            }) || !matches!(level.arrays.as_slice(), [a] if a.key == b"unlocked_levels"
+                && !a.value.is_empty() && a.value.iter().all(|v| token(v)))
+            {
+                return Err(Error::Output);
+            }
+        } else if !token(name)
+            || !level
+                .strings
+                .iter()
+                .all(|s| s.key == b"level_played" && s.value == b"true")
+            || !level
+                .arrays
+                .iter()
+                .all(|a| a.key == b"finished_difficulties" && a.value.iter().all(|v| token(v)))
+        {
+            return Err(Error::Output);
+        }
+        Ok(())
+    });
+    result == Ok(VERSION) && file.0.is_empty() && seen.contains(b"".as_slice())
+}
+
 pub fn campaign_archive(bytes: &[u8], id: &str) -> bool {
     if id.is_empty() || bytes.len() > 128 * 1024 {
         return false;
@@ -302,6 +351,53 @@ mod tests {
         assert!(!level_archive(&double.0, None));
         file.0.push(0);
         assert!(!level_archive(&file.0, None));
+    }
+
+    #[test]
+    fn shared_chapters_exclude_local_profile_fields_and_other_campaigns() {
+        let mut book = Level {
+            key: [b"story", b"linear_campaign", b""],
+            digest: [0; 16],
+            strings: vec![Entry {
+                key: b"last_level_finished",
+                value: b"one",
+            }],
+            arrays: vec![Entry {
+                key: b"unlocked_levels",
+                value: vec![b"one", b"two"],
+            }],
+            integers: vec![],
+        };
+        let mut chapter = Level {
+            key: [b"story", b"linear_campaign", b"one"],
+            digest: [0; 16],
+            strings: vec![Entry {
+                key: b"level_played",
+                value: b"true",
+            }],
+            arrays: vec![Entry {
+                key: b"finished_difficulties",
+                value: vec![b"Normal"],
+            }],
+            integers: vec![],
+        };
+        let encode = |a: &Level, b: &Level| {
+            let mut file = Writer::default();
+            file.header(2).unwrap();
+            file.level(a, true).unwrap();
+            file.level(b, true).unwrap();
+            file.0
+        };
+        let data = encode(&book, &chapter);
+        assert!(shared_chapter(&data, "story"));
+        assert!(!new_campaign(&data, "story"));
+        assert!(!shared_chapter(&data, "other"));
+        assert!(!shared_chapter(&encode(&book, &book), "story"));
+        chapter.strings[0].key = b"profile";
+        assert!(!shared_chapter(&encode(&book, &chapter), "story"));
+        chapter.strings[0].key = b"level_played";
+        book.arrays[0].value.push(b"../other");
+        assert!(!shared_chapter(&encode(&book, &chapter), "story"));
     }
 
     #[test]

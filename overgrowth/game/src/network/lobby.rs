@@ -3,7 +3,7 @@
 //! Only the owner touches the game callback. No mutex is held across it.
 mod sockets;
 use crate::{Ptr, online::online::online_on_connection_change, text};
-use lichenthrope_transport::{Bytes, Channel, Traffic};
+use lichenthrope_transport::{Bytes, Channel, Listener, Traffic};
 pub(crate) use sockets::Change;
 use sockets::{Sockets, endpoint};
 use std::{
@@ -66,12 +66,19 @@ pub(crate) unsafe fn update(this: Ptr) {
         }
     }
 }
+unsafe fn host_address() -> SocketAddr {
+    SocketAddr::new(std::net::Ipv6Addr::UNSPECIFIED.into(), unsafe {
+        default_port()
+    })
+}
+pub(crate) unsafe fn reserve(this: Ptr) -> std::io::Result<Listener> {
+    unsafe { lock(this).reserve(host_address()) }
+}
+pub(crate) unsafe fn stage(this: Ptr, socket: Listener) -> bool {
+    unsafe { lock(this).stage(socket, host_address()) }
+}
 pub(crate) unsafe fn create_listen_socket_ip(this: Ptr, local: Ptr) -> u8 {
-    let address = unsafe { address(local) }.unwrap_or_else(|| {
-        SocketAddr::new(std::net::Ipv6Addr::UNSPECIFIED.into(), unsafe {
-            default_port()
-        })
-    });
+    let address = unsafe { address(local).unwrap_or_else(|| host_address()) };
     match unsafe { lock(this) }.listen(address) {
         Ok(id) => {
             eprintln!("QUIC listening on port {}", address.port());
@@ -106,6 +113,18 @@ pub(crate) unsafe fn close_connection(this: Ptr, conn: u8, reason: i32) {
 }
 pub(crate) unsafe fn receive(this: Ptr, id: u8) -> Option<Bytes> {
     unsafe { lock(this) }.peer(id)?.receive()
+}
+/// Obtain an owned, independent stream. No pointer into the live session
+/// or the socket table escapes the lobby mutex.
+pub(crate) unsafe fn commands(
+    this: Ptr,
+    id: u8,
+    host: bool,
+) -> std::io::Result<Option<lichenthrope_transport::Commands>> {
+    unsafe { lock(this) }
+        .peer(id)
+        .ok_or(std::io::ErrorKind::NotConnected)?
+        .commands(host)
 }
 pub(crate) unsafe fn send_message_to_connection(
     this: Ptr,
@@ -200,10 +219,11 @@ pub(crate) unsafe fn remote_address(this: Ptr, id: u8, ip: Ptr, steam_id: Ptr) -
     true
 }
 pub(crate) unsafe fn begin_migration_listener(this: Ptr, secret: Ptr) -> bool {
-    let addr = SocketAddr::new(std::net::Ipv6Addr::UNSPECIFIED.into(), unsafe {
-        default_port()
-    });
-    unsafe { lock(this).prepare(addr, text::bytes(secret)).is_ok() }
+    unsafe {
+        lock(this)
+            .prepare(host_address(), text::bytes(secret))
+            .is_ok()
+    }
 }
 pub(crate) unsafe fn begin_migration_probe(this: Ptr, ip: Ptr, _steam: u64, secret: Ptr) -> bool {
     let Some(addr) = (unsafe { address(ip) }) else {

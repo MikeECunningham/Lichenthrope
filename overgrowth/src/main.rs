@@ -88,7 +88,7 @@ const HELP: &str = "Lichenthrope · Overgrowth
       --command-join HOST:PORT Join a command session on this level
       --command-peers N    Wait for N guest computers (host, default 1)
       --local-seats N      First N input devices on this machine (1..16)
-      --command-delay N    Buffer N ticks on all peers (host, default 4)
+      --command-delay N    Buffer N ticks on all peers (host, default 6)
       --prediction N       Predict up to N late ticks locally (0..24, default 6)
       --commands FILE       Drive a recording with timed JSON inputs
       --trace FILE          Write per-tick object diagnostics as JSON lines

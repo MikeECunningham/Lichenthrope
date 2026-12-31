@@ -3,6 +3,7 @@
 //! observation compares independently advanced worlds at a sampled tick.
 use lichenthrope_game::job::data_pool;
 
+pub(crate) mod arrivals;
 pub(crate) mod checkpoint;
 pub(crate) mod controls;
 mod diagnostics;
@@ -15,7 +16,7 @@ mod invite;
 mod library;
 mod link;
 mod match_setup;
-mod menu;
+pub(crate) mod menu;
 use lichenthrope_game::timeline::accumulators as mod_sync;
 pub(crate) mod orders;
 pub(crate) mod reduce;
@@ -302,20 +303,19 @@ impl Session {
             .or_else(|| self.link.as_ref().map(|l| l.profile_run.as_str()));
         lichenthrope_game::timeline::retry::prepare(run.map(|id| retry_identity(id, self.seed)));
         crate::portable::rounding();
-        crate::profiles::appearance::playback(if self.reader.is_some() || self.branch.is_some() {
-            self.header
-                .entry
-                .as_ref()
-                .and_then(|entry| entry.appearance.as_ref())
-        } else {
-            None
-        });
-        use lichenthrope_game::timeline::{Access, set_access};
-        lichenthrope_game::timeline::views::allocate(
-            self.link
-                .as_ref()
-                .map(|link| (link.local_base, link.local_count)),
+        crate::profiles::use_pool(self.header.entry.as_ref().and_then(|e| e.upgrades.as_ref()));
+        crate::profiles::appearance::playback(
+            if self.reader.is_some() || self.branch.is_some() || self.link.is_some() {
+                self.header
+                    .entry
+                    .as_ref()
+                    .and_then(|entry| entry.appearance.as_ref())
+            } else {
+                None
+            },
         );
+        use lichenthrope_game::timeline::{Access, set_access};
+        lichenthrope_game::timeline::views::allocate(self.link.as_ref().map(link::Link::view));
         lichenthrope_game::timeline::views::pause_policy(
             self.link.as_ref().is_some_and(|l| l.all_pause()),
         );
@@ -647,6 +647,9 @@ pub fn steps(live: i32) -> i32 {
         if s.frame < s.checkpoints.target {
             return (s.checkpoints.target - s.frame).min(64) as i32;
         }
+        if s.link.as_ref().is_some_and(link::Link::catching_up) {
+            return 64;
+        }
         let n = s.batch.unwrap_or(live);
         if let Some(ref mut v) = s.viewer {
             let steps = v.steps(n);
@@ -864,6 +867,7 @@ impl Session {
             // the last game. Trace output remains available for diagnosis.
             self.first_mismatch = Some(tick);
             self.writer = None;
+            lichenthrope_game::screening::stop_arrivals();
             let message = format!("MULTIPLAYER DESYNC at simulation tick {tick}");
             if policy() == Policy::Crash {
                 return Err(message);
@@ -925,12 +929,18 @@ impl Session {
                 "Desync at tick {}. Expected {expected:02x?}, got {hash:02x?}",
                 self.frame
             );
+            lichenthrope_game::timeline::log(true, &warning);
             if self.strict {
                 return Err(warning);
             }
             eprintln!("{warning}");
         }
         self.frame += 1;
+        if self.reader.is_some()
+            && let Some(link) = &self.link
+        {
+            link.loading(self.frame)?;
+        }
         Ok(())
     }
 }
@@ -959,6 +969,7 @@ pub fn finish() -> Result<(), String> {
     lichenthrope_game::timeline::persistence::predict(false);
     lichenthrope_game::timeline::set_active(false);
     crate::profiles::appearance::playback(None);
+    crate::profiles::use_pool(None);
     lichenthrope_game::timeline::watch::reset();
     events::reset();
     lichenthrope_game::timeline::views::allocate(None);
@@ -966,7 +977,12 @@ pub fn finish() -> Result<(), String> {
     let Some(s) = SESSION.take() else {
         return Ok(());
     };
-    close(s, library::automatic())
+    let writing = s.writer.is_some();
+    close(s, library::automatic())?;
+    if writing {
+        library::history::trim(&library::root());
+    }
+    Ok(())
 }
 fn close(mut s: Session, automatic: bool) -> Result<(), String> {
     if !s.streaming() {
@@ -1043,7 +1059,7 @@ fn close(mut s: Session, automatic: bool) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         s.checkpoints.commit(&digest);
         let ticks = s.rollback.confirmed(s.frame);
-        if automatic && ticks > 1 {
+        if (automatic || s.link.is_some()) && ticks > 1 {
             library::remember(s.header.level.clone(), digest);
         }
         eprintln!("Recorded {ticks} ticks");

@@ -150,7 +150,14 @@ impl Store {
         files::ensure_dir(root)?;
         let key = device_key(root)?;
         let mut hash = blake3::Hasher::new_keyed(&key);
-        io::copy(&mut File::open(std::env::current_exe()?)?, &mut hash)?;
+        // A running Linux client may outlive replacement of its executable.
+        // Always key caches to the image actually executing these scripts.
+        #[cfg(target_os = "linux")]
+        let mut executable =
+            File::open("/proc/self/exe").or_else(|_| File::open(std::env::current_exe()?))?;
+        #[cfg(not(target_os = "linux"))]
+        let mut executable = File::open(std::env::current_exe()?)?;
+        io::copy(&mut executable, &mut hash)?;
         Ok(Self {
             folder: root.into(),
             key: *hash.finalize().as_bytes(),

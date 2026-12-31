@@ -214,6 +214,8 @@ struct Store {
     rejections: BTreeMap<u32, u32>,
     remote: J,
     playback: Option<appearance::Appearance>,
+    match_pool: Option<UpgradePool>,
+    suspended: Option<Bindings>,
     revision: u32,
     serial: u32,
     draws: Draws,
@@ -230,6 +232,8 @@ impl Store {
             rejections: BTreeMap::new(),
             remote: J::Null,
             playback: None,
+            match_pool: None,
+            suspended: None,
             revision: 1,
             serial: 0,
             draws: Draws::new(),
@@ -490,31 +494,78 @@ impl Store {
 
 /// A screening temporarily installs the recorded party, even when its
 /// player IDs happen to match those of the live lobby.
-pub struct SavedSeats {
+#[derive(Default)]
+struct Bindings {
     seats: BTreeMap<u32, Seat>,
     solo: Option<Seat>,
     rejections: BTreeMap<u32, u32>,
     remote: J,
 }
 
-pub fn suspend_seats() -> SavedSeats {
-    let mut p = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
-    SavedSeats {
-        seats: std::mem::take(&mut p.seats),
-        solo: p.solo.take(),
-        rejections: std::mem::take(&mut p.rejections),
-        remote: p.remote.take(),
+pub struct SavedSeats(());
+impl Store {
+    fn swap_bindings(&mut self) {
+        if let Some(other) = self.suspended.as_mut() {
+            std::mem::swap(&mut self.seats, &mut other.seats);
+            std::mem::swap(&mut self.solo, &mut other.solo);
+            std::mem::swap(&mut self.rejections, &mut other.rejections);
+            std::mem::swap(&mut self.remote, &mut other.remote);
+        }
     }
+}
+pub(crate) fn swap_bindings() {
+    PROFILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .swap_bindings();
+}
+pub fn suspend_seats() -> Result<SavedSeats, String> {
+    let mut store = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+    if store.suspended.is_some() {
+        return Err("The lobby is already in use.".into());
+    }
+    store.suspended = Some(Bindings::default());
+    store.swap_bindings();
+    Ok(SavedSeats(()))
 }
 impl SavedSeats {
     pub fn restore(self) {
-        let mut p = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
-        p.seats = self.seats;
-        p.solo = self.solo;
-        p.rejections = self.rejections;
-        p.remote = self.remote;
-        p.revision = p.revision.wrapping_add(1);
+        drop(self);
     }
+}
+impl Drop for SavedSeats {
+    fn drop(&mut self) {
+        let mut store = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+        store.swap_bindings();
+        store.suspended = None;
+        store.match_pool = None;
+        store.bump();
+    }
+}
+
+/// Installed upgrade IDs available to the party for this map. A player's
+/// profile name, token balance and private progression are never exported.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpgradePool {
+    enabled: bool,
+    pool: BTreeSet<String>,
+}
+impl UpgradePool {
+    pub fn valid(&self) -> bool {
+        (self.enabled || self.pool.is_empty())
+            && self.pool.len() <= 4096
+            && self
+                .pool
+                .iter()
+                .all(|id| !id.is_empty() && id.len() <= 192 && !id.chars().any(char::is_control))
+    }
+}
+pub fn use_pool(pool: Option<&UpgradePool>) {
+    PROFILES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .match_pool = pool.cloned();
 }
 
 static PROFILES: LazyLock<Mutex<Store>> = LazyLock::new(|| Mutex::new(Store::new()));
@@ -542,6 +593,9 @@ pub(crate) fn tracks_unlocks(args: &J) -> bool {
 /// private seat bindings stay in this module, even during a host transfer.
 pub(crate) fn pool(args: &J) -> J {
     let mut store = PROFILES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(pool) = &store.match_pool {
+        return json!(pool);
+    }
     store.ensure(text(&args["file"]));
     store.pool(args)
 }

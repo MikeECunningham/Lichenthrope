@@ -206,7 +206,7 @@ unsafe fn lobby_mode<'a>(online: Ptr) -> &'a [u8] {
     unsafe { crate::text::bytes(online.add(ONLINE_LOBBY_MODE)) }
 }
 pub(crate) unsafe extern "C" fn online_is_survival_mode(online: Ptr) -> bool {
-    unsafe { lobby_mode(online) == b"survival" }
+    unsafe { matches!(lobby_mode(online), b"survival" | b"wolfire_survivors") }
 }
 pub(crate) unsafe extern "C" fn online_is_ctf(online: Ptr) -> bool {
     unsafe { lobby_mode(online) == b"ctf" }
@@ -1388,6 +1388,7 @@ pub(crate) unsafe extern "C" fn online_dispose(this: Ptr) {
     unsafe {
         ffi::online_close_host_browser(this);
         ffi::online_stop_multiplayer(this);
+        screening::shutdown();
     }
 }
 
@@ -12048,7 +12049,14 @@ pub(crate) unsafe extern "C" fn online_close_connection_immediate(
                     ffi::node_iterator_next(begin2);
                 }
             }
-            let graph: Ptr = ffi::engine_get_scene_graph(ffi::engine_instance());
+            // Pending joiners belong only to the suspended lobby. Their
+            // controller and camera IDs must never touch the active scene.
+            let suspended = screening::showing() && this == lifetime::lobby();
+            let graph: Ptr = if suspended {
+                NULL
+            } else {
+                ffi::engine_get_scene_graph(ffi::engine_instance())
+            };
             {
                 let range2_2: Ptr = removed;
                 let begin2_2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -12099,26 +12107,30 @@ pub(crate) unsafe extern "C" fn online_close_connection_immediate(
                                     }
                                 }
                             }
-                            {
-                                let input: Ptr = ffi::input_get_controller(
-                                    ffi::input_instance(),
-                                    *state.add(PLAYER_STATE_CONTROLLER_ID).cast::<i32>(),
-                                );
-                                if !input.is_null() {
-                                    *input.add(PLAYER_INPUT_ENABLED).cast::<bool>() = false;
-                                    ffi::map_clear_10(input.add(PLAYER_INPUT_KEY_DOWN));
+                            if !suspended {
+                                {
+                                    let input: Ptr = ffi::input_get_controller(
+                                        ffi::input_instance(),
+                                        *state.add(PLAYER_STATE_CONTROLLER_ID).cast::<i32>(),
+                                    );
+                                    if !input.is_null() {
+                                        *input.add(PLAYER_INPUT_ENABLED).cast::<bool>() = false;
+                                        ffi::map_clear_10(input.add(PLAYER_INPUT_KEY_DOWN));
+                                    }
                                 }
+                                ffi::active_cameras_free_virtual_camera_instance(
+                                    ffi::active_cameras_instance(),
+                                    *state.add(PLAYER_STATE_CAMERA_ID).cast::<i32>(),
+                                );
                             }
-                            ffi::active_cameras_free_virtual_camera_instance(
-                                ffi::active_cameras_instance(),
-                                *state.add(PLAYER_STATE_CAMERA_ID).cast::<i32>(),
-                            );
                             ffi::unordered_map_erase_6(
                                 (*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>())
                                     .add(ONLINE_SESSION_PLAYER_INPUTS),
                                 (&raw mut id).cast::<u8>(),
                             );
-                            ffi::online_release_menu_pause(this, id);
+                            if !suspended {
+                                ffi::online_release_menu_pause(this, id);
+                            }
                             // Keep the slot and its upgrades available for a replacement human.
                             ffi::unordered_map_erase_7(
                                 (*this.add(ONLINE_ONLINE_SESSION).cast::<Ptr>())
@@ -18749,6 +18761,10 @@ pub(crate) unsafe fn online_on_connection_change(
         }
         match change {
             Change::Connected { greeted } => {
+                if online_is_hosting(this) && screening::reject_late() {
+                    ffi::transport_close_connection(net, connection, 2010);
+                    return;
+                }
                 ffi::atomic_assign(this.add(ONLINE_DIRECT_ALTERNATIVE), false);
                 online_add_peer(this, connection, greeted);
             }
@@ -19521,6 +19537,9 @@ pub(crate) unsafe extern "C" fn online_check_new_messages(this: Ptr) -> i32 {
                     malformed(this, player);
                     continue;
                 };
+                if screening::showing() && !screening::lobby_packet(tag) {
+                    continue;
+                }
                 // Copy the decoded fields into their owning slot while the
                 // decompression buffer is borrowed. Only its handle is queued.
                 let owned = std::pin::pin!(Storage::<4>::new(Some(ffi::drop_online_message_ref)));

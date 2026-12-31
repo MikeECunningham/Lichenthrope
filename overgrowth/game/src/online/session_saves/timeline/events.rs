@@ -12,6 +12,7 @@ const WIDTH: usize = 64;
 pub enum Event {
     Control(Menu),
     Team { target: u32, team: u16 },
+    Admit { target: u32, policy: u8 },
     Input { channel: String, values: [i32; 3] },
 }
 pub fn channel(name: &str) -> bool {
@@ -28,6 +29,7 @@ impl Event {
         let size = match self {
             Self::Control(_) => 0,
             Self::Team { .. } => 6,
+            Self::Admit { .. } => 5,
             Self::Input { channel, .. } => 12 + channel.len(),
         };
         let mut data = Vec::with_capacity(TAG.len() + 2 + size);
@@ -39,6 +41,11 @@ impl Event {
                 data.push(3);
                 data.extend(target.to_le_bytes());
                 data.extend(team.to_le_bytes());
+            }
+            Self::Admit { target, policy } => {
+                data.push(4);
+                data.extend(target.to_le_bytes());
+                data.push(*policy);
             }
             Self::Input { channel, values } => {
                 data.push(0);
@@ -54,6 +61,14 @@ impl Event {
         };
         if *index >= LIMIT || seat >= 32 {
             return None;
+        }
+        if *tag == 4 {
+            let [a, b, c, d, policy] = *rest else {
+                return None;
+            };
+            let target = u32::from_le_bytes([a, b, c, d]);
+            return (seat == 0 && target != u32::MAX && policy <= 2)
+                .then_some((*index, Self::Admit { target, policy }));
         }
         if *tag == 3 {
             let [a, b, c, d, x, y] = *rest else {
@@ -148,7 +163,9 @@ fn queue(local: u32, event: Event) -> bool {
     if !ENABLED.get() || access() == Access::Playback {
         return false;
     }
-    if matches!(event, Event::Control(_)) && (local != 0 || access() == Access::Guest) {
+    if matches!(event, Event::Control(_) | Event::Admit { .. })
+        && (local != 0 || access() == Access::Guest)
+    {
         return false;
     }
     ROOM.with_borrow_mut(|q| {
@@ -160,6 +177,31 @@ fn queue(local: u32, event: Event) -> bool {
         }
         q.pending.push((local, event));
         true
+    })
+}
+
+pub(crate) fn admit(target: u32, policy: i32) -> bool {
+    target != u32::MAX
+        && (0..=2).contains(&policy)
+        && queue(
+            0,
+            Event::Admit {
+                target,
+                policy: policy as u8,
+            },
+        )
+}
+
+pub fn take_admission() -> Option<(u32, u8)> {
+    ROOM.with_borrow_mut(|q| {
+        let i = q
+            .current
+            .iter()
+            .position(|entry| matches!(entry, (0, Event::Admit { .. })))?;
+        match q.current.remove(i).1 {
+            Event::Admit { target, policy } => Some((target, policy)),
+            _ => None,
+        }
     })
 }
 
@@ -272,6 +314,19 @@ pub fn take_menu() -> Option<Menu> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn admission_is_a_validated_host_pulse() {
+        let event = Event::Admit {
+            target: 257,
+            policy: 1,
+        };
+        let mut bytes = event.encode(0);
+        assert_eq!(Event::decode(1, &bytes), None);
+        assert_eq!(Event::decode(0, &bytes), Some((0, event)));
+        *bytes.last_mut().unwrap() = 3;
+        assert_eq!(Event::decode(0, &bytes), None);
+    }
+
     fn test_input(n: i32) -> Event {
         Event::Input {
             channel: "rules.vote".to_string(),

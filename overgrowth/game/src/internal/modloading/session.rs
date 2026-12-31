@@ -106,7 +106,7 @@ fn supports(feature: &[u8], id: &[u8]) -> bool {
 fn mode(word: &[u8]) -> bool {
     matches!(
         word,
-        b"campaign" | b"arena" | b"sandbox" | b"survival" | b"pvp"
+        b"campaign" | b"arena" | b"sandbox" | b"survival" | b"survival_waves" | b"wolfire_survivors" | b"pvp"
     ) || std::str::from_utf8(word).is_ok_and(pvp_settings::is_mode)
 }
 fn flag(word: &[u8]) -> Option<bool> {

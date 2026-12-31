@@ -16,6 +16,7 @@ thread_local! {
 
 pub(crate) mod panel;
 mod level_hud;
+pub(crate) mod manual;
 
 struct Tier {
     surface: u32,
@@ -1509,6 +1510,7 @@ pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_balance(
             box_value.cast::<HudRect>().read_unaligned(),
             now,
             scale,
+            b"Coins",
         )
     }
 }
@@ -2592,6 +2594,14 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
     keyboard_owner: bool,
 ) -> Ptr {
     unsafe {
+        let data = &*v.cast::<crate::json::jsoncpp::Value>();
+        let sales = data.field_bool(b"sales_enabled");
+        let sale_units = match data.field_bytes(b"sale_units") {
+            b" coins + XP" => c_text(c" coins + XP"),
+            b" XP" => c_text(c" XP"),
+            b" reward" => c_text(c" reward"),
+            _ => c_text(c" coins"),
+        };
         let mut bounds = area.cast::<[f32; 4]>().read_unaligned();
         let area = (&raw mut bounds).cast::<u8>();
         let p_storage = std::pin::pin!(Storage::<232>::new(Some(ffi::drop_panel)));
@@ -2719,7 +2729,9 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
         let ready_label = ready_label_storage.create(|dst| {
             ffi::init_basic_string(
                 dst,
-                if ready {
+                if data.field_bool(b"browsing") {
+                    c_text(c"Close")
+                } else if ready {
                     c_text(c"Ready  [x]")
                 } else {
                     c_text(c"Ready")
@@ -3741,7 +3753,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                 })
                                             );
                                         }),
-                                         c_text(c" coins")
+                                         sale_units
                                     );
                                 }),
                                  if keyboard_owner {c_text(c"   [F]")} else {c_text(c"   [Square / X]")}
@@ -4081,7 +4093,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                 );
                                             })
                                         };
-                                        if ffi::value_is_member(item, c_text(c"price")) {
+                                        if sales && ffi::value_is_member(item, c_text(c"price")) {
                                             let price_3: f64 = ffi::value_as_double(ffi::value_at(
                                                 item,
                                                 c_text(c"price"),
@@ -4114,7 +4126,7 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                                     })
                                                                 );
                                                             }),
-                                                             c_text(c" coins")
+                                                             sale_units
                                                         );
                                                     })
                                                 );
@@ -4169,12 +4181,12 @@ unsafe fn progression_ui_anonymous_namespace_build_panel(
                                                     );
                                                 }),
                                                  tmp_90.create(|dst|{ffi::init_basic_string_3(dst, title);}),
-                                                 edit && ffi::value_is_member(item, c_text(c"sell_key")),
+                                                 edit && sales && ffi::value_is_member(item, c_text(c"sell_key")),
                                                  id_3,
                                                  tmp_91.create(|dst|{
                                                     ffi::init_basic_string(
                                                         dst,
-                                                         if ffi::value_is_member(item, c_text(c"price")) {
+                                                         if sales && ffi::value_is_member(item, c_text(c"price")) {
                                                             c_text(c"Sell this carried weapon for 25% of its base price. Right-click to drop it.")
                                                         } else if droppable { c_text(c"Right-click to drop this weapon without changing its assignment.") } else {c_text(c"")}
                                                     );
@@ -4926,6 +4938,10 @@ pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_dispatch(
                     }
                 }
                 key if key == (READY) => {
+                    if (*v.cast::<crate::json::jsoncpp::Value>()).field_bool(b"browsing") {
+                        manual::dismiss(actor);
+                        return;
+                    }
                     ffi::basic_string_assign(action, c_text(c"ready"));
                     ffi::basic_string_clear(key_value);
                 }
@@ -7549,6 +7565,7 @@ pub(crate) unsafe extern "C" fn progression_ui_anonymous_namespace_shop_readable
 
 // ProgressionUI::Clear
 pub(crate) unsafe extern "C" fn progression_ui_clear() {
+    manual::clear();
     unsafe {
         ffi::map_clear(ffi::global_seats());
         ffi::asset_ref_clear(ffi::global_brush());
@@ -8000,6 +8017,7 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
         if (!ffi::engine_is_level_loaded(engine) || !crate::gui::controls::initialized())
             || ffi::graphics_media_mode(ffi::graphics_instance())
         {
+            manual::clear();
             {
                 let range2: Ptr = ffi::global_seats();
                 let begin2_storage = std::pin::pin!(Storage::<8>::new(None));
@@ -8029,9 +8047,11 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
         if *((*scene.add(SCENE_GRAPH_LEVEL).cast::<Ptr>()).add(LEVEL_SHOWING_RESULTS))
             .cast::<bool>()
         {
+            manual::clear();
             return;
         }
-        if ffi::friendly_progression_shop_open() {
+        let intermission = ffi::friendly_progression_shop_open();
+        if manual::start(intermission) || intermission {
             if {
                 let tmp_2 = std::pin::pin!(Storage::<4108>::new(None));
                 !(ffi::asset_ref_valid(ffi::global_brush()))
@@ -8147,11 +8167,39 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                         }
                         let view_storage =
                             std::pin::pin!(Storage::<24>::new(Some(ffi::drop_value)));
+                        let actual: i32 = ffi::input_get_local_player_input_id(
+                            devices,
+                            *player.add(PLAYER_STATE_LOCAL_INDEX).cast::<u32>(),
+                        );
+                        let input: Ptr = ffi::input_get_controller(devices, actual);
+                        let keyboard_owner: bool =
+                            (*player.add(PLAYER_STATE_LOCAL_INDEX).cast::<u32>() as i32)
+                                == ffi::input_local_keyboard_player_index(devices);
+                        let actor = *player.add(PLAYER_STATE_PLAYER_ID).cast::<u32>();
+                        let anytime = crate::timeline::access() != crate::timeline::Access::Playback
+                            && crate::online::friendly_progression::can_browse_shop(actor);
+                        let toggle = ffi::progression_ui_anonymous_namespace_input_depth(
+                            input, c_text(c"menu_shop_toggle")) > 0.5;
+                        let level = *scene.add(SCENE_GRAPH_LEVEL).cast::<Ptr>();
+                        let playing = anytime && !*engine.add(ENGINE_WAITING_FOR_INPUT).cast::<bool>()
+                            && !*engine.add(ENGINE_PAUSED).cast::<bool>()
+                            && !ffi::online_time_frozen(online) && !ffi::online_coop_cutscene(online)
+                            && !ffi::online_remote_cutscene_active(online)
+                            && *(*scene.add(SCENE_GRAPH_MAP_EDITOR).cast::<Ptr>()).add(MAP_EDITOR_STATE).cast::<u32>() == K_IN_GAME as u32
+                            && !ffi::level_dialogue_camera_control(level);
+                        let was_open = manual::shopping(actual);
+                        let accept = toggle && !ffi::is_writing_online_chat()
+                            && !crate::gui::controls::with(|ui| ui.state.io.want_text_input)
+                            && (was_open || (!ffi::engine_player_has_menu(engine, actual) && !ffi::level_has_script_focus(level)));
+                        let browsing = manual::update(actor, actual, keyboard_owner, toggle, playing, accept);
+                        if browsing && !was_open && keyboard_owner {
+                            crate::user_input::input::input_set_grab_mouse(devices, false);
+                        }
                         let view = {
                             let tmp_11 =
                                 std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
                             view_storage.create(|dst| {
-                                ffi::friendly_progression_view(
+                                crate::online::friendly_progression::view_for_ui(
                                     dst,
                                     *player.add(PLAYER_STATE_PLAYER_ID).cast::<u32>(),
                                     if ffi::online_mode_setting(
@@ -8168,6 +8216,7 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                                     } else {
                                         *seat.add(SEAT_TARGET).cast::<u32>()
                                     },
+                                    browsing,
                                 );
                             })
                         };
@@ -8226,7 +8275,7 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                         }
                         let open =
                             (*view.cast::<crate::json::jsoncpp::Value>()).field_bool(b"shop_open");
-                        let full_shop: bool = ((open && (!spectator || (count == (1i32 as u32))))
+                        let full_shop: bool = ((open && ((!spectator && !browsing) || count == 1))
                             && ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shared"))))
                             && ffi::value_as_bool(ffi::value_at_3(view, c_text(c"shop_enabled")));
                         let area_storage = std::pin::pin!(Storage::<16>::new(None));
@@ -8285,14 +8334,6 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                         {
                             break 'body_2;
                         }
-                        let actual: i32 = ffi::input_get_local_player_input_id(
-                            devices,
-                            *player.add(PLAYER_STATE_LOCAL_INDEX).cast::<u32>(),
-                        );
-                        let input: Ptr = ffi::input_get_controller(devices, actual);
-                        let keyboard_owner: bool =
-                            (*player.add(PLAYER_STATE_LOCAL_INDEX).cast::<u32>() as i32)
-                                == ffi::input_local_keyboard_player_index(devices);
                         let personal_menu = ffi::engine_player_has_menu(engine, actual);
                         let display_reward: bool = (((((((((!open
                             && ffi::value_as_bool(ffi::value_at_3(
@@ -8564,7 +8605,8 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                                         dst, area, s,
                                     );
                                 });
-                                level_hud::balances(draw, area, wallet, seat, view, now, s);
+                                let caption: &[u8] = if !anytime { b"Coins" } else if keyboard_owner { b"Shop [G]" } else { b"Shop [Y]" };
+                                level_hud::balances(draw, area, wallet, seat, view, now, s, caption);
                                 level_hud::chest_receipt(draw, area, view, s, audit);
                                 let stats_storage = std::pin::pin!(Storage::<16>::new(None));
                                 let stats = stats_storage.create(|dst| {
@@ -8714,6 +8756,7 @@ pub(crate) unsafe extern "C" fn progression_ui_draw(engine: Ptr) {
                 }
                 view::advance_cursor(begin1, 72);
             }
+            manual::finish();
         }
         {
             let it_storage = std::pin::pin!(Storage::<8>::new(None));

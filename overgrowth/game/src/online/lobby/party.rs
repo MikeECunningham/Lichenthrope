@@ -22,6 +22,7 @@ struct Party {
     arrivals: i32,
     revision: u32,
     watchers: BTreeMap<u32, i32>,
+    joined: Vec<arrival::Arrival>,
     players: BTreeMap<u32, u8>,
     peers: Peers,
     ready: Peers,
@@ -241,6 +242,17 @@ impl Party {
     }
 }
 
+// The real party stays in the lobby while a match or replay simulates
+// its own seats. Ready votes, observers and last-match data belong to
+// the party that created them.
+thread_local! {static BACKGROUND:RefCell<Party> = RefCell::default();}
+pub(crate) fn swap_rooms() {
+    BACKGROUND.with(|other| ROOM.with(|room| room.swap(other)));
+}
+pub(crate) fn arrival_policy() -> i32 {
+    ROOM.with_borrow(|room| room.arrivals)
+}
+
 pub(crate) fn reset() {
     ROOM.set(Party::default());
 }
@@ -318,6 +330,32 @@ pub(crate) fn can_start() -> bool {
 pub(crate) fn watching(id: u32) -> bool {
     ROOM.with_borrow(|r| r.watchers.contains_key(&id))
 }
+pub(super) fn arrival(row: &arrival::Arrival) {
+    ROOM.with_borrow_mut(|r| {
+        r.joined.push(row.clone());
+        r.watch(row.id, row.policy);
+    });
+}
+pub(super) fn joined() -> Vec<arrival::Arrival> {
+    ROOM.with_borrow(|r| {
+        let mut joined = r.joined.clone();
+        for row in &mut joined {
+            row.policy = r.watchers.get(&row.id).copied().unwrap_or(IMMEDIATE);
+        }
+        joined
+    })
+}
+pub(super) fn restore_joined(rows: &[arrival::Arrival]) {
+    ROOM.with_borrow_mut(|r| {
+        for old in r.joined.drain(..) {
+            r.watchers.remove(&old.id);
+        }
+        for row in rows {
+            r.joined.push(row.clone());
+            r.watch(row.id, row.policy);
+        }
+    })
+}
 pub(super) fn late(id: u32) {
     ROOM.with_borrow_mut(|r| {
         if r.arrivals != IMMEDIATE {
@@ -362,6 +400,33 @@ unsafe fn spawn(net: Ptr, peer: u8) {
         {
             online_assign_peer_avatars(net, peer);
         }
+    }
+}
+
+// Apply a validated command from the match host on every simulator. All
+// timeline seats are local to the simulated world, regardless of device.
+pub(super) unsafe fn admit(net: Ptr, id: u32, policy: u8) -> bool {
+    unsafe {
+        if !watching(id)
+            || policy > WATCH as u8
+            || !ffi::online_is_local_only_session(net)
+            || ffi::online_lobby_waiting(net)
+            || session(net).is_null()
+        {
+            return false;
+        }
+        let Some(seat) = roster::seats(session(net))
+            .into_iter()
+            .find(|s| s.id == id && !s.bot)
+        else {
+            return false;
+        };
+        ROOM.with_borrow_mut(|r| r.watch(id, i32::from(policy)));
+        if i32::from(policy) == IMMEDIATE {
+            spawn(net, seat.peer);
+        }
+        online_broadcast_lobby(net);
+        i32::from(policy) == IMMEDIATE
     }
 }
 
@@ -466,6 +531,9 @@ pub(crate) unsafe fn action(net: Ptr, op: &[u8], id: u32, value: i32, actor: u32
                     || (!waiting && !watching(id))
                 {
                     return false;
+                }
+                if !waiting && crate::timeline::events::enabled() {
+                    return crate::timeline::events::admit(id, value);
                 }
                 ROOM.with_borrow_mut(|r| r.watch(id, value));
                 if !waiting && value == IMMEDIATE {

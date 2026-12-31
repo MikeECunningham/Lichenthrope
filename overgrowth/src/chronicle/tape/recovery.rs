@@ -42,12 +42,12 @@ impl Journal {
         self.keep = self.has_mark;
         self.keep
     }
-    pub(super) fn record(&mut self, hasher: &blake3::Hasher, ticks: u64) -> io::Result<()> {
+    pub(super) fn record(&mut self, hasher: &blake3::Hasher, total: u64) -> io::Result<()> {
         let mut buf = [0u8; SLOT];
         buf[..8].copy_from_slice(FORMAT);
         buf[8..16].copy_from_slice(&hasher.count().to_le_bytes());
-        buf[16..24].copy_from_slice(&ticks.to_le_bytes());
-        let id = hasher.clone().update(&ticks.to_le_bytes()).finalize();
+        buf[16..24].copy_from_slice(&total.to_le_bytes());
+        let id = hasher.clone().update(&total.to_le_bytes()).finalize();
         buf[24..].copy_from_slice(id.as_bytes());
         self.file.write_all_at(&buf, self.next)?;
         self.has_mark = true;
@@ -72,6 +72,7 @@ pub(super) fn remove_open(file: &File, path: &Path) {
 struct Mark {
     len: u64,
     ticks: u64,
+    roster: u8,
     id: [u8; 32],
 }
 impl Mark {
@@ -82,13 +83,14 @@ impl Mark {
             return None;
         }
         let len = u64::from_le_bytes(buf[8..16].try_into().unwrap());
-        let ticks = u64::from_le_bytes(buf[16..24].try_into().unwrap());
-        if len > max || ticks == 0 || ticks > len / MIN_TICK {
+        let (ticks, roster) = unpack_footer(u64::from_le_bytes(buf[16..24].try_into().unwrap()));
+        if len > max || ticks == 0 || ticks > len / MIN_TICK || roster > 32 {
             return None;
         }
         Some(Self {
             len,
             ticks,
+            roster,
             id: buf[24..].try_into().unwrap(),
         })
     }
@@ -97,8 +99,9 @@ impl Mark {
         // a bogus record must not fill the disk with a bogus recording.
         part.rewind()?;
         let mut hash = blake3::Hasher::new();
+        let end = footer(self.ticks, self.roster).to_le_bytes();
         if io::copy(&mut part.take(self.len), &mut hash)? != self.len
-            || hash.update(&self.ticks.to_le_bytes()).finalize().as_bytes() != &self.id
+            || hash.update(&end).finalize().as_bytes() != &self.id
         {
             return Err(invalid("unverified recording prefix"));
         }
@@ -110,15 +113,21 @@ impl Mark {
             return Err(invalid("incomplete recording prefix"));
         }
         out.count = self.ticks;
+        out.roster = self.roster;
         out.finish()?;
         let mut reader = Reader::open(&out.temporary)?;
         if reader.id != self.id {
             return Err(invalid("recording changed during recovery"));
         }
         let mut keys = super::super::Keys::new();
+        let mut roster = 0;
         for i in 0..reader.count {
             let (changes, _) = reader.next(i)?;
+            roster = super::super::arrivals::total(roster, &changes);
             super::super::inputs::patch(&mut keys, changes).map_err(invalid)?;
+        }
+        if roster != self.roster {
+            return Err(invalid("recovered roster disagrees with the input history"));
         }
         // Atomic no-clobber publication. A crash immediately after linking
         // is idempotent. Never overwrite a save, branch or prior last game.
@@ -300,6 +309,55 @@ mod tests {
             fs::remove_dir_all(&self.0).unwrap();
         }
     }
+    #[test]
+    fn recovered_join_keeps_the_roster_separate_from_elapsed_ticks() {
+        use crate::chronicle::{arrivals, entry::Entry, match_setup};
+        let dir = Directory::new("late");
+        let mut header = Header {
+            level: "Data/Levels/Recovery.xml".into(),
+            seed: 812,
+            no_dialogues: true,
+            level_history: Default::default(),
+            witness: WITNESS,
+            environment: Some(crate::chronicle::environment::tests::sample()),
+            entry: None,
+        };
+        header.entry = Some(Entry::lobby(
+            &match_setup::Options {
+                mode: Some("deathmatch".into()),
+                players: Some(1),
+                ..Default::default()
+            },
+            None,
+        ));
+        let mut writer = Writer::create(dir.path(), &header).unwrap();
+        for _ in 0..119 {
+            writer.push(&[], None).unwrap();
+        }
+        let join = arrivals::command(&lichenthrope_game::timeline::Arrival {
+            id: 8,
+            index: 1,
+            team: 2,
+            policy: 0,
+            ledge_assist: true,
+            name: "Rook".into(),
+        });
+        writer.push(std::slice::from_ref(&join), None).unwrap();
+        let marker = writer.journal.as_ref().unwrap().path.clone();
+        writer.complete = false;
+        drop(writer);
+        let latest = Mark::read(&File::open(marker).unwrap(), SLOT as u64, u64::MAX).unwrap();
+        assert_eq!((latest.ticks, latest.roster), (120, 2));
+        let films = dir.films();
+        assert_eq!(films.len(), 1);
+        let mut replay = Reader::open(&films[0]).unwrap();
+        assert_eq!((replay.count, replay.joined), (120, 2));
+        for i in 0..119 {
+            replay.next(i).unwrap();
+        }
+        assert_eq!(replay.next(119).unwrap().0, vec![join]);
+    }
+
     #[test]
     fn failed_publication_retains_final_prefix_and_retries_only_this_path() {
         let dir = Directory::new("publish");

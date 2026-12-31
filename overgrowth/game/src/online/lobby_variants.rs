@@ -246,7 +246,7 @@ unsafe fn save(mode: &str, name: &str, desc: &str) -> Option<()> {
                 options[key] = json!(row.add(PAIR_SECOND).cast::<i32>().read());
             });
         }
-        if mode == "survival" {
+        if matches!(mode, "survival" | "wolfire_survivors") {
             options[REROLL_WAVES] = json!(lobby_settings::get(
                 online_instance(),
                 REROLL_WAVES.as_bytes()

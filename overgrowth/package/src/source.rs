@@ -146,6 +146,7 @@ pub(super) fn export(project: &Path, source: &Path, out: &Path) -> Result<()> {
         "LICENSE",
         "README.md",
         "DEVELOPMENT.md",
+        "docs/portable-checkpoints.md",
         "content/README.md",
         "Cargo.lock",
         ".gitignore",

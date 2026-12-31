@@ -298,20 +298,28 @@ mod tests {
         for battery in [1, 2, 3, 4, 6, 11, 15, 16, 34, 64, 90] {
             for wave in 1..=lich_waves(battery) {
                 for rate in 0..=4 {
-                    let prices = rates::pack([rate, rate, rate, rate, rate, rate, 0, 0]);
-                    for options in [0, 31, 3968, 4095] {
+                    let prices = rates::pack([rate, rate, rate, rate, rate, rate, 0, rate]);
+                    for options in [0, 31, 3968, 4095, 8191] {
+                        let ceiling = if options == 8191 {
+                            super::super::INSANE
+                        } else {
+                            super::super::FIXED
+                        };
                         for credits in [-4, 0, 7] {
                             let seed = -257 * wave + battery * rate + credits;
                             let total = lich_waves(battery) + i32::from(credits > 0);
                             let budget = (lich_wave_budget(battery, wave, total) + credits).max(1);
-                            let units = plan(Request {
-                                seed,
-                                battery,
-                                wave,
-                                budget,
-                                options,
-                                prices,
-                            });
+                            let units = plan_with_ceiling(
+                                Request {
+                                    seed,
+                                    battery,
+                                    wave,
+                                    budget,
+                                    options,
+                                    prices,
+                                },
+                                ceiling,
+                            );
                             word(budget);
                             word(units.len() as i32);
                             for u in units {
@@ -324,7 +332,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(digest, 14_609_690_834_043_637_064);
+        assert_eq!(digest, 14_660_062_245_134_947_124);
     }
 
     fn request(battery: i32) -> Request {
@@ -342,13 +350,13 @@ mod tests {
         let r = Request {
             prices: rates::pack([2, 2, 2, 2, 2, 2, 0, 1]),
             options: (1 << 13) - 1,
-            budget: 18,
+            budget: 73,
             ..request(12)
         };
         assert!(
-            offers(r, 23, 18, super::super::INSANE)
+            offers(r, 23, 73, super::super::INSANE)
                 .iter()
-                .any(|o| { o.price == 18 && o.raider.upgrades >> 28 == super::super::INSANE })
+                .any(|o| { o.price == 73 && o.raider.upgrades >> 28 == super::super::INSANE })
         );
     }
 

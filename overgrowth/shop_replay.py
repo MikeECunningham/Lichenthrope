@@ -22,22 +22,21 @@ SETTINGS = {
     "progression_shop": 1,
     "progression_timer": 0,
     "progression_shared": 1,
-    "progression_gain_round": 1,
-    "progression_gain_match": 1,
+    "progression_gain_damage_coins": 1,
+    "progression_gain_kill_coins": 1,
     "progression_levels": 0,
 }
 
 
 def settings(**overrides):
     return [v for name, value in (SETTINGS | overrides).items()
-            for v in ("--setting", f"{name}={value}")]
+            if value is not None for v in ("--setting", f"{name}={value}")]
 
 
 def survivors_settings():
-    return settings(progression_levels=1, progression_shop=0,
+    return settings(progression_levels=1, progression_shop=1, progression_gain_sale_coins=1, progression_timer=None,
                     challenge_dynamic_archetype=1, challenge_archetype=2,
-                    progression_shared_xp=1, progression_shared_choices=0,
-                    **{"og-online-survival.continuous": 1})
+                    progression_shared_xp=1, progression_shared_choices=0)
 
 
 def receipts(log):
@@ -50,27 +49,32 @@ def receipts(log):
 SHOP_TICK = 7300
 
 
-def verify(out):
+def verify(out, anytime=False):
     anchor_tick = SHOP_TICK
     total = anchor_tick + 470
     orders = out / "orders.json"
+    # A cleared battery advances the order generation even when its
+    # automatic shop is turned off, expiring packets from the last one.
+    generation = 1
     orders.write_text(json.dumps([
         # The command seat is human zero. It cannot impersonate a bot or
         # reuse an order issued for a different shop generation.
         dict(tick=anchor_tick + 40, actor=2, target=2, generation=1, shop="buy", key="speed"),
-        dict(tick=anchor_tick + 41, actor=255, target=255, generation=17, shop="buy", key="speed"),
-        dict(tick=anchor_tick + 68, actor=255, target=255, generation=1, shop="buy", key="damage"),
-        dict(tick=anchor_tick + 80, actor=255, target=255, generation=1, shop="ready"),
+        dict(tick=anchor_tick + 41, actor=255, target=255, generation=0, shop="buy", key="speed"),
+        dict(tick=anchor_tick + 68, actor=255, target=255, generation=generation, shop="buy", key="damage"),
+        dict(tick=anchor_tick + 80, actor=255, target=255, generation=generation, shop="ready"),
     ]))
-    wanted = [(0, False), (0, False), (0, True), (0, True)]
+    # Opening the inventory is private UI. A buy must replay without
+    # opening it, and a late Ready cannot pause or dismiss a live game.
+    wanted = [(0, False), (0, False), (0, True), (0, not anytime)]
     tape = out / "shop.lct"
     cache = ["--checkpoint-cache", out / "points", "--checkpoint-every", anchor_tick]
-    log = drive("shop-record", cache + settings() + [
+    log = drive("shop-record", cache + settings(progression_shop_anytime=int(anytime), progression_levels=int(anytime)) + [
         "--match", "survival", "--players", 1, "--bots", 2, "--seed", 157,
         "--commands", orders, "--record", tape, "--ticks", total, "--step-batch", 12,
     ], 3, LEVEL)
     assert f"Recorded {total} ticks" in log and receipts(log) == wanted, receipts(log)
-    print("Shop rejected two invalid orders and accepted purchase and readiness")
+    print("Live shop accepted purchase and refused readiness" if anytime else "Intermission purchase and readiness accepted")
     for anchor, workers in ((0, 4), (anchor_tick, 2)):
         opts = cache + ["--verify", tape, "--step-batch", 17 if not anchor else 18]
         if anchor:
@@ -132,7 +136,7 @@ def verify_survivors(out):
     cache = ["--checkpoint-cache", out / "arrivals", "--checkpoint-every", anchor]
     rules = survivors_settings()
     log = drive("stream-record", cache + rules + [
-        "--match", "survival", "--players", 1, "--bots", 1, "--seed", 157,
+        "--match", "wolfire_survivors", "--players", 1, "--bots", 1, "--seed", 157,
         "--record", tape, "--ticks", total, "--step-batch", 11,
     ], 2, LEVEL)
     assert f"Recorded {total} ticks" in log, log[-1500:]
@@ -195,6 +199,7 @@ if __name__ == "__main__":
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--endurance", action="store_true", help="Check XP and recycled actor IDs over 24,000 ticks")
     checks.add_argument("--rewards", action="store_true", help="Check level choices across rollback")
+    checks.add_argument("--anytime", action="store_true", help="Buy during live play with levels enabled")
     checks.add_argument("--survivors", action="store_true", help="Check continuous spawns and boss timing state")
     args = parser.parse_args()
     if {name for _, name in socket.if_nameindex()} != {"lo"}:
@@ -213,4 +218,4 @@ if __name__ == "__main__":
     elif args.rewards:
         verify_rewards(output)
     else:
-        verify(output)
+        verify(output, args.anytime)

@@ -6,10 +6,32 @@ use crate::online::escorts;
 pub use crate::online::friendly_progression::PROGRESSION_RUN_VERSION;
 use std::cell::RefCell;
 
+/// Include command diagnostics in the same logfile as the rest of the game.
+/// Windows release builds do not necessarily have a visible console.
+pub fn log(warning: bool, message: &str) {
+    use crate::logging::logdata;
+    let level = if warning {
+        logdata::WARNING
+    } else {
+        logdata::INFO
+    };
+    logdata::record(
+        level,
+        b"mp",
+        b"timeline.rs",
+        line!() as i32,
+        format!("{message}\n").as_bytes(),
+    );
+}
+
+pub use crate::online::lobby::arrival::Arrival;
 pub mod accumulators;
 pub mod events;
 pub mod slot;
-pub use crate::internal::{config::lookup::rule_number, modloading::{Provider, Sources}};
+pub use crate::internal::{
+    config::lookup::rule_number,
+    modloading::{Provider, Sources},
+};
 
 /// The map contains logical player slots. Scene ids are recreated on load.
 pub type Escorts = std::collections::BTreeMap<u32, u32>;
@@ -42,6 +64,7 @@ pub struct Entry {
     pub mods: Vec<u8>,
     pub history: Vec<u8>,
     pub roster: Option<(u32, Vec<u8>)>,
+    pub upgrades: Option<crate::profiles::UpgradePool>,
     // Transient lookup context for a plain Single Player load. A private
     // lobby already publishes its looks, even with a roster of one.
     pub solo_profile: Option<(u32, serde_json::Value)>,
@@ -213,12 +236,19 @@ pub unsafe fn invite(selected: &str) -> Result<(String, Entry, bool), String> {
         if level != selected && !level.starts_with("@random:") && !chosen {
             return Err("The map selection changed. Choose the map again.".into());
         }
+        let (entry, honour) = public_room(net, text(ffi::online_lobby_campaign(net))?)?;
+        Ok((selected.into(), entry, honour))
+    }
+}
+
+unsafe fn public_room(net: Ptr, campaign: String) -> Result<(Entry, bool), String> {
+    unsafe {
         Ok((
-            selected.into(),
             Entry {
                 solo_profile: None,
+                upgrades: None,
                 companions: Escorts::default(),
-                campaign: text(ffi::online_lobby_campaign(net))?,
+                campaign,
                 mode: Some(text(ffi::online_lobby_mode(net))?),
                 layout: ffi::online_lobby_layout(net),
                 rules: encode(ffi::online_save_game_rules(net))?,
@@ -231,6 +261,111 @@ pub unsafe fn invite(selected: &str) -> Result<(String, Entry, bool), String> {
             },
             ffi::online_lobby_honour_mode(net),
         ))
+    }
+}
+
+/// A concrete host choice, after voting, launcher redirects and random map
+/// selection. The socket service never borrows any of these engine objects.
+pub struct Match {
+    pub upgrades: crate::profiles::UpgradePool,
+    pub level: String,
+    pub entry: Entry,
+    pub honour: bool,
+    pub slot: Option<i32>,
+}
+thread_local! {
+    static START: RefCell<Option<Result<Match, String>>> = const {RefCell::new(None)};
+    static OPEN_GAME: std::cell::Cell<bool> = const {std::cell::Cell::new(false)};
+}
+pub(crate) unsafe fn start_party(net: Ptr, level: Ptr, campaign: Ptr, slot: i32) -> bool {
+    if START.with_borrow(Option::is_some) {
+        return true;
+    }
+    // Old snapshot-only saves still load through the world loader.
+    if slot >= 0
+        && super::archive::recording(&unsafe { crate::online::host_values::write_path() }, slot)
+            .is_none()
+    {
+        log(
+            true,
+            "Loading a legacy multiplayer snapshot without replay history.",
+        );
+        return false;
+    }
+    let draft = || unsafe {
+        let (entry, honour) = public_room(net, text(campaign)?)?;
+        let upgrades = crate::online::local_profiles::match_upgrades(net)?;
+        Ok(Match {
+            upgrades,
+            level: text(level)?,
+            entry,
+            honour,
+            slot: (slot >= 0).then_some(slot),
+        })
+    };
+    START.set(Some(draft()));
+    true
+}
+
+pub fn mode_title(mode: &str) -> Option<&'static str> {
+    crate::online::pvp_settings::title(mode).or(match mode {
+        "survival" => Some("Survival"),
+        "wolfire_survivors" => Some("Wolfire Survivors"),
+        "sandbox" => Some("Sandbox"),
+        "arena" => Some("Arena"),
+        "freeplay" => Some("Freeplay"),
+        _ => None,
+    })
+}
+
+/// A pause-menu callback can still own script references into the running
+/// scene. Only the driver may close that scene, at the following boundary.
+pub(crate) fn request_online() -> bool {
+    if !matches!(access(), Access::Live | Access::Branch) {
+        return false;
+    }
+    OPEN_GAME.set(true);
+    true
+}
+
+pub fn take_online_request() -> bool {
+    OPEN_GAME.take()
+}
+
+/// # Safety
+/// The frame driver owns the current local game and has just sealed a
+/// verified command prefix. Keep the lobby and do not report a match end.
+pub unsafe fn leave_for_online(
+    players: u32,
+) -> Result<crate::screening::Reservation, &'static str> {
+    unsafe {
+        let net = ffi::online_instance();
+        if !ffi::online_is_local_only_session(net)
+            || ffi::online_lobby_waiting(net)
+            || ffi::online_lobby_build(net)
+            || ffi::online_lobby_honour_mode(net)
+            || ffi::online_local_lobby_player_count(net) != players
+        {
+            return Err("The local party changed while opening this game.");
+        }
+        let port = crate::screening::Reservation::bind(net)?;
+        super::session_saves_on_return_to_lobby();
+        crate::online::lobby::online_prepare_return_to_lobby(net);
+        Ok(port)
+    }
+}
+
+pub fn take_match() -> Option<Result<Match, String>> {
+    START.take()
+}
+
+/// # Safety
+/// The driver must own the idle menu and have queued the validated
+/// transition before switching simulations.
+pub unsafe fn run_party() -> bool {
+    unsafe {
+        super::session_saves_leave_lobby();
+        launch(None)
     }
 }
 
@@ -266,6 +401,11 @@ unsafe fn capture() -> Result<Option<Entry>, String> {
             None
         };
         Ok(Some(Entry {
+            upgrades: if (room || solo) && access() == Access::Live {
+                Some(crate::online::local_profiles::match_upgrades(net)?)
+            } else {
+                None
+            },
             solo_profile,
             companions: if room {
                 companions()

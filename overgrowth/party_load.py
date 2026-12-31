@@ -1,6 +1,7 @@
 """Pause-menu load with unchanged seats, a fresh ready check and a changed party.
 Run in a private network namespace containing only the loopback interface.
 """
+import json
 import os
 from pathlib import Path
 import socket
@@ -36,14 +37,23 @@ def start(ctx, port, voting=None):
     _deployed(host)
     for g in players[1:]:
         _ready(g, SANDBOX_MAP)
-    # Give the loaded game a unique observable state even on the same map.
-    _code(host, "battery=6;due=the_time+900;Publish();", "level", "level_specific")
+    # Never mutate just the host in a networked game. Save a real command
+    # prefix, advance past it and check the exact takeover tick on every peer.
+    if voting is None:
+        _code(host, "battery=6;due=the_time+900;Publish();", "level", "level_specific")
+    else:
+        host.bridge.wait(lambda: host.bridge.status()["game_time"] > 2, 20, what="initial commands")
     host.bridge.wait(lambda: _probe(host, "SessionSave(2)", "level") == "true",
                      12, what="writable session")
     card = Path(host.writedir)/"Data/SessionSaves/slot2.json"
     host.bridge.wait(card.exists, 55, what="slot written")
-    _code(host, "battery=7;", "level", "level_specific")
-    return players
+    if voting is None:
+        _code(host, "battery=7;", "level", "level_specific")
+        return players, None
+    tick = json.loads(card.read_text())["timeline"]["ticks"]
+    host.bridge.wait(lambda: host.bridge.status()["game_time"] > tick / 120 + 1, 20,
+                     what="game advanced past the save")
+    return players, tick
 
 
 def vote(players):
@@ -68,7 +78,7 @@ def lobby(game):
 
 
 def exercise(ctx, port, voting=None, changed=False):
-    players = start(ctx, port, voting)
+    players, tick = start(ctx, port, voting)
     host = players[0]
     if changed:
         assert _probe(host, "LobbyAddLocalPlayer()", "level") == "true"
@@ -95,10 +105,14 @@ def exercise(ctx, port, voting=None, changed=False):
         status = host.bridge.status()
         if not status["level_loaded"] or status["online"]["lobby_waiting"]:
             return False
+        if tick is not None:
+            return all(f"Control returned at tick {tick}" in
+                       (Path(g.dir) / "console.log").read_text(errors="replace") for g in players)
         return _probe(host, "battery", "level", "level_specific") == "6"
     host.bridge.wait(restored, 90, what="restored battery")
     for game in players:
         _ready(game, SANDBOX_MAP)
+        assert "MULTIPLAYER DESYNC" not in (Path(game.dir) / "console.log").read_text(errors="replace")
         assert len(_rows(game)) == (3 if changed else 2)
         errors = scenarios.script_errors(game)
         assert not errors, errors

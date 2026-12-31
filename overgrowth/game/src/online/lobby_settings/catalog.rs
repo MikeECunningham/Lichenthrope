@@ -17,7 +17,7 @@ pub(super) struct Rule<'a> {
 
 impl Rule<'_> {
     pub fn valid(&self, value: i32, mode: &[u8]) -> bool {
-        let count = if mode == SURVIVAL {
+        let count = if mode == SURVIVAL || mode == SURVIVORS {
             self.choices
         } else {
             self.regular

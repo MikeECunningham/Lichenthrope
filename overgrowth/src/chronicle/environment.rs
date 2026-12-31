@@ -259,19 +259,22 @@ impl Environment {
         let scan = Scan::collect(map)?;
         let level = fs::read(&scan.sources.level)
             .map_err(|e| format!("Cannot read campaign map {map}: {e}"))?;
-        // Same mounted providers and negotiated controller options. Only
-        // the map file changes within a running command campaign.
+        // Begin the next chapter with all preferences confirmed in this one.
+        let mut rules = self.rules.clone();
+        rules.ledges = timeline::views::ledge_mask().unwrap_or(rules.ledges);
         Ok(Self {
+            rules,
             level: geometry::level(&scan.sources.paths, map, &level)
                 .map_err(|e| format!("Cannot identify campaign level {map}: {e}"))?,
             ..self.clone()
         })
     }
-    // Initial offers use local controller indices. A stored party has the
-    // final mask for all seats. Expose the local suffix so negotiation
-    // reads the settings of this peer, even after a split-screen swap.
-    pub(super) fn project_seats(&mut self, base: u32) {
-        self.rules.ledges >>= base;
+    pub fn adopt_recorded(&mut self, data: &[u8; OFFER_SIZE]) -> Result<(), String> {
+        self.rules = self.decode(data)?;
+        Ok(())
+    }
+    pub fn arriving_assist(&self, data: &[u8; OFFER_SIZE]) -> Result<u32, String> {
+        Ok(self.decode(data)?.ledges)
     }
     pub fn offer(&self) -> [u8; OFFER_SIZE] {
         let mut buf = [0; OFFER_SIZE];
@@ -578,9 +581,19 @@ impl Session {
             }
             let mut writer = Writer::create(path, &self.header).map_err(|e| e.to_string())?;
             if let (Some(n), Some(source)) = (self.branch, &mut self.reader) {
+                let mut local = self.link.as_mut().and_then(|link| link.resume.as_mut());
                 writer
-                    .prefix(source, n)
+                    .prefix(source, n, |w| {
+                        if let Some(copy) = &mut local
+                            && let Some(id) = copy.shorter.matched(w)
+                        {
+                            copy.anchors.push(id);
+                        }
+                    })
                     .map_err(|e| format!("Failed to copy recording prefix: {e}"))?;
+                if let Some(copy) = local {
+                    self.checkpoints.extend(&copy.anchors);
+                }
             }
             self.writer = Some(writer.into())
         }
@@ -717,6 +730,20 @@ pub(super) mod tests {
         assert_eq!(host, peer);
         assert_eq!(host.rules.ledges, 0b11100);
         assert_eq!(host.rules.difficulty, 0.5f32.to_bits());
+    }
+    #[test]
+    fn late_join_preserves_the_entire_initial_mask_until_the_arrival() {
+        for (initial, local) in [(SOLO, 0), (0, SOLO), (0b011, 0b10)] {
+            let mut host = sample();
+            let mut guest = sample();
+            host.rules.ledges = initial;
+            guest.rules.ledges = local;
+            guest.rules.difficulty = 0.9f32.to_bits();
+            assert_eq!(host.arriving_assist(&guest.offer()).unwrap(), local);
+            assert_eq!(host.rules.ledges, initial);
+            guest.adopt_recorded(&host.offer()).unwrap();
+            assert_eq!(guest, host);
+        }
     }
     #[test]
     fn cannot_start_with_another_level_or_inject_unsupported_rules() {

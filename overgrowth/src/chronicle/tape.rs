@@ -19,6 +19,18 @@ pub(super) const WITNESS: u8 = 47;
 const MAGIC: &[u8; 8] = b"LICH\0\x01\r\n";
 const MAX_PACKET: usize = 1 << 20;
 const FOOTER: u64 = 40;
+// The high byte indexes the last human seat appended to this chapter.
+// Zero means an unchanged roster. The commands remain authoritative.
+// Keeping this in the authenticated footer makes listing years of games
+// independent of decoding all of their input rows.
+const TICKS: u64 = (1 << 56) - 1;
+fn footer(count: u64, roster: u8) -> u64 {
+    count | (u64::from(roster) << 56)
+}
+fn unpack_footer(total: u64) -> (u64, u8) {
+    (total & TICKS, (total >> 56) as u8)
+}
+
 // Even a tick with no input changes has a length and an encoded empty list.
 const MIN_TICK: u64 = 4 + 1;
 // Command lengths have plenty of spare bits. Use one to omit the observation,
@@ -36,7 +48,7 @@ pub(super) fn read_length(length: [u8; 4]) -> (usize, bool) {
     ((raw & !INPUTS_ONLY) as usize, raw & INPUTS_ONLY == 0)
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub(super) struct Header {
     pub level: String,
     pub seed: u32,
@@ -102,13 +114,26 @@ fn encode<W: Write, T: Serialize + ?Sized>(
     out.write_all(&row_length(data.len(), checked))?;
     out.write_all(&data)
 }
-fn decode<T: DeserializeOwned>(src: &mut impl Read, size: usize) -> io::Result<T> {
+fn packet(src: &mut impl Read, size: usize) -> io::Result<Vec<u8>> {
     if size == 0 || size > MAX_PACKET {
         return Err(invalid("bad timeline packet length"));
     }
     let mut data = vec![0; size];
     src.read_exact(&mut data)?;
-    rmp_serde::from_slice(&data).map_err(invalid)
+    Ok(data)
+}
+fn decode<T: DeserializeOwned>(src: &mut impl Read, size: usize) -> io::Result<T> {
+    rmp_serde::from_slice(&packet(src, size)?).map_err(invalid)
+}
+fn header_bytes(src: &mut impl Read) -> io::Result<Vec<u8>> {
+    let mut magic = [0; 8];
+    src.read_exact(&mut magic)?;
+    if &magic != MAGIC {
+        return Err(invalid("unknown timeline format"));
+    }
+    let mut size = [0; 4];
+    src.read_exact(&mut size)?;
+    packet(src, u32::from_le_bytes(size) as usize)
 }
 
 pub(super) struct Writer {
@@ -118,6 +143,7 @@ pub(super) struct Writer {
     // file. The only operation allowed to close this buffer consumes self.
     file: Option<BufWriter<File>>,
     count: u64,
+    roster: u8,
     complete: bool,
     digest: blake3::Hasher,
     journal: Option<recovery::Journal>,
@@ -177,6 +203,7 @@ impl Writer {
             temporary,
             file: Some(BufWriter::new(file)),
             count: 0,
+            roster: 0,
             complete: true,
             digest: blake3::Hasher::new(),
             journal: None,
@@ -200,6 +227,7 @@ impl Writer {
             return Err(invalid("live recording changed during save"));
         }
         snapshot.count = self.count;
+        snapshot.roster = self.roster;
         Ok(Some((self.count, snapshot.commit()?)))
     }
     pub fn push(&mut self, changes: &[Change], hash: Option<Digest>) -> io::Result<()> {
@@ -213,6 +241,7 @@ impl Writer {
         if let Some(hash) = hash {
             self.write_all(&hash)?;
         }
+        self.roster = super::arrivals::total(self.roster, changes);
         self.count += 1;
         if self.journal.is_some() && (self.count == 1 || self.count.is_multiple_of(120)) {
             self.mark()?;
@@ -224,7 +253,7 @@ impl Writer {
         self.flush()?;
         if let Some(journal) = &mut self.journal
             && !journal.stalled
-            && let Err(error) = journal.record(&self.digest, self.count)
+            && let Err(error) = journal.record(&self.digest, footer(self.count, self.roster))
         {
             eprintln!("Could not checkpoint the recording for recovery: {error}");
             // Keep the other slot and its lock until commit.
@@ -234,7 +263,12 @@ impl Writer {
     }
     /// Copy just the selected past. Always validate the command payload
     /// even if a cached snapshot will skip executing most of these ticks.
-    pub fn prefix(&mut self, source: &mut Reader, tick: u64) -> io::Result<()> {
+    pub fn prefix(
+        &mut self,
+        source: &mut Reader,
+        tick: u64,
+        mut visit: impl FnMut(&Self),
+    ) -> io::Result<()> {
         if self.count != 0 || tick > source.count {
             return Err(invalid("invalid timeline branch"));
         }
@@ -248,6 +282,7 @@ impl Writer {
             let (changes, hash) = source.next(i)?;
             super::inputs::patch(&mut keys, changes.clone()).map_err(invalid)?;
             self.push(&changes, hash)?;
+            visit(self);
         }
         self.journal = journal;
         if self.count != 0 && self.journal.is_some() {
@@ -261,8 +296,34 @@ impl Writer {
     pub fn confirmed(&self) -> Option<u64> {
         (self.complete && self.count > 0).then_some(self.count)
     }
+    /// Identity of the tape if the current confirmed tick were its end.
+    pub fn prefix_digest(&self) -> [u8; 32] {
+        *self
+            .digest
+            .clone()
+            .update(&footer(self.count, self.roster).to_le_bytes())
+            .finalize()
+            .as_bytes()
+    }
+    /// Borrow an independent file handle pinned to this confirmed prefix.
+    /// The transfer worker never seeks the writer or reads later inputs.
+    pub fn live(&mut self) -> io::Result<Reader> {
+        let count = self
+            .confirmed()
+            .ok_or_else(|| invalid("No confirmed timeline yet"))?;
+        self.flush()?;
+        let meta = footer(count, self.roster);
+        let id = self.prefix_digest();
+        Reader::prefix_file(
+            &self.temporary,
+            BufReader::new(File::open(&self.temporary)?),
+            meta,
+            id,
+            self.offset(),
+        )
+    }
     fn finish(&mut self) -> io::Result<()> {
-        let length = self.count.to_le_bytes();
+        let length = footer(self.count, self.roster).to_le_bytes();
         self.write_all(&length)?;
         let checksum = self.digest.finalize();
         self.buffer().write_all(checksum.as_bytes())?;
@@ -323,7 +384,9 @@ pub(super) struct Reader {
     path: PathBuf,
     pub header: Header,
     pub count: u64,
+    pub joined: u8,
     pub id: [u8; 32],
+    first: u64,
     end: u64,
 }
 impl Reader {
@@ -333,7 +396,19 @@ impl Reader {
     }
 
     pub fn open(path: &Path) -> io::Result<Self> {
+        Self::open_for(path, None)
+    }
+    pub(super) fn open_for(path: &Path, chapter: Option<&[u8; 32]>) -> io::Result<Self> {
         let mut file = BufReader::new(File::open(path)?);
+        // A guest may have years of unrelated games. Reject them after the
+        // setup packet, before reading all their input rows. A match never
+        // skips the full integrity check or the later command-prefix check.
+        if let Some(expected) = chapter {
+            if blake3::hash(&header_bytes(&mut file)?).as_bytes() != expected {
+                return Err(invalid("different match setup"));
+            }
+            file.rewind()?;
+        }
         let size = file.get_ref().metadata()?.len();
         if size < FOOTER + MAGIC.len() as u64 {
             return Err(invalid("truncated timeline"));
@@ -348,27 +423,47 @@ impl Reader {
         file.seek(SeekFrom::Start(size - FOOTER))?;
         let mut total = [0; 8];
         file.read_exact(&mut total)?;
-        let count = u64::from_le_bytes(total);
+        Self::prefix_file(
+            path,
+            file,
+            u64::from_le_bytes(total),
+            expected,
+            size - FOOTER,
+        )
+    }
+    fn prefix_file(
+        path: &Path,
+        mut file: BufReader<File>,
+        total: u64,
+        expected: [u8; 32],
+        end: u64,
+    ) -> io::Result<Self> {
+        let (count, joined) = unpack_footer(total);
         file.rewind()?;
-        let mut magic = [0; 8];
-        file.read_exact(&mut magic)?;
-        if &magic != MAGIC {
-            return Err(invalid("unknown timeline format"));
-        }
-        let mut header_size = [0; 4];
-        file.read_exact(&mut header_size)?;
-        let header: Header = decode(&mut file, u32::from_le_bytes(header_size) as usize)?;
+        let header: Header = rmp_serde::from_slice(&header_bytes(&mut file)?).map_err(invalid)?;
         header.validate_recording().map_err(invalid)?;
-        let end = size - FOOTER;
-        if count == 0 || count > end.saturating_sub(file.stream_position()?) / MIN_TICK {
+        if joined != 0
+            && (joined > 32
+                || header
+                    .entry
+                    .as_ref()
+                    .and_then(|e| e.room.as_ref())
+                    .is_none_or(|room| room.humans >= u32::from(joined)))
+        {
+            return Err(invalid("invalid final roster"));
+        }
+        let first = file.stream_position()?;
+        if count == 0 || count > end.saturating_sub(first) / MIN_TICK {
             return Err(invalid("invalid tick count"));
         }
         Ok(Self {
             file,
             path: path.to_owned(),
             header,
+            joined,
             id: expected,
             count,
+            first,
             end,
         })
     }
@@ -384,7 +479,7 @@ impl Reader {
             return Err(invalid("recording changed during playback"));
         }
         let mut writer = Writer::create(path, header)?;
-        writer.prefix(&mut source, tick)?;
+        writer.prefix(&mut source, tick, |_| {})?;
         Ok(writer)
     }
 
@@ -392,16 +487,23 @@ impl Reader {
     // recording. Compute the ID the writer would have emitted at the save.
     // All bounds and tick lengths are checked by the normal tape decoder.
     pub fn prefix_id(&mut self, ticks: u64) -> io::Result<[u8; 32]> {
+        self.prefix_location(ticks).map(|(id, _)| id)
+    }
+    /// Return the byte immediately after the indicated prefix as well as
+    /// its standalone identity. Never seek to an offset supplied by a peer.
+    pub fn prefix_location(&mut self, ticks: u64) -> io::Result<([u8; 32], u64)> {
         if ticks == 0 || ticks > self.count {
             return Err(invalid("invalid resume tick"));
         }
         if ticks == self.count {
-            return Ok(self.id);
+            return Ok((self.id, self.end));
         }
         let start = self.offset()?;
         let result = (|| {
+            self.jump(self.first)?;
+            let mut joined = 0;
             for i in 0..ticks {
-                self.next(i)?;
+                joined = super::arrivals::total(joined, &self.next(i)?.0);
             }
             let size = self.offset()?;
             self.file.rewind()?;
@@ -409,8 +511,8 @@ impl Reader {
             if io::copy(&mut self.file.by_ref().take(size), &mut hash)? != size {
                 return Err(invalid("truncated recording prefix"));
             }
-            hash.update(&ticks.to_le_bytes());
-            Ok(*hash.finalize().as_bytes())
+            hash.update(&footer(ticks, joined).to_le_bytes());
+            Ok((*hash.finalize().as_bytes(), size))
         })();
         self.jump(start)?;
         result
@@ -419,7 +521,7 @@ impl Reader {
         self.file.stream_position()
     }
     pub fn jump(&mut self, position: u64) -> io::Result<()> {
-        if position < 8 || position > self.end {
+        if position < self.first || position > self.end {
             return Err(invalid("bad checkpoint position"));
         }
         self.file.seek(SeekFrom::Start(position))?;
@@ -518,7 +620,9 @@ mod tests {
         assert!(!path.exists());
         tape.push(&[], Some([7; 16])).unwrap();
         tape.commit().unwrap();
-        let mut reader = Reader::open(&path).unwrap();
+        let setup = *blake3::hash(&rmp_serde::to_vec(&header).unwrap()).as_bytes();
+        assert!(Reader::open_for(&path, Some(&[0; 32])).is_err());
+        let mut reader = Reader::open_for(&path, Some(&setup)).unwrap();
         assert_eq!(reader.header, header);
         assert_eq!(reader.next(0).unwrap(), (vec![], Some([7; 16])));
         assert!(reader.next(1).is_err());
@@ -527,6 +631,7 @@ mod tests {
             bytes[n] ^= 1;
             std::fs::write(&path, &bytes).unwrap();
             assert!(Reader::open(&path).is_err());
+            assert!(Reader::open_for(&path, Some(&setup)).is_err());
             bytes[n] ^= 1;
         }
         std::fs::remove_file(path).unwrap();
@@ -590,7 +695,7 @@ mod tests {
         let expected = tape.commit().unwrap();
         let mut reader = Reader::open(&path).unwrap();
         let mut fork = Writer::create(branch.clone(), &header).unwrap();
-        fork.prefix(&mut reader, 4100).unwrap();
+        fork.prefix(&mut reader, 4100, |_| {}).unwrap();
         assert_eq!(fork.commit().unwrap(), expected);
         std::fs::remove_file(path).unwrap();
         std::fs::remove_file(branch).unwrap();

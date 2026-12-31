@@ -65,6 +65,26 @@ fn browse_join_bidirectional_lanes_and_disconnect() {
 }
 
 #[test]
+fn reserving_before_a_local_match_reopens_does_not_admit_guests() {
+    let mut host = Network::new().unwrap();
+    let mut server = host.reserve(localhost()).unwrap();
+    let addr = server.local_addr().unwrap();
+    let mut client = Network::new().unwrap();
+    for role in [Purpose::Probe, Purpose::Game] {
+        let mut refused = join(&mut client, addr, role);
+        until(|| refused.reason());
+        assert!(refused.receive().is_none());
+        assert!(server.accept().is_none());
+    }
+    server.promote(greeting);
+    let mut guest = join(&mut client, addr, Purpose::Game);
+    assert_eq!(&until(|| guest.receive())[..], greeting());
+    assert!(guest.send(b"ready", true));
+    let mut peer = until(|| server.accept());
+    assert_eq!(&until(|| peer.receive())[..], b"ready");
+}
+
+#[test]
 fn prepared_host_rejects_wrong_token_and_promotes_without_rebinding() {
     let mut host = Network::new().unwrap();
     let mut client = Network::new().unwrap();
@@ -186,4 +206,41 @@ fn joining_during_a_campaign_receives_every_queued_object_in_order() {
         assert_eq!(until(|| client.receive()).as_ref(), payload);
     }
     assert!(client.reason().is_none());
+}
+
+#[test]
+fn match_stream_preserves_lobby_across_cancel_and_rematch() {
+    use std::io::{Read, Write};
+    let mut host = Network::new().unwrap();
+    let mut server = host.listen(localhost(), greeting).unwrap();
+    let mut client = Network::new().unwrap();
+    let mut guest = join(&mut client, server.local_addr().unwrap(), Purpose::Game);
+    assert_eq!(&until(|| guest.receive())[..], greeting());
+    assert!(guest.send(b"first", true));
+    let mut peer = until(|| server.accept());
+    assert_eq!(&until(|| peer.receive())[..], b"first");
+    assert!(guest.commands(false).unwrap().is_none());
+    for i in 0..5 {
+        let mut a = until(|| peer.commands(true).unwrap());
+        a.write_all(&[i, 3]).unwrap();
+        let mut b = until(|| guest.commands(false).unwrap());
+        b.set_read_timeout(Some(WAIT));
+        let mut buf = [0; 2];
+        b.read_exact(&mut buf).unwrap();
+        assert_eq!(buf, [i, 3]);
+        let mut read = a.clone();
+        let blocked = std::thread::spawn(move || read.read_exact(&mut [0; 1]));
+        a.write_all(&[i + 1]).unwrap();
+        b.read_exact(&mut buf[..1]).unwrap();
+        assert_eq!(buf[0], i + 1);
+        if i % 2 == 0 {
+            a.cancel();
+            assert!(blocked.join().unwrap().is_err());
+        } else {
+            b.write_all(b"a").unwrap();
+            blocked.join().unwrap().unwrap();
+        }
+        assert!(peer.send(&[i, 4], true));
+        assert_eq!(&until(|| guest.receive())[..], &[i, 4]);
+    }
 }

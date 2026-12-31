@@ -501,14 +501,25 @@ pub(crate) unsafe extern "C" fn local_profiles_change(
     }
 }
 
+// Use exactly the same pool for a fresh map, a local recording and an
+// online invite. Only the resulting upgrade IDs leave this machine.
+unsafe fn upgrade_pool(owner: Ptr) -> Option<J> {
+    let mut args = unsafe { context(false, false) }?;
+    if unsafe { online::online_is_hosting(owner) } {
+        args["players"] = unsafe { members(owner) }?;
+    }
+    Some(profiles::pool(&args))
+}
+
+pub(super) unsafe fn match_upgrades(owner: Ptr) -> Result<profiles::UpgradePool, String> {
+    // SAFETY: the game thread owns the roster through this snapshot.
+    let state = unsafe { upgrade_pool(owner) }.ok_or("No active profile catalog.")?;
+    serde_json::from_value(state).map_err(|e| e.to_string())
+}
+
 pub(crate) unsafe extern "C" fn local_profiles_upgrade_pool(out: Ptr, enabled: Ptr) -> Ptr {
     unsafe {
-        let state = context(false, false).and_then(|mut args| {
-            if online::online_is_hosting(net()) {
-                args["players"] = members(net())?;
-            }
-            Some(profiles::pool(&args))
-        });
+        let state = upgrade_pool(net());
         enabled
             .cast::<bool>()
             .write(state.as_ref().is_some_and(|s| s["enabled"] == true));

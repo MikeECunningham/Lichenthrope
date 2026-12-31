@@ -134,7 +134,7 @@ def exercise(out, tape, stack=()):
         click(host, "##lobby_browser", .90, .23)
         assert control(host, "mode") == "1"
         assert host.capture(str(out / "recordings.png"))
-        click(host, "##lobby_browser", .50, .39)
+        click(host, "##lobby_browser", .50, .26)
         assert control(host, "title") == "host"
         assert control(host, "ready") == "1"
         assert _probe(host, "LobbyOpenToNetwork()") == "true"
@@ -148,12 +148,12 @@ def exercise(out, tape, stack=()):
         received, = folder.glob("*.lct")
         assert received.read_bytes() == tape.read_bytes()
         assert not list(folder.glob("*.part"))
-        assert "Recording found" in control(guest, "status")
+        assert "Replay found" in control(guest, "status")
         # A matching file with a completely different name is sufficient.
         kept = received.with_name("local name.lct")
         received.rename(kept)
         control(guest, "refresh")
-        guest.bridge.wait(lambda: "Recording found" in control(guest, "status"), 10, what="local copy")
+        guest.bridge.wait(lambda: "Replay found" in control(guest, "status"), 10, what="local copy")
         host.bridge.wait(lambda: control(host, "ready") == "1", 15, what="matching film by content")
         control(host, "select", 0)
         time.sleep(.25)

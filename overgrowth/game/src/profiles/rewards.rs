@@ -397,11 +397,17 @@ impl Store {
             2 => "survival_batteries",
             _ => return,
         };
+        // A command match simulates public seats while receipts belong
+        // to the host's real lobby profile for that seat.
+        let seats = self
+            .suspended
+            .as_ref()
+            .map_or(&self.seats, |live| &live.seats);
         let recipients = members(a)
             .filter(|p| !a["winners"].is_array() || rows(&a["winners"]).contains(&p["object"]))
             .filter_map(|p| {
                 let id = num(&p["id"]);
-                self.seats.get(&id).map(|row| (id, row.profile.clone()))
+                seats.get(&id).map(|row| (id, row.profile.clone()))
             })
             .collect::<Vec<_>>();
         if recipients.is_empty() {
@@ -433,7 +439,11 @@ impl Store {
         let mut changed = false;
         for (id, profile) in recipients {
             if profile.is_empty() {
-                if let Some(seat) = self.seats.get_mut(&id).filter(|row| row.profile.is_empty()) {
+                let seats = self
+                    .suspended
+                    .as_mut()
+                    .map_or(&mut self.seats, |live| &mut live.seats);
+                if let Some(seat) = seats.get_mut(&id).filter(|row| row.profile.is_empty()) {
                     clear(&mut seat.temporary, counter, &run, completion);
                 }
             } else {

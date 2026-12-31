@@ -113,7 +113,7 @@ Both exports use an explicit list of runtime overrides. Steam assets, personal m
 
 **Play** opens a private lobby for a solo game, local split-screen, bots or a replay. Select **Game → Mode → Options → Map** to set up a match. **Join** opens saved hosts, direct connections and Command Link.
 
-- **Open to online players** below the roster opens the QUIC lobby over UDP. All participants need matching Lichenthrope builds. Older GameNetworkingSockets clients cannot join. Use it for late joins, shared editing or watching a replay together. Starting a match with only local players and bots closes the listener. To invite someone during play, choose **Pause → Open to online players**.
+- **Open to online players** below the roster opens the QUIC lobby over UDP. Use matching builds. In a match the connections carry the shared command timeline. With **Allow latecomers** enabled, the listener stays open even when the host starts with only local players and bots. Editing and shared replay playback use their own protocols.
 - **Command Link** in **Options → Hosting options** opens a private, deterministic session. Choose **Invite players** when the roster is ready. Guests use **Join → Command Link** and specify how many local players to bring. Each computer simulates the same match, including bots. The roster is fixed during play.
 
 You can try a campaign or custom Play menu with a party even when the
@@ -129,19 +129,21 @@ Open **Settings → Game → Performance HUD** to see FPS, TPS, frame time and a
 
 ## Replays and saves
 
-Choose **Play → Game → Replay**. Select a recording, set playback permissions in **Remotes** and choose **Watch**. Use **Open to online players** below the roster for remote viewers. Guests reuse a matching recording or saved timeline, or download the selected recording to `Replays`. Select **Refresh recordings** to retry.
+Choose **Play → Game → Replay**. Select the previous game or a save slot, set playback permissions in **Remotes** and choose **Watch**. Use **Open to online players** below the roster for remote viewers. Guests reuse a matching timeline or download the selected game to `Replays`. Select **Refresh replays** to retry.
 
-The host has the only remote at first. Grant one to any human viewer to let them control playback for everyone. Each person has a local camera, including split-screen viewers. Lobby bots stay in their seats without entering the film. The network carries the recording ID, readiness, transport requests and periodic timing corrections. The recording, camera motion and simulated actors stay on each computer.
+The host has the only remote at first. Grant one to any human viewer to let them control playback for everyone. Each person has a local camera, including split-screen viewers. Lobby bots stay in their seats without entering the film. The network carries the recording ID, readiness, transport requests and periodic timing corrections. After the selected replay is available, each computer simulates the recorded actors and handles its own cameras.
+
+**Load game → Autosaves** keeps the 12 most recent checkpoints and completed or interrupted games in one list. The live Continue checkpoint stays in the window. **Keep** moves an older entry into a free manual slot or copies the live checkpoint. The game verifies the new recording before removing its automatic copy. Only local automatic saves rotate. Manual slots and downloaded recordings stay available. Honour games skip recording.
 
 **Load game → Replays** also offers solo playback, **Take over** from the last tick and **Host** for eligible multiplayer saves. To change the outcome of a fight, watch alone, pause, seek and press **T** or the controller’s **View** button. The client keeps the original and writes your game to a new branch.
 
-Automatic recordings archive the previous chapter when changing levels or retrying a lobby match. To record multiple consecutive campaign levels in one file from the command line, add `--follow-levels` to `--campaign` and `--record`.
+The replay library combines full games in `Replays` and the playable timelines in `Data/SessionSaves`. A manual save ends at the saved tick. The full game continues to grow until you leave. Changing levels, retrying or starting another match archives the previous game. To record multiple consecutive campaign levels in one file from the command line, add `--follow-levels` to `--campaign` and `--record`.
 
-A `.lct` recording stores the setup, human commands for every tick and optional world checksums. New local recordings include the public outfit and weapon skin choices needed to reproduce each character, without saving the player’s private profile in the recording. By default the client caches a local checkpoint every 1,200 simulation ticks (10 seconds at normal speed). Only the current timeline format is accepted. Losing that cache means more simulation work on the next seek. Keep the matching scripts, mods and game data available when moving a recording to another computer.
+A `.lct` recording stores the setup, human commands for every tick and optional world checksums. New local recordings include the party’s starting upgrade pool and the public outfit and weapon skin choices needed to reproduce each character. Personal profiles stay on the original computer. By default the client caches a local checkpoint every 1,200 simulation ticks (10 seconds at normal speed). Only the current timeline format is accepted. Losing that cache means more simulation work on the next seek. Keep the matching scripts, mods and game data available when moving a recording to another computer.
 
 **Settings → Game → Local Replay Checks** controls which world states a new local recording includes for comparison. The default samples the first tick and every eighth tick (15 Hz). A fixed-length run also samples its final tick. Choose **Every tick** to find the earliest divergence, or **Off** to keep the inputs without those samples. The command-line override `--checksum-every N` accepts any positive interval in ticks or `0` for Off. Changing it during a game affects future recorded ticks only.
 
-Command Link always checks the first tick, every 120 ticks and the end of a fixed-length session. Peers record those same checks regardless of their local settings. Playback and loading compare the checks the recording actually contains. `--verify` stops at the first differing sample and reports an error if the interval contains no world checks. A difference that resolves between samples can go undetected. To investigate one, reproduce it with `--checksum-every 1`. Adding `--trace FILE` collects diagnostics every tick, even on a sparse replay.
+Multiplayer checks the first tick, every 120 ticks and the end of a fixed-length session. Peers record those same checks regardless of their local settings. Playback and loading compare the checks the timeline contains. `--verify` stops at the first differing sample and reports an error if the interval contains no world checks. A difference that resolves between samples can go undetected. To investigate one, reproduce it with `--checksum-every 1`. Adding `--trace FILE` collects diagnostics every tick, even on a sparse replay.
 
 The complete file, gameplay environment and checkpoint data are checked independently. Changing the sampling interval leaves input timing, prediction, checkpoint frequency, seeking and camera updates alone.
 
@@ -303,7 +305,13 @@ unshare -Urn sh -ec 'ip link set lo up
 
 Bevy schedules the live 120 Hz game loop and supplies the worker pool. The client uses Rust implementations of engine systems, the Bullet 2.89 paths used by the game, and the [AngelScript compiler and virtual machine](overgrowth/language/README.md). A Bevy render app extracts the views and prepares visible geometry for the OpenGL and Vulkan backends. The render graph uses their existing shader and presentation paths. Rendering and audio are presentation, outside the command stream.
 
-Command Link sends authenticated input changes over TCP. The host chooses the playout delay, four ticks by default. Each peer can predict up to six ticks by default and roll back on a correction. A late input never authorizes a client to send a position, hit, bot decision or score. A checksum exchange at startup and every 120 ticks checks whether peers still agree. Set `LICHENTHROPE_DESYNC` to `warn` (default), `log` or `crash`. The command-line interface also supports `--command-host`, `--command-join`, `--command-delay` and `--prediction`. A non-loopback CLI session needs a common `LICHENTHROPE_LINK_KEY` of at least 16 bytes on every computer.
+Play and Join use an ordered bidirectional stream per party on the existing QUIC connection. Direct Command Link invitations use authenticated TCP. Both use six ticks of input delay by default (50 ms at 120 Hz). The lobby allows eight ticks of prediction and the command line defaults to six. A late input never authorizes a client to send a position, hit, bot decision or score.
+
+When a local host opens an active game online, the engine checks the initial rules and reserves the port before leaving the map. It reloads the confirmed timeline in a private lobby and admits connections once the original party has been verified. A failed port reservation leaves the local game running.
+
+For a late arrival the host takes a confirmed prefix and keeps streaming inputs while the newcomer catches up. A guest with an earlier copy can send its length and digest. The host checks the prefix before sending only the missing commands. The guest restores the newest compatible local checkpoint on that history or starts at tick zero. Live input starts after a matching heartbeat. The join itself is a host command, so a replay can cross the change in roster in either direction. The native checkpoint cache includes local engine and script state and never goes over the network. The [portable checkpoint proposal](docs/portable-checkpoints.md) describes a possible faster path for a new installation.
+
+Set `LICHENTHROPE_DESYNC` to `warn` (default HUD and log), `log` or `crash`. Compare `logfile.txt` in each write directory. The command-line interface also supports `--command-host`, `--command-join`, `--command-delay` and `--prediction`. A non-loopback CLI session needs a common `LICHENTHROPE_LINK_KEY` of at least 16 bytes on every computer.
 
 The game uses hardware single and double precision for script arithmetic with explicit conversions, a controlled floating-point environment and pinned simulation math. The renderer and mixer can use native math independently. Determinism is tested on Linux x86-64. Treat a new platform, gameplay mod or engine revision as a new compatibility target.
 
@@ -424,7 +432,9 @@ cargo test --release --locked --workspace
 
 ### Development checks
 
-Only optional comparisons with Overdone need a separate Overdone checkout. Set `OVERDONE_SOURCE` for those harnesses. The development checkout includes comparison tools, game scenarios and an early standalone prototype documented in `docs/PROTOTYPE.md`. The export omits them. The scenarios use separate temporary profiles and a private loopback network. They require a graphical session, Steam data, Overdone’s test dependencies and the `ip` command from iproute2.
+The Python scenarios use the test driver in an Overdone checkout. Set `OVERDONE_SOURCE` to that checkout so Python can find `Tools/ogmp`. The timeline tests run the Lichenthrope client with its own scripts, separate temporary profiles and a private loopback network. They require a graphical session, Steam data, Overdone’s test dependencies and the `ip` command from iproute2. Building and playing Lichenthrope requires no Overdone checkout.
+
+The development checkout includes comparison tools, game scenarios and an early standalone prototype documented in `docs/PROTOTYPE.md`. The export omits them.
 
 ```sh
 python3 -B overgrowth/port_inventory.py
@@ -432,6 +442,15 @@ unshare -Urn -- bash -ec '
   ip link set lo up
   python3 -B overgrowth/replay.py
   python3 -B overgrowth/replay_lobby.py
+  python3 -B overgrowth/lobby_timeline.py
+  python3 -B overgrowth/lobby_timeline.py --mode deathmatch --cached
+  python3 -B overgrowth/lobby_timeline.py --diverge
+  python3 -B overgrowth/lobby_timeline.py --together
+  python3 -B overgrowth/lobby_timeline.py --open-during
+  python3 -B overgrowth/lobby_timeline.py --split
+  python3 -B overgrowth/lobby_timeline.py --mode deathmatch --spectate
+  python3 -B overgrowth/campaign_link.py --arrive first
+  python3 -B overgrowth/campaign_link.py --arrive second
   python3 -B overgrowth/party_load.py
   python3 -B overgrowth/multiplayer.py --suite lugaru-retry
   python3 -B overgrowth/campaign_replay.py

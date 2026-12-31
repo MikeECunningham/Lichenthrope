@@ -54,7 +54,7 @@ pub(super) fn builtins(
             Setting::Choice(v) => v,
             Setting::Category(id) => category(id),
         };
-        if key.starts_with("og-online-") || mode == "survival" {
+        if key.starts_with("og-online-") || matches!(mode, "survival" | "wolfire_survivors") {
             values[key] = json!(value);
         } else {
             let i = index(key, value);
@@ -71,6 +71,33 @@ fn load(path: &Path) -> io::Result<J> {
     let groups = library.as_object_mut().ok_or(io::ErrorKind::InvalidData)?;
     if groups.values().any(|v| !v.is_object()) {
         return Err(io::ErrorKind::InvalidData.into());
+    }
+    // Split legacy Survival presets in memory. Never overwrite a player's
+    // existing preset or shadow a built-in with the same name.
+    let mut stream = Vec::new();
+    if let Some(waves) = groups.get_mut("survival").and_then(J::as_object_mut) {
+        waves.retain(|name, value| {
+            if let Some(fields) = value.as_object_mut()
+                && fields.remove("og-online-survival.continuous") == Some(json!(1))
+            {
+                stream.push((name.clone(), value.take()));
+                return false;
+            }
+            true
+        });
+    }
+    for (name, settings) in stream {
+        let dest = groups.entry("wolfire_survivors").or_insert_with(|| json!({}));
+        let mut key = name.clone();
+        let mut n = 1;
+        while dest.get(&key).is_some() || reserved("wolfire_survivors", &key) {
+            key = format!("{name} (import {n})");
+            if key.len() > 64 {
+                key = format!("Imported Survivors {n}");
+            }
+            n += 1;
+        }
+        dest[key] = settings;
     }
     for mode in ["deathmatch", "team_deathmatch", "juggernaut"] {
         let Some(group) = groups.get_mut(mode).and_then(J::as_object_mut) else {
@@ -452,6 +479,27 @@ mod tests {
         assert!(!l.delete("deathmatch", "Deathmatch"));
         assert!(!Library::open(&root.0).custom("survival", "Quiet"));
     }
+    #[test]
+    fn continuous_variants_are_rehomed_without_overwriting_other_rules() {
+        let root = Fixture::new();
+        let file = root.0.join("Data/rulesets.json");
+        let initial = json!({
+            "survival": {
+                "Rolling": {"og-online-survival.continuous": 1, "survival_seed": 789, "@description":"New"},
+                "Battery": {"og-online-survival.continuous": 0, "survival_seed": 34}
+            },
+            "wolfire_survivors": {"Rolling": {"survival_seed": 234}}
+        });
+        fs::write(&file, initial.to_string()).unwrap();
+        let l = Library::open(&root.0);
+        assert!(!l.custom("survival", "Rolling"));
+        assert_eq!(l.groups["survival"]["Battery"], json!({"survival_seed":34}));
+        assert_eq!(l.groups["wolfire_survivors"]["Rolling"]["survival_seed"], 234);
+        let imported = &l.groups["wolfire_survivors"]["Rolling (import 1)"];
+        assert_eq!(imported, &json!({"survival_seed":789, "@description":"New"}));
+        assert_eq!(fs::read_to_string(file).unwrap(), initial.to_string());
+    }
+
     #[test]
     fn migrated_names_and_corrupt_library() {
         let root = Fixture::new();

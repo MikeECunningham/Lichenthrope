@@ -10,7 +10,7 @@ pub(super) fn key(id: &str) -> String {
     format!("{PREFIX}{id}")
 }
 
-fn valid_key(name: &[u8]) -> bool {
+pub(crate) fn valid_key(name: &[u8]) -> bool {
     (1..=64).contains(&name.len())
         && name
             .iter()

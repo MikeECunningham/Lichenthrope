@@ -62,7 +62,7 @@ impl Options {
         let teams = self.teams.unwrap_or_else(|| {
             if matches!(
                 self.mode.as_deref(),
-                Some("survival" | "sandbox" | "freeplay")
+                Some("survival" | "wolfire_survivors" | "sandbox" | "freeplay")
             ) || self
                 .mode
                 .as_deref()

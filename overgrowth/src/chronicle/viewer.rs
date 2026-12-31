@@ -528,6 +528,24 @@ extern "C" fn lich_viewer_draw(w: f32, h: f32) {
                 0xfffbfaf7,
             );
         }
+        if s.first_mismatch.is_none()
+            && s.link.as_ref().is_some_and(|l| l.catching_up())
+            && let Some(panel) = Panel::new(w, h, true)
+        {
+            let detail = if s.frame < s.checkpoints.target {
+                format!(
+                    "Catching up   {} / {}",
+                    time(s.frame),
+                    time(s.checkpoints.target)
+                )
+            } else {
+                "Verifying live match…".into()
+            };
+            panel.fill(0., 0., panel.width, 59., 0xec231f1b, 6.);
+            panel.fill(0., 0., 5., 59., 0xff68c9e8, 2.);
+            panel.text("JOINING MATCH", 18., 7., 20., 0xff94dcf7);
+            panel.text(&detail, 18., 33., 16., 0xfffbfaf7);
+        }
         let Some(v) = &mut s.viewer else { return };
         v.buttons.clear();
         if v.hidden {

@@ -81,7 +81,7 @@ impl Canvas {
     }
 }
 
-pub(super) unsafe fn coin_wallet(draw: Ptr, wallet: Ptr, rect: HudRect, now: f64, s: f32) {
+pub(super) unsafe fn coin_wallet(draw: Ptr, wallet: Ptr, rect: HudRect, now: f64, s: f32, caption: &[u8]) {
     let ui = Canvas(draw);
     let [left, top, width, height] = rect;
     ui.fill(rect, u32::from_le_bytes([24, 21, 19, 225]), 3.);
@@ -90,7 +90,7 @@ pub(super) unsafe fn coin_wallet(draw: Ptr, wallet: Ptr, rect: HudRect, now: f64
     for (index, caption, offset, color) in [
         (
             0,
-            b"Coins".as_slice(),
+            caption,
             WALLET_HELD,
             u32::from_le_bytes([133, 225, 140, 255]),
         ),
@@ -229,6 +229,7 @@ pub(super) unsafe fn balances(
     view: Ptr,
     now: f64,
     s: f32,
+    caption: &[u8],
 ) {
     unsafe {
         let ui = Canvas(draw);
@@ -288,13 +289,7 @@ pub(super) unsafe fn balances(
             );
         }
         if coins {
-            ffi::progression_ui_anonymous_namespace_balance(
-                draw,
-                seat.add(SEAT_WALLET),
-                rect.as_mut_ptr().cast(),
-                now,
-                s,
-            );
+            coin_wallet(draw, seat.add(SEAT_WALLET), rect, now, s, caption);
         }
     }
 }

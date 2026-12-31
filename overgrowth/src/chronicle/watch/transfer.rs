@@ -100,15 +100,15 @@ impl Download {
                 verifying: None,
             });
         }
-        Err(io::Error::other("Cannot create temporary recording"))
+        Err(io::Error::other("Cannot create temporary replay"))
     }
 
     pub(super) fn status(&self) -> String {
         if self.verifying.is_some() {
-            return "Verifying recording…".into();
+            return "Verifying replay…".into();
         }
         format!(
-            "Downloading recording to Replays   {}%   ({:.1} / {:.1} MiB)",
+            "Downloading replay to Replays   {}%   ({:.1} / {:.1} MiB)",
             self.received * 100 / self.film.bytes,
             self.received as f64 / 1048576.0,
             self.film.bytes as f64 / 1048576.0
@@ -265,7 +265,7 @@ mod tests {
 
         let dir = guest.join("Replays");
         let existing = dir.join("Last game.lct");
-        fs::write(&existing, b"private recording").unwrap();
+        fs::write(&existing, b"private replay").unwrap();
         for corrupt in [true, false] {
             let mut download = Download::new(&film, &mut spent).unwrap();
             for (n, mut block) in blocks.iter().cloned().enumerate() {
@@ -290,7 +290,7 @@ mod tests {
                 assert!(library::find_film(&id, false).is_some());
                 assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
             }
-            assert_eq!(fs::read(&existing).unwrap(), b"private recording");
+            assert_eq!(fs::read(&existing).unwrap(), b"private replay");
         }
         library::index_recordings(&guest);
         assert_eq!(library::film(0).unwrap().id, id);

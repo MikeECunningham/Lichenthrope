@@ -19,6 +19,7 @@ const LOAD_MENU_DIGEST: &str = "443246516f78b538a78ef343bf882a145f4270e0d3316baa
 // The released script and the build with live raider restoration share
 // these hook sites. Keep checking the entire source before adapting either.
 const SURVIVAL_DIGESTS: &[&str] = &[
+    "7423dc2e1f631eed77a07c49bc1a5db95a9226390663b62900849ec743fbec50",
     "46b866314573861e375377850c81ff734f9fc3572eed265100d7569cb3123f3f",
     "f2236d57391d4d5552a17f053b45b395b345f8b2dbe4fb373a95c90aae888fa7",
 ];

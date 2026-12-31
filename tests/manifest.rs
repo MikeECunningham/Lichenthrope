@@ -84,17 +84,17 @@ fn submerged_time_is_part_of_a_checkpoint() {
 }
 #[test]
 fn prototype_matches_session_versions_as_pairs() {
-    for (name, prior, current) in [
-        ("progression", (26, 11), (28, 12)),
-        ("survival", (15, 1), (17, 2)),
-        ("scaling", (8, 1), (9, 1)),
+    for (name, prior, previous, current) in [
+        ("progression", (26, 11), (28, 12), (29, 12)),
+        ("survival", (15, 1), (17, 2), (18, 2)),
+        ("scaling", (8, 1), (9, 1), (10, 1)),
     ] {
         let mut pack = manifest::Package {
             id: format!("og-online-{name}"),
             feature: name.into(),
             ..Default::default()
         };
-        for (network, save) in [prior, current] {
+        for (network, save) in [prior, previous, current] {
             pack.network = network;
             pack.save = save;
             assert_eq!(pack.adapter(), Some(name));

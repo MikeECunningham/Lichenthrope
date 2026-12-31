@@ -54,7 +54,7 @@ const SETUP:Group=Group{
     if(LichLink("replay_recent",last_match["map"].asString()) != "1") return;
     ImGui_SameLine(0,lobby_gap);
     if(MPButton("Watch replay",vec2(158*scale,height))) QueueLastFilm();
-    LobbyHint("Select this recording for the current party. Press Start to watch together.");
+    LobbyHint("Choose this game for the lobby. Press Watch when everyone is ready.");
 }"#),
         (b"int save_slot = LobbyGetSaveSlot();", br#"int save_slot = LobbyGetSaveSlot();
     if(save_slot >= 0 && notice == "" && LobbyIsHost()) notice = SessionSaveStatus();"#),
@@ -91,7 +91,7 @@ const CARDS: Group = Group {
          br#"if(games[i]=="Replay") {
             if(LobbyCard("replay","","Replay",kLobbyArt+"dusk.png",vec2(game_width,card_h),ViewingLobby(),can_edit,lobby_focus_choices))
                 FilmOpen();
-            LobbyHint("Watch a local recording together. Each player has an independent camera.");
+            LobbyHint("Watch a recent match or a save together. Each viewer controls their camera.");
             continue;
         }
         int index = LobbyDefaultMode(games[i]);"#),
@@ -239,29 +239,53 @@ const REQUESTS: Group=Group{
     ]
 };
 
-// A linked match has one authenticated seat table. Changing that table or
-// loading a different level needs a new invitation and a fresh history.
+// The online lobby owns the party and can load another game. A private
+// Command Link has no underlying lobby and needs a fresh invitation.
 const PERSONAL:Group=Group{
     name:b"local_player_menu.as",label:"Command Link personal controls",rules:&[
         (b"const bool host = LobbyIsHost();",br#"const string link_role = LichLink("session","");
     const bool host = link_role != "guest" && LobbyIsHost();"#),
         (b"if(SessionCanManageSaves()) {",br#"if(link_role!="guest" && SessionCanManageSaves()) {"#),
-        (br#"AddButton("Load game", buttons,"null",button_background_diamond"#,br#"if(link_role=="") AddButton("Load game", buttons,"null",button_background_diamond"#),
-        (b"if(host && LobbyIsLocalOnly()) {",br#"if(link_role=="" && host && LobbyIsLocalOnly()) {"#),
+        (br#"AddButton("Load game", buttons,"null",button_background_diamond"#,br#"if(link_role=="" || LichLink("lobby_match","")=="1") AddButton("Load game", buttons,"null",button_background_diamond"#),
+        (b"if(host && LobbyIsLocalOnly()) {",br#"if(link_role=="" && host && LobbyIsLocalOnly() && !LobbyGetHonourMode()) {"#),
+        (b"string local_player_notice;", b"string local_player_notice; bool opening_shared_game = false;"),
+        (br#"local_player_notice = LobbyOpenToNetwork() ? "Online hosting enabled" : "Could not enable online hosting";"#,
+         br#"bool accepted = LobbyOpenToNetwork();
+            opening_shared_game = accepted && LobbyIsLocalOnly();
+            local_player_notice = !accepted ? "Could not enable online hosting" :
+                (opening_shared_game ? "Reopening this game online..." : "Online hosting enabled");"#),
+        (b"void Update() {", br#"void Update() {
+    if(opening_shared_game) {
+        string problem = LichLink("party_status","");
+        if(problem != "") {
+            opening_shared_game = false;
+            local_player_notice = problem.length() > 55 ? "Cannot share this game. See logfile.txt." : problem;
+            BuildPlayerPauseMenu();
+        }
+    }"#),
         (b"if(primary && EditorEnabled()) {",br#"if(link_role=="" && primary && EditorEnabled()) {"#),
         (br#"    if(LobbyIsHost()) {
         AddCheckBox("Allow latecomers", content, "", 0.0f);"#,
         br#"    bool linked = LichLink("session","") != "";
     if(linked) {
-        PlayerTeamsNote("Command Link keeps the same players. Team changes apply after play resumes.", content);
+        string late = LichLink("late_join","");
+        if(late != "" && LobbyIsHost()) {
+            AddCheckBox("Allow latecomers", content, "", 0.0f);
+            if(late == "0") gui_elements[gui_elements.length()-1].ToggleElement();
+        }
+        PlayerTeamsNote("Team changes and spectator admissions apply after play resumes.", content);
     } else if(LobbyIsHost()) {
         AddCheckBox("Allow latecomers", content, "", 0.0f);"#),
+        (b"LobbySetAllowLatecomers(!LobbyGetAllowLatecomers()); BuildPlayerTeamsMenu();",
+          br#"if(LichLink("session","") == "") LobbySetAllowLatecomers(!LobbyGetAllowLatecomers());
+        else if(LobbyIsHost()) LichLink("late_join", LichLink("late_join","") == "1" ? "close" : "open");
+        BuildPlayerTeamsMenu();"#),
         (br#"        if(!player.bot && !player.placeholder) {
             JSON doc; doc.parseString(LobbyProfileView(player.id));"#,
          br#"        if(!linked && !player.bot && !player.placeholder) {
             JSON doc; doc.parseString(LobbyProfileView(player.id));"#),
         (b"if(watching && LobbyIsHost()) {",
-         br#"if(linked) {
+         br#"if(linked && !(watching && LichLink("session","")=="host")) {
             if(player.bot) PlayerTeamsNote("Companion", row_content);
         } else if(watching && LobbyIsHost()) {"#),
     ]

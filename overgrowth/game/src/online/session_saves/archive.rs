@@ -11,6 +11,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub mod history;
+
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// The replay writer belongs to the Bevy session, not to the engine's asset graph.
@@ -67,6 +69,18 @@ fn image(slot: i32, id: &str) -> String {
     format!("Textures/SessionSaves/slot{slot}-{id}.jpg")
 }
 
+fn mode_label(r: &J) -> String {
+    let mode = r["mode"].as_str().unwrap_or_default();
+    let mut name = crate::online::pvp_settings::title(mode)
+        .or_else(|| r["mode_name"].as_str())
+        .unwrap_or(mode)
+        .to_owned();
+    if matches!(mode, "survival" | "wolfire_survivors") && r["finished"] == true {
+        name.push_str(" (game over)");
+    }
+    name
+}
+
 pub(super) struct Card {
     data: PathBuf,
     manifest: PathBuf,
@@ -112,6 +126,9 @@ impl Card {
     }
 
     fn read_record(&self) -> Option<(Vec<u8>, J, String)> {
+        if !self.manifest.symlink_metadata().ok()?.is_file() {
+            return None;
+        }
         let mut buf = Vec::new();
         File::open(&self.manifest)
             .ok()?
@@ -128,16 +145,9 @@ impl Card {
 
     pub(super) fn field(&self, field: &str) -> Option<String> {
         let (_, r, picture) = self.read_record()?;
-        let mode = r["mode"].as_str()?;
-        let mut name = crate::online::pvp_settings::title(mode)
-            .or_else(|| r["mode_name"].as_str())
-            .unwrap_or(mode)
-            .to_owned();
-        if mode == "survival" && r["finished"] == true {
-            name.push_str(" (game over)");
-        }
+        let name = mode_label(&r);
         let map = r["map_name"].as_str().or_else(|| r["map"].as_str())?;
-        let summary = json!({"image": picture, "mode": name, "map": map, "date": r["date"]});
+        let summary = json!({"image": picture, "mode": name, "map": map, "date": r["date"], "run":r["version"]==history::RUN_VERSION});
         if field == "summary" {
             Some(summary.to_string())
         } else {
@@ -239,6 +249,13 @@ impl Card {
             }
             write_new(&tmp, &record)?;
 
+            if self.slot == 0
+                && let Some((bytes, _)) = &old
+            {
+                self.retain_previous(bytes).inspect_err(|_| {
+                    let _ = fs::remove_file(&tmp);
+                })?;
+            }
             fs::rename(&tmp, &self.manifest).inspect_err(|_| {
                 let _ = fs::remove_file(&tmp);
             })
@@ -248,6 +265,8 @@ impl Card {
             if attached {
                 let _ = fs::remove_file(tape);
             }
+        } else if self.slot == 0 {
+            self.rotate();
         } else if let Some((data, old)) = old {
             self.remove_media(&data, &old);
         }
@@ -301,12 +320,18 @@ pub fn recordings(root: &Path) -> impl Iterator<Item = (i32, PathBuf, [u8; 32], 
 pub fn recording(root: &Path, slot: i32) -> Option<(PathBuf, [u8; 32], u64)> {
     let card = Card::new(root, slot)?;
     let (_, v, image) = card.read_record()?;
-    let t = &v["timeline"];
-    if t["version"] != 1 {
-        return None;
+    card.recording_data(&v, &image)
+}
+
+impl Card {
+    fn recording_data(&self, v: &J, image: &str) -> Option<(PathBuf, [u8; 32], u64)> {
+        let t = &v["timeline"];
+        if t["version"] != 1 {
+            return None;
+        }
+        let digest = blake3::Hash::from_hex(t["digest"].as_str()?).ok()?;
+        Some((self.tape(image), *digest.as_bytes(), t["ticks"].as_u64()?))
     }
-    let digest = blake3::Hash::from_hex(t["digest"].as_str()?).ok()?;
-    Some((card.tape(&image), *digest.as_bytes(), t["ticks"].as_u64()?))
 }
 
 use serde_json::{Value as J, json};
@@ -331,8 +356,16 @@ fn header_id(v: &J) -> Option<&str> {
         || !id.bytes().all(|c| c.is_ascii_digit())
         || !valid_map(v["map"].as_str()?.as_bytes())
         || !sized(&v["mode"], 256)
-        || !sized(&v["campaign"], 256)
         || !v["date"].is_string()
+    {
+        return None;
+    }
+    if v["version"] == history::RUN_VERSION {
+        let t = &v["timeline"];
+        blake3::Hash::from_hex(t["digest"].as_str()?).ok()?;
+        return (t["version"] == 1 && t["ticks"].as_u64()? > 1).then_some(id);
+    }
+    if !sized(&v["campaign"], 256)
         || !v["lobby"].is_boolean()
         || !flag(v, "local_only")
         || !flag(v, "single_player")
@@ -483,6 +516,24 @@ fn migrate(save: &mut J) {
     let dm = team || save["mode"] == "deathmatch";
     if !save["rules"].is_object() {
         return;
+    }
+    let modes = &mut save["rules"]["mode_settings"];
+    if let Some(all) = modes.as_object_mut()
+        && let Some(waves) = all.get_mut("survival").and_then(J::as_object_mut)
+        && waves.remove("og-online-survival.continuous") == Some(json!(1))
+    {
+        if waves.get("@variant") == Some(&json!("Wolfire Survivors")) {
+            waves.insert("@variant".into(), json!("Standard"));
+        }
+        if !all.contains_key("wolfire_survivors")
+            && let Some(options) = all.remove("survival")
+        {
+            all.insert("wolfire_survivors".into(), options);
+        }
+        if save["mode"] == "survival" {
+            save["mode"] = json!("wolfire_survivors");
+            save["mode_name"] = json!("Wolfire Survivors");
+        }
     }
     let modes = &mut save["rules"]["mode_settings"];
     if dm
@@ -764,6 +815,60 @@ mod tests {
     }
 
     #[test]
+    fn rolling_checkpoints_preserve_their_own_media_and_continue() {
+        let dir = std::env::temp_dir().join(format!(
+            "lich-rotating-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let live = Card::new(&dir, 0).unwrap();
+        let bytes = serde_json::to_vec(&record()).unwrap();
+        live.commit(&bytes, b"first", 11, |path, _| {
+            write_new(path, b"first prefix")?;
+            Ok(Some((17, [1; 32])))
+        })
+        .unwrap();
+        let old = history::checkpoints(&dir).pop().unwrap();
+        assert!(
+            live.commit(&bytes, b"failed", 12, |_, _| Err(
+                io::ErrorKind::WouldBlock.into()
+            ))
+            .is_err()
+        );
+        assert_eq!(history::checkpoints(&dir).len(), 1);
+        live.commit(&bytes, b"next", 11, |_, _| Ok(None)).unwrap();
+        let all = history::checkpoints(&dir);
+        assert_eq!(all.len(), 2);
+        assert!(old.remove(&dir).is_err());
+        assert!(old.keep(&dir).is_err());
+        let first = all.iter().find(|f| !f.current).unwrap();
+        let last = all.iter().find(|f| f.current).unwrap();
+        let keep = first.keep(&dir).unwrap();
+        first.remove(&dir).unwrap();
+        assert!(first.keep(&dir).is_err());
+        assert_eq!(
+            fs::read(dir.join("Data").join(image(keep, "11"))).unwrap(),
+            b"first"
+        );
+        let (tape, digest, ticks) = recording(&dir, keep).unwrap();
+        assert_eq!((digest, ticks), ([1; 32], 17));
+        assert_eq!(fs::read(tape).unwrap(), b"first prefix");
+        let latest = last.keep(&dir).unwrap();
+        assert_ne!(latest, keep);
+        assert_eq!(live.read().unwrap().1, image(0, "12"));
+        assert_eq!(history::checkpoints(&dir).len(), 1);
+        live.commit(&bytes, b"third", 13, |_, _| Ok(None)).unwrap();
+        assert_eq!(
+            fs::read(dir.join("Data").join(image(latest, "12"))).unwrap(),
+            b"next"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn cards_and_recordings_discover_sparse_ids_without_aliases() {
         let root = std::env::temp_dir().join(format!(
             "lich-sparse-{}-{}",
@@ -995,6 +1100,24 @@ mod tests {
         assert_eq!(prior, save);
         assert_eq!(phase(5), 3);
         assert_eq!(phase(6), 6);
+    }
+
+    #[test]
+    fn continuous_saves_keep_their_rules_when_the_mode_splits() {
+        let mut save = json!({"version":2,"image_id":"3","mode":"survival",
+            "rules":{"mode_settings":{"survival":{"@variant":"Wolfire Survivors",
+                "og-online-survival.continuous":1,"og-online-survival.arrival_delay":3}}},
+            "session_mods":{"og-online-survival":{"version":"2"}}});
+        migrate(&mut save);
+        assert_eq!(save["mode"], "wolfire_survivors");
+        assert_eq!(
+            save["rules"]["mode_settings"],
+            json!({"wolfire_survivors":{
+            "@variant":"Standard","og-online-survival.arrival_delay":3}})
+        );
+        let prior = save.clone();
+        migrate(&mut save);
+        assert_eq!(save, prior);
     }
 
     #[test]

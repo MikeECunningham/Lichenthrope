@@ -215,6 +215,7 @@ Data/Scripts/ai/actor.as
 Data/Scripts/ai/blades.as
 Data/Scripts/ai/brain.as
 Data/Scripts/ai/combat.as
+Data/Scripts/ai/companion_gear.as
 Data/Scripts/ai/condition.as
 Data/Scripts/ai/exchange.as
 Data/Scripts/ai/exits.as

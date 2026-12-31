@@ -9010,6 +9010,35 @@ pub(crate) unsafe fn lich_catalog_levels(
     }
 }
 
+// Only the provider declaring the switch can receive these receipts.
+// Collect owned keys before any wallet publication may reenter scripts.
+pub(crate) unsafe fn income_wallets(source: &str) -> Vec<(Vec<u8>,Vec<u8>)> {
+    use crate::{online::lobby_settings, text::bytes};
+    unsafe {
+        let mut result = Vec::new();
+        let list = crate::view::elements::<8>(mod_loading_get_mods(mod_loading_instance()));
+        let online = crate::services::online_instance();
+        let suffix = format!(".income.{source}.");
+        for p in list.iter() {
+            let provider = p.cast::<Ptr>().read();
+            if !mod_instance_is_active(provider) { continue; }
+            let rules = crate::view::elements::<280>(provider.add(MOD_INSTANCE_SESSION + SESSION_CONTRACT_LOBBY_SETTINGS));
+            for option in rules.iter() {
+                if bytes(option.add(LOBBY_SETTING_PATH)) != b"Currency rewards" { continue; }
+                let key = bytes(option.add(LOBBY_SETTING_KEY));
+                let id = std::ffi::CStr::from_ptr(provider.add(MOD_INSTANCE_ID).cast()).to_bytes();
+                let Some(currency) = key.strip_prefix(id).and_then(|k| k.strip_prefix(suffix.as_bytes())) else { continue; };
+                if crate::online::session_mods::registry::valid_wallet_key(currency) &&
+                    lobby_settings::online_mode_setting_available(online, option.add(LOBBY_SETTING_MODES)) &&
+                    lobby_settings::get(online,key) != 0 {
+                    result.push((id.to_owned(),currency.to_owned()));
+                }
+            }
+        }
+        result
+    }
+}
+
 // Take a snapshot of active contracts before the first callback. Adapter
 // versions are valid handshake requirements but never imply script access.
 pub(crate) unsafe fn session_contracts(

@@ -145,7 +145,16 @@ fn inputs(mut frame: NonSendMut<Frame>, tick: Res<Tick>, mut keys: ResMut<reduce
         }
     }
     if tick.fixed {
+        if tick.streaming && chronicle::arrivals::apply() {
+            // A join is committed after sampling but before resolving this
+            // tick. Never checkpoint the new avatar with its initial NPC VM.
+            frame.run(Avatar);
+        }
         chronicle::orders::resolve();
+        // SAFETY: this exclusive step owns the scene at the command barrier.
+        if tick.streaming && unsafe { lichenthrope_game::timeline::Arrival::admit() } {
+            frame.run(Avatar);
+        }
     }
     if tick.streaming {
         if !tick.capture || tick.paired {

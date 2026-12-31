@@ -211,6 +211,7 @@ const R_STICK_YP: u32 = 29u32;
 const R_STICK_YN: u32 = 28u32;
 const KIMF_PLAYING: u32 = 2u32;
 const KIMF_ANY: u32 = 268435455u32;
+const SDL_SCANCODE_G: u32 = 10;
 const SDL_SCANCODE_P: u32 = 19u32;
 const SDLK_RETURN: u32 = 13u32;
 const SDLK_KP_ENTER: u32 = 1073741912u32;
@@ -1338,7 +1339,7 @@ pub(crate) unsafe extern "C" fn input_handle_event(this: Ptr, event: Ptr) {
                                 }))
                                 .cast::<crate::user_input::keycommands::Keysym>()
                                 .read_unaligned(),
-                                ffi::friendly_progression_shop_open(),
+                                ffi::friendly_progression_shop_open() || crate::gui::progression_ui::manual::keyboard(),
                             );
                         }
                         {
@@ -2005,7 +2006,7 @@ pub(crate) unsafe extern "C" fn input_handle_event(this: Ptr, event: Ptr) {
                                 }))
                                 .cast::<crate::user_input::keycommands::Keysym>()
                                 .read_unaligned(),
-                                ffi::friendly_progression_shop_open(),
+                                ffi::friendly_progression_shop_open() || crate::gui::progression_ui::manual::keyboard(),
                             );
                         }
                         {
@@ -4889,6 +4890,15 @@ pub(crate) unsafe extern "C" fn input_process_controller(
                     );
                 }
             }
+            if keyboard && crate::utility::desktop::get_mod_state() & 0x0fc0 == 0
+                && (ffi::keyboard_is_scancode_down(this.add(INPUT_KEYBOARD), SDL_SCANCODE_G, KIMF_ANY)
+                    || crate::user_input::keyboard::keyboard_was_scancode_pressed(
+                        this.add(INPUT_KEYBOARD), SDL_SCANCODE_G, KIMF_ANY))
+            {
+                let key = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+                let action = key.create(|dst| ffi::init_basic_string(dst, c_text(c"menu_shop_toggle")));
+                actions::key_down(&mut *ffi::map_at_7(kd, action).cast::<Key>());
+            }
             if controller_id == 0i32 {
                 ffi::keyboard_update(this.add(INPUT_KEYBOARD), timestep);
             }
@@ -4920,7 +4930,7 @@ pub(crate) unsafe extern "C" fn input_process_controller(
             }
         }
         ffi::input_apply_injected_input(this, control, controller_id);
-        let shopping: bool = ffi::friendly_progression_shop_open();
+        let shopping = ffi::friendly_progression_shop_open() || crate::gui::progression_ui::manual::shopping(controller_id);
         let held: Ptr = control.add(PLAYER_INPUT_HELD_IN_SHOP);
         {
             let range1_2: Ptr = kd;

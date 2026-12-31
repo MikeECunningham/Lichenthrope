@@ -250,6 +250,10 @@ pub struct Roster {
     patrol: patrol::Routes,
     #[serde(default)]
     team_changes: Option<crate::timeline::TeamChanges>,
+    // Rebuilding input bindings and camera capacity belongs to seek only.
+    // The simulation witness deliberately excludes device state.
+    #[serde(default)]
+    seats: crate::online::lobby::arrival::Seats,
 }
 
 type Reconcile<'a> = (Vec<i32>, Vec<(i32, &'a Source)>);
@@ -373,6 +377,7 @@ impl Roster {
                 items: ids(SCENE_GRAPH_ITEM_OBJECTS),
                 triggers: ids(SCENE_GRAPH_HOTSPOTS),
                 team_changes: Some(crate::timeline::team_changes()),
+                seats: crate::online::lobby::arrival::Seats::snapshot(),
                 layout: placements::Layout::default(),
             }
         }
@@ -396,7 +401,7 @@ impl Roster {
                 return Err("invalid mode assignment");
             }
             if let (Some(choices), Some(current)) = (&self.team_changes, &have.team_changes)
-                && !choices.compatible(current)
+                && !choices.compatible(current, &self.seats, &have.seats)
             {
                 return Err("incompatible team choices");
             }
@@ -578,10 +583,13 @@ impl Roster {
                 cache.restore(graph, pages)?;
             }
             self.patrol.restore(graph);
+            if self.seats != have.seats {
+                self.seats.restore()?;
+            }
             if let Some(choices) = &self.team_changes
                 && have.team_changes != self.team_changes
             {
-                choices.restore();
+                choices.restore()?;
             }
             if have.mode_teams != self.mode_teams {
                 crate::online::lobby::mode_teams(Some(&self.mode_teams));

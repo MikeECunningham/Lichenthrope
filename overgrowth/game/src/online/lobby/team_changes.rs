@@ -70,22 +70,35 @@ impl Changes {
         Self(choices)
     }
 
-    pub(crate) fn compatible(&self, have: &Self) -> bool {
-        self.0.len() == have.0.len()
+    pub(crate) fn compatible(
+        &self,
+        have: &Self,
+        desired: &arrival::Seats,
+        current: &arrival::Seats,
+    ) -> bool {
+        desired.compatible(current)
+            && have
+                .0
+                .keys()
+                .all(|id| self.0.contains_key(id) || current.contains(*id))
             && self.0.iter().all(|(id, choice)| {
-                have.0
-                    .get(id)
-                    .is_some_and(|current| current.member.is_some() == choice.member.is_some())
-                    && (1..=4096).contains(&choice.current)
+                have.0.get(id).map_or_else(
+                    || desired.contains(*id) && choice.member.is_some(),
+                    |current| current.member.is_some() == choice.member.is_some(),
+                ) && (1..=4096).contains(&choice.current)
                     && (0..=4096).contains(&choice.next)
                     && choice.member.is_none_or(|n| (0..=4096).contains(&n))
             })
     }
 
-    pub(crate) unsafe fn restore(&self) {
+    pub(crate) unsafe fn restore(&self) -> Result<(), &'static str> {
         unsafe {
+            let mut seen = 0;
             visit(|id, slot, player| {
-                let choice = &self.0[&id];
+                let Some(choice) = self.0.get(&id) else {
+                    return;
+                };
+                seen += 1;
                 slot.add(LOBBY_SLOT_TEAM)
                     .cast::<i32>()
                     .write(choice.current);
@@ -105,6 +118,10 @@ impl Changes {
                     p.add(PLAYER_STATE_TEAM).cast::<i32>().write(team);
                 }
             });
+            if seen != self.0.len() {
+                return Err("incomplete checkpoint roster");
+            }
+            Ok(())
         }
     }
 }

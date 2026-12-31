@@ -27,6 +27,9 @@ fn description(code: i32) -> &'static str {
             "You are not using the same mods the host is! The host has received a full list of expected mods!"
         }
         2010 => "This game is in progress and the host has closed late joining.",
+        2012 => {
+            "The live match could not be synchronized. Check the game version and mods, then reconnect."
+        }
         2011 => {
             "The host did not respond or its session identity changed. Check the address and reconnect."
         }

@@ -186,27 +186,6 @@
 "####.as_bytes(),r####"            vec3 char_pos = ReadCharacterID(known_chars[i].id).position; { vec3 lich_vel; LichObservedMotion(ReadCharacterID(known_chars[i].id),char_pos,lich_vel); }
 "####.as_bytes()),
     ]},
-    Group { name: b"enemycontrol.as", label: "simultaneous gear claims", rules: &[
-        (r####"void MindReceiveMessage(string msg) {
-    TokenIterator token_iter;
-    token_iter.Init();
-
-    if(!token_iter.FindNextToken(msg)) {
-        return;
-    }
-
-"####.as_bytes(),r####"void MindReceiveMessage(string msg) {
-    if(msg == "lich_gear_assignment") { int award = LichGrantedGear(this_mo);
-        if(award >= 0 && survival_intermission && knocked_out == _awake && weapon_slots[primary_weapon_slot] == -1 &&
-           (goal == _patrol || goal == _escort || goal == _investigate) && ItemExists(award) && IsItemPickupable(ReadItemID(award))) {
-            weapon_target_id = award; scavenging = true; get_weapon_time = 0.0f;
-            old_goal = goal; old_sub_goal = sub_goal; SetGoal(_get_weapon); } return; }
-    TokenIterator token_iter; token_iter.Init(); if(!token_iter.FindNextToken(msg)) return;
-
-"####.as_bytes()),
-        (r####"if(d < nearest && ReachableFloorWeapon(at, has_nav)) { nearest = d; best = id; }"####.as_bytes(),r####"if(d < nearest && ReachableFloorWeapon(at, has_nav)) { if(LichGatherGear()) { LichOfferGear(this_mo,id,d); best = -2; } else { nearest = d; best = id; } }"####.as_bytes()),
-        (r####"if(weapon < 0) { get_weapon_delay = kGetWeaponDelay; return; }"####.as_bytes(),r####"if(idle_survival && weapon == -2) return; if(weapon < 0) { get_weapon_delay = kGetWeaponDelay; return; }"####.as_bytes()),
-    ]},
     Group { name: b"enemycontrol.as", label: "tick observations", rules: &[
         (r####"            MovementObject@ char = ReadCharacterID(target);
             target_history.Update(char.position, char.velocity, time);

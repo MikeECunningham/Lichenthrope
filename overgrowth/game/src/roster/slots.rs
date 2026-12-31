@@ -380,6 +380,39 @@ pub fn timeline_slots(document: &J, humans: u32) -> Result<J, String> {
     Ok(saved.write())
 }
 
+/// Recreate only the occupied seats. Virtual local controllers are assigned
+/// to the host, then to the remaining humans by slot order. A placeholder
+/// must never steal a guest's team or its unit. Keep all companion IDs.
+pub fn occupied_slots(document: &J, ids: &[u32]) -> Result<J, String> {
+    let mut saved = Saved::parse(document).ok_or("Invalid lobby roster")?;
+    let order: BTreeMap<_, _> = ids.iter().copied().zip(1u32..).collect();
+    if ids.first() != Some(&saved.meta.host)
+        || ids.len() != order.len()
+        || ids
+            .iter()
+            .any(|id| saved.slots.get(id).is_none_or(|seat| seat.bot))
+    {
+        return Err("The lobby's player assignments changed. Try starting again.".into());
+    }
+    saved
+        .slots
+        .retain(|id, slot| slot.bot || order.contains_key(id));
+    // Preserve the bot positions in the roster. Permute only the existing
+    // human ranks, in the exact order their commands arrive on the timeline.
+    let ranks: Vec<_> = saved
+        .sorted()
+        .into_iter()
+        .filter(|s| !s.bot)
+        .map(|s| s.order)
+        .collect();
+    for (id, n) in order {
+        saved.slots.get_mut(&id).unwrap().order = ranks[(n - 1) as usize];
+    }
+    saved.meta.automatic = false;
+    saved.meta.late = false;
+    Ok(saved.write())
+}
+
 /// Resolve admission before the first simulation tick. Existing player
 /// placeholders (including reserved teams) are filled before automatic seats.
 /// Generate session-local IDs so a guest never sees private profile bindings
@@ -449,6 +482,40 @@ mod tests {
             ]
         })
     }
+    #[test]
+    fn occupied_command_order_excludes_vacancies_and_preserves_team_and_bot_assignments() {
+        let mut input = fixture();
+        for (id, order) in [(261, 4), (262, 5)] {
+            input["slots"].as_array_mut().unwrap().push(json!({
+                "id":id,"uid":format!("party-{id}"),"order":order,
+                "name":"Guest","team":order,"kind":"player"
+            }));
+        }
+        let occupied = occupied_slots(&input, &[255, 262, 258]).unwrap();
+        let active = command_slots(&occupied, 3, true).unwrap();
+        let slots = active["slots"].as_array().unwrap();
+        assert_eq!(
+            slots
+                .iter()
+                .map(|v| v["id"].as_u64().unwrap())
+                .collect::<Vec<_>>(),
+            [255, 262, 260, 258]
+        );
+        assert_eq!(slots[1]["team"], 5);
+        assert_eq!(slots[2]["bot_difficulty"], 4);
+        assert_eq!(slots[3]["team"], 4);
+        assert!(!active.to_string().contains("party-"));
+        for wrong in [
+            &[255, 258, 258][..],
+            &[255, 260],
+            &[255, 999],
+            &[258, 255],
+            &[],
+        ] {
+            assert!(occupied_slots(&input, wrong).is_err());
+        }
+    }
+
     #[test]
     fn linked_roster_fills_reserved_seats_then_balances_new_players() {
         let mut input = fixture();

@@ -166,6 +166,7 @@ impl Session {
         let until = link.return_at;
         let pause = !leaving && link.stop_due(self.frame);
         let checked = link.needs_confirmation(self.frame)?;
+        let link_is_catching = link.catching_up();
         self.check_peer()?;
         if let Some(end) = until
             && end < self.frame
@@ -185,6 +186,7 @@ impl Session {
             && (pause
                 || self.frame + 1 == self.until
                 || leaving
+                || link_is_catching
                 || persistence::needs_frame()
                 || !self.rollback.can_predict(self.frame, checked));
         if let Some(run) = &self.rollback.run

@@ -150,6 +150,7 @@ pub struct Traffic {
 }
 
 pub struct Peer {
+    runtime: tokio::runtime::Handle,
     connection: Connection,
     received: mpsc::Receiver<Packet>,
     control: Arc<Control>,
@@ -185,6 +186,7 @@ impl Peer {
             budget,
         ));
         Self {
+            runtime: tokio::runtime::Handle::current(),
             connection,
             received,
             control,
@@ -198,6 +200,11 @@ impl Peer {
             },
         }
     }
+    /// The lobby calls this on the host only at Start and on a guest while waiting.
+    pub fn commands(&self, host: bool) -> io::Result<Option<crate::Commands>> {
+        crate::Commands::poll(&self.runtime, &self.connection, host)
+    }
+
     pub fn address(&self) -> SocketAddr {
         self.connection.remote_address()
     }

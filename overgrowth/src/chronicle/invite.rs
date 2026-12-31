@@ -17,12 +17,24 @@ pub(super) struct Invite {
     slots: Value,
     honour: bool,
     no_dialogues: bool,
+    #[serde(default)]
+    appearance: Option<crate::profiles::appearance::Appearance>,
+    #[serde(default)]
+    upgrades: Option<crate::profiles::UpgradePool>,
 }
 
 impl Invite {
     pub fn from_menu(level: &str) -> Result<(Self, u8), String> {
         // SAFETY: the UI polls or starts a room only at the menu barrier.
         let (level, draft, honour) = unsafe { lichenthrope_game::timeline::invite(level)? };
+        Self::from_entry(level, draft, honour)
+    }
+
+    fn from_entry(
+        level: String,
+        draft: lichenthrope_game::timeline::Entry,
+        honour: bool,
+    ) -> Result<(Self, u8), String> {
         let (local, roster) = draft.roster.ok_or("This lobby has no local players.")?;
         let roster = Room::capture(local, &roster)?;
         let data = Self {
@@ -32,6 +44,8 @@ impl Invite {
             campaign: draft.campaign,
             rules: serde_json::from_slice(&draft.rules).map_err(|e| e.to_string())?,
             slots: roster.slots,
+            appearance: None,
+            upgrades: None,
             honour,
             no_dialogues: super::environment::no_dialogues(),
         };
@@ -42,11 +56,22 @@ impl Invite {
         ))
     }
 
+    pub fn from_lobby(
+        game: lichenthrope_game::timeline::Match,
+        ids: &[u32],
+    ) -> Result<Self, String> {
+        let (mut data, _) = Self::from_entry(game.level, game.entry, game.honour)?;
+        data.slots = crate::lobby::occupied_slots(&data.slots, ids)?;
+        data.appearance = Some(crate::profiles::appearance::Appearance::capture(None));
+        data.upgrades = Some(game.upgrades);
+        Ok(data)
+    }
+
     pub fn with_party(mut self, total: u32) -> Result<Self, String> {
         let teams = self.campaign.is_empty()
             && !matches!(
                 self.mode.as_str(),
-                "survival" | "sandbox" | "freeplay" | "arena" | "local"
+                "survival" | "wolfire_survivors" | "sandbox" | "freeplay" | "arena" | "local"
             );
         self.slots = crate::lobby::command_slots(&self.slots, total, teams)?;
         if self.level.starts_with("@generate:") {
@@ -100,7 +125,7 @@ impl Invite {
     pub fn header(self, humans: u32, seed: u32) -> Result<Header, String> {
         self.validate()?;
         if self.slots["allow_latecomers"] != false || self.slots["auto_admit"] != false {
-            return Err("Command sessions require a fixed roster.".into());
+            return Err("Assign the starting seats before launching the match.".into());
         }
         let room = Room {
             humans,
@@ -109,16 +134,13 @@ impl Invite {
             settings: BTreeMap::new(),
             honour: self.honour,
         };
+        let mut entry = Entry::custom(self.campaign, self.mode, self.layout, self.rules, room);
+        entry.appearance = self.appearance;
+        entry.upgrades = self.upgrades;
         let h = Header {
             level: self.level,
             seed,
-            entry: Some(Entry::custom(
-                self.campaign,
-                self.mode,
-                self.layout,
-                self.rules,
-                room,
-            )),
+            entry: Some(entry),
             environment: None,
             level_history: Default::default(),
             witness: tape::WITNESS,
@@ -145,6 +167,8 @@ mod tests {
             rules: json!({"build":false,"match":{},"preset":"Custom","mode_settings":{}}),
             honour: false,
             no_dialogues: false,
+            appearance: None,
+            upgrades: None,
         }
     }
     #[test]

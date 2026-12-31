@@ -257,7 +257,7 @@ fn promotions_are_paid_before_drills_and_respect_the_room() {
         );
         assert_eq!(constrain(trained, FIXED, false), 0);
         assert_eq!(purchase(100, tactical, 17, prices(2), ceiling), 0);
-        let total = [0, 2, 5, 9][ceiling as usize];
+        let total = [0, 4, 13, 36][ceiling as usize];
         let plan = purchase(100, promotions, 17, prices(2), ceiling);
         assert_eq!(cost(plan, prices(2)), total);
         assert_eq!(from_words(plan as i32, 0), plan);
@@ -276,8 +276,8 @@ fn promotions_are_paid_before_drills_and_respect_the_room() {
         purchase(100, promotions | tactical, 17, prices(0), INSANE),
         0
     );
-    assert_eq!(cost(with_rank(0, ARCHETYPE, 3), prices(4)), 5);
-    assert_eq!(cost(with_rank(0, ARCHETYPE, 3), prices(1)), 17);
+    assert_eq!(cost(with_rank(0, ARCHETYPE, 3), prices(4)), 18);
+    assert_eq!(cost(with_rank(0, ARCHETYPE, 3), prices(1)), 72);
     assert!(!valid(1 << 30, -1));
     assert!(!rates::valid(5 << 21));
     assert!(!rates::valid(1 << 24));
@@ -358,13 +358,22 @@ pub(crate) extern "C" fn with_rank(plan: i64, option: i32, rank: i32) -> i64 {
 pub(crate) extern "C" fn rank(plan: i32, option: i32) -> i32 {
     full_rank(i64::from(plan), option)
 }
+// Exact subdivisions for every buying rate and premium. Script budgets
+// and bounties stay in whole credits. Round once per complete loadout.
+const CREDIT: i32 = 120;
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_RankPrice"))]
 pub(crate) extern "C" fn price(option: i32, level: i32) -> i32 {
     match option {
-        ARCHETYPE => 1 + level,
-        ARMAMENT if level != 1 => 4,
-        TRAINING | PROTECTION => 2,
-        _ => 1,
+        // Cumulative cost from Casual is 3.5, 12.5 and 36 credits.
+        ARCHETYPE => match level {
+            1 => 7 * CREDIT / 2,
+            2 => 9 * CREDIT,
+            3 => 47 * CREDIT / 2,
+            _ => 0,
+        },
+        ARMAMENT if level != 1 => 4 * CREDIT,
+        TRAINING | PROTECTION => 2 * CREDIT,
+        _ => CREDIT,
     }
 }
 fn category(option: i32) -> usize {
@@ -385,14 +394,7 @@ fn marginal(option: i32, rank: i32, previous: i32, prices: i32) -> i32 {
         return -1;
     }
     if option == ARCHETYPE {
-        let total = |i: i32| {
-            if i == 0 {
-                0
-            } else {
-                rates::tier([0, 2, 5, 9][i as usize], rate)
-            }
-        };
-        return total(rank) - total(rank - 1);
+        return price(option, rank) * rates::STANDARD / rate;
     }
     if option == ARMAMENT {
         let total = |r| {
@@ -402,7 +404,7 @@ fn marginal(option: i32, rank: i32, previous: i32, prices: i32) -> i32 {
                 rates::tier(1 + 4 * (r - 1), rate)
             }
         };
-        return total(rank) - total(rank - 1);
+        return CREDIT * (total(rank) - total(rank - 1));
     }
     price(option, rank) + rates::premium(previous + 1, rate) - rates::premium(previous, rate)
 }
@@ -421,7 +423,7 @@ pub extern "C" fn cost(plan: i64, prices: i32) -> i32 {
             *previous += 1;
         }
     }
-    total
+    (total + CREDIT - 1) / CREDIT
 }
 #[cfg_attr(lich_reference, unsafe(export_name = "lich_director_Options"))]
 pub(crate) extern "C" fn options(s: &Sample) -> i32 {
@@ -471,7 +473,7 @@ pub extern "C" fn buy(budget: i32, mask: i32, seed: u32, prices: i32) -> i64 {
 }
 
 pub(crate) fn purchase(
-    mut budget: i32,
+    budget: i32,
     mask: i32,
     mut seed: u32,
     prices: i32,
@@ -479,6 +481,7 @@ pub(crate) fn purchase(
 ) -> i64 {
     let mut plan = 0;
     let mut counts = [0; rates::ARCHETYPE + 1];
+    let mut budget = i64::from(budget) * i64::from(CREDIT);
     while budget > 0 {
         let mut choices = [(0, 0); LIMITS.len()];
         let mut n = 0;
@@ -497,7 +500,7 @@ pub(crate) fn purchase(
             {
                 continue;
             }
-            let price = marginal(i, next, counts[category(i)], prices);
+            let price = i64::from(marginal(i, next, counts[category(i)], prices));
             if price > 0 && price <= budget {
                 choices[n] = (i, price);
                 n += 1;

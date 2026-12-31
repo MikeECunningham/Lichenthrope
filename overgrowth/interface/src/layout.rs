@@ -2,6 +2,14 @@
 use super::*;
 use window::{LINK, NO_NAV};
 
+pub(super) struct Group {
+    start: Pos2,
+    end: Pos2,
+    indent: f32,
+    line_y: f32,
+    last_rect: Rect,
+}
+
 pub(super) struct Columns {
     pub widths: Vec<f32>,
     pub headers: Vec<String>,
@@ -131,8 +139,8 @@ impl Interface {
         } else {
             w.cursor = pos2(x + w.indent, bottom + gap.y);
         }
-        if let Some((_, group, _)) = self.groups.last_mut() {
-            *group = group.union(r);
+        if let Some(group) = self.groups.last_mut() {
+            group.end = group.end.max(r.max);
         }
     }
     pub fn same_line(&mut self, offset: f32, spacing: f32) {
@@ -185,16 +193,28 @@ impl Interface {
         w.indent = n;
     }
     pub fn begin_group(&mut self) {
-        let start = self.cursor();
-        let indent = self.w().indent;
-        self.groups.push((start, Rect::NOTHING, indent));
+        // A group occupies one item on the outer line. Its first item
+        // must not inherit the height of a previous SameLine sibling.
+        let w = self.w();
+        self.groups.push(Group {
+            start: w.cursor,
+            end: w.cursor,
+            indent: w.indent,
+            line_y: w.line_y,
+            last_rect: w.last_rect,
+        });
         let w = self.wm();
         w.indent = (w.cursor.x - w.origin.x).max(0.);
+        w.line_y = w.cursor.y;
+        w.last_rect = Rect::NOTHING;
     }
     pub fn end_group(&mut self) {
-        if let Some((a, r, indent)) = self.groups.pop() {
-            self.wm().indent = indent;
-            let rect = Rect::from_min_max(a, a.max(r.max));
+        if let Some(group) = self.groups.pop() {
+            let w = self.wm();
+            w.indent = group.indent;
+            w.line_y = group.line_y;
+            w.last_rect = group.last_rect;
+            let rect = Rect::from_min_max(group.start, group.end);
             self.last.rect = rect;
             self.last.visible = rect.intersects(self.w().inner);
             self.last.hovered = self.hovered(0) && rect.contains(self.input.at);

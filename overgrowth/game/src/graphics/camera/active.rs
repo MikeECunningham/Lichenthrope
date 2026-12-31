@@ -201,6 +201,30 @@ unsafe fn clear(owner: Ptr) {
     }
 }
 
+// A replay can rewind across a join. Only the removed controllers' tail
+// cameras are retired. Addresses of cameras owned before the join stay put.
+pub(crate) unsafe fn restore_local_count(n: u32) -> Result<(), &'static str> {
+    if !(1..=256).contains(&n) {
+        return Err("invalid saved view count");
+    }
+    unsafe {
+        let owner = instance();
+        let old = count() as u32;
+        if n < old {
+            if current_id() >= n as i32 {
+                select(owner, 0);
+            }
+            POINTERS.resize(owner.add(INDEX), n.into());
+            CAMERAS.list_resize(owner.add(LOCALS), n.into());
+        } else if n > old {
+            let saved = current_id();
+            select(owner, n as i32 - 1);
+            select(owner, saved);
+        }
+        Ok(())
+    }
+}
+
 pub(crate) unsafe extern "C" fn reset_local(owner: Ptr) {
     unsafe {
         clear(owner);

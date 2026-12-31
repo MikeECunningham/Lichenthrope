@@ -24,12 +24,34 @@ fn bad(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
 
+#[derive(Clone)]
 pub(super) struct Packet {
     pub delta: Vec<Change>,
     pub checksum: Option<Digest>,
 }
 
 impl Packet {
+    /// Before the first live row a newcomer reports its position in the
+    /// confirmed prefix. The marker is scoped to this handshake phase.
+    pub(super) fn loading(tick: u64) -> Digest {
+        let mut data = *b"LCT-LOAD........";
+        data[8..].copy_from_slice(&tick.to_le_bytes());
+        data
+    }
+    pub(super) fn loaded(&self, previous: u64, end: u64) -> Result<u64, String> {
+        const BAD: &str = "Invalid timeline loading progress.";
+        let data = self.checksum.ok_or(BAD)?;
+        let tick = u64::from_le_bytes(data[8..].try_into().unwrap());
+        if !self.delta.is_empty()
+            || tick <= previous
+            || tick > end
+            || data != Self::loading(tick)
+            || tick != end && !tick.is_multiple_of(super::LOAD_INTERVAL)
+        {
+            return Err(BAD.into());
+        }
+        Ok(tick)
+    }
     pub(super) fn level(id: [u8; 32], checked: bool) -> Self {
         let mut name = super::LEVEL.to_owned();
         name.extend(id);
@@ -284,6 +306,23 @@ impl Codec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn loading_is_strictly_forward_and_never_contains_inputs() {
+        let mut note = Packet {
+            delta: vec![],
+            checksum: Some(Packet::loading(600)),
+        };
+        assert_eq!(note.loaded(0, 701).unwrap(), 600);
+        assert!(note.loaded(600, 701).is_err());
+        assert!(note.loaded(0, 599).is_err());
+        note.checksum = Some(Packet::loading(701));
+        assert!(note.loaded(0, 704).is_err());
+        assert_eq!(note.loaded(600, 701).unwrap(), 701);
+        note.delta
+            .push(Change(Action(0, b"up".to_vec()), State::default()));
+        assert!(note.loaded(600, 701).is_err());
+    }
+
     #[test]
     fn setup_checks_the_manifest_before_use() {
         let mut tx = Codec::new([13; 32], true);

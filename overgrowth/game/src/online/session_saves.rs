@@ -16,6 +16,7 @@ thread_local! {
     static ARENA_ROUND: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
     // Set only by an in-world load. A cold Load or Continue still offers the
     // lobby for editing.
+    static LOAD_ON_RETURN: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
     static DIRECT_LOAD: std::cell::Cell<Option<Resume>> = const { std::cell::Cell::new(None) };
     static PENDING_SLOT: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
 }
@@ -934,7 +935,40 @@ pub(crate) unsafe extern "C" fn session_saves_resume_lobby(
 
 // SessionSaves::Load
 pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
+    unsafe { load_card(slot_2, false) }
+}
+
+unsafe fn queue_recording(slot_2: i32, r: Ptr) -> bool {
     unsafe {
+        if let Err(reason) =
+            timeline::slot::queue(slot_2, (&*r.cast::<Value>()).field_bytes(b"map"))
+        {
+            eprintln!("Cannot resume slot {slot_2}: {reason}");
+            text::assign_n(
+                cards::status(),
+                reason.as_ptr().cast_mut(),
+                reason.len() as u64,
+            );
+            return false;
+        }
+        REQUESTS.clear();
+        session_saves_leave_lobby();
+        SCENE_READY.set(None);
+        let map = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
+        ffi::engine_scriptable_ui_callback(
+            ffi::engine_instance(),
+            map.create(|dst| ffi::value_as_string(dst, ffi::value_at_3(r, c_text(c"map")))),
+        );
+        ffi::basic_string_clear(cards::status());
+        true
+    }
+}
+
+unsafe fn load_card(slot_2: i32, returning: bool) -> bool {
+    unsafe {
+        if timeline::access().read_only() || LOAD_ON_RETURN.get().is_some() {
+            return false;
+        }
         let net: Ptr = ffi::online_instance();
         if timeline::slot::pending()
             || ffi::online_is_client(net)
@@ -949,6 +983,17 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
         if !ffi::session_saves_anonymous_namespace_read(slot_2, r) {
             ffi::basic_string_assign(cards::status(), c_text(c"The save is unavailable."));
             return false;
+        }
+        if (&*r.cast::<Value>()).field_int(b"version") == archive::history::RUN_VERSION as i32 {
+            // A kept full game has no second world to overlay on the tape.
+            if !timeline::active() || ffi::online_is_active(net) {
+                ffi::basic_string_assign(
+                    cards::status(),
+                    c_text(c"Open this full game from Load game on the main menu."),
+                );
+                return false;
+            }
+            return queue_recording(slot_2, r);
         }
         ffi::session_mods_migrate_save(r);
         if !(ffi::session_mods_validate(
@@ -1144,6 +1189,20 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
             );
             return false;
         }
+        // End the live timeline on the same confirmed tick everywhere.
+        // Party membership must be evaluated against the real lobby, not
+        // the simulation where all controllers look like local players.
+        if crate::screening::playing() {
+            if timeline::access() != timeline::Access::Host
+                || timeline::views::request_end() != Some(true)
+            {
+                return false;
+            }
+            LOAD_ON_RETURN.set(Some(slot_2));
+            REQUESTS.clear();
+            ffi::basic_string_clear(cards::status());
+            return true;
+        }
         // The direct-level route has no campaign or roster to reopen. Applying
         // its legacy snapshot *after* Init would reroll the map and duplicate
         // any actors the scripts just created. Resume the verified prefix once.
@@ -1156,25 +1215,7 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
             && card.field_bytes(b"mode").is_empty()
             && card.lookup(b"timeline").is_some()
         {
-            if let Err(reason) = timeline::slot::queue(slot_2, card.field_bytes(b"map")) {
-                eprintln!("Cannot resume slot {slot_2}: {reason}");
-                text::assign_n(
-                    cards::status(),
-                    reason.as_ptr().cast_mut(),
-                    reason.len() as u64,
-                );
-                return false;
-            }
-            REQUESTS.clear();
-            session_saves_leave_lobby();
-            SCENE_READY.set(None);
-            let map = std::pin::pin!(Storage::<32>::new(Some(ffi::drop_basic_string)));
-            ffi::engine_scriptable_ui_callback(
-                ffi::engine_instance(),
-                map.create(|dst| ffi::value_as_string(dst, ffi::value_at_3(r, c_text(c"map")))),
-            );
-            ffi::basic_string_clear(cards::status());
-            return true;
+            return queue_recording(slot_2, r);
         }
         REQUESTS.clear();
         ffi::LEDGER_APPLIED.set(false);
@@ -1183,12 +1224,13 @@ pub(crate) unsafe extern "C" fn session_saves_load(slot_2: i32) -> bool {
         ffi::value_assign(cards::pending(), ffi::std_move(r));
         PENDING_SLOT.set(slot_2);
         DIRECT_LOAD.set(
-            (route & 2 != 0 && ffi::engine_is_level_loaded(ffi::engine_instance())).then(|| {
-                let saved = &*cards::pending().cast::<Value>();
-                Occupants::current(net)
-                    .filter(|people| people.fits(saved.field(b"slots")))
-                    .map_or(Resume::ChooseSeats, Resume::Continue)
-            }),
+            (route & 2 != 0 && (returning || ffi::engine_is_level_loaded(ffi::engine_instance())))
+                .then(|| {
+                    let saved = &*cards::pending().cast::<Value>();
+                    Occupants::current(net)
+                        .filter(|people| people.fits(saved.field(b"slots")))
+                        .map_or(Resume::ChooseSeats, Resume::Continue)
+                }),
         );
         if (route & 2i32) != 0i32 {
             ffi::online_clear_single_player(net);
@@ -1380,6 +1422,15 @@ pub(crate) unsafe fn session_saves_update(confirmed: Option<u64>) {
     unsafe {
         let engine: Ptr = ffi::engine_instance();
         let net: Ptr = ffi::online_instance();
+        if !crate::screening::isolated()
+            && !ffi::engine_is_level_loaded(engine)
+            && let Some(slot) = LOAD_ON_RETURN.take()
+        {
+            if ffi::online_lobby_waiting(net) && ffi::online_is_hosting(net) {
+                load_card(slot, true);
+            }
+            return;
+        }
         if ((in_stage(Stage::OpenLobby)) && ffi::online_lobby_waiting(net))
             && !ffi::engine_is_level_loaded(engine)
         {

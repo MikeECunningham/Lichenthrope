@@ -28,6 +28,40 @@ fn linked(ui: &mut Interface) -> Vec<Item> {
     buttons
 }
 #[test]
+fn side_by_side_groups_align_contents_and_keep_the_tallest_group_height() {
+    let mut ui = Interface::default();
+    ui.new_frame(String::new);
+    ui.next.size = Some((vec2(640., 420.), 1));
+    assert!(ui.begin("rewards", None, 1 | 2 | 4));
+    let start = ui.cursor();
+    let spacing = ui.style.spacing().y;
+    for (column, rows) in [2, 3, 1].into_iter().enumerate() {
+        if column > 0 {
+            ui.same_line(0., 8.);
+        }
+        ui.begin_group();
+        let origin = start + vec2(158. * column as f32, 0.);
+        assert_eq!(ui.cursor(), origin);
+        ui.dummy(vec2(150., 28.));
+        for row in 0..rows {
+            assert_eq!(
+                ui.cursor(),
+                origin + vec2(0., 28. + spacing + row as f32 * (24. + spacing))
+            );
+            ui.dummy(vec2(65., 24.));
+        }
+        ui.end_group();
+        assert_eq!(ui.last.rect.height(), 28. + (24. + spacing) * rows as f32);
+    }
+    assert_eq!(
+        ui.cursor(),
+        start + vec2(0., 28. + 3. * (24. + spacing) + spacing)
+    );
+    ui.end();
+    ui.end_frame();
+}
+
+#[test]
 fn navigation_crosses_windows_without_stealing_clicks() {
     let mut ui = Interface::default();
     let all = linked(&mut ui);

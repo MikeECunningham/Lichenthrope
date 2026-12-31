@@ -123,7 +123,6 @@ void Dispose() {
 }
 
 void Update() {
-    if(replay_load >= 0) { ResumeReplaySave(); return; }
     if(!single_player) LobbyUpdate();
     if(lobby_leader_input != LobbyGetLocalLeaderInputID()) {
         lobby_leader_input = LobbyGetLocalLeaderInputID();
@@ -711,6 +710,8 @@ void LobbyHostingItems(float scale, bool show_mode_settings) {
         string team_hint = "This mode uses lobby teams.";
         if(LobbyGetMode() == "survival")
             team_hint = "Each team faces its own enemy waves.";
+        else if(LobbyGetMode() == "wolfire_survivors")
+            team_hint = "Each team faces a continuous stream of enemies.";
         else if(LobbyModeIsCampaign())
             team_hint = force_teams ? "Campaign teams ally with NPC factions; extras are hostile." : "The campaign keeps players allied.";
         else if(LobbyModeIsArena())
@@ -888,12 +889,7 @@ void DrawLobbyHeader(vec2 position, vec2 size, float scale) {
     if(LobbyIsHost()) {
         ImGui_SameLine(0,lobby_gap);
         ImGui_BeginDisabled(LobbyMigrationBusy());
-        if(ImGui_Button("Load game",vec2(action,h))) {
-            if(BrowsingReplaySaves()) {
-                LobbyRoot(card_mode);
-                ShowReplaySaves();
-            } else this_ui.SendCallback("session_load_menu.as");
-        }
+        if(ImGui_Button("Load game",vec2(action,h))) this_ui.SendCallback("session_load_menu.as");
         ImGui_EndDisabled();
         LobbyHint("Open a save from this computer.");
     }
@@ -908,104 +904,6 @@ void DrawLobbyHeader(vec2 position, vec2 size, float scale) {
               Online_IsHosting() ? "Close the lobby for everyone. Transfer host to keep the party together." :
                                    "Disconnect this computer and its local players.");
     LobbyEndForm();
-}
-
-// A network lobby can have a saved world without a recorded input history.
-// Keep these cards separate from films so Watch never tries to play a snapshot.
-class ReplaySave {
-    int slot;
-    string title, detail, image;
-}
-
-array<ReplaySave> replay_saves;
-bool replay_indexed = false, replay_show_saves = false;
-int replay_load = -1;
-
-void ReadReplaySaves() {
-    replay_saves.resize(0);
-    JSON list;
-    list.parseString(SessionSaveList());
-    JSONValue slots = list.getRoot();
-    for(int i = -1; i < int(slots.size()); ++i) {
-        int slot = i < 0 ? 0 : slots[i].asInt();
-        string data = SessionSaveCard(slot, "summary");
-        if(data == "") continue;
-        JSON card;
-        card.parseString(data);
-        JSONValue row = card.getRoot();
-        ReplaySave save;
-        save.slot = slot;
-        save.image = row["image"].asString();
-        save.title = (slot == 0 ? "Resume autosave" : "Resume slot " + slot) + "   /   " + row["mode"].asString();
-        save.detail = row["map"].asString() + "   /   " + row["date"].asString();
-        replay_saves.insertLast(save);
-    }
-}
-
-void ShowReplaySaves() {
-    ReadReplaySaves();
-    replay_indexed = true;
-    replay_show_saves = true;
-}
-
-void ResumeReplaySave() {
-    int index = replay_load;
-    replay_load = -1;
-    if(index < 0 || index >= int(replay_saves.length()) || !BrowsingReplaySaves()) return;
-    ReplaySave save = replay_saves[index];
-    if(SessionSaveCard(save.slot, "image") != save.image) {
-        notice = "That save changed. Select it again.";
-        ReadReplaySaves();
-    } else if(SessionLoad(save.slot)) {
-        LichLink("replay_mode","off");
-        LobbyRoot(card_start);
-    } else {
-        notice = SessionSaveStatus();
-    }
-}
-
-// Menu mods can replace the injected film controls. Only the native replay
-// state is required here so those menus can still compile.
-bool BrowsingReplaySaves() {
-    return !single_player && LobbyEditing() && LichLink("replay_mode","") == "1";
-}
-
-bool ReplaySaveTabs(float scale) {
-    if(!BrowsingReplaySaves()) {
-        replay_indexed = false;
-        return false;
-    }
-    if(lobby_page != lp_root) return false;
-    int films = LichFilmCount(false);
-    if(!replay_indexed) {
-        ReadReplaySaves();
-        replay_show_saves = films == 0 && replay_saves.length() > 0;
-        replay_indexed = true;
-    }
-    vec2 tab(floor((ImGui_GetContentRegionAvailWidth()-lobby_gap)*.5f),36*scale);
-    if(MPButton("Recordings (" + films + ")###replay_films",tab,!replay_show_saves)) replay_show_saves = false;
-    LobbyHint("Guests automatically receive the selected recording and keep it in Replays.");
-    ImGui_SameLine(0,lobby_gap);
-    if(MPButton("Saved games (" + replay_saves.length() + ")###replay_saves",tab,replay_show_saves)) {
-        ShowReplaySaves();
-    }
-    LobbyHint("Restore a saved game to the lobby with your current party.");
-    return replay_show_saves;
-}
-
-void DrawReplaySaves(float scale) {
-    ImGui_TextWrapped("Choose a save to resume with this party. Open lobby saves have no playback history. Use Command Link to record online matches.");
-    ImGui_Separator();
-    if(replay_saves.length() == 0) ImGui_TextWrapped("No saved games on this computer.");
-    ImGui_BeginChild("##replay_saved_games",vec2(0),false,ImGuiWindowFlags_NavFlattened);
-    float width = ImGui_GetContentRegionAvailWidth();
-    for(uint i = 0; i < replay_saves.length(); ++i) {
-        ReplaySave@ save = replay_saves[i];
-        if(LobbyCard("resume_save"+save.slot,save.title,save.detail,"",vec2(width,65*scale),false,true))
-            replay_load = int(i);
-        LobbyHint(save.title + "   /   " + save.detail);
-    }
-    ImGui_EndChild();
 }
 
 void DrawGUI() {
@@ -1053,8 +951,7 @@ void DrawGUI() {
         // from the actual viewport, less the space taken by any notice.
         float top = ImGui_GetCursorScreenPos().y - ImGui_GetWindowPos().y + ImGui_GetScrollY();
         area.y = max(70.0f,floor(ImGui_GetWindowSize().y - pad - top));
-        if(ReplaySaveTabs(scale)) DrawReplaySaves(scale);
-        else if(lobby_page == lp_last_match) LastMatchPage(scale);
+        if(lobby_page == lp_last_match) LastMatchPage(scale);
         else if(selected_launcher !is null && lobby_page == lp_root) LobbyModPreview(area);
         else if(lobby_page == lp_games || (selected < 0 && lobby_page == lp_root)) LobbyGames(area.y);
         else if(lobby_page == lp_root) LobbyPreview(lobby_modes[selected],area);
